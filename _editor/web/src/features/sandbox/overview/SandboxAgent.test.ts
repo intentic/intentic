@@ -29,7 +29,8 @@ jest.doMock(`../agent-settings/behaviour/AgentChatPages.vue`, () => stub(`Chat p
 jest.doMock(`../agent-settings/behaviour/AgentVoice.vue`, () => stub(`Voice`));
 jest.doMock(`../agent-settings/behaviour/AgentDocumentSearch.vue`, () => stub(`Document search`));
 jest.doMock(`../agent-settings/behaviour/AgentClock.vue`, () => stub(`Clock`));
-jest.doMock(`../agent-settings/behaviour/AgentNightHours.vue`, () => stub(`Night hours`));
+// allow(editor-module-mock): a group is this page's own child and has a suite of its own; what is pinned here is only which tab holds it.
+jest.doMock(`../agent-settings/behaviour/AgentWhenAway.vue`, () => stub(`When away`));
 // It reads the guardrails' own route, which this suite does not serve, and is no category's group.
 jest.doMock(`../agent-settings/behaviour/AgentProceed.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.doMock(`../agent-settings/behaviour/AgentCodeSearch.vue`, () => stub(`Code search`));
@@ -64,7 +65,7 @@ const EVERY_GROUP = [
     `Commit author`,
     `Changelog`,
     `Clock`,
-    `Night hours`,
+    `When away`,
 ];
 
 // The categories are the page's Advanced side; the level is read once, as its module loads, so it is set before the import.
@@ -207,7 +208,7 @@ it(`writes the picked category to the address, and the default writes no param`,
         `Changelog`,
         `When a turn breaks`,
         `Clock`,
-        `Night hours`,
+        `When away`,
     ]));
 
     pill(el, `Jobs`).click();

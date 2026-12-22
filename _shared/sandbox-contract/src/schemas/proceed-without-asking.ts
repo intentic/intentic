@@ -6,7 +6,7 @@ import { z } from "zod";
 // started. On, every turn is told plainly to carry on with its own recommendation and to stop only before something
 // destructive or outward-facing (the daemon's agent/prompt/guidance.ts, entry `proceed`). Words, not a gate: whatever
 // stops a turn regardless (a permission card, a held command, a payment, a credential release) still stops it. Off by
-// default, which leaves every turn as it was. Night hours, while they are in force, say what a question gets instead.
+// default, which leaves every turn as it was. While the owner is away, `whenAway` says what a question gets instead.
 // (2026-12-02) The sandbox-wide answer is the guardrails' `agents.questions` (schemas/guardrails.ts: Comfort proceeds,
 // Secure asks), which replaced settings.json's `proceedWithoutAsking`; a conversation's own answer still wins over it.
 

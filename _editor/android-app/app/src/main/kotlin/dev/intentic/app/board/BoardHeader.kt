@@ -17,8 +17,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.intentic.app.R
-import dev.intentic.app.core.NightHours
 import dev.intentic.app.core.SandboxLogo
+import dev.intentic.app.core.WhenAway
 import dev.intentic.app.shell.AvatarFace
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.ui.Ui
@@ -26,9 +26,9 @@ import dev.intentic.app.ui.padForBars
 
 /**
  * The board's top bar (redesign area 3, the mock's `.appbar`): the open sandbox's logo, its name and a chevron, which
- * open the sandbox sheet; then search, the night's moon and the account's avatar. The moon (redesign area 3b, the
- * web's `BoardNight.vue`) is bare at rest and lit while it is night, filled in the accent with the morning beside it;
- * it shows to whoever may change the hours, once the core has read them. Search turns the bar into the board's filter
+ * open the sandbox sheet; then search, the moon and the account's avatar. The moon (redesign area 3b, the web's
+ * `BoardAway.vue`) is "I'm leaving": bare at rest, filled in the accent with a word beside it once pressed, until the
+ * owner is back; it shows to whoever may change the setting, once the core has read it. Search turns the bar into the board's filter
  * (`BoardSearch.vue`): titles, ids and what was said in the chats, with Aa for match case, the match count, and a close;
  * with Everyone / Mine under it while the sandbox is shared (`BoardOwnerScope.vue`).
  */
@@ -37,7 +37,7 @@ class BoardHeader(
     private val ui: Ui,
     sandboxes: () -> Unit,
     account: () -> Unit,
-    night: (NightHours) -> Unit,
+    moonPressed: (WhenAway) -> Unit,
     private val changed: (query: String, matchCase: Boolean, mine: Boolean) -> Unit,
 ) : LinearLayout(ui.context) {
     private var matchCase = false
@@ -78,20 +78,19 @@ class BoardHeader(
         setImageDrawable(face)
     }
 
-    // Redesign area 3b: the moon, its glyph and, while lit, the morning ("until 07:00").
-    private var hours: NightHours? = null
+    // Redesign area 3b: the moon, its glyph and, while lit, its word ("leaving").
+    private var away: WhenAway? = null
     private var lit: Boolean? = null
     private val moonGlyph = ImageView(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         layoutParams = LayoutParams(ui.dp(20), ui.dp(20))
     }
-    private val moonUntil = ui.text("", Ui.Type.META, R.color.muted).apply {
-        fontFeatureSettings = "tnum"
+    private val moonWord = ui.text(context.getString(R.string.agents_board_away_lit), Ui.Type.META, R.color.muted).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) }
         visibility = GONE
     }
-    private val moon = ui.row(moonGlyph, moonUntil).apply {
+    private val moon = ui.row(moonGlyph, moonWord).apply {
         gravity = Gravity.CENTER
         minimumWidth = ui.dp(48)
         minimumHeight = ui.dp(48)
@@ -100,9 +99,8 @@ class BoardHeader(
         isClickable = true
         isFocusable = true
         visibility = GONE
-        setOnClickListener { hours?.let(night) }
+        setOnClickListener { away?.let(moonPressed) }
     }
-    private val moonTurns = Runnable { drawNight() }
     private val bar = ui.row(sandbox, View(context).apply { layoutParams = LayoutParams(0, 0, 1f) }, searchButton, moon, avatar).apply {
         setPadding(ui.dp(8), 0, ui.dp(2), 0)
     }
@@ -228,49 +226,22 @@ class BoardHeader(
     }
 
     /**
-     * The open sandbox's night hours, null while unread or not the reader's to change: the moon redraws only when what
-     * it says moves, and again by itself when the night begins or ends.
+     * What the open sandbox's agents do while the owner is away, null while unread or not the reader's to change: the moon
+     * redraws only when what it says moves.
      */
-    fun night(next: NightHours?) {
-        if (next == hours) return
-        hours = next
-        drawNight()
-    }
-
-    // Lit or bare, and the morning while lit; then a wake at the next turn of the night (a timer sleeps with the phone,
-    // so the window coming back into sight draws it again too).
-    private fun drawNight() {
-        removeCallbacks(moonTurns)
-        val hours = hours
-        val visibility = if (hours == null) GONE else VISIBLE
+    fun away(next: WhenAway?) {
+        if (next == away) return
+        away = next
+        val visibility = if (next == null) GONE else VISIBLE
         if (moon.visibility != visibility) moon.visibility = visibility
-        if (hours == null) {
-            lit = null
-            return
-        }
-        val now = System.currentTimeMillis()
-        val night = BoardNight.of(hours, now)
-        if (night.lit != lit) {
-            lit = night.lit
-            moonGlyph.setImageDrawable(if (night.lit) ui.icon(R.drawable.glyph_moon_fill, R.color.accent) else ui.icon(R.drawable.glyph_moon, R.color.muted))
-            moonUntil.visibility = if (night.lit) VISIBLE else GONE
-            moon.setPadding(ui.dp(if (night.lit) 10 else 14), 0, ui.dp(if (night.lit) 10 else 14), 0)
-        }
-        if (night.lit) {
-            val until = nightUntil(context, night)
-            if (moonUntil.text.toString() != until) moonUntil.text = until
-        }
-        moon.contentDescription = if (night.lit) {
-            context.getString(R.string.agents_board_night_heading_night, android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(night.until)))
-        } else {
-            context.getString(R.string.agents_board_night_begin)
-        }
-        BoardNight.nextChange(hours, now)?.let { at -> postDelayed(moonTurns, (at - now).coerceAtLeast(0) + TURN_SLACK) }
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE && hours != null) drawNight()
+        val left = next?.let { it.leftAt != null }
+        if (left == lit) return
+        lit = left
+        if (left == null) return
+        moonGlyph.setImageDrawable(if (left) ui.icon(R.drawable.glyph_moon_fill, R.color.accent) else ui.icon(R.drawable.glyph_moon, R.color.muted))
+        moonWord.visibility = if (left) VISIBLE else GONE
+        moon.setPadding(ui.dp(if (left) 10 else 14), 0, ui.dp(if (left) 10 else 14), 0)
+        moon.contentDescription = context.getString(if (left) R.string.agents_board_away_left else R.string.agents_board_away_leave)
     }
 
     /** Search is offered while there is a board to filter. */
@@ -388,7 +359,5 @@ class BoardHeader(
         const val BAR_HEIGHT = 56
         // The buttons, the logo, the chevron and the bar's own insets beside the name.
         const val NAME_ROOM = 190
-        // A turn of the night is drawn just after it, never a moment early.
-        const val TURN_SLACK = 1_000L
     }
 }

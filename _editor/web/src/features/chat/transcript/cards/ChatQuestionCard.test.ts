@@ -185,15 +185,15 @@ it(`picks up an upload a previous drawing of the card started, and drafts it onc
     ]);
 });
 
-// Night hours answered it while the reader slept (agent/night): the card says the sandbox chose, and a question saved
-// for the morning draws no pick, since the words the agent was handed are no answer of the reader's.
-const nightCard = (outcome: `picked` | `saved`, answer: string, away = false): ChatMessage => ({
+// Answered for a reader who was away (agent/away): the card says the sandbox chose, and a question saved for them draws no
+// pick, since the words the agent was handed are no answer of the reader's.
+const awayCard = (outcome: `picked` | `saved`, answer: string, why: object = { until: `00:00`, away: true, minutes: 30 }): ChatMessage => ({
     ...CARD,
-    question: { ...CARD.question!, status: `answered`, answers: { "Which licence?": [answer] }, night: away ? { outcome, until: `07:00`, away: true } : { outcome, until: `07:00` } },
+    question: { ...CARD.question!, status: `answered`, answers: { "Which licence?": [answer] }, night: { outcome, until: `07:00`, ...why } },
 });
 
-it(`a pick made by night hours says so, beside the pick it made`, () => {
-    const card = mount(nightCard(`picked`, `MIT`));
+it(`a pick made in the night hours of a card from before says so, beside the pick it made`, () => {
+    const card = mount(awayCard(`picked`, `MIT`, {}));
 
     expect(card.textContent).toContain(`Picked for you`);
     expect(card.querySelector(`.ui-row-select-on`)?.textContent).toContain(`MIT`);
@@ -201,17 +201,24 @@ it(`a pick made by night hours says so, beside the pick it made`, () => {
 });
 
 it(`a pick made because nobody had been at the editor says so, and names no hour`, () => {
-    const card = mount(nightCard(`picked`, `MIT`, true));
+    const card = mount(awayCard(`picked`, `MIT`));
 
     expect(card.textContent).toContain(`Picked for you`);
-    expect(card.textContent).toContain(`Nobody had been at the editor for 30 minutes and your night hours are on`);
-    expect(card.textContent).not.toContain(`07:00`);
+    expect(card.textContent).toContain(`Nobody had been at the editor for 30 minutes`);
+    expect(card.textContent).not.toContain(`00:00`);
 });
 
-it(`a question saved for the morning draws no pick, and says the agent went on without one`, () => {
-    const card = mount(nightCard(`saved`, `Nobody answered: it is the owner's night (their night hours run until 07:00)…`));
+it(`a pick made after the reader said they were leaving says that`, () => {
+    const card = mount(awayCard(`picked`, `MIT`, { until: `00:00`, away: true, left: true }));
 
-    expect(card.textContent).toContain(`Saved for morning`);
+    expect(card.textContent).toContain(`Picked for you`);
+    expect(card.textContent).toContain(`You said you were leaving`);
+});
+
+it(`a question saved for the reader draws no pick, and says the agent went on without one`, () => {
+    const card = mount(awayCard(`saved`, `Nobody answered: the owner is away (nobody has been at the editor for 30 minutes)…`));
+
+    expect(card.textContent).toContain(`Saved for you`);
     expect(card.querySelector(`.ui-row-select-on`)).toBeNull();
     expect(card.textContent).not.toContain(`Nobody answered`);
     expect(card.textContent).toContain(`ends with this question`);

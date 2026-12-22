@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { MarkdownParts } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { type NightAnswer, NIGHT_AWAY_MINUTES } from "@intentic/sandbox-contract/schemas/night-hours";
+import { AWAY_MINUTES_DEFAULT, type NightAnswer } from "@intentic/sandbox-contract/schemas/when-away";
 import { planParts } from "@intentic/sandbox-contract/text/title";
 import { computed } from "vue";
 import { useMarkdown } from "../../../../lib/markdown/useMarkdown";
@@ -22,11 +22,14 @@ defineOptions({ inheritAttrs: false });
 
 const t = useT();
 
-// What night hours did with the plan, in the reader's words; `away` is nobody having been at the editor for half an hour.
-const nightLine = (night: NightAnswer): string =>
-    night.away === true
-        ? t(`chat.chatPlanCard.nightApprovedAway`, { minutes: NIGHT_AWAY_MINUTES })
-        : t(`chat.chatPlanCard.nightApproved`, { until: night.until });
+// Why the plan went ahead without the reader, in their words: they had said they were leaving, nobody had been at the editor
+// for a while, or, on a card from before 2026-12-22, their night hours were on.
+const awayLine = ({ away, left, minutes = AWAY_MINUTES_DEFAULT, until }: NightAnswer): string => {
+    if (away !== true) {
+        return t(`chat.chatPlanCard.nightApproved`, { until });
+    }
+    return left === true ? t(`chat.chatPlanCard.leftApproved`) : t(`chat.chatPlanCard.awayApproved`, { minutes });
+};
 
 const props = defineProps<{ message: ChatMessage }>();
 const card = computed(() => props.message.plan!);
@@ -64,9 +67,9 @@ const needs = openFor(() => conversation.value.conversationId);
             max-height="min(58dvh, 40rem)"
             class="chat-card-doc-top-rule chat-card-doc-bottom-rule"
         />
-        <!-- Approved by night hours while the reader slept, a plan the agent chose to make (agent/night). -->
+        <!-- Approved for a reader who was away, a plan the agent chose to make (agent/away). -->
         <p v-if="card.night" class="chat-card-row flex items-start gap-1.5 text-2xs leading-snug text-muted">
-            <Icon name="moon" class="shrink-0 text-2xs" />{{ nightLine(card.night) }}
+            <Icon name="moon" class="shrink-0 text-2xs" />{{ awayLine(card.night) }}
         </p>
         <div v-if="card.status === 'pending' && needs.length > 0" class="chat-card-row flex flex-col gap-1 text-2xs">
             <span class="font-medium text-content">{{ t(`needs.plan.alsoWaiting`, { count: needs.length }, needs.length) }}</span>

@@ -3,7 +3,7 @@
 import { composingKey, isModEnter } from "@intentic/ui/keys";
 import { growTextarea, Icon, type IconName, useDevice } from "@intentic/ui";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
-import { NIGHT_AWAY_MINUTES } from "@intentic/sandbox-contract/schemas/night-hours";
+import { AWAY_MINUTES_DEFAULT } from "@intentic/sandbox-contract/schemas/when-away";
 import { type ComponentPublicInstance, computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import { openQuestion, type QuestionAnswer, releaseQuestion } from "../../drafts/questionAnswer";
 import { answerStarted, OTHER_LABEL } from "../../drafts/questionDraft";
@@ -214,30 +214,32 @@ interface DecidedOption {
     readonly picked: boolean;
 }
 
-// Night hours answered it while the reader slept (agent/night): `saved` chose nothing, so the words the agent was handed
+// Answered for a reader who was away (agent/away): `saved` chose nothing, so the words the agent was handed
 // are no pick to draw; the line under the options says what happened instead.
-const nightSaved = computed(() => card.value.night?.outcome === `saved`);
-const nightLine = computed(() => {
+const awaySaved = computed(() => card.value.night?.outcome === `saved`);
+const awayLine = computed(() => {
     const night = card.value.night;
     if (night === undefined || night.outcome === `approved`) {
         return undefined;
     }
-    // `away`: nobody had been at the editor for half an hour, which no hour ends and `until` says nothing of.
-    if (night.away === true) {
-        return night.outcome === `picked`
-            ? t(`chat.chatQuestionCard.nightPickedAway`, { minutes: NIGHT_AWAY_MINUTES })
-            : t(`chat.chatQuestionCard.nightSavedAway`, { minutes: NIGHT_AWAY_MINUTES });
+    const picked = night.outcome === `picked`;
+    const { away, left, minutes = AWAY_MINUTES_DEFAULT, until } = night;
+    // A card from before 2026-12-22, answered inside the night hours there were until then.
+    if (away !== true) {
+        return picked ? t(`chat.chatQuestionCard.nightPicked`, { until }) : t(`chat.chatQuestionCard.nightSaved`, { until });
     }
-    const { until } = night;
-    return night.outcome === `picked` ? t(`chat.chatQuestionCard.nightPicked`, { until }) : t(`chat.chatQuestionCard.nightSaved`, { until });
+    if (left === true) {
+        return picked ? t(`chat.chatQuestionCard.leftPicked`) : t(`chat.chatQuestionCard.leftSaved`);
+    }
+    return picked ? t(`chat.chatQuestionCard.awayPicked`, { minutes }) : t(`chat.chatQuestionCard.awaySaved`, { minutes });
 });
 
 // One reply in the reader's own words to every question at once (the composer's, composerAnswer): drawn once under the
 // questions, not repeated as each one's pick.
-const sharedAnswer = computed(() => (nightSaved.value ? undefined : sharedOwnWords(card.value.questions, card.value.answers)));
+const sharedAnswer = computed(() => (awaySaved.value ? undefined : sharedOwnWords(card.value.questions, card.value.answers)));
 
 const decidedOptions = (question: AskQuestion): DecidedOption[] => {
-    const picks = sharedAnswer.value === undefined && !nightSaved.value ? (card.value.answers?.[question.question] ?? []) : [];
+    const picks = sharedAnswer.value === undefined && !awaySaved.value ? (card.value.answers?.[question.question] ?? []) : [];
     const typed = picks.filter((pick) => !question.options.some((option) => option.label === pick));
     return [
         ...question.options.map((option) => ({ label: option.label, description: option.description, picked: picks.includes(option.label) })),
@@ -422,9 +424,9 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                     class="flex-wrap pt-1"
                 />
             </div>
-            <!-- Who answered, when it was not the reader: the moon is the night hours that did. -->
-            <p v-if="nightLine" class="flex items-start gap-1.5 text-2xs leading-snug text-muted">
-                <Icon name="moon" class="shrink-0 text-2xs" />{{ nightLine }}
+            <!-- Who answered, when it was not the reader. -->
+            <p v-if="awayLine" class="flex items-start gap-1.5 text-2xs leading-snug text-muted">
+                <Icon name="moon" class="shrink-0 text-2xs" />{{ awayLine }}
             </p>
         </div>
         <!-- In the shared answer row, like every other card, not floating under the last option. -->

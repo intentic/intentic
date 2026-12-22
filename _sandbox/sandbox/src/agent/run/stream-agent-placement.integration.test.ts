@@ -65,7 +65,7 @@ const placedServices = (
         },
     };
     // The project map off: a main-tree turn maps the real workspace root, whose contents differ on every machine.
-    const sandboxSettings = { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false, nightHours: { daily: false } }) };
+    const sandboxSettings = { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false }) };
     const placed = services({ ...recorded.overrides, logger, git: { sync: async () => ({ status: "current" }) }, agent, dependencies, sandboxSettings, ...extra });
     // Heard beside composition's own reactions, whose chores match no automation here.
     placed.events.subscribe("workspace", (event) => void emitted.push(event));

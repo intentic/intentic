@@ -116,7 +116,7 @@ describe("effectiveGuardrails", () => {
     });
 });
 
-// Night questions (2026-12-19): Comfort answers them with the agent's recommendation, Secure keeps them for the morning,
+// Questions asked while the owner is away: Comfort answers them with the agent's recommendation, Secure keeps them until they are back,
 // and nothing asks, since nobody is there to answer.
 describe("agents.nightQuestions", () => {
     it("allows under Comfort, queues under Secure, and takes no ask", () => {

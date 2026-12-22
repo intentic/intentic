@@ -15,7 +15,7 @@ import type { PerfTracker } from "../system/resources/perf.js";
 import type { WorkspaceScopeDeps } from "../workspace/layout/workspace-scope.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
 import type { ConversationActors } from "./actor/conversation-actors.js";
-import { type NightAnswers, type ParkedCards, parkedCards } from "./actor/parked-cards.js";
+import { type AwayAnswers, type ParkedCards, parkedCards } from "./actor/parked-cards.js";
 import { grantsStanding, supervisorIn } from "../roles/standing-answer.js";
 import type { WallAnswersSource } from "./actor/wall-answers.js";
 import type { AutoApproveSource } from "./registry/auto-approve-marks.js";
@@ -91,9 +91,9 @@ export interface ConversationsDeps {
     // Whether the previous run died without its exit hook (system/boot/boot-marker.ts), passed in by composition so the
     // fleet does not import the system subsystem.
     readonly previousRunDied: () => boolean;
-    // The owner's night hours (agent/night), passed in by composition so the conversations do not import the agent;
+    // What answers a card while the owner is away (agent/away), passed in by composition so the conversations do not import the agent;
     // absent, every card waits for a person.
-    readonly night?: NightAnswers;
+    readonly away?: AwayAnswers;
     // Replaces a settled card's "waiting on you" push wherever it showed (push.ts `withdraw`), passed in by composition so
     // the conversations do not import the push subsystem.
     readonly cardSettled: (requestId: string, conversationId: string) => void;
@@ -108,12 +108,11 @@ export interface ConversationsParts {
 // The card registry every turn parks on. The conversation-wide yes answered on any permission card and the auto-approve
 // mark, which the conversations it starts follow (roles/standing-answer.ts), read from the grant store as each card
 // parks; a settled card's "waiting on you" push replaced wherever it showed (push.ts `withdraw`); and
-// the owner's night hours, which answer an agent's own question while they sleep and nobody is at the editor
-// (agent/night).
+// what answers an agent's own question while the owner is away (agent/away).
 const sliceCards = (
     { conversations, agents }: { readonly conversations: ConversationActors; readonly agents: Pick<AgentsRegistry, "entry"> },
     { whole, logger, cardSettled }: Pick<ConversationsDeps, "whole" | "logger" | "cardSettled">,
-    night: NightAnswers | undefined,
+    away: AwayAnswers | undefined,
 ): ParkedCards =>
     parkedCards(
         conversations,
@@ -130,7 +129,7 @@ const sliceCards = (
         },
         // Each card raised, answered and cancelled, so whether one ever reached a person is on file.
         (fields, message) => logger.info(fields, message),
-        night,
+        away,
     );
 
 // What the registry follows from outside it to project a card, each read once it loads and again as it changes: the
@@ -164,7 +163,7 @@ const cardSources = ({ whole, logger }: Pick<ConversationsDeps, "whole" | "logge
 
 // Builds the conversations slice: one database for the registry and everything keyed by a conversation, so a fact
 // spanning its tables is one write.
-export const createConversationsSlice = ({ historyRoot, workspace, logger, perf, whole, turns, turnEngine, previousRunDied, cardSettled, night }: ConversationsDeps): ConversationsParts => {
+export const createConversationsSlice = ({ historyRoot, workspace, logger, perf, whole, turns, turnEngine, previousRunDied, cardSettled, away }: ConversationsDeps): ConversationsParts => {
     // Opened so a missing or damaged file never keeps the daemon from coming up: set aside, salvaged or made again,
     // logged and reported (store/conversations-db-recovery.ts). Checked up front only after a run that died unannounced.
     const { db: conversationsDb, recovery } = openConversationsDbAtBoot({ historyRoot, check: previousRunDied(), logger });
@@ -221,7 +220,7 @@ export const createConversationsSlice = ({ historyRoot, workspace, logger, perf,
             turns,
             turnEngine,
             conversations,
-            cards: sliceCards({ conversations, agents }, { whole, logger, cardSettled }, night),
+            cards: sliceCards({ conversations, agents }, { whole, logger, cardSettled }, away),
             agentWorktrees,
             branchCheckouts,
             turnJournal: sqliteTurnJournal(conversationsDb),

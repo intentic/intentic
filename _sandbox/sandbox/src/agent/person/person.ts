@@ -8,10 +8,10 @@ import type { AgentRequest, TurnHooks } from "../providers/agent-request.js";
 /* THE PERSON A RUNNING TURN ASKS, the same on every runtime: `ask` puts questions on a card, `approve` puts one tool call
    of a `default`-mode turn on the per-tool card. A loop translates its own protocol to and from these two and nothing
    else. What a card owes everybody is here: the conversation it is raised on, the frame that draws it and the one that
-   freezes it as it was answered, the loop's watchdog held while a person thinks, night hours answering a question, an
+   freezes it as it was answered, the loop's watchdog held while a person thinks, an owner who is away answered for, an
    approval given before a restart, "don't ask again", and the words a no reaches the model in. 2026-12-21: each loop
    raised its own cards, and each had some of these: Muse and Codex dropped what the person wrote beside a no, an ACP
-   agent's and a Pi extension's questions waited out the night, OpenCode and ACP asked again after a restart for a call
+   agent's and a Pi extension's questions waited however long the owner was gone, OpenCode and ACP asked again after a restart for a call
    already allowed. */
 
 // What of the running turn its cards read.
@@ -38,7 +38,7 @@ export interface AskVia {
 
 export interface QuestionsAsk {
     readonly questions: readonly AskQuestion[];
-    // Only a yes is asked for ("run this?"), so it waits for a person: night hours answer what an agent wants to know,
+    // Only a yes is asked for ("run this?"), so it waits for a person: what answers for an owner who is away answers what an agent wants to know,
     // never what it wants to be allowed.
     readonly consent?: boolean;
     // Drawn beside the questions, for one that is about it.
@@ -136,7 +136,7 @@ export const personOf = (turn: PersonTurn): Person => {
                 "question",
                 { kind: "question", requestId: "", cancelled: true },
                 turn.conversationId,
-                consent === true ? {} : { night: { questions: asked } },
+                consent === true ? {} : { away: { questions: asked } },
             );
             return (await raised(card, { kind: "question", requestId: card.id, questions: asked, ...opt("document", document) }, via, signal)).reply;
         },

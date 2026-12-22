@@ -8,7 +8,7 @@ import type { Services } from "../../../composition.js";
 // role, and pins nothing: settings at their defaults, no provider connected (so the turn keeps the wire's default), no
 // endpoint, no role, an empty turn ledger. A suite that pins a model builds its own settings over these.
 export const unpinnedRouting = (): Pick<Services, "sandboxSettings" | "providerReadiness" | "capabilities" | "roles" | "usage"> => ({
-    sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ nightHours: { daily: false } }) }),
+    sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
     // SAFETY: every native provider is named, and the readiness record holds exactly those keys.
     providerReadiness: async () => Object.fromEntries(NATIVE_PROVIDERS.map((provider) => [provider, false])) as Awaited<ReturnType<Services["providerReadiness"]>>,
     capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),

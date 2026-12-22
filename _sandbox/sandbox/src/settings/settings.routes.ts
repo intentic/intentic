@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { implement, ORPCError } from "@orpc/server";
 import { forkablePrompt, intenticSystemPrompt } from "../agent/prompt/intentic-prompt.js";
 import { presetSystemPrompt } from "../agent/prompt/preset-prompt.js";
+import { nightHoursOf, whenAwayAsked } from "@intentic/sandbox-contract/schemas/night-hours";
 import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
@@ -28,16 +29,26 @@ import { errorMessage } from "@intentic/base/errors";
 import { outwardActionKeys, settingsPinRefusal } from "../compliance/org-pins.js";
 
 // The settings as a page reads them: with why GPU work is paused while it is, kept apart from them (hosts/gpu/gpu-pause.ts).
-const served = (settings: SandboxSettings, pausedFor: string | undefined): ServedSettings => ({ ...settings, gpu: { ...settings.gpu, ...opt("pausedFor", pausedFor) } });
+const shown = (settings: SandboxSettings, pausedFor: string | undefined): ServedSettings => ({ ...settings, gpu: { ...settings.gpu, ...opt("pausedFor", pausedFor) } });
+
+// And as they are served: with `whenAway` told a second time the way a phone or a tab from before it reads it.
+const served = (settings: SandboxSettings, pausedFor: string | undefined): ServedSettings => ({ ...shown(settings, pausedFor), nightHours: nightHoursOf(settings.whenAway) });
+
+// A save from such a copy, which says "I'm leaving" and the switch in `nightHours`: what it moved there, as `whenAway`.
+const askedOf = (settings: SandboxSettings, { nightHours, ...sent }: Omit<Partial<ServedSettings>, "gpu">): Partial<SandboxSettings> => {
+    const whenAway = nightHours === undefined ? undefined : whenAwayAsked(settings.whenAway, nightHours);
+    return { ...sent, ...opt("whenAway", whenAway ?? sent.whenAway) };
+};
 
 // One save, of every setting or of some, answered the same: refused, recorded and acted on by what it changed.
 const saveSettings = async (services: Services, { gpu, ...sent }: Partial<ServedSettings>) => {
+    const stands = await services.sandboxSettings.get();
+    const asked = askedOf(stands, sent);
     // A save that names `gpu` without the pause it stands on is the owner's resume (SandboxGpuRow.vue).
-    const fields: Partial<SandboxSettings> = gpu === undefined ? sent : { ...sent, gpu: { shells: gpu.shells } };
+    const fields: Partial<SandboxSettings> = gpu === undefined ? asked : { ...asked, gpu: { shells: gpu.shells } };
     // A save that would undo what the sandbox's organisation pinned is refused with the items named, rather than
     // stored pinned and leaving the page showing a value that did not stick (compliance/org-pins.ts).
-    const asked = { ...(await services.sandboxSettings.get()), ...fields };
-    const pinned = await settingsPinRefusal(services.orgPolicy, asked, outwardActionKeys(() => services));
+    const pinned = await settingsPinRefusal(services.orgPolicy, { ...stands, ...fields }, outwardActionKeys(() => services));
     if (pinned !== undefined) {
         throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
     }
@@ -59,7 +70,7 @@ const saveSettings = async (services: Services, { gpu, ...sent }: Partial<Served
     }
     // Which keys changed, never what text they now hold (settings-diff.ts); the audit block saved here is the one
     // the trail's own check (audit-service.ts) need not report as changed behind its back.
-    noteAudit({ details: { changed: settingsDiff(served(before, wasPausedFor), served(after, gpu === undefined ? wasPausedFor : gpu.pausedFor)) } });
+    noteAudit({ details: { changed: settingsDiff(shown(before, wasPausedFor), shown(after, gpu === undefined ? wasPausedFor : gpu.pausedFor)) } });
     await services.audit.adoptSettings(after.audit);
     return { ok: true } as const;
 };

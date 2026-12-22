@@ -88,23 +88,23 @@ test("a stable block leaves out exactly what the note says, and nothing else", (
     }
 });
 
-// The owner's night (agent/night): said as it begins, in place of the unwatched note, and in the words of what a
+// The owner away (agent/away): said as it begins, in place of the unwatched note, and in the words of what a
 // question gets then.
-test("the owner's night is said as it begins, and says what a question gets", () => {
+test("an owner who is away is said as it begins, and says what a question gets", () => {
     const actors = fleet();
-    const decide = surroundingsNote(actors, "c1", FRESH, { ...UNWATCHED, night: { questions: "decide", until: "07:00" } });
-    expect(decide?.text).toContain("night hours are active until 07:00");
+    const decide = surroundingsNote(actors, "c1", FRESH, { ...UNWATCHED, away: { questions: "decide", minutes: 30 } });
+    expect(decide?.text).toContain("nobody has been at the editor for 30 minutes");
     expect(decide?.text).toContain("Question cards are answered automatically");
     // Which one waits on its card until the owner answers is no longer what this turn is told.
     expect(decide?.text).not.toContain("Nobody is watching this turn");
     sent(actors, "c1", decide, true);
 
-    const defer = surroundingsNote(actors, "c1", RESUMED, { ...UNWATCHED, night: { questions: "defer", until: "07:00" } });
-    expect(defer?.text).toContain("Question cards wait until morning.");
-    expect(defer?.text).toContain("Plan approvals wait until morning.");
+    const defer = surroundingsNote(actors, "c1", RESUMED, { ...UNWATCHED, away: { questions: "defer", minutes: 30 } });
+    expect(defer?.text).toContain("Question cards wait until the owner is back.");
+    expect(defer?.text).toContain("Plan approvals wait until the owner is back.");
     sent(actors, "c1", defer);
 
-    // Morning: the night is over, and the turn is told so.
+    // Back, and gone again a moment later: no longer away, and the turn is told so.
     expect(surroundingsNote(actors, "c1", RESUMED, UNWATCHED)?.text).toContain("Nobody is watching this turn");
 });
 
@@ -124,8 +124,8 @@ test("a full sandbox is said with the machines that have room, and the spawn too
 });
 
 // The owner's standing go-ahead (the guardrails' `agents.questions`, or a conversation's own): said once it is switched on, taken back in words once
-// it is off, and left to night hours while they are in force, which say what a question gets instead.
-test("proceeding without asking is said when it is switched on, taken back when off, and yields to the night", () => {
+// it is off, and left to the owner being away while they are, which says what a question gets instead.
+test("proceeding without asking is said when it is switched on, taken back when off, and yields to the owner being away", () => {
     const actors = fleet();
     const on = surroundingsNote(actors, "c1", FRESH, { ...QUIET, proceed: true });
     expect(on?.text).toContain("The owner has enabled proceeding without questions");
@@ -137,7 +137,7 @@ test("proceeding without asking is said when it is switched on, taken back when 
     expect(off?.text).toBe(SURROUNDINGS_CLEARED);
     expect(off?.text).toContain("the owner has not asked you to proceed without asking");
 
-    const night = surroundingsNote(fleet(), "c1", FRESH, { ...UNWATCHED, proceed: true, night: { questions: "defer", until: "07:00" } });
-    expect(night?.text).toContain("Question cards wait until morning.");
-    expect(night?.text).not.toContain("proceed without asking");
+    const away = surroundingsNote(fleet(), "c1", FRESH, { ...UNWATCHED, proceed: true, away: { questions: "defer", minutes: 30 } });
+    expect(away?.text).toContain("Question cards wait until the owner is back.");
+    expect(away?.text).not.toContain("proceed without asking");
 });

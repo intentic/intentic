@@ -42,7 +42,7 @@ import type { MeterLine } from "../run/spend/meter-line.js";
 import type { MainCatchUp } from "../run/main-catch-up.js";
 import type { TurnAllowance } from "./harness-credentials.js";
 import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
-import type { NightNow } from "../night/night-hours.js";
+import type { AwayNow } from "../away/away.js";
 
 // The one request every runtime is handed, in five groups: what to say and where (spec), what may happen (policy), what
 // is mounted (tools), what authenticates it (credential), and what the daemon answers while it runs (hooks). A runtime
@@ -152,9 +152,9 @@ export interface TurnPolicy {
     // (AgentTurn.safeguardFallback) rather than hold for a person: a Claude Code turn keeps the CLI's own refusal
     // fallback on (pinned-env.ts refusalEnv). Absent, every flagged turn holds, the owner's call (2026-09-30).
     readonly safeguardFallback?: boolean;
-    // The owner's night hours, where they were in force as the turn was planned (agent/night): the prompt tells the turn
+    // The owner away, where they were as the turn was planned (agent/away): the prompt tells the turn
     // not to stop and ask. A card raised later is judged again as it is raised (parked-cards.ts), whatever this says.
-    readonly night?: NightNow;
+    readonly away?: AwayNow;
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): the prompt tells the turn to carry on with
     // its own recommendation rather than stop to ask. Words only; every card still waits as it would.
     readonly proceed?: boolean;

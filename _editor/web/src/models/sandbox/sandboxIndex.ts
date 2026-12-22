@@ -282,10 +282,10 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.agentClock.scheduleTimesAreIn`), t(`sandbox.search.agentClock`)],
     },
     {
-        id: `agent-night-hours`,
+        id: `agent-when-away`,
         ...FINISHING,
-        title: () => t(`sandbox.agentNightHours.group`),
-        terms: () => [t(`sandbox.agentNightHours.keep`), t(`sandbox.agentNightHours.questions`), t(`sandbox.search.agentNightHours`)],
+        title: () => t(`sandbox.agentWhenAway.group`),
+        terms: () => [t(`sandbox.agentWhenAway.carryOn`), t(`sandbox.agentWhenAway.questions`), t(`sandbox.search.agentWhenAway`)],
     },
 
     // Models has no card here: the page is one grid of providers, and the panel under it opens by `?open=`, which an

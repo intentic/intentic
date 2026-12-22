@@ -75,19 +75,20 @@ What needs more than a new turn:
 A restart stops running turns. They are resumed by themselves while **Resume turns after a restart** is on (Agent ▸
 Finishing, on by default).
 
-## Night hours, proceeding without asking, and broken turns
+## When the owner is away, proceeding without asking, and broken turns
 
-**Night hours** (Agent ▸ Finishing, settings `nightHours`) run 23:00 to 07:00 on the sandbox's clock. They are on in
-every sandbox until switched off (`nightHours.daily: false`). A file that still says `on` (written before 2026-12-20)
-reads as on, with its own hours. While they last, and also whenever nobody has been at the editor for 30 minutes, an
-agent's own question no longer parks its turn until morning. The guardrails' `agents.nightQuestions` decides what it
-gets: allowed (Comfort) is **Go with its pick**, the option marked "(Recommended)" or else the first, and the agent
-lists what it decided under "Decided while you slept". Queued (Secure) is **Save for morning**, where the agent finishes
-what does not depend on the answer and ends with the question. A plan the agent chose to make is approved under the
-first and waits under the second. A plan the owner asked for, permissions, held commands and cards for a named person
-always wait. The frozen card says **Picked for you** or **Saved for morning**. Someone at the editor at night is asked
-as usual. The moon in the Agents board's header begins a night now (**Good night**) until the night's end, ends it
-(**End night**), and switches and moves the hours.
+**When you're away** (Agent ▸ Finishing, settings `whenAway`): once nobody has been at the editor for `afterMinutes` (30
+until changed, 5 to 1440), an agent's own question no longer parks its turn until they are back. It is on in every sandbox
+until switched off (**Carry on when I'm away**, `carryOn: false`). There are no hours and no clock: it works the same by
+day and by night. (Until 2026-12-22 it was **Night hours**, `nightHours`; a file that still names it reads as `whenAway`,
+its hours dropped and an off kept.) The guardrails' `agents.nightQuestions` decides what the question gets: allowed
+(Comfort) is **Go with its pick**, the option marked "(Recommended)" or else the first, and the agent lists what it
+decided under "Decided while you were away". Queued (Secure) is **Save it for you**, where the agent finishes what does not
+depend on the answer and ends with the question. A plan the agent chose to make is approved under the first and waits under
+the second. A plan the owner asked for, permissions, held commands and cards for a named person always wait. The frozen
+card says **Picked for you** or **Saved for you**. Someone at the editor is asked as usual. The moon in the Agents board's
+header is **I'm leaving**: it skips the wait (`leftAt`), works with the switch off too, and ends by itself once somebody is
+back at the editor, or with **I'm still here**.
 
 **Proceeding without asking**: the guardrails' `agents.questions` (Comfort proceeds, Secure asks) tells every turn to
 carry on with its own recommendation instead of stopping for a go-ahead, to stop only before something destructive or

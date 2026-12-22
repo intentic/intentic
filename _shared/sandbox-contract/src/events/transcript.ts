@@ -3,7 +3,7 @@ import { ShareDetailSchema } from "../schemas/share.js";
 import { TurnErrandSchema, TurnSpeakerSchema } from "../schemas/speaker.js";
 import { SubagentKindSchema, SubagentSdkRecordSchema, SubagentStatusSchema, SubagentVerificationSchema } from "../schemas/terminal.js";
 import { NeedSchema } from "../schemas/needs.js";
-import { NightAnswerSchema } from "../schemas/night-hours.js";
+import { NightAnswerSchema } from "../schemas/when-away.js";
 import { HeldEndingSchema, MemoryKillMarkSchema, RetryLadderSchema } from "../schemas/turn-break.js";
 import { HandoffOfferSchema } from "../schemas/providers/handoff.js";
 import { NoticeCodeSchema } from "./sandbox-notice.js";
@@ -66,7 +66,7 @@ export type CapabilityOfferStatus = z.infer<typeof CapabilityOfferStatusSchema>;
 export const TranscriptPlanSchema = z.object({
     ...planRequest,
     status: PlanStatusSchema.describe("Where the decision stands."),
-    night: NightAnswerSchema.optional().describe("Present when night hours approved it with nobody at the editor, rather than a person."),
+    night: NightAnswerSchema.optional().describe("Present when the sandbox approved it while the owner was away, rather than a person."),
 });
 export type TranscriptPlan = z.infer<typeof TranscriptPlanSchema>;
 export const TranscriptQuestionSchema = z.object({
@@ -81,7 +81,7 @@ export const TranscriptQuestionSchema = z.object({
         .optional()
         .describe("Files the user attached to their own-words answer, keyed by the question, as workspace-relative paths."),
     night: NightAnswerSchema.optional().describe(
-        "Present when night hours answered it with nobody at the editor, rather than a person: with the agent's own recommendation, or by keeping it for the morning.",
+        "Present when the sandbox answered it while the owner was away, rather than a person: with the agent's own recommendation, or by keeping it until they were back.",
     ),
 });
 export type TranscriptQuestion = z.infer<typeof TranscriptQuestionSchema>;

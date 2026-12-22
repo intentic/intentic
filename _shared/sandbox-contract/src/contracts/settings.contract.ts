@@ -73,7 +73,7 @@ export const settingsContract = {
             method: "POST",
             path: "/settings/patch",
             summary: "Change some of the sandbox settings",
-            description: "Changes the settings you send and leaves the rest as they stand. Each one is replaced whole, so send a group (`retention`, `nightHours`) with all its fields.",
+            description: "Changes the settings you send and leaves the rest as they stand. Each one is replaced whole, so send a group (`retention`, `whenAway`) with all its fields.",
         })
         .meta({ panel: false, extension: false })
         .input(SettingsPatchSchema)

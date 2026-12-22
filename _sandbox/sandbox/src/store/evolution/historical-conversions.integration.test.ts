@@ -393,8 +393,9 @@ test("what links and route pairings kept is deleted, a person's contact's tasks 
 });
 
 // New sandboxes start shielded and handed the project map (2026-11-04). A workspace a release from before ran and that
-// never saved either file has the old values written down once; a new one, or one that saved its own, is left be. Night
-// hours are on in all of them (2026-12-20), the off this step wrote for one release (2026-12-19) included.
+// never saved either file has the old values written down once; a new one, or one that saved its own, is left be.
+// Agents carry on while the owner is away in all of them, the night hours off this step wrote for one release (2026-12-19)
+// included.
 describe("the defaults a sandbox from before 2026-11 ran on", () => {
     const stamped = async (version: string | undefined): Promise<{ roots: StateRoots; settings: string; privacy: string }> => {
         const roots = await volumes();
@@ -417,7 +418,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         ]);
         const saved = await fileSandboxSettingsStore(settings).get();
         expect(saved.workspaceMap).toBe(false);
-        expect(saved.nightHours.daily).toBe(true);
+        expect(saved.whenAway.carryOn).toBe(true);
         expect((await filePrivacyPolicy(privacy).get()).mode).toBe("off");
         // Written down, so the stamp moving to this release changes nothing at the next boot.
         await commitState(roots);
@@ -425,7 +426,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         expect((await converge(roots, [], [earlierDefaultsStep])).plan?.steps ?? []).toEqual([]);
     });
 
-    test("the night hours off this step wrote for one release turn on, the file's hours kept", async () => {
+    test("the night hours off this step wrote for one release does not stop agents carrying on while the owner is away", async () => {
         const { roots, settings } = await stamped("1.463.0");
         await put(settings, { workspaceMap: true, nightHours: { on: false, from: "22:30", to: "07:00", questions: "decide" } });
 
@@ -434,8 +435,9 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         expect(outcome.plan?.steps ?? []).toEqual([]);
         expect(outcome.plan?.converts).toEqual([
             { document: settingsDocument.path, change: "carries on into daily, a stored value taking the new default (on) and keeping its hours" },
+            { document: settingsDocument.path, change: "folds nightHours into whenAway, its hours dropped" },
         ]);
-        expect((await fileSandboxSettingsStore(settings).get()).nightHours).toEqual({ daily: true, from: "22:30", to: "07:00", questions: "decide" });
+        expect((await fileSandboxSettingsStore(settings).get()).whenAway).toEqual({ carryOn: true, afterMinutes: 30, questions: "decide" });
     });
 
     test("what an older sandbox saved is never written over", async () => {
@@ -454,7 +456,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         ["a first boot", undefined],
         ["a sandbox only a dev build ran", "0.0.0"],
         ["a sandbox made by a release with the new defaults", "1.395.0"],
-    ])("%s starts shielded, with the project map and night hours", async (_name, version) => {
+    ])("%s starts shielded, with the project map and agents that carry on while the owner is away", async (_name, version) => {
         const { roots, settings, privacy } = await stamped(version);
 
         const outcome = await converge(roots, [], [earlierDefaultsStep]);
@@ -462,7 +464,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         expect(outcome.plan?.steps ?? []).toEqual([]);
         const saved = await fileSandboxSettingsStore(settings).get();
         expect(saved.workspaceMap).toBe(true);
-        expect(saved.nightHours.daily).toBe(true);
+        expect(saved.whenAway.carryOn).toBe(true);
         expect((await filePrivacyPolicy(privacy).get()).mode).toBe("on");
     });
 });

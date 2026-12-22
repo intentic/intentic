@@ -13,17 +13,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import dev.intentic.app.R
+import dev.intentic.app.board.AwaySheet
 import dev.intentic.app.board.BoardView
-import dev.intentic.app.board.NightSheet
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
-import dev.intentic.app.core.NightHours
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestWatchSandboxesInner
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
+import dev.intentic.app.core.WhenAway
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
@@ -58,8 +58,8 @@ class Shell(
     // The account's places, drawn by its sheet and by More alike (redesign area 3b).
     private val places by lazy(LazyThreadSafetyMode.NONE) { AccountPlaces(activity, ::openPlace) }
     private val accountSheet by lazy(LazyThreadSafetyMode.NONE) { AccountSheet(activity, places, signOut) }
-    private var nightSheet: NightSheet? = null
-    private val board = BoardView(activity, openAgent, newAgent, ::showSandboxes, ::showAccount, ::showNight)
+    private var awaySheet: AwaySheet? = null
+    private val board = BoardView(activity, openAgent, newAgent, ::showSandboxes, ::showAccount, ::showAway)
     private var more: MoreView? = null
     private val dock = Dock(ui, ::select)
     // The scroll's edge (redesign of the foot): the screens fade into the canvas from the dock's top to the window's
@@ -192,7 +192,7 @@ class Shell(
         dock.counts(next.barCounts)
         board.render(next)
         more?.render(next)
-        nightSheet?.refresh(next.barCounts?.night)
+        awaySheet?.refresh(next.barCounts?.whenAway)
         restored?.let { state ->
             restored = null
             put(state, tabs)
@@ -377,7 +377,7 @@ class Shell(
         pieces.add(prepareNewAgent)
         pieces.add { sandboxSheet.prepare(snapshot) }
         pieces.add { accountSheet.prepare(email(), pictureOf(snapshot.session)) }
-        pieces.add { nightSheet() }
+        pieces.add { awaySheet() }
         pieces.add { moreView() }
         // The shared WebView: making one loads the browser engine, a cost no start should wait for. Its page loads the
         // workspace, the web tab most opened.
@@ -434,12 +434,12 @@ class Shell(
     private fun showAccount() = accountSheet.show(email(), pictureOf(snapshot.session))
 
     // The moon's sheet (redesign area 3b): made after the first frame, as the others are.
-    private fun nightSheet(): NightSheet = nightSheet ?: NightSheet(activity, ::openPlace).also {
-        nightSheet = it
+    private fun awaySheet(): AwaySheet = awaySheet ?: AwaySheet(activity, ::openPlace).also {
+        awaySheet = it
         it.prepare()
     }
 
-    private fun showNight(hours: NightHours) = nightSheet().show(hours)
+    private fun showAway(away: WhenAway) = awaySheet().show(away)
 
     private fun email(): String? = (snapshot.session as? SessionState.SignedIn)?.content?.email
 

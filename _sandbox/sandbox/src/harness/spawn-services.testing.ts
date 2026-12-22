@@ -78,7 +78,7 @@ export const spawnServices = (
         // Every row the database holds is one this build reads: a conversation the registry lacks is gone, not unreadable.
         conversationUnits: unstubbed<Services["conversationUnits"]>("conversationUnits", { owners: { has: () => false, any: () => false, recreated: false } }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => ({ ...SandboxSettingsSchema.parse({ nightHours: { daily: false } }), ...over }),
+            get: async () => ({ ...SandboxSettingsSchema.parse({}), ...over }),
         }),
         // Comfort, as a fresh sandbox has it: a suite that holds a move after outside content sets its own (guardrailsAt).
         guardrails: guardrailsAt(),

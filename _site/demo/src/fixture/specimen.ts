@@ -441,13 +441,13 @@ const messages: TranscriptRow[] = [
             status: `answered`,
         },
     },
-    // Answered by night hours while the owner slept (settings `nightHours`): picked the agent's recommendation, and kept
-    // one for the morning.
+    // Answered while the owner was away (settings `whenAway`): picked the agent's recommendation because nobody had been at
+    // the editor for a while, picked it because they had said they were leaving, and kept one for them.
     {
         role: `assistant`,
         text: ``,
         question: {
-            requestId: `q_spec_night_picked`,
+            requestId: `q_spec_away_picked`,
             questions: [
                 {
                     question: `Keep the old flag as an alias, or drop it?`,
@@ -460,16 +460,15 @@ const messages: TranscriptRow[] = [
                 },
             ],
             answers: { [`Keep the old flag as an alias, or drop it?`]: [`Keep it as an alias (Recommended)`] },
-            night: { outcome: `picked`, until: `07:00` },
+            night: { outcome: `picked`, until: `00:00`, away: true, minutes: 45 },
             status: `answered`,
         },
     },
-    // The same, because nobody had been at the editor for half an hour (`away`): no hour to name.
     {
         role: `assistant`,
         text: ``,
         question: {
-            requestId: `q_spec_night_away`,
+            requestId: `q_spec_away_left`,
             questions: [
                 {
                     question: `Rename the CLI flag in the same change?`,
@@ -482,7 +481,7 @@ const messages: TranscriptRow[] = [
                 },
             ],
             answers: { [`Rename the CLI flag in the same change?`]: [`Yes, in the same change (Recommended)`] },
-            night: { outcome: `picked`, until: `00:00`, away: true },
+            night: { outcome: `picked`, until: `00:00`, away: true, left: true },
             status: `answered`,
         },
     },
@@ -490,7 +489,7 @@ const messages: TranscriptRow[] = [
         role: `assistant`,
         text: ``,
         question: {
-            requestId: `q_spec_night_saved`,
+            requestId: `q_spec_away_saved`,
             questions: [
                 {
                     question: `Publish 2.4.0 to npm once the kit passes?`,
@@ -502,8 +501,8 @@ const messages: TranscriptRow[] = [
                     ],
                 },
             ],
-            answers: { [`Publish 2.4.0 to npm once the kit passes?`]: [`Kept for the morning.`] },
-            night: { outcome: `saved`, until: `07:00` },
+            answers: { [`Publish 2.4.0 to npm once the kit passes?`]: [`Kept for them.`] },
+            night: { outcome: `saved`, until: `00:00`, away: true, minutes: 45 },
             status: `answered`,
         },
     },

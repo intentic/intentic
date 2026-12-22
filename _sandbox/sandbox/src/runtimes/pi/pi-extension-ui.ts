@@ -13,7 +13,7 @@ import type { PiEvent, PiProcess } from "./pi-rpc.js";
 //   a `widget:` key so it never replaces a status of the same name. Placement (above or below the editor) has no
 //   counterpart beside a composer, so it is dropped.
 // - `select`, `confirm` and `input` are put to the person on a question card (agent/person/person.ts), and the pick goes
-//   back as `extension_ui_response`; a `confirm` asks for a yes, so night hours leave it to them. An unattended turn's card
+//   back as `extension_ui_response`; a `confirm` asks for a yes, so an answer given while they are away leaves it to them. An unattended turn's card
 //   waits for the owner like any other card. A dismissal is the protocol's `cancelled`.
 // - `editor` (a multi-line text editor over a prefill) has no card that fits, so it keeps the honest floor: cancelled,
 //   which the extension reads as the user dismissing it.

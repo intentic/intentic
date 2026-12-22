@@ -105,7 +105,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | Land, Accept, Save, Back up, Rebuild, and their order | `references/land-save-rebuild.md` |
 | what a page, card or button does, or where a setting is | `references/editor.md` |
 | agents renamed, told apart, tagged | `references/agents-board.md` (there are no tags) |
-| instructions, night hours, proceeding without asking, broken turns, what needs a restart | `references/instructions-and-settings.md` |
+| instructions, when the owner is away (once night hours), proceeding without asking, broken turns, what needs a restart | `references/instructions-and-settings.md` |
 | the workspace from a phone, letting someone in, private conversations | `references/remote-access.md` |
 | "needs an update", "too old for this part of the app", a blank panel, a setting that snaps back | the sandbox is likely older than the app (`references/sandbox-behind-app.md`) |
 | why something failed, died, hung or felt slow, here or in another sandbox | Diagnostics, below |

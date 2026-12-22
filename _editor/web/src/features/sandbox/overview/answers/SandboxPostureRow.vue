@@ -1,5 +1,5 @@
 <!-- HOW CAREFUL THIS SANDBOX IS, the second of the Overview's three answers (after how it runs): the guardrails' posture,
-     Comfort or Secure, which decides what waits for a person's yes, the questions agents ask included, by day and by night.
+     Comfort or Secure, which decides what waits for a person's yes, the questions agents ask included, whether or not anybody is there.
      For the owner or Full access (the guardrails routes' floor) the value opens the question the sandbox was made with,
      anchored to the row, as the mode's row does; anybody else reads it. While some answers are set apart from the posture,
      the row says how many, and the panel's link opens them on the Guardrails page, which owns them. Absent on a daemon

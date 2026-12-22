@@ -5,7 +5,7 @@
 
 use intentic_mobile::Core;
 use intentic_mobile::bridge::{
-    BarCounts, Config, Event, LinkState, NeedsKind, NightHours, Outcome, Request, SandboxWaiting,
+    BarCounts, Config, Event, LinkState, NeedsKind, Outcome, Request, SandboxWaiting, WhenAway,
 };
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -335,13 +335,11 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         needs: Vec::new(),
         // Redesign area 3b: the computer seen through its two sides answers; the one away does not.
         live: Some(1),
-        night: Some(NightHours {
-            on: false,
-            from: "23:00".into(),
-            to: "07:00".into(),
+        when_away: Some(WhenAway {
+            carry_on: false,
+            after_minutes: 30,
             defer: false,
-            asleep_since: None,
-            timezone: "Europe/Berlin".into(),
+            left_at: None,
         }),
     };
     let seen = all(
@@ -389,10 +387,10 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     // The open sandbox is counted by its own bar, never asked here.
     assert_eq!(asked(&server, "/agents/attention/mine").await, 1);
 
-    // Redesign area 3b: the moon begins a night. The settings are read fresh and written back whole with only the night
-    // begun by hand added, and the moon hears the hours at once.
+    // Redesign area 3b: the moon says the owner is leaving. The setting is read fresh and written back with only that
+    // added and nothing else sent, and the moon hears it at once.
     Mock::given(method("POST"))
-        .and(path("/settings"))
+        .and(path("/settings/patch"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
         .mount(&server)
         .await;
@@ -400,14 +398,14 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as f64;
-    let call = core.call(Request::Night { begin: true });
+    let call = core.call(Request::Leave { leaving: true });
     let Event::Counts { counts, .. } = until(
         &events,
-        |event| matches!(event, Event::Counts { counts, .. } if counts.night.as_ref().is_some_and(|night| night.asleep_since.is_some())),
+        |event| matches!(event, Event::Counts { counts, .. } if counts.when_away.as_ref().is_some_and(|away| away.left_at.is_some())),
     ) else {
         unreachable!()
     };
-    assert!(counts.night.unwrap().asleep_since.unwrap() >= before);
+    assert!(counts.when_away.unwrap().left_at.unwrap() >= before);
     until(
         &events,
         |event| matches!(event, Event::Reply { id, outcome: Outcome::Done } if *id == call),
@@ -417,15 +415,18 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         .await
         .unwrap_or_default()
         .iter()
-        .filter(|request| request.method.as_str() == "POST" && request.url.path() == "/settings")
+        .filter(|request| {
+            request.method.as_str() == "POST" && request.url.path() == "/settings/patch"
+        })
         .map(|request| serde_json::from_slice(&request.body).unwrap())
         .collect();
-    let mut whole = named(
+    let mut away = named(
         "counts",
         "ServedSettingsSchema",
         "GPU work paused after a reset",
-    );
-    whole["nightHours"]["asleepSince"] = written[0]["nightHours"]["asleepSince"].clone();
-    assert!(whole["nightHours"]["asleepSince"].is_u64());
-    assert_eq!(written, [whole]);
+    )["whenAway"]
+        .clone();
+    away["leftAt"] = written[0]["whenAway"]["leftAt"].clone();
+    assert!(away["leftAt"].is_u64());
+    assert_eq!(written, [json!({ "whenAway": away })]);
 }

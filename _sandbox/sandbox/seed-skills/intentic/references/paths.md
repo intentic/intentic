@@ -10,7 +10,7 @@
                                      `share-links create <path>` (a Snapshot)
 /work/AGENTS.md                      the owner's standing instructions (memory), composed into every turn
 /work/.intentic/config/settings.json this sandbox's agent settings (mode, systemPromptMode, systemPrompt, modelSetups,
-                                     roleSetups, roleRouting, nightHours, turnBreaks, skills, rules…); it names only
+                                     roleSetups, roleRouting, whenAway, turnBreaks, skills, rules…); it names only
                                      what differs from the defaults
 /work/.intentic/config/              connections (capabilities.json), roles.json and roles/<id>/ (each role's
                                      PROMPT.md and skills/), automations.json, workflows.json, areas.json (the folders

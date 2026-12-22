@@ -37,7 +37,7 @@ fn status(kind: CardKind, card: &Card) -> Option<(&'static Word, bool)> {
         (CardKind::Question | CardKind::PageAsk, CardStatus::Answered) => {
             match night.and_then(|night| field(night, "outcome")) {
                 Some("picked") => (&w::CHAT_CARD_STATUS_PICKED_FOR_YOU, true),
-                Some("saved") => (&w::CHAT_CARD_STATUS_SAVED_FOR_MORNING, false),
+                Some("saved") => (&w::CHAT_CARD_STATUS_SAVED_FOR_YOU, false),
                 _ => (&w::CHAT_CARD_STATUS_ANSWERED, true),
             }
         }

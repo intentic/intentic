@@ -14,7 +14,7 @@ import { settingsDocument } from "./settings-store.js";
 // (settings-store.ts pins it; a policy without `mode` reads off anyway). What neither covers is a file never written,
 // which reads as the new answer: so a sandbox whose newest-run stamp names a release from before the change, and never
 // wrote one of these files, gets the old values written down once, here. A sandbox stamped with no release (a first
-// boot, or only ever run by a dev build) is read as new. Night hours had a second cut-off here for one release
+// boot, or only ever run by a dev build) is read as new. Night hours (`whenAway` since) had a second cut-off here for one release
 // (2026-12-19), until every sandbox took them on (2026-12-20, settings-history.ts): a file this step wrote then names
 // them off, and converts like any other.
 //

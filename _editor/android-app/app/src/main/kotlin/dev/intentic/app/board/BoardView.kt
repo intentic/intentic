@@ -41,7 +41,7 @@ import dev.intentic.app.web.WebActivity
 
 /**
  * The Agents tab, the signed-in home: the top bar (the open sandbox, which opens the sandbox sheet; search; the
- * night's moon; the account), the link's banner when it is not simply live, and the board's lanes, what waits in other sandboxes at the
+ * moon; the account), the link's banner when it is not simply live, and the board's lanes, what waits in other sandboxes at the
  * head of Attention; or, behind the Finished lane's door, the archive in their place. A card's long press is its menu,
  * and a swipe left files it away (or brings it back) with an Undo along the foot. Pulling down asks the platform for the
  * sandboxes again. The shell holds it under the dock and owns the sheets its top bar opens.
@@ -56,7 +56,7 @@ class BoardView(
     newAgent: () -> Unit,
     private val sandboxes: () -> Unit,
     account: () -> Unit,
-    night: (dev.intentic.app.core.NightHours) -> Unit,
+    moonPressed: (dev.intentic.app.core.WhenAway) -> Unit,
 ) : LinearLayout(activity), MenuHost, LaneActs {
     private val ui = Ui(activity)
     private val cards = BoardAdapter(ui, this, this)
@@ -94,7 +94,7 @@ class BoardView(
         choicePaint.measureText("${activity.getString(R.string.chat_chat_question_card_other)}…") + 2 * ui.dp(8)
     }
 
-    private val header = BoardHeader(ui, sandboxes, account, night) { query, matchCase, mine -> filtered(query, matchCase, mine) }
+    private val header = BoardHeader(ui, sandboxes, account, moonPressed) { query, matchCase, mine -> filtered(query, matchCase, mine) }
     private val banner = LinkBanner(activity, ui)
     private val emptyText = ui.body("", muted = true).apply { gravity = Gravity.CENTER }
     private val ignoreCase = ui.button(activity.getString(R.string.agents_agents_view_ignore_case), Ui.Tier.QUIET) { header.setMatchCase(false) }
@@ -241,7 +241,7 @@ class BoardView(
         val nextElsewhere = elsewhereOf(next.waiting, next.sandboxes, next.open)
         snapshot = next
         // The moon's hours ride the bar's counts (redesign area 3b): only the moon redraws for them.
-        header.night(next.barCounts?.night)
+        header.away(next.barCounts?.whenAway)
         // A new count for the bar, or a watch that found nothing new, is not the board's: no row is diffed for it.
         if (drawnOnce && !sandboxChanged && next.board === before.board && next.sandboxes === before.sandboxes && next.link == before.link &&
             next.session == before.session && nextElsewhere == elsewhere

@@ -112,6 +112,13 @@ describe("presence registry", () => {
             stampedDuring(() => updatePresence({ email: "a@x.com" }, { clientId: "q1", idle: true }));
             const left = editorActiveAt(LATER);
             expect(editorQuietMs(left + 31 * 60_000)).toBe(31 * 60_000);
+            // A window left on screen says so only once it has gone untouched for ten minutes, which count.
+            updatePresence({ email: "a@x.com" }, { clientId: "q1", idle: false });
+            expect(editorQuietMs(LATER)).toBe(0);
+            updatePresence({ email: "a@x.com" }, { clientId: "q1", idle: false, away: true });
+            const reported = editorActiveAt(LATER);
+            // Never earlier than the last tab seen going, whose own moment is exact.
+            expect(editorQuietMs(reported)).toBe(reported - left);
             // No connection was ever at work since the daemon began: the quiet is counted from its start, not from the epoch.
             expect(editorQuietMs(0)).toBe(0);
             leave();

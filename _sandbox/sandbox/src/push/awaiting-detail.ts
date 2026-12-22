@@ -90,7 +90,7 @@ export interface ParkedOn {
 }
 
 // What a card's push sends when it sends nothing: the card stopped waiting before anybody was told, answered by what
-// answers cards on their own (night hours, the conversation's standing yes) or by a person quicker than the push.
+// answers cards on their own (the owner away, the conversation's standing yes) or by a person quicker than the push.
 const ANSWERED: PushDelivery = { delivered: 0, failed: 0, skipped: "answered before anyone was told" };
 
 /* The card to tell its people of, or `answered` when nobody needs telling; undefined when it cannot be read, which is

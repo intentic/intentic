@@ -1,5 +1,5 @@
 import { memoryFleet } from "../registry/agents-registry.testing.js";
-import { type NightAnswers, type NightCard, parkedCards, standingOn } from "./parked-cards.js";
+import { type AwayAnswers, type AwayCard, parkedCards, standingOn } from "./parked-cards.js";
 
 // The registry decides what every client is told about a card's fate: a real answer versus the abort's stand-in is the
 // one distinction it draws.
@@ -390,77 +390,77 @@ test("logs a card raised, answered with its verdict and by whom, and another can
     expect(lines[3]?.fields).toMatchObject({ requestId: question.id, reason: "its deadline passed unanswered" });
 });
 
-// Night hours (agent/night): the registry answers a card the turn marked as one they may answer, while they are in force.
-// `changed` is the test's hand on what the clock would announce (the night beginning, somebody leaving the editor).
-const nightOf = (asleep: { value: boolean }, changed: Set<() => void> = new Set()): NightAnswers => ({
+// The owner away (agent/away): the registry answers a card the turn marked as one that may be, while they are.
+// `changed` is the test's hand on what the clock would announce (the wait running out, somebody leaving the editor).
+const answersFor = (owner: { away: boolean }, changed: Set<() => void> = new Set()): AwayAnswers => ({
     answer: (requestId, card) => {
-        if (!asleep.value) {
+        if (!owner.away) {
             return undefined;
         }
         return "plan" in card
-            ? { kind: "plan", requestId, approve: true, night: { outcome: "approved", until: "07:00" } }
-            : { kind: "question", requestId, answers: { Which: ["A (Recommended)"] }, night: { outcome: "picked", until: "07:00" } };
+            ? { kind: "plan", requestId, approve: true, night: { outcome: "approved", until: "00:00", away: true, minutes: 30 } }
+            : { kind: "question", requestId, answers: { Which: ["A (Recommended)"] }, night: { outcome: "picked", until: "00:00", away: true, minutes: 30 } };
     },
     onChange: (listener) => {
         changed.add(listener);
         return () => changed.delete(listener);
     },
 });
-const ASKED: NightCard = { questions: [{ question: "Which", header: "Which", multiSelect: false, options: [] }] };
+const ASKED: AwayCard = { questions: [{ question: "Which", header: "Which", multiSelect: false, options: [] }] };
 
-test("while the owner sleeps, an agent's own question is answered as it is raised, and its push is never sent", async () => {
+test("while the owner is away, an agent's own question is answered as it is raised, and its push is never sent", async () => {
     const lines: [Record<string, unknown>, string][] = [];
-    const sleeping = parkedCards(memoryFleet().conversations, undefined, undefined, (fields, message) => lines.push([fields, message]), nightOf({ value: true }));
-    const { id, wait } = sleeping.create("question", onAbort, "c-1", { night: ASKED });
+    const unattended = parkedCards(memoryFleet().conversations, undefined, undefined, (fields, message) => lines.push([fields, message]), answersFor({ away: true }));
+    const { id, wait } = unattended.create("question", onAbort, "c-1", { away: ASKED });
 
     // Known before the frame announcing it goes out, and before anything waits on it: nobody is told it waits.
-    expect(await sleeping.waitsOnPerson(id)).toBe(false);
+    expect(await unattended.waitsOnPerson(id)).toBe(false);
     const { reply, resolved } = await wait(new AbortController().signal);
-    expect(reply).toEqual({ kind: "question", requestId: id, answers: { Which: ["A (Recommended)"] }, night: { outcome: "picked", until: "07:00" } });
-    // The frozen card carries the mark, so the morning reader sees the sandbox chose.
+    expect(reply).toEqual({ kind: "question", requestId: id, answers: { Which: ["A (Recommended)"] }, night: { outcome: "picked", until: "00:00", away: true, minutes: 30 } });
+    // The frozen card carries the mark, so whoever comes back to it sees the sandbox chose.
     expect(resolved).toEqual({ kind: "resolved", requestId: id, reply });
-    expect(lines.find(([, message]) => message === "card: question answered")?.[0]).toMatchObject({ by: "night hours" });
+    expect(lines.find(([, message]) => message === "card: question answered")?.[0]).toMatchObject({ by: "while away" });
 });
 
-test("a card that names no night, as a consent gate or a permission does, waits for a person whatever the hour", async () => {
-    const sleeping = parkedCards(memoryFleet().conversations, undefined, undefined, undefined, nightOf({ value: true }));
-    const { id, wait } = sleeping.create("question", onAbort, "c-1");
+test("a card not marked for it, as a consent gate or a permission is not, waits for a person however long they are gone", async () => {
+    const unattended = parkedCards(memoryFleet().conversations, undefined, undefined, undefined, answersFor({ away: true }));
+    const { id, wait } = unattended.create("question", onAbort, "c-1");
     const settled = wait(new AbortController().signal);
 
-    expect(await sleeping.waitsOnPerson(id)).toBe(true);
-    expect(sleeping.resolve({ kind: "question", requestId: id, answers: { Which: ["B"] } })).toBe("settled");
+    expect(await unattended.waitsOnPerson(id)).toBe(true);
+    expect(unattended.resolve({ kind: "question", requestId: id, answers: { Which: ["B"] } })).toBe("settled");
     expect((await settled).reply).toEqual({ kind: "question", requestId: id, answers: { Which: ["B"] } });
-    expect(await sleeping.waitsOnPerson(id)).toBe(false);
+    expect(await unattended.waitsOnPerson(id)).toBe(false);
 });
 
-test("a question raised in the evening and left unanswered is answered the moment the night begins", async () => {
-    const asleep = { value: false };
+test("a question left unanswered is answered the moment the owner counts as away", async () => {
+    const owner = { away: false };
     const changed = new Set<() => void>();
-    const evening = parkedCards(memoryFleet().conversations, undefined, undefined, undefined, nightOf(asleep, changed));
-    const { id, wait } = evening.create("question", onAbort, "c-1", { night: ASKED });
+    const waiting = parkedCards(memoryFleet().conversations, undefined, undefined, undefined, answersFor(owner, changed));
+    const { id, wait } = waiting.create("question", onAbort, "c-1", { away: ASKED });
     const settled = wait(new AbortController().signal);
 
-    expect(await evening.waitsOnPerson(id)).toBe(true);
-    // A change that leaves the evening an evening answers nothing.
+    expect(await waiting.waitsOnPerson(id)).toBe(true);
+    // A change that leaves them not yet away answers nothing.
     for (const tell of changed) {
         tell();
     }
-    asleep.value = true;
+    owner.away = true;
     for (const tell of changed) {
         tell();
     }
     const { reply } = await settled;
     expect(reply).toMatchObject({ kind: "question", requestId: id, night: { outcome: "picked" } });
-    // Answered by the night, so a person's late reply finds nothing left to answer, and the card listens no longer.
-    expect(evening.resolve({ kind: "question", requestId: id, answers: { Which: ["B"] } })).toBe("missing");
+    // Answered for them, so a person's late reply finds nothing left to answer, and the card listens no longer.
+    expect(waiting.resolve({ kind: "question", requestId: id, answers: { Which: ["B"] } })).toBe("missing");
     expect(changed.size).toBe(0);
 });
 
-test("a person's reply never carries night hours' mark, whatever the request said", async () => {
+test("a person's reply never carries the mark of an owner who was away, whatever the request said", async () => {
     const { id, wait } = cards.create("plan", { kind: "plan", requestId: "", approve: false });
     const settled = wait(new AbortController().signal);
 
-    cards.resolve({ kind: "plan", requestId: id, approve: true, night: { outcome: "approved", until: "07:00" } });
+    cards.resolve({ kind: "plan", requestId: id, approve: true, night: { outcome: "approved", until: "00:00", away: true, minutes: 30 } });
 
     expect((await settled).reply).toEqual({ kind: "plan", requestId: id, approve: true });
 });

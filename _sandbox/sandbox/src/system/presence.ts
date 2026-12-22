@@ -1,4 +1,4 @@
-import type { PresenceReport } from "@intentic/sandbox-contract/schemas/logs";
+import { type PresenceReport, UNTOUCHED_AFTER_MS } from "@intentic/sandbox-contract/schemas/logs";
 import type { PresenceUser } from "@intentic/sandbox-contract/events/system-events";
 import type { Caller, VerifiedIdentity } from "../auth/auth.js";
 
@@ -16,6 +16,10 @@ const atWork = (user: PresenceUser): boolean => !user.idle && user.away !== true
 
 // When the last connection with a person at it stopped being one (off screen, untouched, or closed), 0 for none this boot.
 let leftAt = 0;
+// And the last moment a person can have touched one. The same, but for a window left on screen, which says so only once it
+// has gone untouched for UNTOUCHED_AFTER_MS: that long is taken back off, so a wait counted from here is the wait the
+// owner chose rather than ten minutes more.
+let touchedAt = 0;
 
 // Broadcasts the full roster on every change; snapshots are small enough that reconnects just take the latest frame, no
 // diffing.
@@ -40,6 +44,7 @@ export const registerPresence = (clientId: string, identity: Caller): (() => voi
         const entry = entries.get(clientId);
         if (entry !== undefined && atWork(entry)) {
             leftAt = Date.now();
+            touchedAt = leftAt;
         }
         entries.delete(clientId);
         broadcast();
@@ -55,6 +60,7 @@ export const updatePresence = (identity: VerifiedIdentity, report: PresenceRepor
     }
     if (atWork(entry) && (report.idle || report.away === true)) {
         leftAt = Date.now();
+        touchedAt = Math.max(touchedAt, report.away === true ? leftAt - UNTOUCHED_AFTER_MS : leftAt);
     }
     entries.set(report.clientId, {
         clientId: entry.clientId,
@@ -90,8 +96,9 @@ export const editorActiveAt = (now: number = Date.now()): number => ([...entries
 // so a restart with nobody connected does not read as hours of absence.
 const STARTED_AT = Date.now();
 
-/** How long nobody has been at an editor: 0 while somebody is, else since the last one stopped being (or this boot). */
-export const editorQuietMs = (now: number = Date.now()): number => Math.max(0, now - Math.max(editorActiveAt(now), STARTED_AT));
+/** How long nobody has touched an editor: 0 while somebody is at one, else since the last touch (or this boot). */
+export const editorQuietMs = (now: number = Date.now()): number =>
+    [...entries.values()].some(atWork) ? 0 : Math.max(0, now - Math.max(touchedAt, STARTED_AT));
 
 // The people actually at the editor right now, by the name they go by, once each: a tab on screen that somebody has
 // touched in the last few minutes (`away` is a tab left on screen untouched). What an automatic update will not restart
@@ -107,6 +114,18 @@ export const subscribePresence = (listener: (users: PresenceUser[]) => void): ((
     listeners.add(listener);
     listener([...entries.values()]);
     return () => listeners.delete(listener);
+};
+
+/** Hears every change in who is at an editor from here on, without the snapshot it stands at now. Answers the unsubscribe. */
+export const editorVisits = (listener: () => void): (() => void) => {
+    let opened = false;
+    const stop = subscribePresence(() => {
+        if (opened) {
+            listener();
+        }
+    });
+    opened = true;
+    return stop;
 };
 
 // Runs what `start` starts while an editor is connected: from the first connection (now, if one already is) until the

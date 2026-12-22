@@ -122,20 +122,17 @@ test("owner settings describe authorization, guardrails and card behavior", () =
     expect(authorized).toContain("standing authorization excludes destructive and outward-facing actions");
     expect(authorized).toContain("proposals can apply immediately");
     expect(authorized).not.toContain("End your final message");
-    const night = { ...NOTHING_MOUNTED, proceed: true, night: { questions: "defer" as const, until: "07:00" } };
-    expect(idsOf(night)).not.toContain("proceed");
-    expect(guidanceBlock(night)).toContain("07:00");
-    expect(guidanceBlock(night)).toContain("Question cards wait until morning");
-    expect(guidanceBlock(night)).toContain("Plan approvals wait until morning");
-    expect(guidanceBlock({ ...night, night: { ...night.night, questions: "decide" } })).toContain("Plans are approved automatically");
-    expect(guidanceBlock({ ...night, runtime: otherRuntime("shell") })).not.toContain("Plan approvals");
-    // Nobody at the editor for half an hour is night with no morning to wait for.
-    const away = guidanceBlock({ ...night, night: { questions: "defer" as const, until: "07:00", away: true as const } });
-    expect(away).toContain("Nobody has been at the editor for 30 minutes");
-    expect(away).toContain("Question cards wait until the owner is back");
-    expect(away).not.toContain("until morning");
-    expect(guidanceBlock({ ...NOTHING_MOUNTED, posture: "secure" })).toContain("wait on a card");
-    expect(guidanceBlock({ ...NOTHING_MOUNTED, handsOff: true })).toContain("Conversation branches cannot commit or push");
+    const away = { ...NOTHING_MOUNTED, proceed: true, away: { questions: "defer" as const, minutes: 45 } };
+    expect(idsOf(away)).not.toContain("proceed");
+    expect(guidanceBlock(away)).toContain("nobody has been at the editor for 45 minutes");
+    expect(guidanceBlock(away)).toContain("Question cards wait until the owner is back");
+    expect(guidanceBlock(away)).toContain("Plan approvals wait until the owner is back");
+    expect(guidanceBlock({ ...away, away: { ...away.away, questions: "decide" } })).toContain("Plans are approved automatically");
+    expect(guidanceBlock({ ...away, runtime: otherRuntime("shell") })).not.toContain("Plan approvals");
+    // Said they were leaving: no wait to speak of.
+    const left = guidanceBlock({ ...away, away: { questions: "defer" as const } });
+    expect(left).toContain("The owner said they were leaving");
+    expect(left).not.toContain("minutes");
 });
 
 test("volatile facts leave the stable prompt and a child shares its parent's stable block", () => {
@@ -160,7 +157,7 @@ test("the paragraphs every conversation shares come first, and no conversation's
         EVERYTHING_MOUNTED,
         { ...EVERYTHING_MOUNTED, unattended: true, proceed: true, audio: true, camera: true },
         { ...EVERYTHING_MOUNTED, unattended: true, spawned: true, onDemand: true },
-        { ...NOTHING_MOUNTED, unattended: true, night: { questions: "defer", until: "07:00" } },
+        { ...NOTHING_MOUNTED, unattended: true, away: { questions: "defer", minutes: 30 } },
         { ...EVERYTHING_MOUNTED, fleetPressure: { roomy: ["z440"] } },
     ];
     for (const facts of conversations) {

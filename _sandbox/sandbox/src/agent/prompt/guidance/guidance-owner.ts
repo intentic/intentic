@@ -1,22 +1,14 @@
-import { NIGHT_AWAY_MINUTES } from "@intentic/sandbox-contract/schemas/night-hours";
 import type { GuidanceFacts } from "./guidance-facts.js";
-export const nightText = (facts: GuidanceFacts): string => {
-    const until = facts.night?.until;
-    const away = facts.night?.away === true;
-    const waits = away ? "until the owner is back" : "until morning";
-    const questions =
-        facts.night?.questions === "defer"
-            ? `Question cards wait ${waits}.`
-            : 'Question cards are answered automatically with the first option or the one marked "(Recommended)".';
-    const plans = facts.runtime.planMode
-        ? facts.night?.questions === "defer"
-            ? ` Plan approvals wait ${waits}.`
-            : " Plans are approved automatically."
-        : "";
+export const awayText = ({ away, runtime }: GuidanceFacts): string => {
+    const defer = away?.questions === "defer";
     const active =
-        away
-            ? `Nobody has been at the editor for ${String(NIGHT_AWAY_MINUTES)} minutes, so the owner's night hours are active until somebody is back.`
-            : `The owner's night hours are active until ${until} on the sandbox's clock.`;
+        away?.minutes === undefined
+            ? "The owner said they were leaving, and nobody is at the editor."
+            : `The owner is away: nobody has been at the editor for ${String(away.minutes)} minutes.`;
+    const questions = defer
+        ? "Question cards wait until the owner is back."
+        : 'Question cards are answered automatically with the first option or the one marked "(Recommended)" until somebody is back.';
+    const plans = runtime.planMode ? (defer ? " Plan approvals wait until the owner is back." : " Plans are approved automatically.") : "";
     return `${active} ${questions}${plans} Permission prompts, held commands and connection requests still wait for the owner.`;
 };
 export const proceedText = (_facts: GuidanceFacts): string =>

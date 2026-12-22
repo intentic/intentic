@@ -267,6 +267,25 @@ const wholeSavesPruned = transform(
     chosenOnly,
 );
 
+// Night hours became being away (2026-12-22, when-away.ts): the hours are gone, so what carries over is the owner's own off
+// (`daily`, which nothing but a person's switch ever wrote false) and a question they kept for the morning. A night begun
+// by hand is not carried: nothing took its stamp out after its morning, and one from weeks ago would read as just left.
+const nightHoursIntoAway = transform(
+    "folds nightHours into whenAway, its hours dropped",
+    (settings): settings is JsonObject => Object.hasOwn(settings, "nightHours"),
+    (settings): JsonObject => {
+        const { nightHours, whenAway, ...rest } = settings;
+        const hours = isJsonObject(nightHours) ? nightHours : {};
+        const carried: JsonObject = {
+            ...(hours["daily"] === false ? { carryOn: false } : {}),
+            ...(hours["questions"] === "defer" ? { questions: "defer" } : {}),
+            // A file written for both shapes (a definition) keeps what it already says in the new one.
+            ...(isJsonObject(whenAway) ? whenAway : {}),
+        };
+        return Object.keys(carried).length === 0 ? rest : { ...rest, whenAway: carried };
+    },
+);
+
 export const SETTINGS_HISTORY = [
     // Every setting a release since 2026-08-10 had and this one does not (read off the contract lock's history):
     // retired, so passthrough stops carrying them, a definition naming one still applies, and no later setting may
@@ -409,4 +428,5 @@ export const SETTINGS_HISTORY = [
     // (the daemon's hosts/gpu/gpu-pause.ts, whose boot step takes one still written here).
     at("gpu", drop("pausedFor")),
     wholeSavesPruned,
+    nightHoursIntoAway,
 ] as const;

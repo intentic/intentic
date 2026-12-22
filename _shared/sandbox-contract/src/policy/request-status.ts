@@ -33,7 +33,7 @@ const permissionStatusOf = (reply: AgentReply | undefined): PermissionStatus => 
 
 const settledPlan = (plan: TranscriptPlan, reply: AgentReply | undefined): TranscriptPlan => {
     const settled: TranscriptPlan = { ...plan, status: reply?.kind !== "plan" ? "cancelled" : reply.approve ? "approved" : "rejected" };
-    // Approved by night hours rather than a person, which the frozen card says.
+    // Approved for an owner who was away rather than by a person, which the frozen card says.
     if (reply?.kind === "plan" && reply.night !== undefined) {
         settled.night = reply.night;
     }
@@ -51,7 +51,7 @@ const settledQuestion = (question: TranscriptQuestion, reply: AgentReply | undef
     if (reply.attachments !== undefined) {
         settled.attachments = reply.attachments;
     }
-    // Which night answer it got, so the frozen card says the sandbox chose and not the reader.
+    // How it was answered for an owner who was away, so the frozen card says the sandbox chose and not the reader.
     if (reply.night !== undefined) {
         settled.night = reply.night;
     }

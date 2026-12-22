@@ -91,19 +91,23 @@ it(`a pending plan draws no answers of its own`, () => {
     expect(element.querySelector(`[data-card-live]`)).not.toBeNull();
 });
 
-// A plan night hours approved: by the clock it names the hour the night ends, and for want of anyone at the editor for half
-// an hour (`away`) there is none to name.
-const approvedByNight = (night: NonNullable<NonNullable<ChatMessage["plan"]>["night"]>): ChatMessage => {
+// A plan approved for a reader who was away: how long nobody had been at the editor, or that they had said they were
+// leaving, and on a card from before 2026-12-22 the hour their night ended.
+const approvedWhileAway = (night: NonNullable<NonNullable<ChatMessage["plan"]>["night"]>): ChatMessage => {
     const row = planRow(true);
     return { ...row, plan: { ...row.plan!, night } };
 };
 
-it(`a plan night hours approved says until when, or that nobody had been at the editor`, () => {
+it(`a plan approved while the reader was away says why it did not wait`, () => {
     const line = (night: NonNullable<NonNullable<ChatMessage["plan"]>["night"]>): string =>
-        render(approvedByNight(night)).querySelector(`p.chat-card-row`)?.textContent?.trim() ?? ``;
+        render(approvedWhileAway(night)).querySelector(`p.chat-card-row`)?.textContent?.trim() ?? ``;
     expect(line({ outcome: `picked`, until: `07:00` })).toContain(`07:00`);
     app?.unmount();
     const away = line({ outcome: `picked`, until: `00:00`, away: true });
     expect(away).toContain(`Nobody had been at the editor for 30 minutes`);
     expect(away).not.toContain(`00:00`);
+    app?.unmount();
+    expect(line({ outcome: `approved`, until: `00:00`, away: true, minutes: 90 })).toContain(`for 90 minutes`);
+    app?.unmount();
+    expect(line({ outcome: `approved`, until: `00:00`, away: true, left: true })).toContain(`You said you were leaving`);
 });

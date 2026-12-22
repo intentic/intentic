@@ -180,7 +180,7 @@ const surroundingsOf = (
                   unattended: context.base.policy.unattended === true,
                   spawned: (context.base.spec.spawnDepth ?? 0) > 0,
                   onDemand: context.base.spec.guidanceOnDemand === true,
-                  night: context.base.policy.night,
+                  away: context.base.policy.away,
                   proceed: context.base.policy.proceed === true,
                   hostDevices: tools.hostDevices,
                   ownBrowsers: tools.ownBrowsers,

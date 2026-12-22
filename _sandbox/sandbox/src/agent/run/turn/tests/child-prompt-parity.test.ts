@@ -56,8 +56,6 @@ beforeEach(() => {
 
 // Every prompt experiment measuring, each holding half the conversations out, as the engine does.
 const SETTINGS = SandboxSettingsSchema.parse({
-    // Whether the suite runs inside the owner's night must not decide what a prompt says.
-    nightHours: { daily: false },
 });
 
 const LEAD = "lead-c";
@@ -156,7 +154,7 @@ test("a child's siblings compose one system prompt between them, whatever their 
     expect(systemOf(kid).startsWith(GUIDANCE_HEADER)).toBe(true);
 });
 
-/* CONSECUTIVE TURNS OF ONE CONVERSATION, what moves between them moving: who is watching, the owner's night, their
+/* CONSECUTIVE TURNS OF ONE CONVERSATION, what moves between them moving: who is watching, the owner away, their
    go-ahead, which of their computers and browsers is online, whether this sandbox is full. Under the stable arm each rides
    the turn's message (guidance.ts surroundingsText) and the system prompt never moves; the holdout is checked beside it,
    so the invariant cannot pass because none of these reached the prompt at all. */
@@ -171,7 +169,7 @@ const ROUNDS: readonly ((request: PromptRequest) => PromptRequest)[] = [
     }),
     (request) => ({ ...request, tools: { ...request.tools, fleetPressure: { roomy: ["omen"] } } }),
     (request) => ({ ...request, policy: { ...request.policy, unattended: true } }),
-    (request) => ({ ...request, policy: { ...request.policy, unattended: true, night: { questions: "decide", until: "07:00" } } }),
+    (request) => ({ ...request, policy: { ...request.policy, unattended: true, away: { questions: "decide", minutes: 30 } } }),
     (request) => ({ ...request, policy: { ...request.policy, proceed: true } }),
     (request) => ({ ...request, tools: { ...request.tools, hostDevices: undefined, ownBrowsers: undefined, fleetPressure: undefined } }),
 ];

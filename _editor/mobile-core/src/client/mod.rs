@@ -578,8 +578,8 @@ impl Client {
                 return self.deleted_sandboxes().await.unwrap_or_else(failed);
             }
             // Redesign area 3b (shell): the board's moon, counts.rs.
-            Request::Night { begin } => {
-                return self.night(begin).await.unwrap_or_else(failed);
+            Request::Leave { leaving } => {
+                return self.leave(leaving).await.unwrap_or_else(failed);
             }
             // Redesign area 7 (notifications): notify.rs.
             Request::NotifyCard { sandbox, agent } => {

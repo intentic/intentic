@@ -8,7 +8,7 @@ import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrai
 
 // Whether agents carry on with their own recommendation instead of stopping for a go-ahead: the guardrails' `agents.questions`
 // (the daemon's agent/run/decide/proceed.ts). Any one conversation can say otherwise from its card's menu, and its
-// subagents follow it; night hours decide while they are in force. It was this group's own switch, settings.json's
+// subagents follow it; while the owner is away, what is chosen for that decides (AgentWhenAway.vue). It was this group's own switch, settings.json's
 // `proceedWithoutAsking`, until 2026-12-02: read-only here now, as the answer it is, with the way to change it.
 
 const t = useT();

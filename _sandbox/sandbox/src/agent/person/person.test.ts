@@ -1,9 +1,9 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { type NightAnswers, parkedCards } from "../../conversations/actor/parked-cards.js";
+import { type AwayAnswers, parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { nightReply } from "../night/night-answers.js";
+import { awayReply } from "../away/away-answers.js";
 import { type CallAsk, personOf, type PersonTurn } from "./person.js";
 
 /* What a card owes everybody, whichever runtime raised it: real parked cards, answered as the composer answers them. */
@@ -19,11 +19,11 @@ const COLOR: AskQuestion = {
 };
 const EDIT: CallAsk = { toolName: "Edit", displayName: "Edit file", title: "Edit this file?", path: "src/a.ts" };
 
-const NOBODY_AWAKE: NightAnswers = { answer: (requestId, card) => nightReply(requestId, card, { until: "07:00", questions: "decide" }), onChange: () => () => {} };
+const NOBODY_THERE: AwayAnswers = { answer: (requestId, card) => awayReply(requestId, card, { questions: "decide", minutes: 30 }), onChange: () => () => {} };
 
-const turnWith = (over: Partial<PersonTurn> = {}, night?: NightAnswers) => {
+const turnWith = (over: Partial<PersonTurn> = {}, away?: AwayAnswers) => {
     const conversations = memoryFleet().conversations;
-    const cards = parkedCards(conversations, undefined, undefined, undefined, night);
+    const cards = parkedCards(conversations, undefined, undefined, undefined, away);
     const pushed: AgentEvent[] = [];
     const held: string[] = [];
     const via = {
@@ -59,15 +59,15 @@ describe("a question", () => {
         expect(held).toEqual(["held", "released"]);
     });
 
-    // An ACP agent's forms and a Pi extension's dialogs parked with no night answer, so a turn that asked one at 23:05
-    // stood there until the morning.
-    test("is answered by night hours while the owner sleeps", async () => {
-        const { via, person } = turnWith({}, NOBODY_AWAKE);
+    // An ACP agent's forms and a Pi extension's dialogs parked with nothing to answer them, so a turn that asked one late in
+    // the evening stood there until the morning.
+    test("is answered while the owner is away", async () => {
+        const { via, person } = turnWith({}, NOBODY_THERE);
         expect(await person.ask({ questions: [COLOR] }, via)).toMatchObject({ answers: { "Which color?": ["Blue (Recommended)"] }, night: { outcome: "picked" } });
     });
 
-    test("that only asks for a yes waits for a person, whatever the hour", async () => {
-        const { via, person, answer } = turnWith({}, NOBODY_AWAKE);
+    test("that only asks for a yes waits for a person, however long they are gone", async () => {
+        const { via, person, answer } = turnWith({}, NOBODY_THERE);
         const confirm: AskQuestion = { question: "Run it?", header: "Agent", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] };
         const asked = person.ask({ questions: [confirm], consent: true }, via);
         await new Promise((resolve) => setImmediate(resolve));

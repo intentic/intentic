@@ -86,6 +86,9 @@ export type ClientDiagnosticsReport = z.infer<typeof ClientDiagnosticsReportSche
 export const ClientDiagnosticsAcceptedSchema = z.object({
     recorded: z.number().describe("How many were written down."),
 });
+// How long a window left on screen goes untouched before its report says `away`: the editor counts it, and the sandbox takes
+// it back off to know when the window was last touched.
+export const UNTOUCHED_AFTER_MS = 10 * 60_000;
 // A tab's self-report, keyed by its /events connection's clientId; full replace, not a merge — absent means cleared.
 export const PresenceReportSchema = z.object({
     clientId: z.string().describe("This connection's own id, the same one it gave the event stream."),

@@ -120,7 +120,7 @@ Advanced side opens Advanced for that visit. Simple is the few answers most owne
 |---|---|---|
 | **Overview** | the three answers: **How it runs** (hands-on or hands-off), **Guardrails** (Comfort or Secure), **Connections** (count, what needs a look), and a card for any problem: a full disk, a version gap, a backup | its share of the machine, sleep, GPU, network fence, details (Sandbox URL), plan, storage, the version and **Update** card, Remove |
 | **Models** | every account, subscription, local model and endpoint it can run on, local models' Start | **Find API keys**, adding a model or server by hand |
-| **Agent** | **From your answers**: finished work, when a turn breaks, agents' questions, night hours, each linking to what decides it | the tabs **Jobs** (the model ladder), **Instructions** (memory, system prompt, skills), **Tools**, **Finishing** |
+| **Agent** | **From your answers**: finished work, when a turn breaks, agents' questions, when you're away, each linking to what decides it | the tabs **Jobs** (the model ladder), **Instructions** (memory, system prompt, skills), **Tools**, **Finishing** |
 | **Environment** | what is installed, each engine's version with Update | the **Recipe**, version sources, **Back to**, **Export** and **Import** |
 | **Secrets** | every secret and keyring, and an open secret's value, group and where it is stored | **Asking about secrets**, and when each secret asks first |
 | **Extensions** | Installed and Browse, update automatically, each extension's settings. **From git**, **Claude plugins** | reloading by hand, an extension's own update answer and publishing |

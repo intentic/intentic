@@ -44,7 +44,7 @@ import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 const t = useT();
 
 // SIMPLE IS WHAT THE THREE ANSWERS DECIDE (2026-12-19): finished work, a turn that breaks, an agent's questions by day
-// and at night, each read off the answer that decides it (AgentFromAnswers.vue). Advanced is the page as it was, its
+// and while its owner is away, each read off the answer that decides it (AgentFromAnswers.vue). Advanced is the page as it was, its
 // categories and every group in them, behind the page's one switch beside its title (parts/sandbox/pageDetail.ts). A
 // link naming a category (`?section=`) or a card in one (`#setting-…`) opens Advanced for that visit.
 const detail = usePageDetail(`agent`, () => t(`shared.agent`), (id) => id !== `agent-from-answers`);

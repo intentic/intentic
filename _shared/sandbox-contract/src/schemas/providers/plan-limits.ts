@@ -4,7 +4,7 @@ import { TRANSLATOR_PROVIDERS, type TranslatorProvider } from "../../models/prov
 import { AgentHarnessSchema, AgentProviderSchema, ConversationIdSchema, EditorContextSchema } from "../agent.js";
 import { MENTION_LIMIT } from "../../text/mentions.js";
 import { HandoffModeSchema } from "./handoff.js";
-import { NightAnswerSchema } from "../night-hours.js";
+import { NightAnswerSchema } from "../when-away.js";
 import { ModelCooldownSchema } from "./refusals.js";
 import { AccountUsageWireSchema } from "./allowances.js";
 // The account's allowance groups and their windows live in allowances.ts; re-exported here, where every reader of
@@ -158,7 +158,7 @@ export const AgentReplySchema = z.discriminatedUnion("kind", [
                 "Whether to go ahead. Approving means the plan then runs without a prompt per tool, because being asked whether a plan you just approved may run its first command is not a question worth having.",
             ),
         feedback: z.string().optional().describe("Instructions to follow while executing an approved plan, or changes requested when rejecting it."),
-        night: NightAnswerSchema.optional().describe("Set by the sandbox alone, when night hours approved the plan with nobody at the editor. A person's reply never carries it."),
+        night: NightAnswerSchema.optional().describe("Set by the sandbox alone, when it approved the plan for you while you were away. A person's reply never carries it."),
     }),
     // Keyed by question text, valued by chosen option label(s), including free-text "Other".
     z.object({
@@ -179,7 +179,7 @@ export const AgentReplySchema = z.discriminatedUnion("kind", [
             .optional()
             .describe("Dismissing it instead, which tells the agent to carry on using sensible defaults rather than leaving it waiting."),
         night: NightAnswerSchema.optional().describe(
-            "Set by the sandbox alone, when night hours answered it with nobody at the editor: with the agent's recommendation, or by keeping it for the morning. A person's reply never carries it.",
+            "Set by the sandbox alone, when it answered for you while you were away: with the agent's recommendation, or by keeping it until you were back. A person's reply never carries it.",
         ),
     }),
     // "always" may be narrowed further by the SDK's own suggestions. "everything" is the conversation-wide yes the card's

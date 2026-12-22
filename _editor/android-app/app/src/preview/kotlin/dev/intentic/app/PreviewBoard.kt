@@ -53,7 +53,6 @@ import dev.intentic.app.core.OutcomeRunnersInner
 import dev.intentic.app.core.OutcomeSealInner
 import dev.intentic.app.core.OutcomeSentInner
 import dev.intentic.app.core.OutcomeUploadedInner
-import dev.intentic.app.core.NightHours
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.Ring
@@ -64,6 +63,7 @@ import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
 import dev.intentic.app.core.Standing
+import dev.intentic.app.core.WhenAway
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.shell.AccountPlaces
 import dev.intentic.app.state.AppState
@@ -80,7 +80,7 @@ import java.util.UUID
  * the network, and the next real Session event puts the app back where the core says it is. `--es link passkey` (or
  * `addPasskey`) shows the banner of a sandbox that asks for a passkey, `--es link live` no banner at all.
  * `--es web http://127.0.0.1:47148/demo` points the shell's web tabs at a demo copy of the web editor, as PreviewWeb
- * does. `--ez night true` lights the board's moon: a night begun by hand an hour ago (redesign area 3b). `--es theme
+ * does. `--ez away true` lights the board's moon: the owner said they were leaving an hour ago (redesign area 3b). `--es theme
  * light` (or `dark`, `system`) wears that look for this process, as PreviewLook does, so a cold start can be timed in
  * either look whatever the phone's own setting.
  *
@@ -178,15 +178,15 @@ class PreviewBoard : Activity() {
         )
         // The bottom bar's counts and More's Needs you, and what waits in the other sandboxes (redesign area 3). The open
         // one is the demo's own (id `demo`), so `--es web` shows its pages. Agents counts the Attention lane as the core
-        // does (FixtureAsks.counted); More's Devices says three computers live, and the moon has the hours (area 3b).
-        val night = NightHours(
-            on = false, from = "23:00", to = "07:00", defer = false, timezone = java.util.TimeZone.getDefault().id,
-            asleepSince = if (intent.getBooleanExtra("night", false)) now - 60 * minute else null,
+        // does (FixtureAsks.counted); More's Devices says three computers live, and the moon has its setting (area 3b).
+        val away = WhenAway(
+            carryOn = true, afterMinutes = 30u, defer = false,
+            leftAt = if (intent.getBooleanExtra("away", false)) now - 60 * minute else null,
         )
         val counts = BarCounts(
             agents = 0u, workspace = 6u, messages = 2u, running = true, more = 0u,
             needs = listOf(NeedsRow(kind = NeedsKind.Unread, count = 2u), NeedsRow(kind = NeedsKind.Contacts, count = 1u)),
-            live = 3u, night = night,
+            live = 3u, whenAway = away,
         )
         FixtureAsks.counts = counts
         // The account's deleted sandboxes that can still come back, as the platform would say them.

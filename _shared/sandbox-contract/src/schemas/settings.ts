@@ -8,7 +8,8 @@ import { commitAttributionSetting } from "./commit-attribution.js";
 import { autoResumeOnRestartSetting, contextContinuesSetting, continueWhenNeedMetSetting } from "./context-continues.js";
 import { audioSetting } from "./audio.js";
 import { gpuSetting, servedGpuSetting } from "./gpu-settings.js";
-import { NightHoursSchema } from "./night-hours.js";
+import { servedNightHoursSetting } from "./night-hours.js";
+import { whenAwaySetting } from "./when-away.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
 import { SessionsPlacementSchema } from "./offload.js";
 import { MemoryKillPolicySchema, RoomPolicySchema, TurnBreakOverridesSchema } from "./turn-break.js";
@@ -473,12 +474,7 @@ export const SandboxSettingsSchema = z.object({
     contextContinues: contextContinuesSetting,
     continueWhenNeedMet: continueWhenNeedMetSetting,
     autoResumeOnRestart: autoResumeOnRestartSetting,
-    // The owner's night (night-hours.ts): with nobody at the editor inside it, an agent's own question is answered by the
-    // sandbox rather than parking the turn until morning. On from 23:00 to 07:00 until the owner moves or switches it
-    // off, in every sandbox since 2026-12-20, whatever its file said before (settings-history.ts).
-    nightHours: NightHoursSchema.prefault({}).describe(
-        "The hours you sleep, on this sandbox's clock, and a night you begin early by hand, which lasts until the next morning. While it is night and nobody is at the editor, a question an agent asks no longer stops its turn until morning: it is answered with the agent's own recommendation, or kept for the morning while the agent finishes everything else, as `questions` says. A plan an agent chose to make is approved the same way under `decide`; permissions, held commands and anything asked of a named person still wait for you.",
-    ),
+    whenAway: whenAwaySetting,
     // Which repositories' own declarations (`<repo>/.intentic/checks.json`) the owner has switched on, each against the
     // fingerprint of what was declared when they did. A declaration that has since changed no longer matches its
     // fingerprint: the daemon finds the version that did in the repository's history, keeps running each check that is
@@ -560,8 +556,12 @@ export const SandboxSettingsSchema = z.object({
     // .intentic/config/safety.md, and which model judges is the `safety-judge` job's setup (`roleSetups`).
 });
 export type SandboxSettings = z.infer<typeof SandboxSettingsSchema>;
-// What the routes serve: the choices, plus the one thing the sandbox itself says beside them, a GPU pause.
-export const ServedSettingsSchema = SandboxSettingsSchema.extend({ gpu: servedGpuSetting });
+// What the routes serve: the choices, plus the one thing the sandbox itself says beside them, a GPU pause, and `whenAway`
+// as clients from before it still read and write it (night-hours.ts).
+export const ServedSettingsSchema = SandboxSettingsSchema.extend({
+    gpu: servedGpuSetting,
+    nightHours: servedNightHoursSetting,
+});
 export type ServedSettings = z.infer<typeof ServedSettingsSchema>;
 // What a save takes: the settings as read, less what is only read. `turn.ending` holds only the checks a repository
 // declares, which the daemon adds to a turn's rules and never saves, and the `verify-ui-edits` built-in is retired; a

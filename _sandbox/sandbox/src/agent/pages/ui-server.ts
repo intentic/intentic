@@ -40,7 +40,7 @@ const lateAnswerPrompt = (questions: readonly AskQuestion[], answers: string): s
 // The API's own ceiling on one picture, base64; a bigger one stays a path for the Read tool, which downsizes.
 const MAX_ANSWER_IMAGE_BASE64 = 5 * 1024 * 1024;
 export const ASK_TOOL_DESCRIPTION =
-    'Ask the user 1–4 questions and wait for answers. Each has 2–4 options plus an automatic free-text choice. `multiSelect` permits several picks. During configured night hours, the first option or one labeled "(Recommended)" can be selected automatically.';
+    'Ask the user 1–4 questions and wait for answers. Each has 2–4 options plus an automatic free-text choice. `multiSelect` permits several picks. While the owner is away, the first option or one labeled "(Recommended)" can be selected automatically.';
 
 export const askTool = (deps: AskToolDeps) =>
     sdk().tool(

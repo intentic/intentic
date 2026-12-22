@@ -600,16 +600,17 @@ flowchart LR
   computer has reconnected. At boot an auto-mount disk waits up to three minutes for its computer. A failed mount says
   what the computer said, and `devices reach --list` shows each tunnel and its last refusal. `devices reach <device>
   <host>:<port>` opens the same kind of tunnel to anything else that computer reaches.
-- Night hours (`agent/night/`) are on by default, 23:00 to 07:00 on the schedule zone (`nightHours` and `timezone` in
-  settings; UTC when none is set). While they are in force, or after half an hour with nobody at the editor
-  (`system/presence.ts` `editorQuietMs`, counted from the daemon's start at the earliest), a plan the agent chose to make
-  is approved and a question is answered with the option marked recommended, else the first, or with the agent's own
-  judgement when it has no options (`night-answers.ts`). Under `questions: defer` a question is kept for the morning
-  instead. Permissions, held commands, plans the owner asked to review and a runtime's bare yes-or-no (a Pi extension's
-  confirm, an ACP form of nothing but checkboxes) still wait. They are on in every sandbox
-  since 2026-12-20: the switch was `nightHours.on`, which every save wrote as `false` while that was the default, so it
-  became `nightHours.daily` and a stored `on` takes the new default, keeping its own hours (the contract's
-  `settings-history.ts`). An owner who switches them off after that stays off.
+- While the owner is away (`agent/away/`, settings `whenAway`) an agent's own question does not stop it: a plan the agent
+  chose to make is approved, and a question is answered with the option marked recommended, else the first, or with the
+  agent's own judgement when it has no options (`away-answers.ts`). Where the guardrails queue `agents.nightQuestions`, or
+  the settings still say `questions: defer`, the question is kept for the owner instead. Permissions, held commands, plans
+  the owner asked to review and a runtime's bare yes-or-no (a Pi extension's confirm, an ACP form of nothing but
+  checkboxes) still wait. Away is nobody having touched an editor for `afterMinutes` (30 until changed; `system/presence.ts`
+  `editorQuietMs`, counted from the daemon's start at the earliest) with `carryOn` on, or nobody being at one since the
+  owner said they were leaving (`leftAt`, the Agents board's moon), which `owner-back.ts` takes out when somebody returns
+  after a minute or more. (2026-12-22) It was a night until then, with hours on the schedule zone (`nightHours`): a stored
+  one is folded into `whenAway` (the contract's `settings-history.ts`), keeping the owner's off and dropping the hours, and
+  `GET /settings` still serves it, and a save still takes it, for a phone or a tab from before (`settings.routes.ts`).
 - One turn: `agent/run/turn/turn-admission.ts` admits it, `turn-plan.ts` picks a runtime, it runs in the
   conversation's worktree (or the main tree, or a remote runner), and `conversations/land/land.ts` lands the result as
   uncommitted changes. When an isolated Claude Code turn is about to stop, each repository's own `turn` checks run

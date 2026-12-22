@@ -23,7 +23,7 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
 export const planStatus = (plan: TranscriptPlan): CardStatus | undefined => {
     switch (plan.status) {
         case "approved":
-            // Night hours approved it, not the reader: said on the card's own word.
+            // Approved for a reader who was away, not by them: said on the card's own word.
             return { label: plan.night === undefined ? t(`chat.cardStatus.approved`) : t(`chat.cardStatus.approvedForYou`), tone: "done" };
         case "rejected":
             return { label: t(`chat.cardStatus.keptPlanning`), tone: "gone" };
@@ -35,14 +35,14 @@ export const planStatus = (plan: TranscriptPlan): CardStatus | undefined => {
 };
 
 export const questionStatus = (question: TranscriptQuestion): CardStatus | undefined => {
-    // What night hours did with it, in the card's own word: picked the agent's recommendation, or set it aside for the
-    // reader's morning, which no answer settled.
+    // What was done with it while the reader was away, in the card's own word: the agent's recommendation picked, or the
+    // question set aside for them, which no answer settled.
     const night = question.night?.outcome;
     if (question.status === "answered" && night === "picked") {
         return { label: t(`chat.cardStatus.pickedForYou`), tone: "done" };
     }
     if (question.status === "answered" && night === "saved") {
-        return { label: t(`chat.cardStatus.savedForMorning`), tone: "gone" };
+        return { label: t(`chat.cardStatus.savedForYou`), tone: "gone" };
     }
     switch (question.status) {
         case "answered":

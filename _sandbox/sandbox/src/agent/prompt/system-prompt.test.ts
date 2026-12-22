@@ -318,7 +318,7 @@ test("the intentic prompt sends what every conversation shares before the cache 
         { ...BASE, mode: "intentic", custom: undefined, unattended: true, append: `${ROLE}\n\n${MEMORY}` },
         // A spawned child on the on-demand arm with a browser, diagnostics and the terminal.
         { ...BASE, mode: "intentic", custom: undefined, unattended: true, spawned: true, onDemand: true, browserOutputDir: BROWSER, diagnostics: true, terminal: true },
-        // A lead that can reach a computer, hear and see it, at night.
+        // A lead that can reach a computer, hear and see it, its owner away.
         {
             ...BASE,
             mode: "intentic",
@@ -327,7 +327,7 @@ test("the intentic prompt sends what every conversation shares before the cache 
             audio: true,
             camera: true,
             hostDevices: { ids: ["rog"] },
-            night: { questions: "decide", until: "07:00" },
+            away: { questions: "decide", minutes: 30 },
         },
     ];
     const sent = await Promise.all(conversations.map(systemPromptOf));

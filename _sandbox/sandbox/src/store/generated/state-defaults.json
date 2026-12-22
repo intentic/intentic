@@ -918,6 +918,16 @@
         "since": "2026-12-03"
       }
     ],
+    "whenAway": [
+      {
+        "value": {
+          "afterMinutes": 30,
+          "carryOn": true,
+          "questions": "decide"
+        },
+        "since": "unreleased"
+      }
+    ],
     "workspaceMap": [
       {
         "value": false,

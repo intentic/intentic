@@ -28,8 +28,8 @@ export interface PushDelivery {
     readonly delivered: number;
     readonly failed: number;
     // Why nothing was sent, when nothing was: no device registered, or every device's person is at a screen.
-    // Or a card that stopped waiting before anybody was told, answered by night hours or a conversation's standing yes
-    // as it was raised, or by a person quicker than the push (awaiting-detail.ts): it waits on nobody.
+    // Or a card that stopped waiting before anybody was told, answered for an owner who is away or by a conversation's
+    // standing yes as it was raised, or by a person quicker than the push (awaiting-detail.ts): it waits on nobody.
     readonly skipped?: "no device registered" | "nobody it is for has a device" | "everyone is watching" | "it never showed" | "answered before anyone was told";
 }
 

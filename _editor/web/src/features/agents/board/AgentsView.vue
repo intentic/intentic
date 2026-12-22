@@ -61,7 +61,7 @@ import { useBoardCommands } from "./view/boardCommands";
 import { laneHeads, useBoardLanes } from "./view/boardLanes";
 import NoMatchesNote from "./NoMatchesNote.vue";
 import BoardMetrics from "../metrics/BoardMetrics.vue";
-import BoardNight from "../night/BoardNight.vue";
+import BoardAway from "../away/BoardAway.vue";
 import { LIVE_METRICS_KEY } from "../../../models/sandbox/liveMetrics";
 import { usePhoneLanes } from "./view/phoneLanes";
 import { useBoardLaunches } from "./view/boardLaunches";
@@ -381,9 +381,9 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                     <Icon :name="synthesizing ? `spinner` : `sparkles`" :spin="synthesizing" /><template v-if="!slim">{{ t(`agents.agentsView.synthesize`) }}</template>
                     {{ chatStrip.panes.length }}
                 </Button>
-                <!-- The night begun by hand, for an evening someone goes to bed before their night hours: a bare moon at rest,
-                     lit with the morning while it is night (BoardNight.vue). On a phone it holds this corner alone. -->
-                <BoardNight v-if="!sliver" />
+                <!-- "I'm leaving", for whoever does not want agents to wait out the minutes first: a bare moon at rest, lit
+                     once pressed (BoardAway.vue). On a phone it holds this corner alone. -->
+                <BoardAway v-if="!sliver" />
                 <!-- A phone floats it over the board instead (below), where the thumb is and the filters get the row. Beside an
                      open chat it is the chat header's + instead, the same press a column away; folded into its bookmark or
                      in a window of its own, the chat has no + on this page, and this one comes back. -->

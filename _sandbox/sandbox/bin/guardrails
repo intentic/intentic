@@ -44,7 +44,7 @@ const GOVERNS = {
     "outside.risky": "the risky three, in a turn that took in outside content",
     "agents.questions": "stopping to propose or to ask for a go-ahead (a conversation's own answer wins)",
     "sandbox.restart": "restarting this sandbox, which stops other conversations' turns",
-    "agents.nightQuestions": "a question asked at night with nobody at the editor (allow: answered with your recommendation; queue: kept for the morning)",
+    "agents.nightQuestions": "a question asked while the owner is away (allow: answered with your recommendation; queue: kept until they are back)",
     "capabilities.proposals": "environment, automation and AGENTS.md proposals (allow: applied without a card)",
     "capabilities.extensions": "a workspace extension's declared powers, Claude Code hook sets",
     "capabilities.deviceDefaults": "the switches pre-ticked when a new computer connects",

@@ -31,11 +31,11 @@ pub const EXTENSIONS: Endpoint = Endpoint::get("/extensions");
 pub const ACCESS_REQUESTS: Endpoint = Endpoint::get("/members/requests");
 /// The board's Attention lane, counted for the reader: [`AgentsAttention`].
 pub const ATTENTION_MINE: Endpoint = Endpoint::get("/agents/attention/mine");
-/// The sandbox's settings, of which [`SettingsRead`] reads the GPU pause and the night hours.
+/// The sandbox's settings, of which [`SettingsRead`] reads the GPU pause and what agents do while the owner is away.
 pub const SETTINGS: Endpoint = Endpoint::get("/settings");
-/// The settings written back whole, as the web's `useSandboxSettings` patch writes them: the board's moon (redesign
-/// area 3b). A maintainer's.
-pub const SETTINGS_SET: Endpoint = Endpoint::post("/settings");
+/// Some of the settings changed and the rest left as they stand, each one sent whole: the board's moon (redesign area
+/// 3b). A maintainer's.
+pub const SETTINGS_PATCH: Endpoint = Endpoint::post("/settings/patch");
 
 /// [`RUNS_ACTIVE`]'s query (`DeviceRunsQuerySchema`): `?device=<id>`.
 pub fn runs_query(device: &str) -> String {
@@ -527,20 +527,17 @@ pub struct AgentsAttention {
     pub working: u32,
 }
 
-/// The parts of `ServedSettingsSchema` the app reads: whether GPU work is paused, and the night hours on the sandbox's
-/// clock (redesign area 3b). Read leniently (every other setting ignored), since a phone needs a few answers out of a
+/// The parts of `ServedSettingsSchema` the app reads: whether GPU work is paused, and what agents do while the owner is
+/// away (redesign area 3b). Read leniently (every other setting ignored), since a phone needs a few answers out of a
 /// hundred fields.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsRead {
     #[serde(default)]
     pub gpu: GpuSettings,
-    /// Absent from a daemon from before night hours.
+    /// Absent from a daemon from before 2026-12-22, which kept night hours instead: the board then has no moon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub night_hours: Option<NightHoursRead>,
-    /// The IANA zone the hours are meant in; empty or absent means the container's clock, UTC.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timezone: Option<String>,
+    pub when_away: Option<WhenAwayRead>,
 }
 
 impl SettingsRead {
@@ -550,22 +547,19 @@ impl SettingsRead {
     }
 }
 
-/// `NightHoursSchema` (`schemas/night-hours.ts`): the hours the owner sleeps, and a night begun by hand.
+/// `WhenAwaySchema` (`schemas/when-away.ts`): whether agents carry on by themselves once nobody has been at the editor
+/// for a while, and the owner having said they are leaving.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NightHoursRead {
-    /// The night comes by itself every day at these hours, and when nobody has been at the editor for 30 minutes.
-    /// `daily` since 2026-12-20; a daemon from before says `on`.
-    #[serde(rename = "daily", alias = "on")]
-    pub on: bool,
-    /// `HH:MM` on the sandbox's clock.
-    pub from: String,
-    pub to: String,
-    /// `decide` or `defer`: what a question asked at night gets.
+pub struct WhenAwayRead {
+    pub carry_on: bool,
+    /// How many minutes nobody has to have been at the editor.
+    pub after_minutes: u32,
+    /// `decide` or `defer`: what a question asked then gets.
     pub questions: String,
-    /// A night begun by hand, epoch milliseconds: night from then until the next `to`.
+    /// When the owner said they were leaving, epoch milliseconds; taken out once somebody is back at the editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asleep_since: Option<u64>,
+    pub left_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

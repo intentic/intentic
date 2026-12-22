@@ -127,7 +127,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   land, its reactions, and the agents it started in a tray under it. Each clock moves the moment it changes, not once a
   minute from when the board opened. A long press is the card's menu (`board/CardMenu.kt`, after the web's
   `cardMenu.ts`), and a swipe left archives it (restores it, in the archive) with an Undo along the foot. Its top bar
-  (`board/BoardHeader.kt`) is the open sandbox's logo and name, which open the sandbox sheet, then search, the night's
+  (`board/BoardHeader.kt`) is the open sandbox's logo and name, which open the sandbox sheet, then search, the
   moon and the account's avatar. Search turns the bar into the filter: title, id or what was said in the chats (the
   daemon's search), with match case and the match count, and Everyone / Mine under it on a shared sandbox. A lane's
   heading is its name alone, as the web's; TalkBack hears its count with it. The Finished lane carries Clear and the
@@ -151,15 +151,13 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   there is none. (2026-12-16) Before, the session carried only the address, and every avatar was the glyph. The
   avatar's sheet (`shell/AccountSheet.kt`) is the web's account panel: the address, the account's places (`shell/AccountPlaces.kt`: Settings, Recently deleted while a deleted sandbox can come back, the
   community), and Sign out.
-- **The moon is the web board's night begun by hand** (`board/Night.kt`, `NightSheet.kt`; `BoardNight.vue`). It shows
-  to a maintainer once the core has read the sandbox's night hours: bare at rest, filled in the accent with the morning
-  beside it ("until 07:00") while it is night, by hand or inside the nightly hours. It turns by itself at the next
-  morning or evening, and again whenever the window comes back into sight. Its press opens the web panel's words as a
-  sheet: the night or the offer of one, when it ends, what it does with questions, then All settings, and Good night or
-  End night. Good night and End night are `Request::Night`; the nightly hours themselves are changed in All settings,
-  the web's own page. Whether it is night is worked out here from the core's `NightHours` with the phone's zone data
-  (`java.util.TimeZone`, which starts cheaper than `java.time`'s rules), as the web works it out with the browser's:
-  the core carries no zone database.
+- **The moon is the web board's "I'm leaving"** (`board/AwaySheet.kt`; `BoardAway.vue`). It shows to a maintainer once the
+  core has read what the sandbox's agents do while the owner is away (`WhenAway`): bare at rest, filled in the accent with
+  "leaving" beside it once pressed, until the sandbox sees the owner back at an editor. Its press opens the web panel's
+  words as a sheet: the offer or that it is so, how long it holds, what it does with questions, then All settings, and
+  I'm leaving or I'm still here, which are `Request::Leave`. The switch and the minutes agents otherwise wait are changed
+  in All settings, the web's own page. (2026-12-22) Until then it was a night begun by hand, with a morning worked out
+  here from the sandbox's hours and the phone's zone data.
 - **A waiting card carries its fastest answer** (`board/CardAsk.kt`, `AskForm.kt`). Under its meta row: a question whose
   choices fit one row of the card as buttons (the recommended one the accent) and Other…, a plan's first three steps
   with Review plan and Approve, a permission's words and command with Deny and Allow once (Deny is the web's Skip: that
@@ -306,7 +304,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   opens and streams it itself, `OpenFixture`), the core's specimen of every kind of row (`--ez specimen true`), a web
   screen against a local demo of the editor, and the app's own look. The board's fixture signs in with a picture and fills the dock's counts
   (Agents counted from its Attention lane as the core counts it, again after each answer), More's Needs you, live
-  computers and Recently deleted, the moon's hours (`--ez night true` lights it) and what waits in other sandboxes too.
+  computers and Recently deleted, the moon (`--ez away true` lights it) and what waits in other sandboxes too.
   `--es web <demo>` points its web tabs at the demo, and `--es link live` drops the reconnecting banner it shows by
   default. Its Attention lane holds a waiting card of each kind. Their asks and answers come from the fixture
   (`FixtureAsks`), so the answer sheet walks them and an answered card moves on to Active.

@@ -11,7 +11,7 @@
 
 use super::Client;
 use crate::bridge::{
-    BarCounts, BoardCard, BoardLane, Event, NeedsKind, NeedsRow, NightHours, Outcome,
+    BarCounts, BoardCard, BoardLane, Event, NeedsKind, NeedsRow, Outcome, WhenAway,
 };
 use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
@@ -19,7 +19,7 @@ use crate::wire::agents::{AGENTS, AgentsList};
 use crate::wire::counts::{
     ACCESS_REQUESTS, AccessRequests, BACKUP, Backup, DISK, DeviceRuns, DiskPressure, ENVIRONMENT,
     EXTENSIONS, Environment, Extensions, HOSTS, Hosts, PANELS, Panels, RUN_TARGETS, RUNS_ACTIVE,
-    RunTargets, S2sTasks, S2sThreads, SETTINGS, SETTINGS_SET, SYNC, SettingsRead, SyncStatus,
+    RunTargets, S2sTasks, S2sThreads, SETTINGS, SETTINGS_PATCH, SYNC, SettingsRead, SyncStatus,
     TASKS, THREADS, runs_query,
 };
 use crate::wire::events::Hello;
@@ -37,7 +37,7 @@ pub(super) mod reads {
     pub const PANELS: u32 = 1 << 2;
     pub const DEVICES: u32 = 1 << 3;
     pub const DISK: u32 = 1 << 4;
-    /// The settings: the GPU pause, and the night hours (redesign area 3b).
+    /// The settings: the GPU pause, and what agents do while the owner is away (redesign area 3b).
     pub const SETTINGS: u32 = 1 << 5;
     pub const HOSTS: u32 = 1 << 6;
     pub const SYNC: u32 = 1 << 7;
@@ -131,7 +131,7 @@ struct Kept {
     #[serde(default)]
     live: Option<u32>,
     #[serde(default)]
-    night: Option<NightHours>,
+    when_away: Option<WhenAway>,
 }
 
 /// The open sandbox's counts and the reads that keep them.
@@ -181,10 +181,10 @@ impl Tally {
             } else {
                 self.needs_rows()
             },
-            // Devices and the hours are a maintainer's (the web's Devices floor, and `settings.set`).
+            // Devices and the moon are a maintainer's (the web's Devices floor, and `settings.set`).
             live: kept.live.filter(|_| self.at_least(MemberTier::Maintainer)),
-            night: kept
-                .night
+            when_away: kept
+                .when_away
                 .clone()
                 .filter(|_| self.at_least(MemberTier::Maintainer)),
         }
@@ -329,7 +329,7 @@ enum Found {
     Disk(Option<(f64, u32)>),
     Settings {
         gpu: bool,
-        night: Option<NightHours>,
+        when_away: Option<WhenAway>,
     },
     Hosts {
         away: Vec<(String, Option<f64>)>,
@@ -556,9 +556,9 @@ impl Client {
                         kept.needs.disk = low.is_some();
                         kept.needs.words.disk_free = low;
                     }
-                    Found::Settings { gpu, night } => {
+                    Found::Settings { gpu, when_away } => {
                         kept.needs.gpu = gpu;
-                        kept.night = night;
+                        kept.when_away = when_away;
                     }
                     Found::Hosts { away, live } => {
                         kept.needs.away = away.len() as u32;
@@ -671,7 +671,7 @@ impl Client {
                     let settings: SettingsRead = daemon.get(SETTINGS.path).await.ok()?;
                     Some(Found::Settings {
                         gpu: settings.gpu_paused(),
-                        night: night_of(&settings),
+                        when_away: away_of(&settings),
                     })
                 }));
             }
@@ -768,30 +768,35 @@ impl Client {
         });
     }
 
-    /// Begins a night by hand in the open sandbox, or ends the one begun by hand (redesign area 3b): the settings read
-    /// fresh and written back whole with only `nightHours.asleepSince` moved, as the web's `patch` writes them. The moon
-    /// says the new hours at once; the write's own `workspaceChanged` frame reads them again.
-    pub(super) async fn night(&'static self, begin: bool) -> Result<Outcome, SessionError> {
+    /// Says the owner is leaving the open sandbox, or is still there after all (redesign area 3b): the setting read fresh
+    /// and written back with only `leftAt` moved, as the web's moon writes it. The moon says it at once; the write's own
+    /// `workspaceChanged` frame reads it again.
+    pub(super) async fn leave(&'static self, leaving: bool) -> Result<Outcome, SessionError> {
         let sandbox = self.open_sandbox().await?;
         let mut settings: serde_json::Value = self.read(&sandbox, SETTINGS.path).await?;
-        let hours = settings
-            .get_mut("nightHours")
-            .and_then(serde_json::Value::as_object_mut)
+        // Moved in the JSON as it was served, so a field this app does not know goes back as it came.
+        let mut away = settings
+            .get_mut("whenAway")
+            .map(serde_json::Value::take)
+            .filter(serde_json::Value::is_object)
             .ok_or_else(|| {
                 SessionError::Http(HttpError::Decode(
-                    "the settings carry no nightHours".to_owned(),
+                    "the settings carry no whenAway".to_owned(),
                 ))
             })?;
-        if begin {
-            hours.insert("asleepSince".to_owned(), now_millis().into());
-        } else {
-            hours.remove("asleepSince");
+        if let Some(fields) = away.as_object_mut() {
+            if leaving {
+                fields.insert("leftAt".to_owned(), now_millis().into());
+            } else {
+                fields.remove("leftAt");
+            }
         }
-        let night = serde_json::from_value::<SettingsRead>(settings.clone())
+        let change = serde_json::json!({ "whenAway": away });
+        let when_away = serde_json::from_value::<SettingsRead>(change.clone())
             .ok()
-            .and_then(|read| night_of(&read));
-        let _: serde_json::Value = self.call(&sandbox, SETTINGS_SET.path, &settings).await?;
-        self.counted(&sandbox, |kept| kept.night = night);
+            .and_then(|read| away_of(&read));
+        let _: serde_json::Value = self.call(&sandbox, SETTINGS_PATCH.path, &change).await?;
+        self.counted(&sandbox, |kept| kept.when_away = when_away);
         Ok(Outcome::Done)
     }
 
@@ -802,21 +807,14 @@ impl Client {
     }
 }
 
-/// The night hours as the moon reads them (redesign area 3b): the zone the daemon reads them in, UTC where none is
-/// set (`asZone(settings.timezone) ?? UTC`, boardNight.ts).
-fn night_of(settings: &SettingsRead) -> Option<NightHours> {
-    let hours = settings.night_hours.as_ref()?;
-    Some(NightHours {
-        on: hours.on,
-        from: hours.from.clone(),
-        to: hours.to.clone(),
-        defer: hours.questions == "defer",
-        asleep_since: hours.asleep_since.map(|at| at as f64),
-        timezone: settings
-            .timezone
-            .clone()
-            .filter(|zone| !zone.trim().is_empty())
-            .unwrap_or_else(|| "UTC".to_owned()),
+/// What agents do while the owner is away, as the moon reads it (redesign area 3b).
+fn away_of(settings: &SettingsRead) -> Option<WhenAway> {
+    let away = settings.when_away.as_ref()?;
+    Some(WhenAway {
+        carry_on: away.carry_on,
+        after_minutes: away.after_minutes,
+        defer: away.questions == "defer",
+        left_at: away.left_at.map(|at| at as f64),
     })
 }
 
@@ -831,23 +829,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_moon_reads_the_hours_in_the_sandboxs_zone_or_utc() {
-        let read = |json: serde_json::Value| night_of(&serde_json::from_value(json).unwrap());
-        let hours = serde_json::json!({ "on": false, "from": "23:00", "to": "07:00", "questions": "defer", "asleepSince": 1765700000000_u64 });
-        let night =
-            read(serde_json::json!({ "timezone": "Europe/Warsaw", "nightHours": hours })).unwrap();
+    fn the_moon_reads_what_agents_do_while_the_owner_is_away() {
+        let read = |json: serde_json::Value| away_of(&serde_json::from_value(json).unwrap());
         assert_eq!(
-            (night.defer, night.asleep_since, night.timezone.as_str()),
-            (true, Some(1_765_700_000_000.0), "Europe/Warsaw")
+            read(
+                serde_json::json!({ "whenAway": { "carryOn": true, "afterMinutes": 45, "questions": "defer", "leftAt": 1765700000000_u64 } })
+            ),
+            Some(WhenAway {
+                carry_on: true,
+                after_minutes: 45,
+                defer: true,
+                left_at: Some(1_765_700_000_000.0),
+            })
         );
+        // A daemon from before it, which kept night hours: no moon.
         assert_eq!(
-            read(serde_json::json!({ "timezone": "", "nightHours": hours }))
-                .unwrap()
-                .timezone,
-            "UTC"
+            read(
+                serde_json::json!({ "nightHours": { "daily": true, "from": "23:00", "to": "07:00", "questions": "decide" } })
+            ),
+            None
         );
-        // A daemon from before night hours: no moon.
-        assert_eq!(read(serde_json::json!({ "timezone": "UTC" })), None);
     }
 
     #[test]
@@ -889,13 +890,11 @@ mod tests {
                     ..Needs::default()
                 },
                 live: Some(2),
-                night: Some(NightHours {
-                    on: true,
-                    from: "23:00".to_owned(),
-                    to: "07:00".to_owned(),
+                when_away: Some(WhenAway {
+                    carry_on: true,
+                    after_minutes: 45,
                     defer: false,
-                    asleep_since: None,
-                    timezone: "Europe/Warsaw".to_owned(),
+                    left_at: None,
                 }),
                 ..Kept::default()
             },
@@ -917,19 +916,16 @@ mod tests {
                     since: None,
                     bytes: None,
                 }],
-                // A writer is shown no Devices and may not change the night hours.
+                // A writer is shown no Devices and may not change what agents do while the owner is away.
                 live: None,
-                night: None,
+                when_away: None,
             }
         );
         tally.tier = Some(MemberTier::Owner);
         let owner = tally.counts();
         assert_eq!(owner.agents, 5);
         assert_eq!(owner.live, Some(2));
-        assert_eq!(
-            owner.night.map(|night| night.timezone),
-            Some("Europe/Warsaw".to_owned())
-        );
+        assert_eq!(owner.when_away.map(|away| away.after_minutes), Some(45));
         // A daemon that serves no threads has no Messages tile; a guest has none, and no "Needs you".
         tally.threads = Some(false);
         assert_eq!(tally.counts().messages, None);

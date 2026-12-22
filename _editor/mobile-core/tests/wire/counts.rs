@@ -152,29 +152,25 @@ fn tiles_and_needs_you() {
         }
     );
 
-    // The settings hold a hundred required fields, of which the view keeps the GPU pause and the night hours: each
-    // sample is checked whole, read as the view, and the view written over it with its own fields taken out gives the
+    // The settings hold a hundred required fields, of which the view keeps the GPU pause and what agents do while the
+    // owner is away: each sample is checked whole, read as the view, and the view written over it with its own fields taken out gives the
     // sample back.
     let settings = samples.checked::<Value>("ServedSettingsSchema");
-    for (label, paused, asleep) in [
+    for (label, paused, left) in [
         ("GPU work paused after a reset", true, None),
         ("GPU free to use", false, Some(1_765_700_000_000)),
     ] {
         let whole = named(&settings, label);
         let view: SettingsRead = serde_json::from_value(whole.clone()).unwrap();
         assert_eq!(view.gpu_paused(), paused, "{label}");
-        let hours = view.night_hours.as_ref().unwrap();
-        assert_eq!(
-            (hours.from.as_str(), hours.asleep_since),
-            ("23:00", asleep),
-            "{label}"
-        );
+        let away = view.when_away.as_ref().unwrap();
+        assert_eq!((away.after_minutes, away.left_at), (30, left), "{label}");
         let mut written = whole.clone();
         written["gpu"].as_object_mut().unwrap().remove("pausedFor");
-        written["nightHours"]
+        written["whenAway"]
             .as_object_mut()
             .unwrap()
-            .remove("asleepSince");
+            .remove("leftAt");
         overlay(&mut written, &serde_json::to_value(&view).unwrap());
         assert_eq!(
             &written, whole,
@@ -199,7 +195,7 @@ fn tiles_and_needs_you() {
         counts::ACCESS_REQUESTS,
         counts::ATTENTION_MINE,
         counts::SETTINGS,
-        counts::SETTINGS_SET,
+        counts::SETTINGS_PATCH,
     ] {
         assert_daemon_route(route);
     }

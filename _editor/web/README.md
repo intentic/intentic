@@ -140,7 +140,7 @@ flowchart LR
   beside `ModeChoice.vue`); a Secure pick is held in that browser until the new sandbox answers
   (`models/sandbox/guardrails/heldPosture.ts`). Overview, Agent and Guardrails open on their Simple side: Overview the
   three answers and anything that needs the reader, Agent what those answers decide (finished work, a broken turn, an
-  agent's questions, night hours, each linking to where it is set), Guardrails the posture and its exceptions. Everything
+  agent's questions, when the owner is away, each linking to where it is set), Guardrails the posture and its exceptions. Everything
   else is the page's Advanced side, one Simple | Advanced switch beside the title, kept per page and device
   (`parts/sandbox/pageDetail.ts`: `usePageDetail(page, label, anchors)`; a hub page hands the switch to the hub's head
   through `workbench/hub/hubHead.ts`). A search answer or link to a setting only Advanced shows opens Advanced. Another

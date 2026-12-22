@@ -17,7 +17,7 @@ import type { TurnPolicy, TurnSpec, TurnTools } from "../providers/agent-request
 import { MEMORY_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
 import { opt } from "../../opt.js";
 import { BUILTIN_SKILLS_ROOT } from "../../store/loaded-skills.js";
-import type { NightNow } from "../night/night-hours.js";
+import type { AwayNow } from "../away/away.js";
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 
 // Three modes: `intentic` and `claude` share the same appends over a different base; `custom` replaces the prompt
@@ -174,8 +174,8 @@ export interface SdkSystemPromptInput {
     // The on-demand guidance arm (decide/experiments.ts guidanceOnDemand): a rarely needed capability's paragraph is one
     // line pointing at the intentic skill's reference.
     readonly onDemand?: boolean;
-    // The owner's night hours, where they were in force as the turn was planned (agent/night).
-    readonly night?: NightNow | undefined;
+    // The owner away, where they were as the turn was planned (agent/away).
+    readonly away?: AwayNow | undefined;
     // The owner's standing go-ahead, where the turn was planned with it (decide/proceed.ts).
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md).
@@ -241,7 +241,7 @@ export interface PromptRequest {
         | "spawnDepth"
         | "harnessProfile"
     >;
-    readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "posture" | "handsOff" | "toolSearch">;
+    readonly policy: Pick<TurnPolicy, "unattended" | "away" | "proceed" | "posture" | "handsOff" | "toolSearch">;
     readonly tools: Pick<
         TurnTools,
         | "browserOutputDir"
@@ -283,7 +283,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     unattended: policy.unattended === true,
     ...opt("spawned", (spec.spawnDepth ?? 0) > 0 ? true : undefined),
     ...opt("onDemand", spec.guidanceOnDemand),
-    ...opt("night", policy.night),
+    ...opt("away", policy.away),
     ...opt("proceed", policy.proceed),
     ...opt("posture", policy.posture),
     ...opt("handsOff", policy.handsOff),
@@ -315,7 +315,7 @@ export const harnessGuidanceFacts = ({
     unattended,
     spawned,
     onDemand,
-    night,
+    away,
     proceed,
     posture,
     handsOff,
@@ -340,7 +340,7 @@ export const harnessGuidanceFacts = ({
     unattended,
     ...opt("spawned", spawned),
     ...opt("onDemand", onDemand),
-    night,
+    away,
     ...opt("proceed", proceed),
     ...opt("posture", posture),
     ...opt("handsOff", handsOff),

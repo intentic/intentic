@@ -46,7 +46,7 @@ chat.cardStatus.approvedForYou
 chat.cardStatus.keptPlanning
 chat.cardStatus.stopped
 chat.cardStatus.pickedForYou
-chat.cardStatus.savedForMorning
+chat.cardStatus.savedForYou
 chat.cardStatus.answered
 chat.cardStatus.dismissed
 chat.cardStatus.allowed

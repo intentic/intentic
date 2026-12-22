@@ -182,7 +182,7 @@ and a restart, and its answer wakes the conversation where no call was holding f
 `raiseRequest` (`guard/card-offers.ts`, seams from `cardDeps`), which announces `turn.awaiting` and answers `approved`,
 `declined` or `unanswered`. No clock ends it: `unanswered` means its turn was stopped or is over.
 
-Nobody is told a card waits until the card registry says it does: what answers a card on its own (night hours, a
+Nobody is told a card waits until the card registry says it does: what answers a card on its own (the owner away, a
 conversation's "allow everything") is asked as the card is raised, and the push announcing it waits for that answer
 (`conversations/actor/parked-cards.ts` `waitsOnPerson`, read by `push/awaiting-detail.ts` by the card's request id, which
 `turn.awaiting` carries). A card that settles while its push is still on its way is replaced once that push lands

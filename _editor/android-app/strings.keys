@@ -556,19 +556,17 @@ chat.chatAttachmentStrip.sharedFrom
 chat.composerVoice.dictateNewAgent
 
 # Redesign area 3b (shell): the board's moon and its sheet, More's Devices count.
-agents.boardNight.begin
-agents.boardNight.until
-agents.boardNight.headingDay
-agents.boardNight.headingNight
-agents.boardNight.whenDay
-agents.boardNight.whenHand
-agents.boardNight.whenHours
-agents.boardNight.decide
-agents.boardNight.defer
-agents.boardNight.stillAsks
-agents.boardNight.allSettings
-agents.boardNight.goodNight
-agents.boardNight.end
+agents.boardAway.leave
+agents.boardAway.left
+agents.boardAway.lit
+agents.boardAway.whenSkips
+agents.boardAway.whenBack
+agents.boardAway.whenLeft
+agents.boardAway.decide
+agents.boardAway.defer
+agents.boardAway.stillAsks
+agents.boardAway.allSettings
+agents.boardAway.stay
 sandbox.deviceBoard.liveCount
 
 # This phone as a sandbox's tool (the :device library, device/IntenticPhone.kt): More's This phone row and the word it

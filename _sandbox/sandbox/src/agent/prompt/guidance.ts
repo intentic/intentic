@@ -9,7 +9,7 @@ import { hostAudioGuidance, hostAudioPointer } from "./guidance/host-audio.js";
 import { hostCameraGuidance, hostCameraPointer } from "./guidance/host-camera.js";
 import { hostGpu, hostGpuGuidance } from "./guidance/host-gpu.js";
 import { type GuidanceFacts, PRODUCT_GUIDE_DIR, toolName } from "./guidance/guidance-facts.js";
-import { nightText, postureText, proceedText } from "./guidance/guidance-owner.js";
+import { awayText, postureText, proceedText } from "./guidance/guidance-owner.js";
 import {
     appAttachFull,
     appAttachPointer,
@@ -186,19 +186,19 @@ const ENTRIES: readonly GuidanceEntry[] = [
     {
         id: "unwatched",
         volatile: true,
-        when: (facts) => facts.unattended && facts.night === undefined && personFacing(facts),
+        when: (facts) => facts.unattended && facts.away === undefined && personFacing(facts),
         text: UNWATCHED,
     },
     {
-        id: "night",
+        id: "away",
         volatile: true,
-        when: ({ night }) => night !== undefined,
-        text: nightText,
+        when: ({ away }) => away !== undefined,
+        text: awayText,
     },
     {
         id: "proceed",
         volatile: true,
-        when: ({ proceed, night }) => proceed === true && night === undefined,
+        when: ({ proceed, away }) => proceed === true && away === undefined,
         text: proceedText,
     },
     { id: "waiting", text: waitingText },
@@ -290,7 +290,7 @@ export const SURROUNDINGS_TITLE = "Connected right now";
 const SURROUNDINGS_HEADER = `## ${SURROUNDINGS_TITLE}`;
 export const SURROUNDINGS_CLEARED =
     `${SURROUNDINGS_HEADER}\n\nNothing an earlier note under this heading named holds any more: none of the owner's own ` +
-    "computers, browsers or phones is connected to this turn, a person is at the composer, it is not the owner's night, the " +
+    "computers, browsers or phones is connected to this turn, a person is at the composer, the owner is not away, the " +
     "owner has not asked you to proceed without asking, and this sandbox is not full.";
 export type SurroundingsFacts = Pick<
     GuidanceFacts,
@@ -298,7 +298,7 @@ export type SurroundingsFacts = Pick<
     | "unattended"
     | "spawned"
     | "onDemand"
-    | "night"
+    | "away"
     | "proceed"
     | "hostDevices"
     | "ownBrowsers"

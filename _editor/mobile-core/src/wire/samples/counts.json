@@ -524,7 +524,7 @@
             "followOrigin": true, "backupDestination": "branch",
             "offload": { "commands": {}, "sessions": "suggest" }, "contextContinues": 0, "continueWhenNeedMet": true,
             "autoResumeOnRestart": true,
-            "nightHours": { "daily": false, "from": "23:00", "to": "07:00", "questions": "decide" }, "adoptedChecks": {},
+            "whenAway": { "carryOn": false, "afterMinutes": 30, "questions": "decide" }, "adoptedChecks": {},
             "rules": [], "automationFailureLimit": 0,
             "gpu": {
                 "pausedFor": "The GPU on studio reset at 14:02 (driver timeout); GPU work waits until you resume it.",
@@ -560,7 +560,7 @@
             "followOrigin": true, "backupDestination": "branch",
             "offload": { "commands": {}, "sessions": "suggest" }, "contextContinues": 0, "continueWhenNeedMet": true,
             "autoResumeOnRestart": true,
-            "nightHours": { "daily": true, "from": "23:00", "to": "07:00", "questions": "defer", "asleepSince": 1765700000000 }, "adoptedChecks": {},
+            "whenAway": { "carryOn": true, "afterMinutes": 30, "questions": "defer", "leftAt": 1765700000000 }, "adoptedChecks": {},
             "rules": [], "automationFailureLimit": 0,
             "gpu": { "shells": "all" },
             "audio": { "engine": "auto", "diarize": false },

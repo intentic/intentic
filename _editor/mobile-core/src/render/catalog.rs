@@ -355,13 +355,13 @@ pub const CHAT_CARD_STATUS_PICKED_FOR_YOU: Word = Word([
     &[&[T("Wybrane za ciebie")]],
 ]);
 
-/// `chat.cardStatus.savedForMorning`
-pub const CHAT_CARD_STATUS_SAVED_FOR_MORNING: Word = Word([
-    &[&[T("Saved for morning")]],
-    &[&[T("Für morgen aufgehoben")]],
-    &[&[T("Guardado para la mañana")]],
-    &[&[T("Gardé pour le matin")]],
-    &[&[T("Zostawione na rano")]],
+/// `chat.cardStatus.savedForYou`
+pub const CHAT_CARD_STATUS_SAVED_FOR_YOU: Word = Word([
+    &[&[T("Saved for you")]],
+    &[&[T("Für dich aufgehoben")]],
+    &[&[T("Guardada para ti")]],
+    &[&[T("Gardée pour vous")]],
+    &[&[T("Zachowane dla ciebie")]],
 ]);
 
 /// `chat.cardStatus.answered`

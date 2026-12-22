@@ -2,7 +2,7 @@ import type { FleetPressure } from "@intentic/sandbox-contract/schemas/offload";
 import type { HostDeviceReach } from "../../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../../phones/phone-peer.js";
-import type { NightNow } from "../../night/night-hours.js";
+import type { AwayNow } from "../../away/away.js";
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 
 /* WHAT A TURN'S GUIDANCE IS COMPOSED FROM, WHICHEVER RUNTIME SERVES IT.
@@ -84,8 +84,8 @@ export interface GuidanceFacts {
     // The on-demand arm (decide/experiments.ts guidanceOnDemand): the paragraphs about a mounted capability a turn
     // rarely needs say it exists in one line and point at the intentic skill's reference for the rest. Absent reads as off.
     readonly onDemand?: boolean;
-    // The owner's night hours, where they are in force as the turn starts (agent/night/night-hours.ts).
-    readonly night?: NightNow | undefined;
+    // The owner away, where they are as the turn starts (agent/away/away.ts).
+    readonly away?: AwayNow | undefined;
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): carry on rather than stop to ask.
     // Absent reads as off, which every turn was before it.
     readonly proceed?: boolean;

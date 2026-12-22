@@ -1,6 +1,6 @@
 // The posture's exceptions, one list whoever set them: the owner's guardrails (a whole use case, one item), then each
 // conversation that answers whether it goes ahead without asking on its own, then what the
-// workspace's settings hold back further (an action, work of the owner's own setup, a question at night saved for
+// workspace's settings hold back further (an action, work of the owner's own setup, a question asked while they are away kept for
 // morning where the guardrails would go with the pick). Nothing that follows the posture is listed.
 import { GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
@@ -19,7 +19,7 @@ it(`lists the owner's own answers first, then the settings' holds`, () => {
         ...settings,
         actionRules: { "slack.*": `hold`, "discord.message.send": `allow` },
         admission: { ...settings.admission, schedule: `deny` },
-        nightHours: { ...settings.nightHours, questions: `defer` },
+        whenAway: { ...settings.whenAway, questions: `defer` },
     } as const;
     const conversations = [{ id: `c1`, title: `Fix the upload retry`, proceed: false }];
     const exceptions = guardrailExceptions({ document, settings: held, nightRule: `allow`, conversations });
@@ -37,7 +37,7 @@ it(`lists the owner's own answers first, then the settings' holds`, () => {
 
 // Secure already saves a question for morning, and a sandbox older than that use case reads the stored value alone.
 it(`counts a stored "save for morning" only where the guardrails would go with the pick`, () => {
-    const deferred = { ...settings, nightHours: { ...settings.nightHours, questions: `defer` } } as const;
+    const deferred = { ...settings, whenAway: { ...settings.whenAway, questions: `defer` } } as const;
     expect(guardrailExceptions({ document: undefined, settings: deferred, nightRule: `queue` })).toEqual([]);
     expect(guardrailExceptions({ document: undefined, settings: deferred, nightRule: undefined })).toEqual([]);
 });
@@ -48,7 +48,7 @@ it(`takes each exception back where it was set, touching nothing else`, () => {
         ...settings,
         actionRules: { "slack.*": `hold`, "discord.message.send": `deny` },
         admission: { ...settings.admission, schedule: `deny` },
-        nightHours: { ...settings.nightHours, questions: `defer` },
+        whenAway: { ...settings.whenAway, questions: `defer` },
     } as const;
 
     expect(exceptionRemoval({ kind: `useCase`, useCase: `payments`, rule: `never` }, held)).toEqual({
@@ -70,7 +70,7 @@ it(`takes each exception back where it was set, touching nothing else`, () => {
     });
     expect(exceptionRemoval({ kind: `nightQuestions` }, held)).toEqual({
         to: `settings`,
-        patch: { nightHours: { ...held.nightHours, questions: `decide` } },
+        patch: { whenAway: { ...held.whenAway, questions: `decide` } },
     });
     expect(exceptionRemoval({ kind: `nightQuestions` }, undefined)).toBeUndefined();
 });

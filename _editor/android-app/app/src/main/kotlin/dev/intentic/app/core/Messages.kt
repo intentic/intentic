@@ -159,23 +159,17 @@ data class NeedsRow (
 	val bytes: Double? = null
 )
 
-/// A sandbox's night hours (redesign area 3b; `NightHoursSchema`), as the web's board reads them for its moon. The
-/// times are wall-clock times on the sandbox's clock: the app works out whether it is night with the phone's zone data.
+/// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it
+/// for its moon.
 @Serializable
-data class NightHours (
-	/// The night comes by itself every day from `from` to `to`.
-	val on: Boolean,
-	/// `HH:MM`.
-	val from: String,
-	/// `HH:MM`: also the morning that ends a night begun by hand.
-	val to: String,
-	/// A question asked at night waits for the morning (`defer`) rather than being decided for the owner.
+data class WhenAway (
+	/// Agents carry on by themselves once nobody has been at the editor for `after_minutes`.
+	val carryOn: Boolean,
+	val afterMinutes: UInt,
+	/// A question asked then is saved for the owner (`defer`) rather than decided for them.
 	val defer: Boolean,
-	/// A night begun by hand, epoch milliseconds.
-	val asleepSince: Double? = null,
-	/// The IANA zone the times are meant in: `UTC` where the sandbox names none, and read as UTC where the phone does
-	/// not know it, as the web reads it (`asZone(…) ?? UTC`).
-	val timezone: String
+	/// When the owner said they were leaving, epoch milliseconds.
+	val leftAt: Double? = null
 )
 
 /// The bottom bar's counts for the open sandbox (redesign area 2), as the web's rail tiles count them.
@@ -198,9 +192,9 @@ data class BarCounts (
 	/// How many of the owner's computers answer (`machinePresence` online), for More's Devices row; absent until read,
 	/// and below a maintainer, who is shown no Devices.
 	val live: UInt? = null,
-	/// The open sandbox's night hours, for the board's moon; absent until read, and below a maintainer, who may not
-	/// change them (the web's `settings.set`).
-	val night: NightHours? = null
+	/// What the open sandbox's agents do while the owner is away, for the board's moon; absent until read, from a sandbox
+	/// that keeps no such setting, and below a maintainer, who may not change it (the web's `settings.set`).
+	val whenAway: WhenAway? = null
 )
 
 /// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
@@ -1721,10 +1715,10 @@ data class RequestNotifyMessageInner (
 	val text: String
 )
 
-/// Generated type representing the anonymous struct variant `Night` of the `Request` Rust enum
+/// Generated type representing the anonymous struct variant `Leave` of the `Request` Rust enum
 @Serializable
-data class RequestNightInner (
-	val begin: Boolean
+data class RequestLeaveInner (
+	val leaving: Boolean
 )
 
 /// What the app asks the core to do. Each call is numbered; its answer comes back as [`Event::Reply`].
@@ -2024,12 +2018,12 @@ sealed class Request {
 	@Serializable
 	@SerialName("NotifyMessage")
 	data class NotifyMessage(val content: RequestNotifyMessageInner): Request()
-	/// Begins a night by hand in the open sandbox (`begin`), or ends the one begun by hand, as the web board's moon
-	/// does (`BoardNight.vue`): the settings read fresh, `nightHours.asleepSince` set to now or taken out, and written
-	/// back whole. Answered with [`Outcome::Done`]; [`BarCounts::night`] says the hours again at once.
+	/// Says the owner is leaving the open sandbox (`leaving`), or is still there after all, as the web board's moon does
+	/// (`BoardAway.vue`): `whenAway` read fresh and written back with `leftAt` set to now or taken out. Answered with
+	/// [`Outcome::Done`]; [`BarCounts::when_away`] says it again at once.
 	@Serializable
-	@SerialName("Night")
-	data class Night(val content: RequestNightInner): Request()
+	@SerialName("Leave")
+	data class Leave(val content: RequestLeaveInner): Request()
 }
 
 /// Generated type representing the anonymous struct variant `Inserted` of the `RowChange` Rust enum

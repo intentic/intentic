@@ -166,12 +166,12 @@ The native mobile client's Rust core: everything the app does that is not drawin
   asked again until the watch is turned on afresh.
   `tests/asks.rs` and `tests/counts.rs` hold these against a fake platform and daemons.
 - **The board's moon and More's live computers ride the counts.** The settings read the GPU row needs carries the
-  night hours too (`BarCounts.night`, a `NightHours` with the sandbox's zone), and the computers read for the away
+  what agents do while the owner is away too (`BarCounts.when_away`, a `WhenAway`), and the computers read for the away
   rows say how many answer (`BarCounts.live`: `machinePresence` online, as `schemas/hosts.ts` reads it). Both are a
-  maintainer's: the Devices page's floor, and who may change the settings. `Request::Night` begins a night by hand or
-  ends one, as the web board's moon does: it reads `GET /settings` whole, sets or takes out `nightHours.asleepSince`,
-  writes it back whole (`POST /settings`), and says the new hours at once. Whether it is night is the app's to work out,
-  with the phone's zone data: the core carries none. `tests/counts.rs` holds the write against a fake daemon.
+  maintainer's: the Devices page's floor, and who may change the settings. `Request::Leave` says
+  the owner is leaving, or still there after all, as the web board's moon does: it reads `GET /settings`, sets or takes
+  out `whenAway.leftAt`, writes that one setting back (`POST /settings/patch`), and says it at once. A sandbox from before
+  2026-12-22 kept night hours instead, and its board has no moon. `tests/counts.rs` holds the write against a fake daemon.
 - **What a notification reads and says** ([notify.rs](src/client/notify.rs)). `Request::NotifyCard` reads one agent's
   card fresh from its daemon (`GET /agents/{id}`), in any sandbox, for a notification to offer Land on work ready to
   land. `Request::NotifyMessage` says a Reply that answers no card to the agent as a message (`POST /agent`), and keeps

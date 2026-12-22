@@ -29,8 +29,8 @@ import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // THE POSTURE AND ITS EXCEPTIONS (2026-12-19). Simple is the one answer, Comfort or Secure, and every place this sandbox
 // answers otherwise (GuardrailExceptions.vue), each taken back with one press, with the yeses given to single
-// conversations counted beside them. This page is the one owner of what waits for a person's yes: an agent's question by
-// day (`agents.questions`) and at night (`agents.nightQuestions`) included, which the Agent page, the night hours, the
+// conversations counted beside them. This page is the one owner of what waits for a person's yes: an agent's question
+// (`agents.questions`), and one asked while they are away (`agents.nightQuestions`), included, which the Agent page, the
 // board's moon and a conversation's menu show and link here. Advanced is every use case with its own answer, in the
 // groups below, behind the page's one switch beside its title (parts/sandbox/pageDetail.ts).
 const t = useT();

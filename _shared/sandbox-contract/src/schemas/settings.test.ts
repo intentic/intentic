@@ -384,35 +384,40 @@ describe(`converted documents and raw command output, renamed so a stored zero t
     });
 });
 
-// Night hours on for every sandbox (2026-12-20): every save wrote the switch, so a stored `on` cannot tell the owner's off
-// from the old default. It is retired into `daily`, which takes the new default whatever `on` said, with the hours kept.
-describe(`night hours' switch, renamed so every sandbox takes the new default`, () => {
-    const read = (nightHours: Record<string, unknown>) => {
-        const converted = convertDocument(SETTINGS_HISTORY, `object`, { nightHours }, true);
-        return { hours: SandboxSettingsSchema.parse(converted.value).nightHours, stored: converted.value, changes: converted.changes };
+// Night hours became being away (2026-12-22). Until 2026-12-20 every save wrote the switch as `on`, so an `on` stored false
+// cannot tell the owner's off from the old default and reads as on; `daily: false` is only ever the owner's own.
+describe(`night hours, folded into being away`, () => {
+    const read = (settings: Record<string, unknown>) => {
+        const { value } = convertDocument(SETTINGS_HISTORY, `object`, settings, true);
+        return { away: SandboxSettingsSchema.parse(value).whenAway, stored: value };
     };
+    const BY_DEFAULT = { carryOn: true, afterMinutes: 30, questions: `decide` } as const;
 
-    test(`the off every save wrote turns on`, () => {
-        const { hours, stored, changes } = read({ on: false, from: `23:00`, to: `07:00`, questions: `decide` });
-        expect(hours).toEqual({ daily: true, from: `23:00`, to: `07:00`, questions: `decide` });
-        expect(stored).toEqual({ nightHours: { daily: true, from: `23:00`, to: `07:00`, questions: `decide` } });
-        expect(changes.map((change) => change.at)).toEqual([`nightHours`]);
+    test(`the hours go, and what was at its default leaves nothing behind`, () => {
+        for (const nightHours of [{ from: `02:30`, to: `09:00` }, { on: false, from: `21:30`, to: `06:15` }, { daily: true }]) {
+            expect(read({ nightHours })).toEqual({ away: BY_DEFAULT, stored: {} });
+        }
     });
 
-    test(`hours of the owner's own turn on and stay as they were`, () => {
-        const { hours } = read({ on: false, from: `21:30`, to: `06:15`, questions: `defer`, asleepSince: 1_765_700_000_000 });
-        expect(hours).toEqual({ daily: true, from: `21:30`, to: `06:15`, questions: `defer`, asleepSince: 1_765_700_000_000 });
-        expect(read({ on: true, from: `22:00` }).hours).toMatchObject({ daily: true, from: `22:00` });
+    test(`the owner's off stays off, and a question they kept stays kept`, () => {
+        expect(read({ nightHours: { daily: false, from: `22:00` } })).toEqual({ away: { ...BY_DEFAULT, carryOn: false }, stored: { whenAway: { carryOn: false } } });
+        expect(read({ nightHours: { questions: `defer` } }).away).toEqual({ ...BY_DEFAULT, questions: `defer` });
     });
 
-    test(`an off stored under the new key is the owner's own, and read again changes nothing`, () => {
-        const { hours, changes } = read({ daily: false, from: `23:00`, to: `07:00`, questions: `decide` });
-        expect(hours.daily).toBe(false);
-        expect(changes).toEqual([]);
+    test(`a night begun by hand is not carried, since its stamp outlived its morning`, () => {
+        expect(read({ nightHours: { daily: false, asleepSince: 1_765_700_000_000 } }).away.leftAt).toBeUndefined();
     });
 
-    test(`a value naming both keeps the new one`, () => {
-        expect(read({ on: true, daily: false }).hours.daily).toBe(false);
+    test(`a file naming both keeps what it says in the new one`, () => {
+        expect(read({ nightHours: { daily: false, questions: `defer` }, whenAway: { carryOn: true, afterMinutes: 60 } }).away).toEqual({
+            carryOn: true,
+            afterMinutes: 60,
+            questions: `defer`,
+        });
+    });
+
+    test(`an off stored under the new key is read again unchanged`, () => {
+        expect(convertDocument(SETTINGS_HISTORY, `object`, { whenAway: { carryOn: false } }, true).changes).toEqual([]);
     });
 });
 
@@ -506,11 +511,13 @@ describe(`settings left out`, () => {
     });
 
     test(`a file a save wrote whole keeps what was chosen, and reads as it did`, () => {
-        const chosen = { mode: `hands-off`, workspaceMap: true, nightHours: { from: `22:00` }, retention: { transcriptDays: 90 }, gpu: { shells: `all` } };
-        const whole = JSON.parse(JSON.stringify(SandboxSettingsSchema.parse(chosen)));
+        const chosen = { mode: `hands-off`, workspaceMap: true, retention: { transcriptDays: 90 }, gpu: { shells: `all` } };
+        // The builds that saved every setting had the night's hours where being away is now.
+        const { whenAway: _later, ...then } = SandboxSettingsSchema.parse(chosen);
+        const whole = JSON.parse(JSON.stringify({ ...then, nightHours: { daily: true, from: `23:00`, to: `07:00`, questions: `decide` } }));
         const pruned = convertDocument(SETTINGS_HISTORY, `object`, whole).value;
         expect(pruned).toEqual(chosen);
-        expect(SandboxSettingsSchema.parse(pruned)).toEqual(SandboxSettingsSchema.parse(whole));
+        expect(SandboxSettingsSchema.parse(pruned)).toEqual(SandboxSettingsSchema.parse(chosen));
     });
 
     test(`a file that names only some of them keeps each as written, its default included`, () => {

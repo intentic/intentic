@@ -133,8 +133,8 @@ export interface AdmittedTurnFacts {
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md), which its guidance says.
     readonly posture?: GuardrailPosture;
-    // What the guardrails answer for a question asked at night (`agents.nightQuestions`), which its night hours say.
-    readonly nightRule?: GuardrailRule;
+    // What the guardrails answer for a question asked while the owner is away (`agents.nightQuestions`).
+    readonly awayRule?: GuardrailRule;
     // Where a turn goes when the account its conversation remembers is blocked, or when the people it works for may not
     // run it where it was routed (account-reach.ts); absent is `keep`.
     readonly accountRoute?: ReachedRoute;
@@ -419,17 +419,17 @@ const privacyRefusalOf = (services: Pick<Services, "privacyShield" | "perf">, ru
 interface TurnGuardrails {
     readonly posture?: GuardrailPosture;
     readonly questions: GuardrailRule;
-    readonly nightRule: GuardrailRule;
+    readonly awayRule: GuardrailRule;
 }
 const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promise<TurnGuardrails> => {
     // allow(silent-catch): the snapshot below answers, and the guidance names no posture it could not read.
     const state = await services.guardrails.read().catch(() => undefined);
     return state === undefined
-        ? { questions: services.guardrails.rule("agents.questions").rule, nightRule: services.guardrails.rule("agents.nightQuestions").rule }
+        ? { questions: services.guardrails.rule("agents.questions").rule, awayRule: services.guardrails.rule("agents.nightQuestions").rule }
         : {
               posture: state.guardrails.posture,
               questions: resolveGuardrail(state.guardrails, "agents.questions").rule,
-              nightRule: resolveGuardrail(state.guardrails, "agents.nightQuestions").rule,
+              awayRule: resolveGuardrail(state.guardrails, "agents.nightQuestions").rule,
           };
 };
 
@@ -536,7 +536,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         sessionStore: services.agentWorktrees.sessionStore(entry),
         proceed: proceedsWithoutAsking(guardrails.questions, entry, (id) => services.agents.entry(id)),
         ...opt("posture", guardrails.posture),
-        nightRule: guardrails.nightRule,
+        awayRule: guardrails.awayRule,
         ...opt("accountRoute", accountRoute.kind === "keep" ? undefined : accountRoute),
     };
 };

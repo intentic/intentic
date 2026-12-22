@@ -1,6 +1,6 @@
 <!-- THE AGENT PAGE'S SIMPLE SIDE (2026-12-19): what the agent does at the four moments a reader cares about, each read off
      the answer that decides it rather than set here. Finished work and a turn that breaks follow how the sandbox runs
-     (the Overview's first answer); a question an agent would ask, by day and at night, follows the guardrails (its
+     (the Overview's first answer); a question an agent would ask, whether or not they are there, follows the guardrails (its
      second). Each row says what is in force and links to its answer, so the one place a thing is changed stays the one
      place. Everything the page can tune (jobs, instructions, tools, every Finishing group) is its Advanced side. -->
 <script setup lang="ts">
@@ -12,7 +12,7 @@ import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { NAMED_RULES } from "../../../models/sandbox/environment/rules";
 import { useRules } from "../../../models/sandbox/environment/useRules";
-import { useNightQuestions } from "../../../models/sandbox/guardrails/nightQuestions";
+import { useWhenAway } from "../../../models/sandbox/guardrails/awayQuestions";
 import { useGuardrails } from "../../../models/sandbox/guardrails/useGuardrails";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { settingHash } from "../../../workbench/hub/hubSearch";
@@ -49,17 +49,16 @@ const questions = computed(() => {
     return rule === `allow` ? t(`sandbox.agentFromAnswers.questionsGo`) : t(`sandbox.agentFromAnswers.questionsStop`);
 });
 
-const nightQuestions = useNightQuestions(() => settings.value?.nightHours.questions);
-const night = computed(() => {
-    const hours = settings.value?.nightHours;
-    if (hours === undefined) {
+const { away, questions: awayQuestions } = useWhenAway();
+const whenAway = computed(() => {
+    if (away.value === undefined) {
         return undefined;
     }
-    if (!hours.daily) {
-        return t(`sandbox.agentFromAnswers.nightOff`);
+    if (!away.value.carryOn) {
+        return t(`sandbox.agentFromAnswers.awayWaits`);
     }
-    const key = nightQuestions.answer.value === `defer` ? `sandbox.agentFromAnswers.nightDefer` : `sandbox.agentFromAnswers.nightDecide`;
-    return t(key, { from: hours.from, to: hours.to });
+    const key = awayQuestions.value === `defer` ? `sandbox.agentFromAnswers.awayDefer` : `sandbox.agentFromAnswers.awayDecide`;
+    return t(key, { minutes: away.value.afterMinutes });
 });
 </script>
 
@@ -80,7 +79,7 @@ const night = computed(() => {
                 <Button :as="RouterLink" :to="toGuardrails" size="small" tier="quiet">{{ t(`sandbox.sandboxNav.guardrails`) }}</Button>
             </template>
         </Row>
-        <Row icon="moon" :title="t(`sandbox.agentNightHours.group`)" :description="night" data-from-answer="night">
+        <Row v-if="whenAway !== undefined" icon="moon" :title="t(`sandbox.agentWhenAway.group`)" :description="whenAway" data-from-answer="away">
             <template #control>
                 <Button :as="RouterLink" :to="toGuardrails" size="small" tier="quiet">{{ t(`sandbox.sandboxNav.guardrails`) }}</Button>
             </template>

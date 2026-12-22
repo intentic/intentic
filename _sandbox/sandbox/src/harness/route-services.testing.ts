@@ -236,7 +236,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // (runners/ownership/wake.ts), and no turn mirrors a parent's.
         runnerParent: {},
         // The schema's own defaults, which is what an unwritten settings file reads as.
-        sandboxSettings: { ...memorySettingsStore({ nightHours: { daily: false } }), ...sandboxSettings },
+        sandboxSettings: { ...memorySettingsStore(), ...sandboxSettings },
         // The owner's guardrails as Secure with nothing set: what every gate asked, and every turn was told, before they
         // existed, so a suite about something else runs as it always did. A suite about the posture passes its own.
         guardrails: guardrailsAt({ posture: "secure" }),

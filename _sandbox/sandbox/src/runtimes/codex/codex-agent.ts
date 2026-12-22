@@ -53,7 +53,7 @@ import { CODEX_FAST_TIER } from "./codex-model-list.js";
 import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING } from "./codex-models.js";
 import { type Person, personOfTurn } from "../../agent/person/person.js";
 import { yielding } from "../decorators/vendor-ask.js";
-import { nightPickedNote } from "../../sessions/vocabulary/question-answers.js";
+import { awayPickedNote } from "../../sessions/vocabulary/question-answers.js";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
 
 // Codex provider adapter: same seam as agent.ts's runAgent (AgentRequest in, AgentEvent frames out), backed by the
@@ -129,9 +129,9 @@ const codexAnswers = (questions: readonly CodexQuestion[], reply: Extract<AgentR
             if (reply.cancelled || reply.answers === undefined) {
                 return [question.id, [QUESTIONS_DISMISSED]];
             }
-            // Picked by night hours rather than a person: said beside the pick, since Codex hands the agent picks alone.
+            // Picked for an owner who is away rather than by a person: said beside the pick, since Codex hands the agent picks alone.
             const picks = reply.answers[question.question] ?? [];
-            return [question.id, reply.night?.outcome === "picked" ? [...picks, nightPickedNote(reply.night.until, reply.night.away === true)] : picks];
+            return [question.id, reply.night?.outcome === "picked" ? [...picks, awayPickedNote(reply.night)] : picks];
         }),
     );
 

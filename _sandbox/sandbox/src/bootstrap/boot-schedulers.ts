@@ -79,6 +79,7 @@ import { startLandedExtensions } from "../extensions/landed-extensions.js";
 import { startUnaskedExtensions } from "../extensions/unasked-extensions.js";
 import { continueAfterContextStops } from "../loops/context-continue.js";
 import { recordWhatTurnsLeftOpen } from "./left-open-wiring.js";
+import { startOwnerBack } from "../agent/away/owner-back.js";
 import { startPhoneRules } from "../phones/rules/phone-rules-watch.js";
 
 // What a child's report reads off the daemon: the doors a wake goes through, the child's and parent's entries, how a
@@ -400,6 +401,14 @@ const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdo
     void services.watching.recover().catch((error: Error) => services.logger.warn({ err: error }, "watching: sessions left running could not be marked stopped"));
 };
 
+// "I'm leaving", on the Agents board, ends as the owner is back at the editor (agent/away/owner-back.ts). Only the
+// container's daemon: a dev daemon beside it sees nobody at its editor and would hear every connection as a return.
+const startAwayWatch = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
+    if (role.container) {
+        shutdown.push(startOwnerBack(services));
+    }
+};
+
 // What the sandbox follows of the owner's computers: their sound and cameras, and those that go away and stay away, told
 // once and cleared on return (hosts/away/computer-away.ts).
 const startComputers = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
@@ -492,6 +501,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     startContainerFeeds({ role, services, logger, shutdown });
     startLinks({ role, services, logger, shutdown });
     startKeyrings({ role, services, shutdown });
+    startAwayWatch({ role, services, shutdown });
 
     // A settled turn a person asked for arms a hold on its prompt cache where the sandbox decides it pays, and a land of
     // the conversation's work ends it; each hold sets its own deadline, so there is nothing to start, only timers to clear.

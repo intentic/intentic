@@ -379,11 +379,11 @@ pub enum Request {
         text: String,
     },
     // Redesign area 3b (shell): the board's moon.
-    /// Begins a night by hand in the open sandbox (`begin`), or ends the one begun by hand, as the web board's moon
-    /// does (`BoardNight.vue`): the settings read fresh, `nightHours.asleepSince` set to now or taken out, and written
-    /// back whole. Answered with [`Outcome::Done`]; [`BarCounts::night`] says the hours again at once.
-    Night {
-        begin: bool,
+    /// Says the owner is leaving the open sandbox (`leaving`), or is still there after all, as the web board's moon does
+    /// (`BoardAway.vue`): `whenAway` read fresh and written back with `leftAt` set to now or taken out. Answered with
+    /// [`Outcome::Done`]; [`BarCounts::when_away`] says it again at once.
+    Leave {
+        leaving: bool,
     },
 }
 
@@ -1094,31 +1094,25 @@ pub struct BarCounts {
     /// and below a maintainer, who is shown no Devices.
     #[serde(default)]
     pub live: Option<u32>,
-    /// The open sandbox's night hours, for the board's moon; absent until read, and below a maintainer, who may not
-    /// change them (the web's `settings.set`).
+    /// What the open sandbox's agents do while the owner is away, for the board's moon; absent until read, from a sandbox
+    /// that keeps no such setting, and below a maintainer, who may not change it (the web's `settings.set`).
     #[serde(default)]
-    pub night: Option<NightHours>,
+    pub when_away: Option<WhenAway>,
 }
 
-/// A sandbox's night hours (redesign area 3b; `NightHoursSchema`), as the web's board reads them for its moon. The
-/// times are wall-clock times on the sandbox's clock: the app works out whether it is night with the phone's zone data.
+/// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it
+/// for its moon.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NightHours {
-    /// The night comes by itself every day from `from` to `to`.
-    pub on: bool,
-    /// `HH:MM`.
-    pub from: String,
-    /// `HH:MM`: also the morning that ends a night begun by hand.
-    pub to: String,
-    /// A question asked at night waits for the morning (`defer`) rather than being decided for the owner.
+pub struct WhenAway {
+    /// Agents carry on by themselves once nobody has been at the editor for `after_minutes`.
+    pub carry_on: bool,
+    pub after_minutes: u32,
+    /// A question asked then is saved for the owner (`defer`) rather than decided for them.
     pub defer: bool,
-    /// A night begun by hand, epoch milliseconds.
-    pub asleep_since: Option<f64>,
-    /// The IANA zone the times are meant in: `UTC` where the sandbox names none, and read as UTC where the phone does
-    /// not know it, as the web reads it (`asZone(…) ?? UTC`).
-    pub timezone: String,
+    /// When the owner said they were leaving, epoch milliseconds.
+    pub left_at: Option<f64>,
 }
 
 /// One row of the "Needs you" list (redesign area 3), for the app to word in the web's own sentences.

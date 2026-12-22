@@ -43,7 +43,7 @@ test("an answer a required field cannot take is a decline, an optional one is le
     expect(asked?.answer(reply({ "Pick\n\ncount": ["2"], note: ["lots"] }))).toEqual({ action: "accept", content: { count: 2 } });
 });
 
-// What a caller may let something other than a person answer (the daemon's night hours): never a form that is only a yes.
+// What a caller may let something other than a person answer (the daemon, for an owner who is away): never a form that is only a yes.
 test("a form of nothing but yes or no asks for consent, one with anything to fill in does not", () => {
     expect(elicitationForm(form({}))?.consent).toBe(true);
     expect(elicitationForm(form({ ok: { type: "boolean" }, sure: { type: "boolean" } }))?.consent).toBe(true);

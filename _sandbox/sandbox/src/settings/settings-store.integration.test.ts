@@ -148,19 +148,22 @@ test("a manifest from before the project map turned on keeps it off", async () =
     expect(await store.get()).toEqual({ ...DEFAULTS, agentRetentionDays: 7, workspaceMap: false });
 });
 
-// Night hours are on in every sandbox (2026-12-20). The off every save wrote under the old switch, `on`, turns on with the
-// file's own hours; an off under today's switch, `daily`, is the owner's own and stays, through a save and a read again.
-test("night hours: on with no file, with a file that never named them, and where the old switch said off", async () => {
+// Agents carry on by themselves in every sandbox once nobody has been at the editor for half an hour (2026-12-22, night
+// hours until then). An off chosen under the night hours' last switch, `daily`, is the owner's own and stays; the off
+// every save wrote under the switch before it, `on`, is not, and neither are the hours.
+test("when away: on with no file and with one from before it, and off where the owner had switched the night hours off", async () => {
     const { store, path } = tempStore();
-    expect((await store.get()).nightHours).toEqual({ daily: true, from: "23:00", to: "07:00", questions: "decide" });
+    const usual = { carryOn: true, afterMinutes: 30, questions: "decide" } as const;
+    expect((await store.get()).whenAway).toEqual(usual);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ workspaceMap: true }));
-    expect((await store.get()).nightHours).toEqual({ daily: true, from: "23:00", to: "07:00", questions: "decide" });
     await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00", to: "07:00", questions: "decide" } }));
-    expect((await store.get()).nightHours).toEqual({ daily: true, from: "22:00", to: "07:00", questions: "decide" });
-    await store.set({ ...(await store.get()), nightHours: { daily: false, from: "22:00", to: "07:00", questions: "decide" } });
-    expect(JSON.parse(await readFile(path, "utf8")).nightHours).toEqual({ daily: false, from: "22:00" });
-    expect((await store.get()).nightHours.daily).toBe(false);
+    expect((await store.get()).whenAway).toEqual(usual);
+    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { daily: false, from: "22:00" } }));
+    expect((await store.get()).whenAway).toEqual({ ...usual, carryOn: false });
+    await store.patch(({ whenAway }) => ({ whenAway: { ...whenAway, afterMinutes: 90 } }));
+    const stored = JSON.parse(await readFile(path, "utf8"));
+    expect(stored.whenAway).toEqual({ carryOn: false, afterMinutes: 90 });
+    expect(stored.nightHours).toBeUndefined();
 });
 
 // Converted documents and raw command output are kept 30 and 14 days in every sandbox (2026-12-20): the zero every save

@@ -17,10 +17,10 @@ export const planApprovalDecision = (
     if (card === undefined) {
         return { behavior: "deny", message: "Write the complete plan in your response, then call ExitPlanMode again." };
     }
-    // A plan the agent chose to make may be approved by night hours while the owner sleeps (agent/night); one the owner
-    // launched the turn in plan mode for is theirs to read, so it waits for them whatever the hour.
-    const night = request.policy.permissionMode === "plan" ? {} : { night: { plan: true } as const };
-    const { id, wait } = request.hooks.cards.create("plan", { kind: "plan", requestId: "", approve: false, feedback: "Planning cancelled." }, undefined, night);
+    // A plan the agent chose to make may be approved for an owner who is away (agent/away); one the owner
+    // launched the turn in plan mode for is theirs to read, so it waits for them however long they are gone.
+    const away = request.policy.permissionMode === "plan" ? {} : { away: { plan: true } as const };
+    const { id, wait } = request.hooks.cards.create("plan", { kind: "plan", requestId: "", approve: false, feedback: "Planning cancelled." }, undefined, away);
     push({ kind: "plan", requestId: id, ...card });
     const { reply, resolved } = await wait(request.signal);
     push(resolved);

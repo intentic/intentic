@@ -3,9 +3,9 @@
 import AgentChangelog from "./behaviour/AgentChangelog.vue";
 import AgentClock from "./behaviour/AgentClock.vue";
 import AgentFinishedWork from "./behaviour/AgentFinishedWork.vue";
-import AgentNightHours from "./behaviour/AgentNightHours.vue";
 import AgentProceed from "./behaviour/AgentProceed.vue";
 import AgentRecovery from "./behaviour/AgentRecovery.vue";
+import AgentWhenAway from "./behaviour/AgentWhenAway.vue";
 import AgentCommitAuthor from "./commits/AgentCommitAuthor.vue";
 </script>
 
@@ -19,8 +19,8 @@ import AgentCommitAuthor from "./commits/AgentCommitAuthor.vue";
     <!-- Beside the automation failure limit above (in its Advanced view), which is the other setting that only matters once
          something runs on a clock rather than because somebody pressed send. -->
     <AgentClock />
-    <!-- Under the clock its hours are read on: what a question an agent asks gets while the owner sleeps. -->
-    <AgentNightHours />
-    <!-- After the night: whether an agent stops for a go-ahead at all, which night hours override while they last. -->
+    <!-- What a question an agent asks gets while the owner is away. -->
+    <AgentWhenAway />
+    <!-- And while they are here: whether an agent stops for a go-ahead at all. -->
     <AgentProceed />
 </template>

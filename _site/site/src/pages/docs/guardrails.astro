@@ -49,7 +49,7 @@ const groups: { name: string; steps: Step[] }[] = [
         name: "Agents",
         steps: [
             { title: "An agent stopping for your go-ahead", what: "Allow: it goes on with its own recommendation", comfort: "Allow", secure: "Ask" },
-            { title: "Questions at night", what: "it goes with its own pick, or saves the question for morning", comfort: "Allow", secure: "Queue" },
+            { title: "Questions while you're away", what: "it goes with its own pick, or saves the question for you", comfort: "Allow", secure: "Queue" },
             { title: "Another agent, after outside content", what: "starting or messaging a subagent", comfort: "Allow", secure: "Ask" },
         ],
     },
@@ -92,7 +92,7 @@ const flowText =
 
 const postureText =
     "Comfort, where every sandbox starts: agents work without stopping for you. After outside content, risky steps queue for your yes, and so does a payment over your cap. " +
-    "Secure, the most careful: most steps a guardrail covers ask you on a card and the agent waits. Acting as you queues while the agent carries on, and questions at night wait for morning.";
+    "Secure, the most careful: most steps a guardrail covers ask you on a card and the agent waits. Acting as you queues while the agent carries on, and questions wait for you while you're away.";
 ---
 
 <DocsLayout
@@ -101,7 +101,7 @@ const postureText =
     lead="Guardrails decide which steps your agents take alone and which wait for your yes. Whatever waits is on the Asks page."
 >
     <Fragment slot="gist">
-        <li><strong>One posture per sandbox.</strong> Comfort, where every sandbox starts, lets agents work without stopping. Secure makes most guarded steps ask you first. Acting as you and questions at night queue instead.</li>
+        <li><strong>One posture per sandbox.</strong> Comfort, where every sandbox starts, lets agents work without stopping. Secure makes most guarded steps ask you first. Acting as you and questions while you're away queue instead.</li>
         <li><strong>Four answers.</strong> Allow runs a step, Queue holds it while the agent carries on, Ask stops the agent on a card, Never refuses it.</li>
         <li><strong>Outside content tightens it.</strong> After a turn reads a web page, an e-mail or a stranger's message, its riskiest steps queue even under Comfort.</li>
         <li><strong>Some steps always ask.</strong> Wiping a disk, deleting <code>/history</code>, a recursive delete on your computer, and whatever only you can do, such as a sign-in or a passkey.</li>
@@ -149,7 +149,7 @@ const postureText =
                 <ul class="bare gr-lines">
                     <li class="line"><span class="mark"><DiagramGlyph name="message" /></span><span>Most guarded steps ask, and the agent waits</span></li>
                     <li class="line"><span class="mark"><DiagramGlyph name="clock" /></span><span>Acting as you queues, and the agent carries on</span></li>
-                    <li class="line"><span class="mark"><DiagramGlyph name="moon" /></span><span>Questions at night wait for morning</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="moon" /></span><span>Questions while you're away wait for you</span></li>
                 </ul>
             </FigureNode>
         </div>

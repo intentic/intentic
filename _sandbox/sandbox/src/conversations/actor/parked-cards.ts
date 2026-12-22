@@ -11,7 +11,7 @@ import type { Holding } from "./conversation-holdings.js";
 // block until POST /agent/reply resolves it. A waiter always settles, an abort settles it with `onAbort` so the tool
 // handler never hangs. Single-tenant daemon, so an unguessable id alone is the scoping.
 
-// `by` names who answered where no caller can: night hours, which answer for a person who is asleep.
+// `by` names who answered where no caller can: the sandbox itself, for an owner who is away.
 type Waiter = (reply: AgentReply, fromUser: boolean, caller: Caller | undefined, by?: string) => void;
 
 // Undefined means anyone with a session may answer; a gated credential is the exception, addressed to a named list.
@@ -45,9 +45,9 @@ export interface RequestOptions {
     // A card that asks every time (an owner's hard rule, a restart other conversations feel): "allow everything" never
     // answers it, and only a conversation's auto-approve mark may.
     readonly alwaysAsks?: boolean;
-    // What night hours may answer this card with, where they may answer it at all (NightCard below): set only by an
+    // What this card may be answered with while the owner is away, where it may be at all (AwayCard below): set only by an
     // agent's own clarifying question and a plan the agent chose to make.
-    readonly night?: NightCard;
+    readonly away?: AwayCard;
 }
 
 // What answers a permission card without a person, kept per conversation (roles/conversation-grants.ts): "Allow
@@ -175,7 +175,7 @@ export interface ParkedCards {
     // Read before resolving; the card is gone once it settles.
     readonly conversationOf: (requestId: string) => string | undefined;
     // Whether anybody needs telling that this card waits (push/awaiting-detail.ts), answered once every answer the sandbox
-    // gives on its own (night hours, the conversation's standing yes) has had its say: true while it still waits on a
+    // gives on its own (the owner away, the conversation's standing yes) has had its say: true while it still waits on a
     // person, false once it settled or one of those answered it. Undefined for a card this registry did not raise, or
     // raised so long ago it no longer remembers it, which nobody announces that late.
     readonly waitsOnPerson: (requestId: string) => Promise<boolean | undefined>;
@@ -206,49 +206,49 @@ export const standingOn = (cards: ParkedCards, conversationId: string): ParkedCa
         cards.create(kind, onAbort, cardConversation, cardConversation === undefined ? { ...options, standingFor: conversationId } : options),
 });
 
-/* WHICH CARDS NIGHT HOURS MAY ANSWER, AND HOW THE CARD REGISTRY ASKS THEM (below).
+/* WHICH CARDS ARE ANSWERED WHILE THE OWNER IS AWAY, AND HOW THE CARD REGISTRY ASKS (below).
 
    Asked twice over a card's life: as it is raised, before anybody is told it waits, so a card answered at once is never
-   announced to anybody's phone; and again every so often while it waits, since the night may begin, or the last person
-   leave the editor, while it does. */
+   announced to anybody's phone; and again on each change while it waits, since the owner may come to count as
+   away while it does. */
 
-// A card night hours may settle while the owner sleeps: an agent's own clarifying question, by what it asks, or a plan
+// A card the sandbox may settle while the owner is away: an agent's own clarifying question, by what it asks, or a plan
 // the agent chose to make rather than one the owner launched the turn in plan mode for. Never a permission, a hand-over,
 // a consent gate posed as a question (fleet-gate.ts), or a card addressed to a named person: those wait for a person.
-export type NightCard = { readonly questions: readonly AskQuestion[] } | { readonly plan: true };
+export type AwayCard = { readonly questions: readonly AskQuestion[] } | { readonly plan: true };
 
-// Night hours' answers (agent/night/night-answers.ts): what a card gets now, or undefined while they are not in force.
-export interface NightAnswers {
-    readonly answer: (requestId: string, card: NightCard) => AgentReply | undefined;
-    // Hears each moment `answer` may have changed (a settings write, somebody leaving the editor, the night beginning),
+// The answers of a sandbox whose owner is away (agent/away/away-answers.ts): what a card gets now, or undefined while they are not.
+export interface AwayAnswers {
+    readonly answer: (requestId: string, card: AwayCard) => AgentReply | undefined;
+    // Hears each moment `answer` may have changed (a settings write, somebody leaving the editor, the wait running out),
     // so a card still waiting is asked again then and never on a beat; answers the unsubscribe.
     readonly onChange: (listener: () => void) => () => void;
 }
 
-// Who the card log names as having answered a card night hours settled.
-const NIGHT_HOURS = "night hours";
+// Who the card log names as having answered a card settled while the owner was away.
+const WHILE_AWAY = "while away";
 // And one a conversation's auto-approve mark settled, where nobody's name came with it.
 const AUTO_APPROVE = "auto-approve";
 
-export interface NightOnCards {
-    // The answer a card gets as it is raised, or undefined while night hours would not answer it.
-    readonly onRaise: (requestId: string, card: NightCard | undefined) => AgentReply | undefined;
+export interface AwayOnCards {
+    // The answer a card gets as it is raised, or undefined while it waits for a person.
+    readonly onRaise: (requestId: string, card: AwayCard | undefined) => AgentReply | undefined;
     // Asks again on each change while the card waits and hands any answer to `settle`; answers the stop, called once the
     // card settles.
-    readonly watch: (requestId: string, card: NightCard | undefined, settle: (reply: AgentReply) => void) => () => void;
+    readonly watch: (requestId: string, card: AwayCard | undefined, settle: (reply: AgentReply) => void) => () => void;
 }
 
 const NOTHING_TO_STOP = (): void => undefined;
 
-/** The registry's side of night hours; with no answers given, nothing is ever answered and nothing is watched. */
-const nightOnCards = (night: NightAnswers | undefined): NightOnCards => ({
-    onRaise: (requestId, card) => (card === undefined ? undefined : night?.answer(requestId, card)),
+/** The registry's side of an owner away; with no answers given, nothing is ever answered and nothing is watched. */
+const awayOnCards = (away: AwayAnswers | undefined): AwayOnCards => ({
+    onRaise: (requestId, card) => (card === undefined ? undefined : away?.answer(requestId, card)),
     watch: (requestId, card, settle) => {
-        if (card === undefined || night === undefined) {
+        if (card === undefined || away === undefined) {
             return NOTHING_TO_STOP;
         }
-        return night.onChange(() => {
-            const reply = night.answer(requestId, card);
+        return away.onChange(() => {
+            const reply = away.answer(requestId, card);
             if (reply !== undefined) {
                 settle(reply);
             }
@@ -259,7 +259,7 @@ const nightOnCards = (night: NightAnswers | undefined): NightOnCards => ({
 /* WHETHER ANYBODY NEEDS TELLING A CARD WAITS (below).
 
    A card is drawn the moment it is raised, so the transcript records it whatever becomes of it; what answers it on its
-   own (night hours, the conversation's standing yes) is asked as it is raised, and the standing yes is a read of its
+   own (the owner away, the conversation's standing yes) is asked as it is raised, and the standing yes is a read of its
    file. The push that announces the card asks `waitsOnPerson` first, which waits for those answers rather than racing
    them. 2026-11-14: the standing yes was read only once the raiser waited on the card, after the push had gone out, so
    a conversation allowed everything still buzzed its owner's phone for a card that froze as Allowed before they could
@@ -297,7 +297,7 @@ const recentFates = () => {
     };
 };
 
-// What answers a card without a person, started as it is raised: night hours, at once or later, and the conversation's
+// What answers a card without a person, started as it is raised: the owner away, at once or later, and the conversation's
 // standing yes once its file is read. `listen` hands those answers to the card's waiter, and answers the stop.
 interface SelfAnswers {
     readonly atOnce: AgentReply | undefined;
@@ -306,14 +306,14 @@ interface SelfAnswers {
 }
 
 const selfAnswers = (
-    nights: NightOnCards,
+    aways: AwayOnCards,
     standing: StandingYes | undefined,
     // Every parked card a standing answer may reach, which this card joins once it waits.
     answerable: Map<string, StandingAt>,
-    card: { readonly id: string; readonly restored: boolean; readonly night: NightCard | undefined; readonly standing: StandingAt | undefined },
+    card: { readonly id: string; readonly restored: boolean; readonly away: AwayCard | undefined; readonly standing: StandingAt | undefined },
 ): SelfAnswers => {
     // Asked before the frame goes out; a restored card was announced before the restart, so it is only watched.
-    const atOnce = card.restored ? undefined : nights.onRaise(card.id, card.night);
+    const atOnce = card.restored ? undefined : aways.onRaise(card.id, card.away);
     const standsYes = atOnce === undefined ? readStanding(standing, card.standing) : Promise.resolve(false);
     return {
         atOnce,
@@ -327,12 +327,12 @@ const selfAnswers = (
                     settle(everythingFor(card.id), undefined);
                 }
             });
-            return nights.watch(card.id, card.night, (reply) => settle(reply, NIGHT_HOURS));
+            return aways.watch(card.id, card.away, (reply) => settle(reply, WHILE_AWAY));
         },
     };
 };
 
-/** A person's reply never carries night hours' mark, whatever the request said: only the registry's own answer does. */
+/** A person's reply never carries the mark of one given while the owner was away, whatever the request said: only the registry's own answer does. */
 const asPersons = (reply: AgentReply): AgentReply => {
     if ((reply.kind !== "question" && reply.kind !== "plan") || reply.night === undefined) {
         return reply;
@@ -381,12 +381,12 @@ export const parkedCards = (
     standing?: StandingYes,
     settled?: (requestId: string, conversationId: string | undefined) => void,
     log: CardLog = () => undefined,
-    night?: NightAnswers,
+    away?: AwayAnswers,
 ): ParkedCards => {
     // Every parked card a standing answer may reach, by id, with where it may answer it.
     const answerable = new Map<string, StandingAt>();
     const standingSide = standingOnCards(conversations, standing, answerable);
-    const nights = nightOnCards(night);
+    const aways = awayOnCards(away);
     const fates = recentFates();
     const park = <K extends AgentReply["kind"]>(
         restored: boolean,
@@ -399,7 +399,7 @@ export const parkedCards = (
         const owner = conversationId ?? options?.standingFor;
         const about: CardAbout = { ...(owner === undefined ? {} : { conversationId: owner }), requestId: id, kind };
         // Asked now rather than once the raiser waits on the card, so the push announcing it waits for their answers.
-        const self = selfAnswers(nights, standing, answerable, { id, restored, night: options?.night, standing: standingAt(kind, conversationId, options) });
+        const self = selfAnswers(aways, standing, answerable, { id, restored, away: options?.away, standing: standingAt(kind, conversationId, options) });
         fates.keep(id, self.fate);
         const wait = (signal: AbortSignal): Promise<Settled<K>> =>
             new Promise((resolve) => {
@@ -450,7 +450,7 @@ export const parkedCards = (
                 }
                 signal.addEventListener("abort", onAbortSignal, { once: true });
                 if (self.atOnce !== undefined) {
-                    settle(self.atOnce, true, undefined, NIGHT_HOURS);
+                    settle(self.atOnce, true, undefined, WHILE_AWAY);
                     return;
                 }
                 stopSelf = self.listen((reply, by) => settle(reply, true, undefined, by));

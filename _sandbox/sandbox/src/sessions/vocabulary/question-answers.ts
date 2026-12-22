@@ -1,7 +1,7 @@
 import { isAbsolute, join } from "node:path";
-import { NIGHT_AWAY_MINUTES } from "@intentic/sandbox-contract/schemas/night-hours";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
+import { AWAY_MINUTES_DEFAULT, type NightAnswer, NO_END } from "@intentic/sandbox-contract/schemas/when-away";
 
 // formatAnswers renders the ask tool's result (picks or dismissal) as the text returned to the model, read the same way
 // regardless of which of the three callers produced it. parseAnswers is the inverse, for a session rebuilt from stored
@@ -29,57 +29,77 @@ const ATTACHED_NOTE = "The user attached files to their answer; read them with t
 
 const labelOf = (question: AskQuestion): string => question.header || question.question;
 
-// What the agent reads when night hours answered for the owner (agent/night): the night first, so it never mistakes the
-// pick for one a person made, then what to do with it. Both open the same way, which is how parseAnswers tells them.
-const NIGHT_OPENING = "Nobody answered: it is the owner's night";
-// Nobody at the editor for half an hour is night too, with no hour it ends at: the head says so in words parseNight reads back.
-const NIGHT_AWAY = `nobody has been at the editor for ${String(NIGHT_AWAY_MINUTES)} minutes and their night hours are on`;
-// What `until` reads as for such a night rebuilt from stored text, which does not carry it: the mark says `away`, and
-// `until` says nothing then.
-const AWAY_UNTIL = "00:00";
-const nightHead = (until: string, away: boolean): string =>
-    away ? `${NIGHT_OPENING} (${NIGHT_AWAY}), so` : `${NIGHT_OPENING} (their night hours run until ${until} on the sandbox's clock) and nobody is at the editor, so`;
-const NIGHT_PICKED_TAIL =
-    'Carry on with it, keep the choice easy to undo, and list it in your final message under "Decided while you slept", so they can overturn it in the morning.';
-const NIGHT_SAVED = "this question is kept for the morning instead of waiting on them";
+// What the agent reads when the sandbox answered for an owner who was away (agent/away): that first, so it never mistakes
+// the pick for one a person made, then what to do with it. Both open the same way, which is how parseAnswers tells them.
+const AWAY_OPENING = "Nobody answered: the owner is away";
+const LEFT = "they said they were leaving, and nobody is at the editor";
+const NIGHT = (until: string): string => `their night hours run until ${until} on the sandbox's clock, and nobody is at the editor`;
 
-/** The answer night hours give a question kept for the morning: also what a runtime handed answers verbatim reads. */
-export const nightSavedWords = (until: string, away = false): string =>
-    `${nightHead(until, away)} ${NIGHT_SAVED}. Do not decide it yourself: finish everything that does not depend on the answer, ` +
+/** Why the owner counted as away, off a card's mark; the night hours of one from before 2026-12-22 included. */
+export const awayBecause = ({ until, away, minutes, left }: NightAnswer): string => {
+    if (away !== true) {
+        return NIGHT(until);
+    }
+    return left === true ? LEFT : `nobody has been at the editor for ${String(minutes ?? AWAY_MINUTES_DEFAULT)} minutes`;
+};
+const awayHead = (mark: NightAnswer): string => `${AWAY_OPENING} (${awayBecause(mark)}), so`;
+const AWAY_PICKED_TAIL =
+    'Carry on with it, keep the choice easy to undo, and list it in your final message under "Decided while you were away", so they can overturn it when they are back.';
+const AWAY_SAVED = "this question is kept for them instead of waiting on them now";
+
+/** The answer a question kept for the owner gets: also what a runtime handed answers verbatim reads. */
+export const awaySavedWords = (mark: NightAnswer): string =>
+    `${awayHead(mark)} ${AWAY_SAVED}. Do not decide it yourself: finish everything that does not depend on the answer, ` +
     "leave the rest as it is, and end your turn with this question and your recommendation at the top of your final message.";
 
 /** One line a runtime that hands picks over as they are adds beside them, so its agent knows who chose (codex-agent.ts). */
-export const nightPickedNote = (until: string, away = false): string => `${nightHead(until, away)} the sandbox picked the option you recommended. ${NIGHT_PICKED_TAIL}`;
+export const awayPickedNote = (mark: NightAnswer): string => `${awayHead(mark)} the sandbox picked the option you recommended. ${AWAY_PICKED_TAIL}`;
 
-const nightPicked = (questions: readonly AskQuestion[], answers: Readonly<Record<string, readonly string[]>>, until: string, away: boolean): string => {
+const awayPicked = (questions: readonly AskQuestion[], answers: Readonly<Record<string, readonly string[]>>, mark: NightAnswer): string => {
     const lines = questions.map((question) => {
         const picks = answers[question.question] ?? [];
         return `- ${labelOf(question)}: ${picks.length > 0 ? picks.join(PICK_SEPARATOR) : NO_ANSWER}`;
     });
-    return `${nightHead(until, away)} the sandbox answered for them with the option you recommended:\n${lines.join("\n")}\n\n${NIGHT_PICKED_TAIL}`;
+    return `${awayHead(mark)} the sandbox answered for them with the option you recommended:\n${lines.join("\n")}\n\n${AWAY_PICKED_TAIL}`;
 };
 
-// A night answer read back from what it wrote, for a session rebuilt from stored text.
-const parseNight = (questions: readonly AskQuestion[], requestId: string, text: string): QuestionReply | undefined => {
-    const away = text.includes(NIGHT_AWAY);
-    const until = /run until (\d{2}:\d{2})/.exec(text)?.[1] ?? (away ? AWAY_UNTIL : undefined);
-    if (until === undefined) {
+// The words sessions from before 2026-12-22 hold, read and never written: how one opened, and that it was kept.
+const NIGHT_OPENING = "Nobody answered: it is the owner's night";
+const NIGHT_SAVED = "this question is kept for the morning instead of waiting on them";
+
+// Why, read back from the words: the mark less its outcome.
+const becauseOf = (head: string): Omit<NightAnswer, "outcome"> | undefined => {
+    const until = /run until (\d{2}:\d{2})/.exec(head)?.[1];
+    if (until !== undefined) {
+        return { until };
+    }
+    if (head.includes(LEFT)) {
+        return { until: NO_END, away: true, left: true };
+    }
+    const minutes = /at the editor for (\d+) minutes/.exec(head)?.[1];
+    return minutes === undefined ? undefined : { until: NO_END, away: true, minutes: Number(minutes) };
+};
+
+// An answer given for an owner who was away, read back from what it wrote, for a session rebuilt from stored text.
+const parseAway = (questions: readonly AskQuestion[], requestId: string, text: string): QuestionReply | undefined => {
+    const lines = text.split("\n");
+    const head = lines[0] ?? "";
+    const because = becauseOf(head);
+    if (because === undefined) {
         return undefined;
     }
-    const mark = (outcome: "picked" | "saved"): NonNullable<QuestionReply["night"]> => (away ? { outcome, until, away } : { outcome, until });
-    if (text.includes(NIGHT_SAVED)) {
-        const words = nightSavedWords(until, away);
-        return { kind: "question", requestId, answers: Object.fromEntries(questions.map((question) => [question.question, [words]])), night: mark("saved") };
+    if (head.includes(AWAY_SAVED) || head.includes(NIGHT_SAVED)) {
+        return { kind: "question", requestId, answers: Object.fromEntries(questions.map((question) => [question.question, [text]])), night: { outcome: "saved", ...because } };
     }
     const answers: Record<string, string[]> = {};
     for (const question of questions) {
-        const line = text.split("\n").find((candidate) => candidate.startsWith(`- ${labelOf(question)}: `));
+        const line = lines.find((candidate) => candidate.startsWith(`- ${labelOf(question)}: `));
         const picks = line?.slice(`- ${labelOf(question)}: `.length);
         if (picks !== undefined) {
             answers[question.question] = picks === NO_ANSWER ? [] : picks.split(PICK_SEPARATOR);
         }
     }
-    return { kind: "question", requestId, answers, night: mark("picked") };
+    return { kind: "question", requestId, answers, night: { outcome: "picked", ...because } };
 };
 
 // Paths ride the reply workspace-relative (as the composer uploads them); the model is handed them absolute, against
@@ -98,8 +118,7 @@ export const formatAnswers = (questions: readonly AskQuestion[], reply: Question
     }
     const answers = reply.answers;
     if (reply.night !== undefined) {
-        const { outcome, until, away } = reply.night;
-        return outcome === "saved" ? nightSavedWords(until, away === true) : nightPicked(questions, answers, until, away === true);
+        return reply.night.outcome === "saved" ? awaySavedWords(reply.night) : awayPicked(questions, answers, reply.night);
     }
     const note = answerFiles(questions, reply).length > 0 ? `\n\n${ATTACHED_NOTE}` : "";
     const words = sharedOwnWords(questions, answers);
@@ -148,8 +167,8 @@ export const parseAnswers = (questions: readonly AskQuestion[], requestId: strin
     if (text.startsWith(`${ANSWERED_ALL}\n`)) {
         return parseShared(questions, requestId, text);
     }
-    if (text.startsWith(NIGHT_OPENING)) {
-        return parseNight(questions, requestId, text);
+    if (text.startsWith(AWAY_OPENING) || text.startsWith(NIGHT_OPENING)) {
+        return parseAway(questions, requestId, text);
     }
     if (!text.startsWith(`${ANSWERED}\n`)) {
         return undefined;

@@ -731,26 +731,24 @@
             "eventLoopAt": "Event-Loop {percent}",
             "moreStrained": "{count} weitere nahe am Limit | {count} weitere nahe am Limit"
         },
-        "boardNight": {
-            "tipTitle": "Gute Nacht",
+        "boardAway": {
+            "leave": "Ich bin weg",
+            "left": "Du gehst gerade",
+            "lit": "weg",
             "tipNote": "Agenten warten nicht auf dich",
-            "begin": "Nacht beginnen",
-            "until": "bis {time}",
-            "headingDay": "Nacht jetzt beginnen",
-            "headingNight": "Nacht bis {time}",
-            "whenDay": "Bis {time}, in {span}",
-            "whenHand": "Begonnen um {since} · endet in {span}",
-            "whenHours": "Deine Nachtruhe · endet in {span}",
-            "decide": "Agenten warten nicht auf deine Antworten: Sie nehmen die Option, die sie empfehlen, und listen auf, was sie für dich entschieden haben.",
-            "defer": "Agenten warten nicht auf deine Antworten: Sie erledigen alles, was nicht davon abhängt, und heben die Frage für den Morgen auf.",
-            "stillAsks": "Nur solange niemand im Editor ist. Berechtigungen warten weiter auf dich.",
-            "everyNight": "Jede Nacht",
+            "carryOn": "Weitermachen, wenn ich weg bin",
+            "after": "nach {minutes} Min.",
             "off": "Aus",
-            "begun": "Begonnen",
-            "onZone": "Zeit in {zone}",
+            "since": "Seit",
+            "whenSkips": "Ohne die {minutes} Minuten Wartezeit, bis du zurück bist",
+            "whenBack": "Bis du wieder im Editor bist",
+            "whenLeft": "Seit {since} · endet, wenn du zurück bist",
+            "decide": "Agenten warten nicht auf deine Antworten: Sie nehmen die Option, die sie empfehlen, und listen auf, was sie für dich entschieden haben.",
+            "defer": "Agenten warten nicht auf deine Antworten: Sie erledigen alles, was nicht davon abhängt, und heben die Frage für dich auf.",
+            "stillAsks": "Nur solange niemand im Editor ist. Berechtigungen warten weiter auf dich.",
+            "nobodyFor": "Niemand im Editor seit",
             "allSettings": "Alle Einstellungen",
-            "goodNight": "Gute Nacht",
-            "end": "Nacht beenden"
+            "stay": "Ich bin noch da"
         },
         "buildIdeas": {
             "pageMyBusiness": "Eine Seite für mein Geschäft",
@@ -3537,7 +3535,7 @@
             "laneCapability": "Der Agent bittet darum, dieses verbundene Konto in die Unterhaltung zu laden.",
             "laneCredential": "Der Agent bittet darum, diese Zugangsdaten zu verwenden.",
             "pickedForYou": "Für dich gewählt",
-            "savedForMorning": "Für morgen aufgehoben",
+            "savedForYou": "Für dich aufgehoben",
             "approvedForYou": "Für dich genehmigt",
             "noCard": "Keine Karte"
         },
@@ -4375,9 +4373,11 @@
             "keepAnswer": "Meine Antwort behalten",
             "fewQuestions": "Ein paar Fragen",
             "nightPicked": "Deine Nachtruhe galt (bis {until}), also ist der Agent seiner eigenen Empfehlung gefolgt. Sag es im Chat, wenn du es ändern willst.",
-            "nightPickedAway": "Seit {minutes} Minuten war niemand im Editor und deine Nachtruhe ist aktiv, also ist der Agent seiner eigenen Empfehlung gefolgt. Sag es im Chat, wenn du es ändern willst.",
+            "awayPicked": "Seit {minutes} Minuten war niemand im Editor, also ist der Agent seiner eigenen Empfehlung gefolgt. Sag es im Chat, wenn du es ändern willst.",
             "nightSaved": "Deine Nachtruhe galt (bis {until}), also wurde niemand gefragt. Der Agent hat ohne Antwort weitergemacht und endet mit dieser Frage.",
-            "nightSavedAway": "Seit {minutes} Minuten war niemand im Editor und deine Nachtruhe ist aktiv, also wurde niemand gefragt. Der Agent hat ohne Antwort weitergemacht und endet mit dieser Frage."
+            "awaySaved": "Seit {minutes} Minuten war niemand im Editor, also wurde niemand gefragt. Der Agent hat ohne Antwort weitergemacht und endet mit dieser Frage.",
+            "leftPicked": "Du hattest gesagt, dass du gehst, also ist der Agent seiner eigenen Empfehlung gefolgt. Sag es im Chat, wenn du es ändern willst.",
+            "leftSaved": "Du hattest gesagt, dass du gehst, also wurde niemand gefragt. Der Agent hat ohne Antwort weitergemacht und endet mit dieser Frage."
         },
         "chatSending": {
             "sending": "Wird gesendet…",
@@ -5348,7 +5348,8 @@
         "chatPlanCard": {
             "proposedPlan": "Vorgeschlagener Plan",
             "nightApproved": "Deine Nachtruhe galt (bis {until}), also wurde der Plan, den der Agent selbst erstellt hat, umgesetzt.",
-            "nightApprovedAway": "Seit {minutes} Minuten war niemand im Editor und deine Nachtruhe ist aktiv, also wurde der Plan, den der Agent selbst erstellt hat, umgesetzt."
+            "awayApproved": "Seit {minutes} Minuten war niemand im Editor, also wurde der Plan, den der Agent selbst erstellt hat, umgesetzt.",
+            "leftApproved": "Du hattest gesagt, dass du gehst, also wurde der Plan, den der Agent selbst erstellt hat, umgesetzt."
         },
         "noticeWatchStop": {
             "couldNotStop": "Die Beobachtung konnte nicht gestoppt werden.",
@@ -7436,30 +7437,24 @@
         "agentProceed": {
             "group": "Weitermachen",
             "title": "Ohne Rückfrage weitermachen",
-            "goesAhead": "An, laut Leitplanken: Agenten folgen ihrer eigenen Empfehlung, statt auf dein Okay zu warten. Nachts entscheiden die Nachtstunden.",
-            "stops": "Aus, laut Leitplanken: Agenten warten auf dein Okay. Nachts entscheiden die Nachtstunden.",
+            "goesAhead": "An, laut Leitplanken: Agenten folgen ihrer eigenen Empfehlung, statt auf dein Okay zu warten.",
+            "stops": "Aus, laut Leitplanken: Agenten warten auf dein Okay, solange du da bist.",
             "changeInGuardrails": "In „Leitplanken“ ändern"
         },
-        "agentNightHours": {
-            "group": "Nachtruhe",
-            "keep": "Nachtruhe einhalten",
-            "keepNote": "Während du schläfst oder seit {minutes} Minuten niemand im Editor ist, hält eine Frage einen Agenten nicht mehr auf.",
-            "byHand": "Nacht bis {time}",
-            "byHandNote": "Um {since} von Hand auf der Agenten-Übersicht begonnen. Sie endet am Morgen von selbst.",
-            "endByHand": "Nacht beenden",
-            "hours": "Nacht",
-            "from": "Die Nacht beginnt um",
-            "to": "Die Nacht endet um",
-            "length": "{length} pro Nacht",
-            "lengthOn": "{length} pro Nacht, nach der Uhr von {zone}",
-            "hoursOnly": "{hours} Std.",
-            "hoursMinutes": "{hours} Std. {minutes} Min.",
-            "empty": "Sie beginnt, wann sie endet, also gibt es keine Nacht",
+        "agentWhenAway": {
+            "group": "Wenn du weg bist",
+            "carryOn": "Weitermachen, wenn ich weg bin",
+            "carryOnNote": "So lange niemand im Editor: Fragen halten Agenten nicht auf.",
+            "after": "Minuten ohne jemanden im Editor",
+            "minutes": "Min.",
+            "left": "Du hast gesagt, dass du gehst",
+            "leftNote": "Seit {since}, auf der Agenten-Übersicht. Es endet, wenn du zurück bist.",
+            "stay": "Ich bin noch da",
             "questions": "Wenn ein Agent dich etwas fragen würde",
-            "questionsNote": "Berechtigungen, angehaltene Befehle und Pläne, die du prüfen wolltest, warten weiter auf dich.",
+            "stillAsks": "Berechtigungen, angehaltene Befehle und Pläne, die du prüfen wolltest, warten weiter auf dich.",
             "decide": "Seiner Empfehlung folgen",
             "decideBrief": "Er nimmt die Option, die er empfiehlt, und listet in seiner letzten Nachricht auf, was er für dich entschieden hat.",
-            "defer": "Für morgen aufheben",
+            "defer": "Für dich aufheben",
             "deferBrief": "Er erledigt alles, was nicht von der Antwort abhängt, und endet mit der Frage.",
             "fromGuardrails": "{answer}, aus den Leitplanken: {brief}"
         },
@@ -12760,7 +12755,7 @@
                 },
                 "agentsQuestions": {
                     "title": "Ein Agent hält für dein Okay an",
-                    "note": "Erlaubt, folgen Agenten ihrer eigenen Empfehlung. Eine Unterhaltung kann es in ihrem Menü anders sagen; nachts entscheidet „Fragen in der Nacht“."
+                    "note": "Erlaubt, folgen Agenten ihrer eigenen Empfehlung. Eine Unterhaltung kann es in ihrem Menü anders sagen; während du weg bist, entscheidet „Fragen, während du weg bist“."
                 },
                 "agentsSpawnAfterOutside": {
                     "title": "Ein weiterer Agent nach Inhalten von außen",
@@ -12795,8 +12790,8 @@
                     "note": "Erlaubt, geht eine bis zum Betrag unten durch, und eine größere wartet auf dein Ja."
                 },
                 "agentsNightQuestions": {
-                    "title": "Fragen in der Nacht",
-                    "note": "Während der Nachtstunden, wenn niemand im Editor ist. Erlaubt, folgt ein Agent seiner eigenen Wahl und sagt, was er entschieden hat; eingereiht, hebt er die Frage für morgen auf."
+                    "title": "Fragen, während du weg bist",
+                    "note": "Sobald eine Weile niemand im Editor war. Erlaubt, folgt ein Agent seiner eigenen Wahl und sagt, was er entschieden hat; eingereiht, hebt er die Frage für dich auf."
                 }
             },
             "cap": {
@@ -12815,8 +12810,8 @@
                 "useCaseNote": "{rule}, wo {posture} {given} ergibt",
                 "itemNote": "{rule}, wo der Rest {given} ergibt",
                 "settingsNote": "{rule}, festgehalten in den Einstellungen des Workspace",
-                "night": "Eine Frage in der Nacht",
-                "nightNote": "Für morgen aufgehoben, festgehalten in den Einstellungen des Workspace",
+                "night": "Eine Frage, während du weg bist",
+                "nightNote": "Für dich aufgehoben, festgehalten in den Einstellungen des Workspace",
                 "none": "Keine: Jede Antwort folgt {posture}.",
                 "allowed": "Zusagen für einzelne Unterhaltungen",
                 "allowedNote": "Derzeit gültig: {count}",
@@ -12917,7 +12912,7 @@
             "agentChangelog": "Versionshinweise, Release Notes, Änderungsprotokoll, Verlauf",
             "agentTurnBreaks": "Nutzungslimit, Ratenlimit, erneut versuchen, Ausfall, Absturz, Speicher voll, Neustart, Fehler",
             "agentClock": "Zeitzone, Zeitplan, cron, Ortszeit, Uhrzeit",
-            "agentNightHours": "schlafen, nacht, über nacht, nachtruhe, ruhezeiten, nicht stören, fragen, abwesend",
+            "agentWhenAway": "weg, abwesend, gehen, untätig, nachtruhe, schlafen, nacht, über nacht, ruhezeiten, nicht stören, fragen",
             "environmentEngines": "claude code, codex, gemini cli, cursor, opencode, CLI-Version, Agent aktualisieren",
             "pages": {
                 "agent": "Assistent, KI, ai, Verhalten, wie der Agent arbeitet",
@@ -14485,9 +14480,9 @@
             "questions": "Fragen eines Agenten",
             "questionsGo": "Agenten folgen ihrer eigenen Empfehlung.",
             "questionsStop": "Agenten halten für dein Okay an.",
-            "nightOff": "Keine Nachtstunden.",
-            "nightDecide": "{from}–{to}: Eine Frage folgt der Wahl des Agenten.",
-            "nightDefer": "{from}–{to}: Eine Frage wartet bis morgen."
+            "awayWaits": "Eine Frage wartet auf dich, egal wie lange du weg bist.",
+            "awayDecide": "Nach {minutes} Min.: Eine Frage folgt der Wahl des Agenten.",
+            "awayDefer": "Nach {minutes} Min.: Eine Frage wird für dich aufgehoben."
         },
         "claudePlugins": {
             "title": "Claude-Plugins"

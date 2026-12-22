@@ -30,4 +30,4 @@ pub use messages::{BarCounts, BoardAsk, SandboxWaiting};
 // Redesign area 3 (shell): More's "Needs you" rows.
 pub use messages::{NeedsKind, NeedsRow};
 // Redesign area 3b (shell): the board's moon.
-pub use messages::NightHours;
+pub use messages::WhenAway;

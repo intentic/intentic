@@ -59,9 +59,9 @@ export const GUARDRAIL_ALLOWED_RULES = {
     "outside.risky": ["allow", "queue", "ask"],
     "agents.questions": ["allow", "ask"],
     "sandbox.restart": ["allow", "ask"],
-    // A question an agent asks at night, with nobody at the editor (schemas/night-hours.ts): allow answers it with the
-    // agent's own recommendation, queue keeps it for the morning while the agent finishes everything else. Nothing asks:
-    // a question nobody is there to answer is what night hours exist to spare.
+    // A question an agent asks while the owner is away (schemas/when-away.ts; at night, until 2026-12-22, which its stored
+    // name keeps): allow answers it with the agent's own recommendation, queue keeps it until they are back while the agent
+    // finishes everything else. Nothing asks: a question nobody is there to answer is what this exists to spare.
     "agents.nightQuestions": ["allow", "queue"],
     "capabilities.proposals": ["allow", "ask"],
     "capabilities.extensions": ["allow", "ask"],

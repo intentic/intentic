@@ -42,3 +42,30 @@ test("a GPU pause is read with the settings, stands through a save that says it 
     expect(await gpuPause.reason()).toBeUndefined();
     expect((await client.settings.get()).gpu).toEqual({ shells: "all" });
 });
+
+// (2026-12-22) A phone's app and a tab already open still read `nightHours` for the board's moon, and write it back.
+test("a copy from before whenAway reads it as night hours, and what it moves there moves whenAway", async () => {
+    const { client, sandboxSettings, changed } = await sandbox();
+    await client.settings.patch({ whenAway: { carryOn: true, afterMinutes: 60, questions: "decide" } });
+    const read = await client.settings.get();
+    expect(read.nightHours).toMatchObject({ daily: true, questions: "decide" });
+    expect(read.nightHours?.asleepSince).toBeUndefined();
+
+    // "I'm leaving", from a phone: the wait the owner chose stays.
+    const leftAt = 1_780_000_000_000;
+    await client.settings.set({ ...read, nightHours: { ...read.nightHours!, asleepSince: leftAt } });
+    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60, questions: "decide", leftAt });
+    const left = await client.settings.get();
+    expect(left.nightHours?.asleepSince).toBe(leftAt);
+
+    // A save about something else writes the night back as it was read, and moves nothing.
+    await client.settings.set({ ...left, chatPages: true });
+    expect((await sandboxSettings.get()).whenAway.leftAt).toBe(leftAt);
+
+    const { asleepSince: _back, ...awake } = left.nightHours!;
+    await client.settings.patch({ nightHours: awake });
+    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60, questions: "decide" });
+    // Never stored under its old name, nor named in the trail by it.
+    expect(await sandboxSettings.get()).not.toHaveProperty("nightHours");
+    expect(changed().flat()).not.toContainEqual(expect.objectContaining({ key: expect.stringContaining("nightHours") }));
+});
