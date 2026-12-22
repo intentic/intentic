@@ -2,9 +2,8 @@ import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { observeLandFailure } from "../agent-status/landFailureTelemetry";
 import { turnFailureTelemetry } from "../agent-status/turnFailureTelemetry";
 import { invalidatePushedQueries } from "../../lib/pushInvalidation";
-import { type AgentSummary, AgentSummarySchema } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
-import { z } from "zod";
 import { sandboxRef, sandboxScopeGuard, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
@@ -13,13 +12,13 @@ import { agentTranscriptKey } from "../conversations/transcript/agentTranscript"
 import { useChat } from "../conversations/run/useChat";
 import { reportClient } from "../../app/clientDiagnostics";
 import { buildId } from "../../app/buildEpoch";
-import { rosterKey, storedValue, storeValue } from "../../app/storage/browserStorage";
 import { reloadOnHotUpdate } from "../../app/hotReload";
 import { onScreen } from "../../workbench/window/onScreen";
 import { AGENT_REVIEW, rpcKey, rpcKeyAt } from "../../lib/queryKeys";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { type ProcedureOutput, sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { readStoredRoster, writeStoredRoster } from "./storedRoster";
 import type { FleetAgent } from "./useAgents-fleet";
 import { observeRoster } from "../agent-status/sandboxClock";
 import { isSealed, sealedTitle } from "../agent-status/sealView";
@@ -29,53 +28,38 @@ import { readSealsWith } from "../conversations/run/sealedReads";
 // a revision line. Bottom of the fleet store's module graph; nothing here reads a module above it. All of it belongs
 // to the daemon it came from, so it is sandbox-scoped: another daemon's archive must never offer restores here.
 
-// THE LAST ROSTER THIS BROWSER HEARD, kept per sandbox for the next start: the board paints it at once and the stream
-// replaces it when it answers, the way a restored query cache paints the rest of the app. Without it a phone's first
-// screen waited on the whole connection (session, sandbox list, the stream's first frame) before drawing a single card.
-// Written when the page is hidden, which is the last moment a phone is sure to give; only a roster the stream actually
-// sent is written, never one restored from here, and never across a build, whose summaries may be shaped differently.
-// The account's (app/storage/browserStorage.ts `rosterKey`): another account opening the same sandbox paints its own.
-// Past this, a roster is not worth a synchronous write on the way out; the next start simply waits for the stream.
-const ROSTER_MAX_CHARS = 1_000_000;
 const { activeSandboxId } = useSandbox();
-// The stamp is read first, so a record from another build is turned away before its agents are parsed at all.
-const StoredStamp = z.object({ build: z.string() });
-const StoredAgents = z.object({ agents: z.array(AgentSummarySchema) });
-
-// Undefined when nothing usable is stored, which is not the same as a stored empty roster: a sandbox remembered with no
-// sessions in it is known to have none, while one never stored here is not known at all (rosterKnown).
-export const readStoredRoster = (sandboxId: string | undefined, build: string): AgentSummary[] | undefined => {
-    if (sandboxId === undefined) {
-        return undefined;
-    }
-    try {
-        // Only saveRoster writes this key, as `{ build, agents }` from the registry; a record from another build is refused
-        // by its build stamp before its agents are read, and a record that is not this shape is no roster at all.
-        const stored: unknown = JSON.parse(storedValue(rosterKey(sandboxId)) ?? `null`);
-        if (StoredStamp.safeParse(stored).data?.build !== build) {
-            return undefined;
-        }
-        return StoredAgents.safeParse(stored).data?.agents;
-        // allow(silent-catch): Unreadable storage discards only the cached roster; the live stream remains authoritative.
-    } catch {
-        return undefined;
-    }
-};
 
 // Whether `registry` opened on a stored roster. Declared before it, since a sandbox switch refills the scope's values in
 // the order they were declared: this one goes back to false, then the registry's own refill below says otherwise.
 const rosterRemembered = sandboxRef(() => false);
 
 // Shallow: writes replace the array wholesale; a deep ref would re-proxy every summary each frame. Opens on the stored
-// roster, if any (readStoredRoster above); the first snapshot the stream sends replaces it whole.
+// roster, if any (storedRoster.ts); the first snapshot the stream sends replaces it whole.
 export const registry = sandboxShallowRef<AgentSummary[]>(() => {
     const stored = readStoredRoster(activeSandboxId.value, buildId());
     rosterRemembered.value = stored !== undefined;
     return stored ?? [];
 });
 
-// Archive half of the fleet; shallow like `registry`, and unbounded in size unlike the live roster.
-export const archived = sandboxShallowRef<FleetAgent[]>(() => []);
+// Archive half of the fleet as last read or moved here; shallow like `registry`, and unbounded in size unlike it.
+const filed = sandboxShallowRef<FleetAgent[]>(() => []);
+
+// The archive as everything reads it: never a card the roster holds. The daemon also brings a card back without a
+// restore from here (a message sent to an archived chat, another device), and says so only by listing it in the roster;
+// drawn in both, the board's motion took the archive's copy for a card on its way out and left its row blank. Derived
+// rather than pruned on a frame, so an archive read answering after that frame cannot put the card back either.
+export const archived = computed<FleetAgent[]>({
+    get: (previous) => {
+        const live = new Set(registry.value.map((agent) => agent.id));
+        const away = filed.value.filter((agent) => !live.has(agent.id));
+        // A roster frame arrives about once a second; the same archive stays the same array for its readers.
+        return previous !== undefined && sameEntries(previous, away) ? previous : away;
+    },
+    set: (next) => {
+        filed.value = next;
+    },
+});
 export const archiveLoading = sandboxRef(() => false);
 // Why the last archive read failed, cleared by the next one that lands.
 export const archiveFailure = sandboxRef<string | undefined>(() => undefined);
@@ -568,18 +552,14 @@ export const loadArchived = async (): Promise<void> => {
 // One roster per window: a hot update re-executes this module while the stream keeps writing to the old instance,
 // freezing the board. The revision audit can't fix this since the heartbeat reaches that same stale object; only a
 // reload can.
-// The roster as last heard, written on the way out (see `rosterKey`): when the page hides, and when the reader
+// The roster as last heard, written on the way out (storedRoster.ts): when the page hides, and when the reader
 // switches to another sandbox, which is the way out of this one. Called for a switch before the scope resets, while
 // `registry` still holds the sandbox being left, so the id is the one being left too, not the active one.
 export const saveRoster = (sandboxId = activeSandboxId.value): void => {
     if (sandboxId === undefined || !rosterHeard.value) {
         return;
     }
-    // A full or refused storage costs the next start its early board, nothing else (the kit drops the write).
-    const json = JSON.stringify({ build: buildId(), agents: registry.value });
-    if (json.length <= ROSTER_MAX_CHARS) {
-        storeValue(rosterKey(sandboxId), json);
-    }
+    writeStoredRoster(sandboxId, buildId(), registry.value);
 };
 if (`document` in globalThis) {
     document.addEventListener(`visibilitychange`, () => {

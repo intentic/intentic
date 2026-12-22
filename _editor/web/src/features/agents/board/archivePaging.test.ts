@@ -125,3 +125,20 @@ it(`adds a page at a time, and stops offering when there is nothing left behind 
     expect(tailRow(board)).toBeNull();
     // 70 real cards rendered in jsdom can pass the default bound on a busy CI runner.
 }, 60_000);
+
+// The board's motion hides a card's old element while it changes lanes, so a copy left in the archive stood as a blank row.
+it(`drops a card a message brought back from the open archive, leaving no blank row`, async () => {
+    live();
+    fileAway(3);
+    const board = await mountBoard();
+    await openArchive(board);
+    expect(archiveCards(board)).toEqual([`old 0`, `old 1`, `old 2`]);
+
+    const { archivedAt: _filed, open: _open, unread: _unread, unsent: _unsent, ...back } = useAgents().archived.value[0]!;
+    const standing = useAgents().fleet.value.filter((agent) => agent.id === `live`);
+    setAgents([...standing, { ...back, status: `running` }] as AgentSummary[], 101);
+    await filled(board);
+
+    expect(archiveCards(board)).toEqual([`old 1`, `old 2`]);
+    expect(board.querySelectorAll(`section`)[1]!.querySelector(`[aria-label="Focus agent: old 0"]`)).not.toBeNull();
+});

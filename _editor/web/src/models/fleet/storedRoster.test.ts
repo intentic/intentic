@@ -2,7 +2,7 @@
 // phone's first screen draws cards before the connection answers. Never across a build, never a broken record.
 import "@intentic/testing/dom";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { readStoredRoster } from "./useAgents-registry";
+import { readStoredRoster } from "./storedRoster";
 
 const agent: AgentSummary = {
     id: `a1`,

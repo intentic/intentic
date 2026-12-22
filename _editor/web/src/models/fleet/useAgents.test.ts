@@ -2341,6 +2341,24 @@ describe("the archive list", () => {
         expect(archived.value).toEqual([]);
     });
 
+    // A message sent to an archived chat brings it back with no restore pressed: the roster listing it is the only word.
+    it("lets go of a card the roster brings back, even when an older archive read answers after it", async () => {
+        const { archived, lanes, loadArchived } = useAgents();
+        const filed = { agents: [archivedAgent(`a`), archivedAgent(`b`)], rev: 1 };
+        daemon.archived.mockResolvedValueOnce(AgentsListSchema.parse(filed));
+        setAgents([], 1);
+        await loadArchived();
+        expect(archived.value.map((entry) => entry.id)).toEqual([`a`, `b`]);
+
+        setAgents([{ ...agent(`a`), status: `running` }], 2);
+        expect(archived.value.map((entry) => entry.id)).toEqual([`b`]);
+        expect(lanes.value.active.map((entry) => entry.id)).toContain(`a`);
+
+        daemon.archived.mockResolvedValueOnce(AgentsListSchema.parse(filed));
+        await loadArchived();
+        expect(archived.value.map((entry) => entry.id)).toEqual([`b`]);
+    });
+
     it("says why a read failed, keeping what it listed, and clears that once a read lands", async () => {
         const { archived, archiveFailure, archiveLoading, loadArchived } = useAgents();
         daemon.archived.mockResolvedValueOnce(AgentsListSchema.parse({ agents: [archivedAgent(`a`)], rev: 1 }));
