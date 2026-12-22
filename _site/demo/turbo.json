@@ -1,0 +1,11 @@
+{
+    "$schema": "https://turborepo.com/schema.json",
+    "extends": ["//"],
+    "tasks": {
+        // The build writes into the site's public/ (vite.config.ts `outDir`), outside this package: under the root's
+        // package-relative outputs a cache hit reported success and restored no demo for the site to ship.
+        "build": {
+            "outputs": ["$TURBO_ROOT$/_site/site/public/demo/**"]
+        }
+    }
+}
