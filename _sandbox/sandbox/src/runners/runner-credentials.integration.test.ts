@@ -46,6 +46,13 @@ describe("toRunnerCredential", () => {
         ).toEqual({ ok: true, kind: "endpoint", baseUrl: "https://api.example.com", authToken: "sk-x", model: "m" });
     });
 
+    it("says what the model takes in one request on either road, where it is known", () => {
+        const lent = (baseUrl: string) =>
+            toRunnerCredential({ ok: true, credentials: { endpoint: { baseUrl, authToken: "k", model: "m", contextWindow: 262_144 } } }, TRANSLATOR, "");
+        expect(lent(TRANSLATOR)).toEqual({ ok: true, kind: "parent-translator", model: "m", contextWindow: 262_144 });
+        expect(lent("https://api.example.com")).toMatchObject({ kind: "endpoint", contextWindow: 262_144 });
+    });
+
     it("forwards a stored account's access token with its account, so the refresh door can name it", () => {
         expect(toRunnerCredential({ ok: true, credentials: { oauthToken: "at-1", account: "a@b" } }, TRANSLATOR, "")).toEqual({
             ok: true,
@@ -131,6 +138,15 @@ describe("parentCredentialSource", () => {
             model: "gpt-5",
         });
         expect(resolved.credentials).toEqual({ endpoint: { baseUrl: `${identity.parentUrl}/system/runners/translator`, authToken: TOKEN, model: "gpt-5" } });
+    });
+
+    it.each([
+        { ok: true, kind: "parent-translator", model: "m", contextWindow: 262_144 },
+        { ok: true, kind: "endpoint", baseUrl: "https://api.example.com", authToken: "k", model: "m", contextWindow: 262_144 },
+    ] as const)("the window of a $kind answer reaches the turn", async (answer) => {
+        nextAnswer = answer;
+        const resolved = await parentCredentialSource(identity, quiet).resolve({ agent: "kimi" });
+        expect(resolved.ok && resolved.credentials.endpoint?.contextWindow).toBe(262_144);
     });
 
     it("a refusal arrives as the same value a local resolution would produce", async () => {

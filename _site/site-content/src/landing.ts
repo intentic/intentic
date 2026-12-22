@@ -123,9 +123,8 @@ export const landingContent: LandingContent = {
             // Named for the plan, not the account: a free Cursor sign-in still cannot run a turn without the paid tier.
             { name: "Cursor", logo: "cursor", plan: "Cursor Pro plan", detail: "Composer and the frontier models, on your Cursor Pro plan" },
             { name: "Devin", logo: "devin", plan: "Devin plan", detail: "SWE and the frontier models, on your Devin plan" },
-            // These two rows connect by pasting a key, not signing in; the detail line says which, before clicking.
-            { name: "Z.ai", logo: "zai", plan: "Coding Plan key", detail: "GLM, on your Coding Plan key" },
-            { name: "Meta", logo: "meta", plan: "Model API key", detail: "Muse Spark, on your Model API key" },
+            { name: "Z.ai", logo: "zai", plan: "GLM Coding Plan", detail: "GLM, on your GLM Coding Plan" },
+            { name: "Meta", logo: "meta", plan: "Muse Code plan", detail: "Muse Spark, on your Muse Code plan" },
         ],
         accountsLabel: "Plans agents run on",
         // The flat terms, as short as a chip: the heading and lede already say it is free.

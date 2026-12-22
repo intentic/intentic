@@ -64,6 +64,18 @@ test("a GLM model on somebody else's server gets none of Z.ai's settings", () =>
     expect(harnessEnv(credential, { model: "glm-5.4" })["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]).toBeUndefined();
 });
 
+test("a subscription's model runs in the window its plan gives, and in the CLI's own 1M at most", () => {
+    const routed = { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" } as const;
+    const windowOf = (contextWindow?: number) => {
+        const env = harnessEnv({ ...routed, ...(contextWindow === undefined ? {} : { contextWindow }) }, { model: "kimi-k3.1-pro" });
+        return [env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]];
+    };
+    expect(windowOf(262_144)).toEqual(["262144", undefined]);
+    expect(windowOf(2_000_000)).toEqual(["1000000", "1000000"]);
+    expect(windowOf()).toEqual([undefined, undefined]);
+    expect(harnessCredentialOf({ endpoint: { baseUrl: "http://t", authToken: "k", model: "m", contextWindow: 262_144 } })).toMatchObject({ contextWindow: 262_144 });
+});
+
 test("a native Claude turn keeps the real alias table: sonnet and opus are different models there", () => {
     const env = harnessEnv({ kind: "claude-oauth", token: "sk-oauth" }, { model: "claude-opus-5" });
     expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("sk-oauth");

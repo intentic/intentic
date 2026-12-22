@@ -50,6 +50,7 @@ const emptyCliProxy = (overrides: ProvidersFakeOverrides["cliProxy"]) =>
         complete: async () => {},
         disconnect: async () => {},
         models: async () => [],
+        contextWindow: async () => undefined,
         headroom: { targets: async () => [] },
         sharedUsageKey: async () => undefined,
         // Nothing connected, so nothing to take out of the rotation; the account list calls this on every read.

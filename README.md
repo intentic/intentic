@@ -98,7 +98,7 @@ Agents run on your own Claude, ChatGPT, Cursor, Google, Grok, Kimi or Z.ai accou
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/providers-dark.png">
-  <img src="docs/marketing/readme/providers-light.png" alt="Supported agents and plans: Claude Code on Claude Pro or Max, Codex on a ChatGPT plan, Cursor Pro, Gemini with a Google sign-in, SuperGrok, Kimi Code, GLM on the Z.ai Coding Plan, Meta with a Model API key, any ACP agent, and local models." width="100%">
+  <img src="docs/marketing/readme/providers-light.png" alt="Supported agents and plans: Claude Code on Claude Pro or Max, Codex on a ChatGPT plan, Cursor Pro, Gemini with a Google sign-in, SuperGrok, Kimi Code, GLM on the Z.ai Coding Plan, Meta on a Muse Code plan, any ACP agent, and local models." width="100%">
 </picture>
 
 <picture>

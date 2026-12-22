@@ -57,6 +57,11 @@ describe("the Claude Code loop, as the harness dialled it before routes", () => 
         expect(route.shield).toBe(provider);
     });
 
+    test.each(["claude-code", "codex"] as const)("a subscription's model carries the window its plan gives it to %s", async (loop) => {
+        const sandbox = services({ config: withTranslator, cliProxy: { ...TRANSLATED, contextWindow: async () => 262_144 } });
+        expect((await routed(sandbox, "kimi", loop)).modelRow?.contextWindow).toBe(262_144);
+    });
+
     test("an OpenAI-compatible endpoint rides the translator's entry under its own prefix", async () => {
         const sandbox = await withEndpoint(services({ config: withTranslator, ...endpointCatalog(["qwen3"]) }), "lab", { baseUrl: "http://lab.test/v1", protocol: "openai", apiKey: "owner" });
         const route = await routed(sandbox, "endpoint/lab", "claude-code");
@@ -86,7 +91,7 @@ describe("Z.ai on each loop, on the minted key aimed at the estate's own endpoin
         const claude = await routed(sandbox, "zai", "claude-code");
         const codex = await routed(sandbox, "zai", "codex");
         const opencode = await routed(sandbox, "zai", "opencode");
-        expect(routeUrl(claude.endpoint)).toBe(variant.anthropicBase);
+        expect(routeUrl(claude.endpoint)).toBe(variant.anthropicBase ?? "an Anthropic root");
         expect(codex.wire).toBe("openai-responses");
         expect(routeUrl(codex.endpoint)).toBe(variant.responsesBase ?? "a Responses root");
         expect(opencode.wire).toBe("openai-chat");

@@ -298,7 +298,14 @@ export type TurnCredential =
     // rotation never refuses the turn (privacy/gateway/current-credential.ts); with the shield on, `gateway` does both.
     | ({ readonly kind: "claude-oauth"; readonly token: string; readonly relay?: string } & ShieldedRoute)
     // A custom Anthropic endpoint and bearer, for a translator-served, minted or endpoint turn; whose allowance it spends.
-    | ({ readonly kind: "routed"; readonly baseUrl: string; readonly authToken: string; readonly allowance?: TurnAllowance } & ShieldedRoute)
+    // `contextWindow` is what the model takes in one request there, where the plan says (HarnessEndpoint.contextWindow).
+    | ({
+          readonly kind: "routed";
+          readonly baseUrl: string;
+          readonly authToken: string;
+          readonly contextWindow?: number;
+          readonly allowance?: TurnAllowance;
+      } & ShieldedRoute)
     // A Codex turn on a URL the daemon names: the ChatGPT subscription via the translator, or another provider's route
     // (`hosted`); absent, Codex falls back to the container's key. `allowance` reads when the account it spends reopens,
     // so a rate limit Codex would wait out for hours is handed over at once (runtimes/codex/turn/limit-wait.ts).

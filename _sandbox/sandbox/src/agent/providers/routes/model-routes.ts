@@ -196,6 +196,8 @@ const resolveTranslatorRoute = async (services: RouteDeps, provider: TranslatorP
     // Named once and shared: the endpoint sends it upstream and the allowance reads the pool it spends.
     const model = routedModel(catalog, pick);
     const row = rowOf(catalog, model);
+    // Asked only for a loop that takes one model at a time; OpenCode is told its models when its server starts.
+    const window = row === undefined || loop === "opencode" ? undefined : await services.cliProxy.contextWindow(provider, model);
     return {
         ok: true,
         route: {
@@ -205,7 +207,7 @@ const resolveTranslatorRoute = async (services: RouteDeps, provider: TranslatorP
             via: "translator",
             endpoint: reached.endpoint,
             model,
-            ...opt("modelRow", row),
+            ...opt("modelRow", row === undefined || window === undefined ? row : { ...row, contextWindow: window }),
             shield: provider,
             allowance: { vendor: PROVIDER_VENDOR[provider], capacity: () => fleetCapacityOf(services, provider, { id: model }) },
         },

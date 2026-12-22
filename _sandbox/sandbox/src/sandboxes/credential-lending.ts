@@ -21,9 +21,9 @@ export const toRunnerCredential = (resolved: HarnessCredentialsResult, translato
         // The translator's gateway on this daemon's loopback carries the translator's bearer as surely as the translator
         // does, and reaches nothing from a runner's machine: either is the route, never the credential.
         if (translatorUrl !== "" && (endpoint.baseUrl === translatorUrl || isTranslatorGatewayUrl(endpoint.baseUrl))) {
-            return { ok: true, kind: "parent-translator", model: endpoint.model };
+            return { ok: true, kind: "parent-translator", model: endpoint.model, ...opt("contextWindow", endpoint.contextWindow) };
         }
-        return { ok: true, kind: "endpoint", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken, model: endpoint.model };
+        return { ok: true, kind: "endpoint", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken, model: endpoint.model, ...opt("contextWindow", endpoint.contextWindow) };
     }
     if (oauthToken !== undefined) {
         return { ok: true, kind: "oauth", accessToken: oauthToken, ...opt("account", account) };

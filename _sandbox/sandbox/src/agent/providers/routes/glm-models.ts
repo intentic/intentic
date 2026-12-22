@@ -1,4 +1,5 @@
 import { mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
+import { CLI_WIDE_WINDOW, windowEnv } from "./cli-window.js";
 
 // What each GLM model takes in one request, off its own page (docs.z.ai/guides/llm, and docs.z.ai/devpack/tool/codex for
 // the exact figure behind "1M"; read 2026-12-22), since /models lists ids alone. A model absent here is unknown, and each
@@ -20,20 +21,6 @@ const GLM_CLI_ENV = {
     DISABLE_TELEMETRY: "1",
     API_TIMEOUT_MS: "3000000",
 } as const;
-
-// The window Z.ai names for Claude Code on its 1M models: the CLI's own round figure rather than the exact one above.
-const CLI_WIDE_WINDOW = 1_000_000;
-
-// The windows as the CLI is told them. Said for the smaller models too: the CLI takes a model it does not know for a 1M
-// one, and would fill a 200k model past what Z.ai accepts before it compacted.
-const windowEnv = (window: number | undefined): Record<string, string> => {
-    if (window === undefined) {
-        return {};
-    }
-    return window < CLI_WIDE_WINDOW
-        ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(window) }
-        : { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(CLI_WIDE_WINDOW), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(CLI_WIDE_WINDOW) };
-};
 
 const isGlmHost = (baseUrl: string): boolean => (mintedVariants("zai") ?? []).some((variant) => variant.anthropicBase === baseUrl);
 

@@ -8,7 +8,6 @@ import { errorMessage } from "@intentic/base/errors";
 import type { AccountUsage, TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { bindingWindow, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { cliProxyIdOf, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Model, TranslatorStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { providerLabel, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -26,6 +25,8 @@ import { superviseTranslator, swapOnEngineMoves } from "./translator-supervisor.
 import { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
 import { createAccountPinning, logPins, type PinReport } from "./translator-prefixes.js";
 import { createCredentialModels, knownListsFile, refusedModelsFile } from "./translator-models.js";
+import { translatorWindows } from "./routes/translator-windows.js";
+import { tableModels } from "./translator-table.js";
 import { type AwaitingVerification, createAccountVerification, verificationLedgerFile } from "./translator-verification.js";
 
 // CLIProxyAPI: a bundled Go proxy holding the user's Codex/Grok/Kimi/Gemini subscriptions and re-serving them keyed by
@@ -228,6 +229,9 @@ export interface CliProxyClient {
     readonly complete: (input: { provider: KeyedProvider; redirectUrl: string; state: string }) => Promise<void>;
     readonly disconnect: (provider: KeyedProvider, name: string) => Promise<void>;
     readonly models: (provider: KeyedProvider) => Promise<Model[]>;
+    // What a request on this model may hold, whichever of the provider's accounts takes it (routes/translator-windows.ts);
+    // undefined where nobody publishes it.
+    readonly contextWindow: (provider: KeyedProvider, model: string) => Promise<number | undefined>;
     // Every model id a connected, enabled credential of this provider is registered for: what the plans cover, read
     // whatever the proxy has benched right now. The proxy's /v1/models drops a model for as long as its only credential is
     // suspended, which for a spent ChatGPT allowance is days; this is the list that does not. Empty on any failure.
@@ -739,29 +743,8 @@ export const createCliProxyClient = (params: {
         status,
         complete,
         disconnect,
-        models: async (provider) => {
-            const response = await fetchFn(`${managementUrl}/model-definitions/${CLIPROXY_PROVIDER[provider]}`, { headers: auth }).catch(
-                () => undefined,
-            );
-            if (response === undefined || !response.ok) {
-                throw new Error(`${provider} model catalog unavailable (${response?.status ?? "unreachable"})`);
-            }
-            const body = (await response.json()) as {
-                models?: { id?: string; display_name?: string; description?: string; thinking?: { levels?: string[] } }[];
-            };
-            return (body.models ?? []).flatMap((model) =>
-                model.id === undefined || model.id === ""
-                    ? []
-                    : [
-                          {
-                              id: model.id,
-                              label: model.display_name ?? humanizeModelId(model.id),
-                              ...(model.description !== undefined && model.description !== "" ? { description: model.description } : {}),
-                              ...(model.thinking?.levels !== undefined ? { efforts: model.thinking.levels } : {}),
-                          },
-                      ],
-            );
-        },
+        models: (provider) => tableModels({ fetchFn, managementUrl, managementToken: managementKey }, provider),
+        contextWindow: translatorWindows({ fetchFn, managementUrl, managementToken: managementKey, listFiles }).of,
         planModels: async (provider) => [...new Set([...(await credentialLists.of(enabledNames(await listFiles(), provider))).values()].flat())],
         recheckModels: (name) => credentialLists.recheck(name),
         refuseModel: credentialLists.refused,

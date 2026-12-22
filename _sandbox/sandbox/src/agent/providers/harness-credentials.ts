@@ -10,6 +10,7 @@ import { goneAccountMessage, resolveRoute, type RouteResult } from "./routes/mod
 import type { HarnessCredential } from "./agent-request.js";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
 import { anthropicUpstream, isAnthropicApi } from "../../privacy/harness-route.js";
+import { windowEnv } from "./routes/cli-window.js";
 import { claudeCodeSetup } from "./routes/glm-models.js";
 
 // What authenticates a Claude Code harness turn, per provider. Two mutually exclusive shapes: `claude` carries the
@@ -21,6 +22,9 @@ export interface HarnessEndpoint {
     readonly authToken: string;
     // Required: a routed provider has no account default to fall back to, unlike native Claude.
     readonly model: string;
+    // What the model takes in one request on the plan it is served from, where that is known. Not set for an endpoint the
+    // owner configured: the turn's harness profile says that one (run/decide/profile-loop.ts).
+    readonly contextWindow?: number;
 }
 
 // Whose allowance a turn spends and what's left of it; the harness misreports this for a routed turn. `capacity` is
@@ -51,9 +55,9 @@ const routedModelEnv = (model: string): Record<string, string> => ({
     CLAUDE_CODE_SUBAGENT_MODEL: model,
 });
 
-const routedEnv = (baseUrl: string, model: string): Record<string, string> => {
-    const setup = claudeCodeSetup(baseUrl, model);
-    return { ...routedModelEnv(setup.model), ...setup.env };
+const routedEnv = (credential: Extract<HarnessCredential, { readonly kind: "routed" }>, model: string): Record<string, string> => {
+    const setup = claudeCodeSetup(credential.baseUrl, model);
+    return { ...routedModelEnv(setup.model), ...windowEnv(credential.contextWindow), ...setup.env };
 };
 
 /** The turn's model as the CLI is given it: its own id, but for a vendor whose guide spells it otherwise. */
@@ -83,7 +87,7 @@ const credentialEnv = (credential: HarnessCredential, model: string | undefined)
             return {
                 ANTHROPIC_BASE_URL: credential.gateway ?? credential.baseUrl,
                 ANTHROPIC_AUTH_TOKEN: credential.authToken,
-                ...(model !== undefined ? routedEnv(credential.baseUrl, model) : {}),
+                ...(model !== undefined ? routedEnv(credential, model) : {}),
             };
         case "claude-oauth":
             return { CLAUDE_CODE_OAUTH_TOKEN: credential.token, ...claudeBaseEnv(credential) };
@@ -147,7 +151,13 @@ export const harnessEnv = (
 export const harnessCredentialOf = (credentials: HarnessCredentials): HarnessCredential => {
     const { endpoint, oauthToken, allowance } = credentials;
     if (endpoint !== undefined) {
-        return { kind: "routed", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken, ...(allowance !== undefined ? { allowance } : {}) };
+        return {
+            kind: "routed",
+            baseUrl: endpoint.baseUrl,
+            authToken: endpoint.authToken,
+            ...opt("contextWindow", endpoint.contextWindow),
+            ...opt("allowance", allowance),
+        };
     }
     if (oauthToken === undefined) {
         return { kind: "container" };
@@ -204,7 +214,12 @@ const harnessOfRoute = (result: RouteResult): HarnessCredentialsResult => {
     return {
         ok: true,
         credentials: {
-            endpoint: { baseUrl: `${route.endpoint.base}${route.endpoint.path}`, authToken: route.endpoint.token, model: route.model },
+            endpoint: {
+                baseUrl: `${route.endpoint.base}${route.endpoint.path}`,
+                authToken: route.endpoint.token,
+                model: route.model,
+                ...opt("contextWindow", route.via === "endpoint" ? undefined : route.modelRow?.contextWindow),
+            },
             ...opt("account", route.account),
             ...opt("allowance", route.allowance),
         },

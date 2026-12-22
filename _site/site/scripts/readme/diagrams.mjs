@@ -215,7 +215,7 @@ const providers = {
             ["grok", "Grok", "SuperGrok"],
             ["kimi", "Kimi Code", "Membership"],
             ["zai", "GLM", "Z.ai Coding Plan"],
-            ["meta", "Meta", "Model API key"],
+            ["meta", "Meta", "Muse Code plan"],
         ];
         const any = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>`;
         return `<div class="pad"><div class="panel">${corners()}

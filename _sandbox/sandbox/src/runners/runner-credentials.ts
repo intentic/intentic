@@ -92,10 +92,22 @@ export const parentCredentialSource = (identity: RunnerIdentity, logger: { warn:
                     // The bearer stays this runner's own token; the parent's proxy swaps in the translator's local one.
                     return {
                         ok: true,
-                        credentials: { endpoint: { baseUrl: runnerTranslatorUrl(identity.parentUrl), authToken: identity.token, model: answer.model } },
+                        credentials: {
+                            endpoint: {
+                                baseUrl: runnerTranslatorUrl(identity.parentUrl),
+                                authToken: identity.token,
+                                model: answer.model,
+                                ...opt("contextWindow", answer.contextWindow),
+                            },
+                        },
                     };
                 case "endpoint":
-                    return { ok: true, credentials: { endpoint: { baseUrl: answer.baseUrl, authToken: answer.authToken, model: answer.model } } };
+                    return {
+                        ok: true,
+                        credentials: {
+                            endpoint: { baseUrl: answer.baseUrl, authToken: answer.authToken, model: answer.model, ...opt("contextWindow", answer.contextWindow) },
+                        },
+                    };
             }
         },
     };
