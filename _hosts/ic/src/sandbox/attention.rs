@@ -241,11 +241,9 @@ mod tests {
     /// A port nothing listens on answers at once: refused, which is silence, not a wait for the deadline.
     #[test]
     fn a_port_nothing_listens_on_is_silent() {
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = free.local_addr().unwrap().port();
-        drop(free);
+        let nobody = crate::util::RefusingPort::hold();
         let started = std::time::Instant::now();
-        assert_eq!(ask(port, "t"), Asked::Silent);
+        assert_eq!(ask(nobody.port(), "t"), Asked::Silent);
         assert!(started.elapsed() < ASK_LIMIT);
     }
 

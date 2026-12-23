@@ -1317,10 +1317,8 @@ mod tests {
 
     #[test]
     fn a_sandbox_that_does_not_answer_is_a_502() {
-        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = free.local_addr().unwrap().port();
-        drop(free);
-        let (door, address) = door(port);
+        let nobody = crate::util::RefusingPort::hold();
+        let (door, address) = door(nobody.port());
         let answer = ask(address, b"GET / HTTP/1.1\r\nHost: s\r\n\r\n");
         assert!(
             String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 502 "),
