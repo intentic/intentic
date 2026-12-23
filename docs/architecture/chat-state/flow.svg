@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 646" width="800" height="646" role="img" aria-labelledby="t d">
+<title id="t">Who decides what a chat shows, today and proposed</title>
+<desc id="d">Today: eight inputs (live stream and errors, transcript record, roster card, account verdicts, where a turn runs, picks made in this window, limit answers, two clocks) feed five separate deciders in the window (TurnFailures, Selection, pickUpView, ContinueStrip, composerIntent), which together make what you see. Proposed: in the sandbox, the conversation record and the provider facts feed one function, chatState(), which returns one situation, its offers and a clock if there is one. Every window draws that and adds only the draft, picks not yet confirmed, the connection and a press on its way. A press goes back naming the offer it was made on.</desc>
+<style>
+svg{--bg:#ffffff;--card:#f5f6f8;--line:#d3d6dc;--edge:#a9aeb8;--ink:#191919;--soft:#5d6370;--blue:#257de0;--wash:#e9f2fd;--orange:#f47230;--g1:#a2a8b3;--g2:#cfd3da;--on:#ffffff}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3a3c42;--edge:#6b707b;--ink:#efefef;--soft:#a5a9b2;--blue:#338ced;--wash:#1a2b40;--orange:#e76624;--g1:#737986;--g2:#4a4e57;--on:#ffffff}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.s2{font-size:13px}.b{font-weight:600}.h{font-weight:600;font-size:16px}.s{fill:var(--soft);font-size:13px}.m{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.zone{fill:none;stroke:var(--line);stroke-dasharray:4 4}
+.key{fill:var(--wash);stroke:var(--blue);stroke-width:1.5}.w{fill:none;stroke:var(--edge);stroke-width:1.25}.k{fill:none;stroke:var(--blue);stroke-width:2}
+.solid{fill:var(--blue)}.quiet{fill:var(--bg);stroke:var(--edge)}.on{fill:var(--on);font-weight:600}.mid{text-anchor:middle}
+</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker><marker id="k" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--blue)"/></marker></defs>
+<rect x="0" y="0" width="800" height="646" rx="10" class="bg"/>
+<text x="20" y="32" class="h">Today: the window still works most of it out</text>
+<rect x="20" y="52" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="70" class="s">Live stream, errors</text>
+<rect x="20" y="86" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="104" class="s">Transcript record</text>
+<rect x="20" y="120" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="138" class="s">Roster card</text>
+<rect x="20" y="154" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="172" class="s">Account verdicts</text>
+<rect x="20" y="188" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="206" class="s">Where a turn runs</text>
+<rect x="20" y="222" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="240" class="s">Picks made here</text>
+<rect x="20" y="256" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="274" class="s">Limit answers</text>
+<rect x="20" y="290" width="160" height="26" rx="6" class="card"/>
+<text x="32" y="308" class="s">Two clocks</text>
+<path d="M180 65C270 65 290 80 376 80" class="w"/>
+<path d="M180 99C270 99 290 80 376 80" class="w"/>
+<path d="M180 303C270 303 290 80 376 80" class="w"/>
+<path d="M180 65C270 65 290 132 376 132" class="w"/>
+<path d="M180 99C270 99 290 132 376 132" class="w"/>
+<path d="M180 133C270 133 290 132 376 132" class="w"/>
+<path d="M180 235C270 235 290 132 376 132" class="w"/>
+<path d="M180 65C270 65 290 184 376 184" class="w"/>
+<path d="M180 133C270 133 290 184 376 184" class="w"/>
+<path d="M180 133C270 133 290 236 376 236" class="w"/>
+<path d="M180 167C270 167 290 236 376 236" class="w"/>
+<path d="M180 201C270 201 290 236 376 236" class="w"/>
+<path d="M180 235C270 235 290 236 376 236" class="w"/>
+<path d="M180 269C270 269 290 236 376 236" class="w"/>
+<path d="M180 303C270 303 290 236 376 236" class="w"/>
+<path d="M180 65C270 65 290 288 376 288" class="w"/>
+<path d="M180 133C270 133 290 288 376 288" class="w"/>
+<path d="M180 167C270 167 290 288 376 288" class="w"/>
+<path d="M180 201C270 201 290 288 376 288" class="w"/>
+<path d="M180 235C270 235 290 288 376 288" class="w"/>
+<path d="M180 303C270 303 290 288 376 288" class="w"/>
+<rect x="376" y="62" width="150" height="36" rx="6" class="card"/>
+<text x="451" y="85" class="m mid">TurnFailures</text>
+<path d="M526 80C580 80 590 184 640 184" class="w"/>
+<rect x="376" y="114" width="150" height="36" rx="6" class="card"/>
+<text x="451" y="137" class="m mid">Selection</text>
+<path d="M526 132C580 132 590 184 640 184" class="w"/>
+<rect x="376" y="166" width="150" height="36" rx="6" class="card"/>
+<text x="451" y="189" class="m mid">pickUpView</text>
+<path d="M526 184C580 184 590 184 640 184" class="w"/>
+<rect x="376" y="218" width="150" height="36" rx="6" class="card"/>
+<text x="451" y="241" class="m mid">ContinueStrip</text>
+<path d="M526 236C580 236 590 184 640 184" class="w"/>
+<rect x="376" y="270" width="150" height="36" rx="6" class="card"/>
+<text x="451" y="293" class="m mid">composerIntent</text>
+<path d="M526 288C580 288 590 184 640 184" class="w"/>
+<path d="M526 72C560 72 560 176 528 176" class="w" marker-end="url(#a)"/>
+<path d="M526 192C548 192 548 228 528 228" class="w" marker-end="url(#a)"/>
+<path d="M526 192C560 192 560 280 528 280" class="w" marker-end="url(#a)"/>
+<rect x="640" y="152" width="140" height="64" rx="8" class="card"/>
+<text x="710" y="180" class="b mid">What you see</text>
+<text x="710" y="200" class="s mid">and can press</text>
+<path d="M20 350H780" class="w"/>
+<text x="20" y="384" class="h">Proposed: the sandbox decides once, every window draws it</text>
+<rect x="20" y="402" width="540" height="196" rx="10" class="zone"/>
+<text x="34" y="424" class="s">Sandbox</text>
+<rect x="600" y="402" width="180" height="196" rx="10" class="zone"/>
+<text x="614" y="424" class="s">Every window</text>
+<rect x="36" y="438" width="180" height="54" rx="8" class="card"/>
+<text x="50" y="461" class="b">Conversation record</text>
+<text x="50" y="480" class="s">what ran, what is held</text>
+<rect x="36" y="510" width="180" height="72" rx="8" class="card"/>
+<text x="50" y="533" class="b">Provider facts</text>
+<text x="50" y="552" class="s">about which account,</text>
+<text x="50" y="570" class="s">how sure, what ends it</text>
+<rect x="270" y="470" width="120" height="80" rx="8" class="key"/>
+<text x="330" y="506" class="m mid">chatState()</text>
+<text x="330" y="528" class="s mid">one decision</text>
+<rect x="434" y="470" width="110" height="80" rx="8" class="card"/>
+<text x="489" y="496" class="b mid">Situation</text>
+<text x="489" y="516" class="b mid">+ offers</text>
+<text x="489" y="536" class="s mid">+ clock, if any</text>
+<rect x="616" y="454" width="148" height="112" rx="8" class="card"/>
+<text x="690" y="478" class="b mid">Draws it</text>
+<text x="690" y="499" class="s mid">adds draft, picks not</text>
+<text x="690" y="517" class="s mid">confirmed, connection,</text>
+<text x="690" y="535" class="s mid">a press on its way</text>
+<path d="M216 465C246 465 240 496 268 496" class="k" marker-end="url(#k)"/>
+<path d="M216 546C246 546 240 524 268 524" class="k" marker-end="url(#k)"/>
+<path d="M390 510H432" class="k" marker-end="url(#k)"/>
+<path d="M544 510H614" class="k" marker-end="url(#k)"/>
+<path d="M690 566V624H330V552" class="k" marker-end="url(#k)"/>
+<rect x="396" y="614" width="236" height="20" class="bg"/>
+<text x="514" y="629" class="s mid">a press names the offer it was made on</text>
+</svg>

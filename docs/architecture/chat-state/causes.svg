@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 216" width="800" height="216" role="img" aria-labelledby="t d">
+<title id="t">What 131 fixes to chat, account and allowance state corrected</title>
+<desc id="d">Two stacked bars. 2 September to 2 November, 82 fixes: 29 a wrong or out-of-date fact, 26 one answer worked out in two places, 13 a missing case, 14 timing and restarts. 3 November to 23 December, 49 fixes: 35, 5, 5 and 4. The sandbox began sending what Continue does on 3 November.</desc>
+<style>
+svg{--bg:#ffffff;--card:#f5f6f8;--line:#d3d6dc;--edge:#a9aeb8;--ink:#191919;--soft:#5d6370;--blue:#257de0;--wash:#e9f2fd;--orange:#f47230;--g1:#a2a8b3;--g2:#cfd3da;--on:#ffffff}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3a3c42;--edge:#6b707b;--ink:#efefef;--soft:#a5a9b2;--blue:#338ced;--wash:#1a2b40;--orange:#e76624;--g1:#737986;--g2:#4a4e57;--on:#ffffff}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.s2{font-size:13px}.b{font-weight:600}.h{font-weight:600;font-size:16px}.s{fill:var(--soft);font-size:13px}.m{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.zone{fill:none;stroke:var(--line);stroke-dasharray:4 4}
+.key{fill:var(--wash);stroke:var(--blue);stroke-width:1.5}.w{fill:none;stroke:var(--edge);stroke-width:1.25}.k{fill:none;stroke:var(--blue);stroke-width:2}
+.solid{fill:var(--blue)}.quiet{fill:var(--bg);stroke:var(--edge)}.on{fill:var(--on);font-weight:600}.mid{text-anchor:middle}
+</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker><marker id="k" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--blue)"/></marker></defs>
+<rect x="0" y="0" width="800" height="216" rx="10" class="bg"/>
+<text x="20" y="32" class="h">What 131 fixes to chat, account and allowance state corrected</text>
+<rect x="20" y="50" width="12" height="12" rx="3" style="fill:var(--blue)"/>
+<text x="38" y="61" class="s">A wrong or out-of-date fact</text>
+<rect x="230.1" y="50" width="12" height="12" rx="3" style="fill:var(--orange)"/>
+<text x="248.1" y="61" class="s">One answer, two places</text>
+<rect x="408.7" y="50" width="12" height="12" rx="3" style="fill:var(--g1)"/>
+<text x="426.7" y="61" class="s">A missing case</text>
+<rect x="536.9" y="50" width="12" height="12" rx="3" style="fill:var(--g2)"/>
+<text x="554.9" y="61" class="s">Timing, restarts</text>
+<text x="20" y="110" class="b">2 Sep to 2 Nov</text>
+<text x="20" y="128" class="s">82 fixes</text>
+<path d="M150.0 100h220.8v24h-220.8z" style="fill:var(--blue)"/>
+<text x="260.4" y="117" class="b mid" style="fill:#fff">29</text>
+<path d="M372.8 100h197.8v24h-197.8z" style="fill:var(--orange)"/>
+<text x="471.7" y="117" class="b mid" style="fill:#191919">26</text>
+<path d="M572.6 100h97.9v24h-97.9z" style="fill:var(--g1)"/>
+<text x="621.5" y="117" class="b mid" >13</text>
+<path d="M672.4 100H776.0q4 0 4 4V120q0 4 -4 4H672.4z" style="fill:var(--g2)"/>
+<text x="726.2" y="117" class="b mid" >14</text>
+<text x="20" y="178" class="b">3 Nov to 23 Dec</text>
+<text x="20" y="196" class="s">49 fixes</text>
+<path d="M150.0 168h448.0v24h-448.0z" style="fill:var(--blue)"/>
+<text x="374.0" y="185" class="b mid" style="fill:#fff">35</text>
+<path d="M600.0 168h62.3v24h-62.3z" style="fill:var(--orange)"/>
+<text x="631.1" y="185" class="b mid" style="fill:#191919">5</text>
+<path d="M664.3 168h62.3v24h-62.3z" style="fill:var(--g1)"/>
+<text x="695.4" y="185" class="b mid" >5</text>
+<path d="M728.6 168H776.0q4 0 4 4V188q0 4 -4 4H728.6z" style="fill:var(--g2)"/>
+<text x="754.3" y="185" class="b mid" >4</text>
+<path d="M150 146H780" class="w"/>
+<rect x="290" y="136" width="350" height="20" class="bg"/>
+<text x="465.0" y="150" class="s mid">3 Nov: the sandbox starts sending what Continue does</text>
+</svg>
