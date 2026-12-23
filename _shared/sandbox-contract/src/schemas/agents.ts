@@ -113,8 +113,8 @@ export const AgentAttentionSchema = z.object({
         .boolean()
         .optional()
         .describe("It asked a person for something it still needs: a connection, a secret, wider reach, a tool. Absent from a daemon older than needs."),
-    // Read off the closing words of its last turn (LeftOpenSchema), so a turn that says it left work undone does not
-    // file as finished under a reader who skimmed the reply.
+    // Read off its last turn's closing words (LeftOpenSchema), so work it says it left undone does not file as finished.
+    // Down while a turn is on its way or a subagent of its works, whose report starts one that reads the list again.
     leftOpen: z
         .boolean()
         .optional()
@@ -638,8 +638,8 @@ export const AgentSummarySchema = z.object({
     // Completed turns and lifetime tool calls, the card's msgs/tools counters.
     turns: z.number().optional().describe("Turns it has finished."),
     toolUses: z.number().optional().describe("Tools it has used, over its whole life."),
-    // `running` reads the live subagent roster, `total` counts on the agent's own entry; a child's spend is its own,
-    // never folded into the parent's cost.
+    // `running` reads the live subagent roster, `total` the agent's own entry or that roster, whichever knows of more (one
+    // opened for it at rest is counted by no turn of its); a child's spend is its own, never folded into the parent's cost.
     subagents: z
         .object({
             running: z.number().describe("Subagents working right now."),

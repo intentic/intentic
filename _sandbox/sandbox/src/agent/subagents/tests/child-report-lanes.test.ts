@@ -5,12 +5,13 @@ import { pino } from "pino";
 import { childActor } from "../../../auth/principal.js";
 import type { BeginTurn } from "../../../conversations/actor/conversation-decide.js";
 import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
+import { underLeases } from "../../../conversations/land/land-target.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { createDomainEvents, type DomainEventMap } from "../../../seams/domain-events.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { startTurnRun } from "../../run/turn/turn-runs.js";
 import { type ChildReportDeps, owedReports, reportChildTurn } from "../child-report.js";
-import { resetSubagents } from "../subagents.js";
+import { openSpawnedChild, resetSubagents, settleSpawnedChild } from "../subagents.js";
 
 // A child's ending reaches the roster at its settle; the report it owes its parent starts the parent's turn only after the
 // run has written its record, the report is composed and admitted, and the parent's own run has passed its preflight.
@@ -159,5 +160,66 @@ describe("a child's report on its way to an idle parent", () => {
         await fleet.conversations.send("sub-1", { kind: "settle" }, 2_000).settled;
 
         expect(statusOf(frames.at(-1) ?? [], "parent-1")).toBe("idle");
+    });
+});
+
+// On 2026-12-23 a parent said what was left for the owner while its subagent still worked. Its card went to Attention
+// with Land now on it; the subagent's own land into the parent's checkout then turned that press into "Landing…" with
+// nobody pressing it, and the report woke the parent back into Active.
+describe("a parent that left work open while its subagent works", () => {
+    const parentCard = (frame: readonly AgentSummary[]): AgentSummary => frame.find((agent) => agent.id === "parent-1")!;
+    const LEFT = { at: 1_150, run: "run-0", items: [{ id: "left-1", text: "Switch the listing from Game to App", kind: "owner" as const }] as const };
+
+    it("stays in Active through the subagent's work, its land and its report, and never reads as landing", async () => {
+        const { fleet, deps, frames, preflight, running, finished, finish } = await family();
+        openSpawnedChild({ conversationId: "parent-1", conversations: fleet.conversations, subagentsDir: undefined }, { id: "sub-1", description: "Port the tests" });
+        await fleet.agents.amendLeftOpen("parent-1", () => ({ ...LEFT, items: [...LEFT.items] }));
+        frames.length = 0;
+
+        let started = false;
+        try {
+            // The list is on the card for the chat, whatever the lane says.
+            expect(fleet.agents.get("parent-1")?.leftOpen?.items.map((item) => item.id)).toEqual(["left-1"]);
+            await underLeases(fleet.conversations, "sub-1", "parent-1", async () => {
+                expect(fleet.conversations.landing("parent-1")).toBe(false);
+                await fleet.conversations.send("parent-1", { kind: "watches-shown", watches: [] }).settled;
+            });
+            await fleet.conversations.send("sub-1", { kind: "settle" }, 2_000).settled;
+            settleSpawnedChild(fleet.conversations, "sub-1", { status: "completed", report: "Ported." });
+            await reportChildTurn(deps, settledOf({ failure: undefined, closing: "Ported." }));
+            started = true;
+            await fleet.conversations.send("parent-1", { kind: "watches-shown", watches: [] }).settled;
+            preflight.resolve();
+            await running;
+
+            expect(frames.length).toBeGreaterThan(0);
+            expect(frames.map((frame) => laneOf(parentCard(frame)))).toEqual(frames.map(() => "active"));
+            expect(frames.map((frame) => attentionCards(frame))).toEqual(frames.map(() => 0));
+            expect(frames.map((frame) => parentCard(frame).status)).not.toContain("landing");
+        } finally {
+            preflight.resolve();
+            finish();
+            if (started) {
+                await finished;
+            }
+        }
+    });
+
+    // The subagent here is opened while its parent rests, as a CI repair's is, so none of the parent's turns counted it:
+    // its card must still say one is running, and hear of it as it opens rather than at its next redraw.
+    it("goes to Attention once nothing it started is left to report", async () => {
+        const { fleet, frames } = await family();
+        await fleet.agents.amendLeftOpen("parent-1", () => ({ ...LEFT, items: [...LEFT.items] }));
+        expect(laneOf(fleet.agents.get("parent-1")!)).toBe("attention");
+        openSpawnedChild({ conversationId: "parent-1", conversations: fleet.conversations, subagentsDir: undefined }, { id: "sub-1", description: "Port the tests" });
+        await fleet.conversations.send("sub-1", { kind: "watches-shown", watches: [] }).settled;
+        expect(parentCard(frames.at(-1) ?? []).subagents).toEqual({ running: 1, total: 1 });
+        expect(laneOf(parentCard(frames.at(-1) ?? []))).toBe("active");
+
+        settleSpawnedChild(fleet.conversations, "sub-1", { status: "completed", report: "Ported." });
+        await fleet.conversations.send("sub-1", { kind: "watches-shown", watches: [] }).settled;
+
+        expect(parentCard(frames.at(-1) ?? []).attention.leftOpen).toBe(true);
+        expect(laneOf(parentCard(frames.at(-1) ?? []))).toBe("attention");
     });
 });

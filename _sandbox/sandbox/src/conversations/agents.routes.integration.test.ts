@@ -18,6 +18,7 @@ import { fakeHistory } from "../harness/route-fakes.testing.js";
 import { fakeServiceProcesses } from "../processes/processes-slice.testing.js";
 import { codexConnectedProxy, services, withTranslator } from "../harness/route-services.testing.js";
 import { runAgentTurn } from "../harness/route-turns.testing.js";
+import { underLeases } from "./land/land-target.js";
 import { unlinkedMessage } from "./worktrees/checkout-link.js";
 import { extensionProcessKey } from "../capabilities/extension-dirs.js";
 
@@ -178,6 +179,40 @@ test("including scratch stages it in the conversation's copy, and a checkout of 
     expect(await client.agents.includeScratch({ id: "conv1", repo: "root", paths: [".trun/"] })).toEqual({ ok: true });
     expect(await errorCode(client.agents.includeScratch({ id: "conv1", repo: "root", paths: ["vendor/lib/"] }))).toBe("BAD_REQUEST");
     expect(staged).toEqual([`${daemon.agentWorktrees.worktreeDir("conv1", "root")} .trun/`]);
+});
+
+// A subagent's work goes into its parent's checkout with the parent's card saying nothing of it (underLeases), so the
+// guard is the queue: the scratch is read and removed only once that land is through.
+test("scratch waits for a subagent's land into the same copy, and is judged after it", async () => {
+    const seen: string[] = [];
+    const daemon = services({
+        git: {
+            ...services().git,
+            scratchOf: async () => {
+                seen.push("scratch read");
+                return [{ path: ".trun/", reason: "hidden", files: 2, bytes: 40 }];
+            },
+            stagePaths: async () => {
+                seen.push("staged");
+            },
+        },
+    });
+    const client = clientFor(createApp(daemon));
+    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
+    seen.length = 0;
+
+    const landed = Promise.withResolvers<void>();
+    const childLand = underLeases(daemon.conversations, "sub-1", "conv1", async () => {
+        await landed.promise;
+        seen.push("child landed");
+    });
+    const included = client.agents.includeScratch({ id: "conv1", repo: "root", paths: [".trun/"] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(seen).toEqual([]);
+    landed.resolve();
+    await childLand;
+    expect(await included).toEqual({ ok: true });
+    expect(seen).toEqual(["child landed", "scratch read", "staged"]);
 });
 
 test("a thrown workspace turn settles its surfaced card as an error", async () => {

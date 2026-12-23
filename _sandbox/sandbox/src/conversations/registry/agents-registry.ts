@@ -976,6 +976,7 @@ export const createFleet = (
         const standing = standingOfEntry(entry, standings);
         const coming = turnComing(conversations, entry.id);
         const status = conversationStatus(state, endingStatus(entry.ending), standing, coming);
+        const held = { ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagentCountsOf(conversations, entry.id)), ...liveReadings(entry, state) };
         const card: AgentSummary = {
             id: entry.id,
             status,
@@ -994,7 +995,7 @@ export const createFleet = (
                 conflict: status === "conflict",
                 // Stands while the turn is idle too. One the turn shows as a gate's card is that card's own flag above.
                 ...(needsUndrawn(state) ? { need: true } : {}),
-                ...leftOpenFlag(entry, state),
+                ...leftOpenFlag(entry, state, { status, atWork: held }),
             },
             // The oldest permission beside the flag, so the card can answer it where it is drawn.
             ...opt("permissionAsk", permissionAskOf(state)),
@@ -1007,8 +1008,7 @@ export const createFleet = (
             ...opt("next", nextOf(state, entry, answers.of(entry.postures))),
             ...postures(entry.postures),
             ...opt("autoApprove", marks.of(entry)),
-            ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagentCountsOf(conversations, entry.id).running),
-            ...liveReadings(entry, state),
+            ...held,
             // Only while its turn runs: a settled card must not name the run it just finished as under way.
             ...(state?.phase.kind === "running" ? opt("run", state.phase.run) : {}),
             ...queueClause(entry),

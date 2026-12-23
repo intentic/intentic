@@ -110,13 +110,15 @@ export const upstreamOf = (child: Pick<IsolatedAgent, "placement">, target: Land
 
 // Runs a sync or a land against the checkouts it moves: under the conversation's own land lease, and under its parent's
 // too when it writes into or follows the parent's checkout, which the parent's own turn and land and every other child
-// landing into it also write. Always its own first, then the parent's, so no two holders ever wait on each other.
+// landing into it also write. Always its own first, then the parent's, so no two holders ever wait on each other. The
+// parent's is held without its card showing `landing`: nothing of the parent's lands. On 2026-12-23 a subagent's finished
+// work going in turned its resting parent's Land now into "Landing…" by itself, as though somebody had pressed it.
 export const underLeases = <T>(
-    conversations: Pick<ConversationActors, "withLandLease">,
+    conversations: Pick<ConversationActors, "withLandLease" | "withLandLock">,
     conversationId: string,
     parent: string | undefined,
     task: () => Promise<T>,
-): Promise<T> => conversations.withLandLease(conversationId, () => (parent === undefined ? task() : conversations.withLandLease(parent, task)));
+): Promise<T> => conversations.withLandLease(conversationId, () => (parent === undefined ? task() : conversations.withLandLock(parent, task)));
 
 // The parent checkout an upstream follows, for the lease it is read and written under.
 export const followedParent = (upstream: Upstream): string | undefined => (upstream.kind === "parent" ? upstream.parent : undefined);

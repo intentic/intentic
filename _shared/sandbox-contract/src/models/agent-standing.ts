@@ -117,7 +117,7 @@ export const watching = (agent: AgentStanding): boolean => awaitsWake(agent);
 // it (subagents.ts `closeSubagents`), so once that turn is over the count holds only children that will report back.
 // 2026-11-25: an orchestrator whose workflow had three children waiting to start was shown in Finished with "3 at work"
 // in its tray.
-export const supervising = (agent: AgentStanding): boolean => (agent.scriptRuns?.length ?? 0) > 0 || (agent.subagents?.running ?? 0) > 0;
+export const supervising = (agent: Pick<AgentStanding, "scriptRuns" | "subagents">): boolean => (agent.scriptRuns?.length ?? 0) > 0 || (agent.subagents?.running ?? 0) > 0;
 
 // The running job behind one of its armed watches that sits at a prompt (AgentJob.inputWait: blocked reading its
 // terminal, nothing moving), the first such where there are several. Its watch fires only on an exit that will not
@@ -154,7 +154,8 @@ export const unregistered = (status: AgentStatus | ClientAgentStatus): boolean =
 // A turn is in flight: running, unwinding after a Stop, or repairing itself after its daemon died. Every hands-off
 // guard (its worktree is a live turn's working state) and the live readouts (elapsed, activity line) key off this.
 // `starting` counts even though nothing is registered yet, elapsed should tick from the send. `dismissing` and
-// `landing` count for the guards only; both settle in Finished, so their lane is decided separately (see laneOf).
+// `landing` count for the guards only; the first settles in Finished and the second where the card rests, so their lane
+// is decided separately (see laneOf).
 // A land runs no turn, but the daemon holds the worktree exactly as a turn would, and every guard wants the same answer.
 // `awaiting` is deliberately excluded: it's live but parked, handled by `awaitingUser` instead.
 export const turnInFlight = (agent: AgentStanding): boolean =>
@@ -218,7 +219,8 @@ export const blocked = (agent: AgentStanding): boolean =>
     // A need outlives its turn (docs/architecture/needs.md): a conversation still running carries on beside it and
     // stays in Active, one that stopped is waiting on nothing but the answer.
     (agent.attention.need === true && agent.status !== "running") ||
-    // Work its last turn said it left undone: Finished would tell a reader who skimmed the reply that it was done.
+    // Work its last turn said it left undone: Finished would tell a reader who skimmed the reply that it was done. The
+    // daemon lowers it while a turn is on its way or its subagents work, whose reports start one (agent-summary.ts).
     (agent.attention.leftOpen === true && agent.status !== "running") ||
     landBroken(agent) ||
     heldByPrompt(agent) ||

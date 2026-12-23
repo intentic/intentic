@@ -1,11 +1,9 @@
 import { documentsOf } from "./produced-files.js";
 import { settleClone } from "./land/settle/nested-clone.js";
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { agentsContract } from "@intentic/sandbox-contract/contracts/agents.contract";
-import type { AgentChanges, AgentScratch, ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
+import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { indexOfTerm, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { newRowId } from "@intentic/sandbox-contract/ids/row-ids";
@@ -20,8 +18,6 @@ import type { OrpcContext } from "../app-env.js";
 import { deliverToListenerChannel } from "../extensions/listener/listener-deliver.js";
 import { conversationLines, matchLines } from "../sessions/search/transcript-search.js";
 import { resolveRealWithin, resolveWithin } from "../workspace/files/workspace-files-paths.js";
-import { pruneEmptiedDirs } from "../git/changes/changes-index.js";
-import { scratchScopeOf } from "../git/changes/scratch.js";
 import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes/ignored-outputs.js";
 import { anchorOf } from "./land/agent-changes.js";
 import { historyOf, liveConflicts } from "./land/review/review.js";
@@ -46,6 +42,7 @@ import { notifyRoutes } from "./people/notify.routes.js";
 import { readerOf } from "../auth/scope/read-markers.js";
 import { autoApproveRoutes } from "./asks/auto-approve.routes.js";
 import { cardStopRoutes } from "./card-stops.routes.js";
+import { scratchRoutes } from "./scratch.routes.js";
 import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
 
 import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js";
@@ -85,30 +82,6 @@ export const createAgentsRoutes = (services: Services) => {
         if (services.conversations.running(id)) {
             throw new ORPCError("CONFLICT", { message: "the agent's turn is running, wait for it to finish" });
         }
-    };
-    // Scratch of a resting conversation's live copy, as it stands now and exactly as named: a list the review drew
-    // earlier must not reach a file that has since stopped looking like scratch.
-    const scratchNamed = async (input: AgentScratch, context: OrpcContext): Promise<{ dir: string; named: ScratchPath[] }> => {
-        const entry = isolatedEntryOf(input.id, context);
-        notRunning(input.id);
-        // Refused like a second land press, not queued behind the lease: a land reads this very index.
-        if (services.conversations.landing(input.id)) {
-            throw new ORPCError("CONFLICT", { message: "this agent is landing, wait for it to finish" });
-        }
-        if (!entry.placement.repos.some((composed) => composed.repo === input.repo)) {
-            throw new ORPCError("NOT_FOUND", { message: "repo not in this agent's composition" });
-        }
-        if (!(await services.agentWorktrees.attached(entry.id, input.repo))) {
-            throw new ORPCError("CONFLICT", { message: "this conversation's copy is gone, and its scratch went with it" });
-        }
-        const dir = services.agentWorktrees.worktreeDir(entry.id, input.repo);
-        const scratch = await services.git.scratchOf(dir, await scratchScopeOf(input.repo, services.agentWorktrees.mainDir("root")));
-        const named = scratch.filter((candidate) => input.paths.includes(candidate.path));
-        const stale = input.paths.filter((path) => !named.some((candidate) => candidate.path === path));
-        if (stale.length > 0) {
-            throw new ORPCError("CONFLICT", { message: `no longer scratch: ${stale.join(", ")}` });
-        }
-        return { dir, named };
     };
     // Softer than notRunning: a land only reads the checkout, so it asks whether anyone is mid-sentence, not whether
     // the turn is alive. Parked on a question passes; genuine mid-write needs an explicit `force`.
@@ -389,6 +362,7 @@ export const createAgentsRoutes = (services: Services) => {
         ...autoApproveRoutes(i, services, { entryFor, framed }),
         ...cardStopRoutes(i, services, { entryFor, workEntryFor, framed, summaryAfter }),
         ...queuedFixRoutes(i, services, queuedFixes, { isolatedEntryOf }),
+        ...scratchRoutes(i, services, { isolatedEntryOf, notRunning }),
         // Each person's own marker (auth/scope/read-markers.ts): opening it, or marking everything read, clears the caller's
         // badges on their every device and nobody else's.
         seen: i.seen.handler(async ({ input, context }) => {
@@ -451,29 +425,6 @@ export const createAgentsRoutes = (services: Services) => {
                 throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
             }
             return services.git.fileDiff(dir, input.path, await anchorOf(entry.placement, dir, main, entry.placement.branch, undefined, composed.base));
-        }),
-        includeScratch: i.includeScratch.handler(async ({ input, context }) => {
-            const { dir, named } = await scratchNamed(input, context);
-            if (named.some((entry) => entry.reason === "checkout")) {
-                throw new ORPCError("BAD_REQUEST", { message: "a checkout of its own cannot ride a merge; add it to the workspace as a repository" });
-            }
-            // Staged, not committed: the next capture commits it with the rest of the work.
-            await services.git.stagePaths(
-                dir,
-                named.map((entry) => entry.path),
-            );
-            return { ok: true } as const;
-        }),
-        deleteScratch: i.deleteScratch.handler(async ({ input, context }) => {
-            const { dir, named } = await scratchNamed(input, context);
-            for (const entry of named) {
-                await rm(join(dir, entry.path), { recursive: true, force: true });
-            }
-            await pruneEmptiedDirs(
-                dir,
-                named.map((entry) => entry.path.replace(/\/$/, "")),
-            );
-            return { ok: true } as const;
         }),
         // Copied beside git, never staged: the main tree gets the file at the same path and the index never hears of it.
         // Each path is judged now, not as the review drew it: one that leaves the repository is a bad request, and one

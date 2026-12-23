@@ -63,6 +63,10 @@ its parent has not taken yet stays in the tray as a row reading **Ready to land*
 freed, the work goes to the nearest agent above that still has one. Subagents of an agent on a connected computer land
 in the workspace themselves, so each of those keeps its own card with **Land now**.
 
+A parent whose turn ended stays in **Active** while a subagent of its still works, since that report starts its next
+turn; what it said it left open brings it to **Attention** only once nothing it started is still running. Its **Land
+now** can be pressed meanwhile, and a subagent's work going in never shows as the parent landing.
+
 ## Automations that start an agent on every run
 
 Each run of an automation that starts a new agent is a conversation of its own, but its runs share one card: the

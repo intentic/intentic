@@ -56,7 +56,7 @@ const parentCut = async (services: Services, entry: PersistedAgent | undefined, 
         return undefined;
     }
     const repos = worktreeOf(services.agents.entry(target.parent))?.repos ?? [];
-    const base = await services.conversations.withLandLease(target.parent, () =>
+    const base = await services.conversations.withLandLock(target.parent, () =>
         checkpointWorktree(services, target.parent, repos, `Agent: before starting ${childId}`),
     );
     // A repo the parent's checkout could not be read in is one the child could not land back into.

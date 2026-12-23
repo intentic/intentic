@@ -15,7 +15,7 @@ import { publishRuntimeChange, publishRuntimeMilestone } from "../../seams/runti
 import type { SpawnedChildMove } from "./child-move.js";
 import { childVerificationNote, forgetChild, resetChildVerification, settledChildVerification, stampChildVerification } from "./child-verification.js";
 import { LIVE, ROSTER, subagentRunning } from "../../conversations/actor/subagent-roster.js";
-import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { type ParentActors, toParent } from "./parent-telling.js";
 import { opt } from "../../opt.js";
 import type { RunnerLinkLost } from "../../runners/held-turns/runner-relay.js";
 import { isSubagentTask, notifiedStatus, resumedRecord, statusOf, type SubagentTaskMessage, TASKS, taskRecordOf } from "./subagent-tasks.js";
@@ -88,7 +88,6 @@ export interface SubagentRecord {
 // Where the roster and everything kept beside it is held: each conversation's actor.
 type Actors = Pick<ConversationActors, "holdings">;
 // The same actors, with the door a frame raised outside a turn's own stream reaches its conversation by.
-type ParentActors = Pick<ConversationActors, "holdings" | "send">;
 
 // Drops the settled records past the newest KEEP_SETTLED; called on every list and every write.
 const sweep = (actors: Actors): void => {
@@ -686,28 +685,6 @@ export const subagentHooks = (turn: SubagentTurn, paired?: (child: SubagentRecor
 
 // The daemon runs these children directly and reports each move by call, not by sniffing a stream. The record's id is
 // the child's own conversation id, so spawn, wait, and the roster all name it the same way.
-
-// A spawned subagent's moves reach its parent the way an in-process one's do. The pump carries those to both the
-// parent's transcript and its actor, which counts the child and redraws the parent's card; a service call has no pump,
-// so it does both by hand, as a card raised outside the turn does (card-offers.ts). The actor hears `told`, where that
-// differs from what the transcript gets.
-const toParent = (actors: ParentActors, conversationId: string, frame: AgentEvent | undefined, told: AgentEvent | undefined = frame): void => {
-    if (frame === undefined) {
-        return;
-    }
-    const run = turnRunOf(actors, conversationId);
-    run?.push(frame);
-    if (told !== undefined && tellsParentCard(told, run !== undefined && !run.done)) {
-        void actors.send(conversationId, { kind: "frame", frame: told });
-    }
-};
-
-// What the parent's card is told. A birth is counted into the parent's live turn, which files the count as it settles,
-// so only while that turn runs: the next one starts its count afresh. A change of standing redraws the card's running
-// count whenever it comes, since a spawned subagent outlives the turn that started it. Progress within a standing (a
-// tool, a token) moves nothing the card shows.
-const tellsParentCard = (told: AgentEvent, live: boolean): boolean =>
-    told.kind === "subagent" ? live : told.kind === "subagent_update" && told.status !== undefined;
 
 export interface SpawnedChildBirth {
     // The child's conversation id; also the record's id.

@@ -504,9 +504,10 @@ describe("spawned children", () => {
             expect(toldOf(sent)).toEqual([{ kind: "subagent_update", id: birth.id, status: "running" }]);
         });
 
-        it("counts nothing for a birth with no parent turn to count it into", () => {
+        // A CI repair is opened for a parent at rest: no turn to count it into, but its card says one is running.
+        it("counts nothing for a birth with no parent turn to count it into, and still redraws the card", () => {
             openSpawnedChild(turn(), birth);
-            expect(toldOf(sent)).toEqual([]);
+            expect(toldOf(sent)).toEqual([{ kind: "subagent_update", id: birth.id, status: "running" }]);
         });
     });
 
