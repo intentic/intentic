@@ -411,7 +411,8 @@ test("a mid-turn catch-up leaves what was uncommitted uncommitted, on the main l
     await writeFile(join(worktree, "app.ts"), "one\ntwo\nthree\nfour\nAGENT\n");
     await writeFile(join(worktree, "new.ts"), "not committed\n");
     await writeFile(join(work, "other.ts"), "moved\n");
-    await sh(work, "commit", "-q", "-a", "--author=t <t@t>", "-m", "user work");
+    await sh(work, "add", "-A");
+    await commit(work, "user work");
     const before = await sh(worktree, "status", "--porcelain");
 
     const [caught] = await syncConversation(worktrees, "c1", [{ repo: "root" }], "fix the thing", undefined, undefined, "clear");
