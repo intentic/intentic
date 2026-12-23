@@ -6992,6 +6992,7 @@
             "privateNote": "No history, no sign-ins kept, no agents.",
             "pinTab": "Pin tab",
             "unpinTab": "Unpin tab",
+            "sandboxShortcut": "Alt+{number}",
             "allowOnce": "This time",
             "extensions": "Extensions",
             "passwords": "Passwords",

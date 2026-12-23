@@ -6992,6 +6992,7 @@
             "privateNote": "Sin historial, sin sesiones guardadas, sin agentes.",
             "pinTab": "Fijar pestaña",
             "unpinTab": "Desfijar pestaña",
+            "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Esta vez",
             "extensions": "Extensiones",
             "passwords": "Contraseñas",

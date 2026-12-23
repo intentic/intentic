@@ -1,6 +1,6 @@
 # Intentic Browser
 
-Intentic Browser is the person's own browser on their own computer: web pages with their own sign-ins, in tabs and a window of its own, needing no sandbox, no account and no server of Intentic's.
+Intentic Browser is the person's own browser on their own computer: web pages with their own sign-ins, in tabs and a window of its own, needing no sandbox, no account and no server of Intentic's. A person who has sandboxes finds them at the left end of its tab strip.
 
 ```dag
 { "title": "One browser, drawn in two places, with one door for agents", "direction": "LR",
@@ -9,12 +9,13 @@ Intentic Browser is the person's own browser on their own computer: web pages wi
     { "id": "tile", "label": "Browser on This computer", "note": "a tile on the rail", "accent": "1" },
     { "id": "app", "label": "Desktop app", "note": "tabs, history, permissions", "accent": "1" },
     { "id": "page", "label": "Web page", "note": "a webview of its own", "accent": "neutral" },
+    { "id": "editor", "label": "Sandboxes", "note": "the hosted editor, one to a window", "accent": "neutral" },
     { "id": "agent", "label": "Agent on this computer", "note": "asks on a card", "accent": "neutral" },
     { "id": "away", "label": "Agent in a sandbox", "note": "asks in the browser", "accent": "neutral" }
   ],
   "edges": [
     { "from": "window", "to": "app" }, { "from": "tile", "to": "app" },
-    { "from": "app", "to": "page" }, { "from": "agent", "to": "app", "dashed": true },
+    { "from": "app", "to": "page" }, { "from": "app", "to": "editor" }, { "from": "agent", "to": "app", "dashed": true },
     { "from": "away", "to": "app", "dashed": true }
   ] }
 ```
@@ -25,16 +26,16 @@ Intentic opens files, web pages and terminals, and each of them runs somewhere: 
 
 So there is one app and one install, and it is not split into a viewer and an agent product. The system lists it twice, because people reach for a browser and for a workspace at different moments:
 
-- **Intentic Browser** opens straight onto a web page. No rail, no chat. It is what "Make this my default browser" registers.
+- **Intentic Browser** opens straight onto a web page, with [the sandboxes](#the-sandboxes-on-the-strip) a press away. It is what "Make this my default browser" registers.
 - **Intentic** opens the workspace, where Browser and Terminal are tiles on This computer's rail beside its files.
 
 Five rules follow, and every part of the browser keeps them.
 
-1. **Every tab has a place, and stays in it.** A tab in a sandbox's browser runs in that sandbox. A tab here runs here. The two are drawn by the same parts and kept in different lists.
+1. **Every tab has a place, and stays in it.** A tab in a sandbox's browser runs in that sandbox. A tab here runs here. The two are drawn by the same parts and kept in different lists. A sandbox on the strip is a place and no tab: it does not close, move or go into the history.
 2. **A sign-in never moves between places by itself.** "Open in your browser" on a sandbox's tab carries the address and nothing else. "Open in <sandbox>" on a tab here does the same, and takes the sign-in along only on a yes given that time.
-3. **The browser works with everything else down.** It loads no page of the hosted editor and asks no server of ours anything: its tabs, history and bookmarks are files on this computer.
+3. **The browser works with everything else down.** It asks no server of ours anything: its tabs, history and bookmarks are files on this computer. The hosted editor is loaded when a sandbox is pressed, never before, and one that cannot load leaves the tabs as they were.
 4. **Agents come in by one door.** They are allowed site by site, and one press pauses all of them.
-5. **A web page gets nothing of the app's.** Its webview is in no capability file, so no command of the app answers it, and its cookies are kept apart from every page of the app.
+5. **A web page gets nothing of the app's.** Its webview is in no capability file, so no command of the app answers it, and its cookies are kept apart from every page of the app, the sandboxes' in the same window among them.
 
 ## How a page is drawn
 
@@ -51,6 +52,27 @@ The keyboard follows the tab in front: into its page, or into the address bar on
 Tabs come back after a quit, an update or a crash, and load when they are looked at. A window the person closed does not come back by itself; Ctrl+Shift+T reopens it. A pinned tab stands first, narrow, and is not closed by closing the others.
 
 A page whose process ends says so in its own tab, with a Reload. The other tabs go on. On Windows the app's own pages share one process apart from the web's, and when that one ends the windows are built again with their tabs ([`rebuild.rs`](../../_editor/desktop-app/src-tauri/src/windows/rebuild.rs)).
+
+## The sandboxes on the strip
+
+The person's sandboxes stand at the left end of the strip, before the tabs, as on [Intentic OS's bar](os.md) and drawn by the same tile: picture, presence, how many cards wait. As many stand there as fit, and the rest are behind one press ([`BrowserPlaces.vue`](../../_editor/web/src/local/browser/places/BrowserPlaces.vue)). A press moves between them as it does there (2026-12-23, the owner: "navigate sandboxes in similar way, as it's currently done in intenticOS").
+
+| Press | Shows |
+| - | - |
+| Another sandbox | the same view of it: its board from a board, its Workspace from a Workspace, with web pages in between or not |
+| The one in front | its settings |
+| Alt+1–9 | the first nine, in the person's own order |
+| + | the way to a new sandbox, over the page on screen |
+
+What is shown is the hosted editor, under the strip where a web page goes ([`editor.rs`](../../_editor/desktop-app/src-tauri/src/browser/editor.rs)). One page to a window goes from sandbox to sandbox, so a switch loads nothing. It is on the profile the workspace is on and signed in with it, and it lists no sandboxes of its own while the strip does (`inBrowser`).
+
+- **The address bar is a web page's** and goes while a sandbox is in front. The agents' button moves to the end of the strip, since a question can come at any time.
+- **A sandbox keeps its own keys.** The browser takes only those that leave it for a tab: Ctrl+T, N, Tab and 1–9. Ctrl+W, R, L and the rest are the sandbox's.
+- **A web link in a sandbox opens as a tab** of the same window.
+- **A window comes back on the sandbox it was on.** Two windows are on two sandboxes, side by side.
+- **The strip asks no server.** It draws the list the app keeps as a sandbox's page last told it, so a sandbox made elsewhere is there once one has been opened.
+
+A private window shows none. Neither does the Browser tile on This computer, whose own rail holds them.
 
 ## What a site may use
 
@@ -202,7 +224,8 @@ Two things the extension promises are not to be had here, and the agent is told 
 - Extensions on Linux: WebKitGTK has no such thing.
 - On Linux, a stand-in for a stopped library: WebKit can only refuse a request. A site that insists on one may need to be let through.
 - Two things an extension may do in Chrome and not here: put an item in the page's menu, and show a number on its button.
+- Suggesting a sandbox by its name in the address bar, and dragging a tab out into a window of its own. Both are meant to come, and Intentic OS is meant to use this window as its own once it has the system's controls.
 - macOS. The engine file has a stub for it.
 - The web app and the phone apps draw no pages of their own: an iframe is refused by most sites. They show a sandbox's browser.
 
-Checked by hand in the built app on Windows 11 and on Linux (2026-12-22): tabs and windows, passwords against a stand-in vault, permission questions, private windows, a crashed page, and a sandbox's agent from pairing to a refused payment. Extensions were checked with uBlock Origin Lite alone. Google's sign-in with a real account has been tried on neither. The blocker, dark pages and the menus and cards over a page were checked on both as well, frame by frame from a recording of the window (2026-12-23), and the extension's tools against a stand-in sandbox. Record it with animations on: a PC that has them off in Windows shows none of what goes wrong with a fade (start the app with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-prefers-no-reduced-motion`).
+Checked by hand in the built app on Windows 11 and on Linux (2026-12-22): tabs and windows, passwords against a stand-in vault, permission questions, private windows, a crashed page, and a sandbox's agent from pairing to a refused payment. Extensions were checked with uBlock Origin Lite alone. Google's sign-in with a real account has been tried on neither. The blocker, dark pages and the menus and cards over a page were checked on both as well, frame by frame from a recording of the window (2026-12-23), and the extension's tools against a stand-in sandbox. The sandboxes on the strip were tried on Linux alone, in a debug build with the editor's demo in place of the hosted one (2026-12-23). Record it with animations on: a PC that has them off in Windows shows none of what goes wrong with a fade (start the app with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-prefers-no-reduced-motion`).

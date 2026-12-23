@@ -71,8 +71,7 @@ import { here, page } from "../../lib/routes/links";
 import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { sleepingOn } from "../../client/sandbox/wake/sandboxAnswer";
-import { fadedPresence, type SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
-import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
+import type { SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
 import { presenceWords } from "../../features/sandbox/gates/switcherRows";
 import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/gates/switching/switcherDuties";
@@ -81,7 +80,6 @@ import { arrangedSandboxes } from "../../models/home/sandboxOrder";
 import { useSandboxPresence } from "../../models/home/useSandboxPresence";
 import { onDesktop, useOsHome } from "../../features/home/osDesktop";
 import { ADD_SANDBOX_HOME_PATH, requestAddSandbox, useAddsOnHome, warmAddSandbox } from "../../models/sandbox/addSandbox";
-import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import SortableLift from "../../components/sortable/SortableLift.vue";
 import { dockedSandbox, dockSandbox, undockSandbox } from "../../models/home/dockedSandbox";
 import AccountPanel from "../AccountPanel.vue";
@@ -90,6 +88,7 @@ import { dockCarry, pressToDock } from "./osDock";
 import OsDock from "./OsDock.vue";
 import OsInbox, { type InboxPlace } from "./OsInbox.vue";
 import OsMorePlaces, { type MorePlace } from "./OsMorePlaces.vue";
+import OsPlaceTile from "./OsPlaceTile.vue";
 import { placesFit, usePlacesRoom } from "./osPlaces";
 import ListeningTile from "../rail/tools/ListeningTile.vue";
 import {
@@ -411,35 +410,21 @@ if (panels) {
                     <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
                 </span>
             </button>
-            <button
+            <OsPlaceTile
                 v-for="{ box, index } in shownBoxes"
                 :key="box.id"
-                type="button"
-                class="os-bar-tile group relative flex shrink-0 items-center justify-center rounded-md"
+                :name="box.name"
+                :image="box.image"
+                :presence="box.presence"
+                :badge="badgeOf(box.id)"
+                :current="box.id === current"
                 :aria-label="labelOf(box)"
-                :aria-current="box.id === current ? `true` : undefined"
                 v-tooltip.bottom="dockCarry === undefined && tipOf(box, index)"
                 @pointerdown="docks && pressToDock($event, box.id)"
                 @click="press(box.id)"
                 @contextmenu="openTileMenu($event, box.id)"
                 @keydown.shift.f10="openTileMenu($event, box.id)"
-            >
-                <!-- The logo alone is dimmed, so the count and the dot beside it keep their full colour. -->
-                <span
-                    class="icon-rail-picture flex items-center justify-center overflow-hidden rounded transition-opacity"
-                    :class="
-                        fadedPresence(box.presence)
-                            ? `opacity-30 grayscale`
-                            : box.id === current
-                              ? `opacity-100`
-                              : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`
-                    "
-                >
-                    <SandboxLogo :image="box.image" :name="box.name" />
-                </span>
-                <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark os-bar-mark pointer-events-none absolute" aria-hidden="true" />
-                <SandboxPresenceDot :presence="box.presence" class="os-bar-presence" />
-            </button>
+            />
             <!-- Those that do not fit, behind one press: how many, and what waits in them. -->
             <OsMorePlaces :places="placeFacts" :current="current" @press="press" />
             <button
@@ -567,9 +552,8 @@ if (panels) {
     outline-offset: -2px;
 }
 
-/* A place's tile (This computer, a sandbox): the rail's measure, but not `.icon-rail-tile`, whose hover and
-   pick the skins paint a ground on (sanctum.css, silver.css, with !important). Here the mark's strength is the only
-   state. */
+/* This computer's tile and the account's: a sandbox's measure (OsPlaceTile.vue), and like it not `.icon-rail-tile`, whose
+   hover and pick the skins paint a ground on. */
 .os-bar-tile {
     width: var(--icon-rail-tile-size);
     height: var(--icon-rail-tile-size);
@@ -578,23 +562,5 @@ if (panels) {
 .os-bar-tile:focus-visible {
     outline: 2px solid var(--color-primary-500);
     outline-offset: -2px;
-}
-
-/* A sandbox's count in its tile's upper right corner, inside the tile with its ring, since the strip clips what stands
-   out: tighter than the chip's own measures (ViewBadgeChip.vue, 1.6em with a 2px ring), which the bar's 30px has no
-   room for. Unlayered, so these win over the chip's utilities. */
-.os-bar-mark {
-    top: 1px;
-    right: 1px;
-    height: 1.4em;
-    min-width: 1.4em;
-    padding-inline: 0.2em;
-    --tw-ring-shadow: 0 0 0 1px var(--ui-tile-ground);
-}
-
-/* Its presence dot in the lower right, as close to the corner as the count above it. */
-.os-bar-presence {
-    bottom: 1px;
-    right: 1px;
 }
 </style>

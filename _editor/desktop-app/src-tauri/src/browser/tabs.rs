@@ -270,6 +270,16 @@ impl Tabs {
         self.list.get(usize::try_from(next).ok()?).map(|tab| tab.id)
     }
 
+    /// The first tab, or the last where `step` goes back: where the strip is entered from beside it.
+    pub fn end(&self, step: isize) -> Option<u32> {
+        let tab = if step < 0 {
+            self.list.last()
+        } else {
+            self.list.first()
+        };
+        tab.map(|tab| tab.id)
+    }
+
     /// Ctrl+1…8 by place, and Ctrl+9 the last one, however many there are.
     pub fn nth(&self, digit: u8) -> Option<u32> {
         let tab = if digit == 9 {

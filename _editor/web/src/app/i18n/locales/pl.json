@@ -17328,6 +17328,7 @@
             "privateNote": "Bez historii, bez zapamiętanych logowań, bez agentów.",
             "pinTab": "Przypnij kartę",
             "unpinTab": "Odepnij kartę",
+            "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
             "extensions": "Rozszerzenia",
             "passwords": "Hasła",

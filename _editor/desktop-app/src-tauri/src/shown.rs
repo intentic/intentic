@@ -19,8 +19,8 @@ const SHOWN_EVENT: &str = "intentic-desktop-shown";
 struct Sight {
     /// It is on screen itself.
     shown: bool,
-    /// The workspace's page only: a local window on screen draws what this page reads of the sandboxes (presence.rs), so
-    /// it goes on reading them though nobody sees the page itself. Until 2026-12-21 it stopped as This computer took its
+    /// The editor's pages only, the workspace's and those in Intentic Browser's windows: a window on screen draws what
+    /// this page reads of the sandboxes ([`draws_presence`]), so it goes on reading them though nobody sees the page itself. Until 2026-12-21 it stopped as This computer took its
     /// place, and nothing else in the app can ask a sandbox anything.
     mirrored: bool,
 }
@@ -41,7 +41,10 @@ static MINIMIZED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::defaul
 /// is not drawing is out of sight, which the app knows without asking anything.
 fn on_screen(page: &Webview) -> bool {
     let window = page.window();
-    crate::frame::drawn(page) && window.is_visible().unwrap_or(true) && !minimized(&window)
+    crate::frame::drawn(page)
+        && crate::browser::editor::drawn(page)
+        && window.is_visible().unwrap_or(true)
+        && !minimized(&window)
 }
 
 /// Whether `window` is minimised, as the platform says or, where it says nothing, as the app did it ([`MINIMIZED`]).
@@ -66,11 +69,33 @@ pub fn restored(window: &Window) {
     MINIMIZED.lock().unwrap().remove(window.label());
 }
 
-/// Whether a local window is on screen, leaving out `gone`, one being destroyed.
-fn local_on_screen(app: &AppHandle, gone: Option<&str>) -> bool {
+/// Whether the page `label` draws how the sandboxes stand, which only an editor's page can read: a local window's rail, and
+/// the strip of Intentic Browser's windows.
+fn draws_presence(label: &str) -> bool {
+    is_local_window(label) || crate::browser::is_window(label)
+}
+
+/// Whether one that does is on screen, leaving out `gone`, one being destroyed.
+fn presence_on_screen(app: &AppHandle, gone: Option<&str>) -> bool {
     app.webviews()
         .into_values()
-        .any(|page| is_local_window(page.label()) && Some(page.label()) != gone && on_screen(&page))
+        .any(|page| draws_presence(page.label()) && Some(page.label()) != gone && on_screen(&page))
+}
+
+/// The pages that read how the sandboxes stand hear whether anything on screen draws it ([`Sight::mirrored`]).
+fn tell_readers(app: &AppHandle, gone: Option<&str>) {
+    let workspace = crate::frame::face(app, WORKSPACE);
+    for page in workspace
+        .into_iter()
+        .chain(crate::browser::editor::pages_up(app))
+    {
+        tell_without(&page, false, gone);
+    }
+}
+
+/// The page `label` is gone: one built under the same name is told afresh.
+pub fn forget(label: &str) {
+    TOLD.lock().unwrap().remove(label);
 }
 
 /// Record `sight` for `label` and answer what it was told before; nothing before its first telling.
@@ -82,7 +107,10 @@ fn record(told: &Mutex<HashMap<String, Sight>>, label: &str, sight: Sight) -> Op
 /// coming back on screen also gets the app's mark back on its taskbar button, which Windows drops with the button
 /// (badge.rs).
 ///
-/// A local window coming on screen or leaving it is news to the workspace's page as well ([`Sight::mirrored`]).
+/// A window that draws the sandboxes coming on screen or leaving it is news to the pages that read them as well
+/// ([`Sight::mirrored`]). A web page (browser/pages.rs) is counted and told nothing: it is no page of the app's.
+///
+/// Never with the browser's windows held ([`crate::browser::Browser`]'s lock): it asks them which page is in front.
 pub fn tell(window: &Webview, always: bool) {
     tell_without(window, always, None);
 }
@@ -92,7 +120,8 @@ fn tell_without(window: &Webview, always: bool, gone: Option<&str>) {
     let app = window.app_handle();
     let sight = Sight {
         shown: on_screen(window),
-        mirrored: window.label() == WORKSPACE && local_on_screen(app, gone),
+        mirrored: (window.label() == WORKSPACE || crate::browser::editor::is(window.label()))
+            && presence_on_screen(app, gone),
     };
     let before = record(&TOLD, window.label(), sight);
     let moved = before.map(|before| before.shown) != Some(sight.shown);
@@ -102,13 +131,11 @@ fn tell_without(window: &Webview, always: bool, gone: Option<&str>) {
     if moved && sight.shown {
         crate::badge::window_shown(window);
     }
-    if always || before != Some(sight) {
+    if (always || before != Some(sight)) && !crate::browser::is_page(window.label()) {
         let _ = window.eval(told_script(sight));
     }
-    if moved && is_local_window(window.label()) {
-        if let Some(workspace) = crate::frame::face(app, WORKSPACE) {
-            tell_without(&workspace, false, gone);
-        }
+    if moved && draws_presence(window.label()) {
+        tell_readers(app, gone);
     }
 }
 
@@ -186,11 +213,9 @@ pub fn watch(window: &Window) {
                     return;
                 }
             }
-            // A folder's window closed may have been the last one drawing what the workspace's page reads.
-            if is_local_window(&label) {
-                if let Some(workspace) = crate::frame::face(&app, WORKSPACE) {
-                    tell_without(&workspace, false, Some(&label));
-                }
+            // It may have been the last one drawing what the editor's pages read.
+            if draws_presence(&label) {
+                tell_readers(&app, Some(&label));
             }
         }
         _ => {}

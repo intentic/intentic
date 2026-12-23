@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, type Ref, shallowRef, type ShallowRef } from "vue";
+import { onMounted, onUnmounted, type Ref, shallowRef, type ShallowRef, watch } from "vue";
 
 /* WHICH SANDBOXES STAND ON THE BAR (2026-12-16, the owner agreeing to the audit of the bar): its left end holds as many
    as fit, and the rest go behind one press at the end of them (OsMorePlaces.vue). What is hidden is chosen by what the
@@ -79,10 +79,15 @@ export interface PlacesRoom {
 }
 
 /**
- * How many sandbox tiles fit in `strip`, the bar's whole left column, measured again as the screen and the middle change,
- * in tiles of `tile`'s width (This computer's, which with the + always stands there). Everything until the first measure.
+ * How many sandbox tiles fit in `strip`, all the places may take, measured again as the screen and what is beside them
+ * change, in tiles of `tile`'s width: one that always stands there, of `standing` such (This computer's and the + on
+ * Intentic OS's bar). Everything until the first measure.
  */
-export function usePlacesRoom(strip: Readonly<Ref<HTMLElement | null>>, tile: Readonly<Ref<HTMLElement | null>>): Readonly<ShallowRef<PlacesRoom>> {
+export function usePlacesRoom(
+    strip: Readonly<Ref<HTMLElement | null>>,
+    tile: Readonly<Ref<HTMLElement | null>>,
+    standing = 2,
+): Readonly<ShallowRef<PlacesRoom>> {
     const room = shallowRef<PlacesRoom>({ all: Number.POSITIVE_INFINITY, withMore: Number.POSITIVE_INFINITY });
     const measure = (): void => {
         const width = strip.value?.clientWidth ?? 0;
@@ -91,7 +96,7 @@ export function usePlacesRoom(strip: Readonly<Ref<HTMLElement | null>>, tile: Re
             return;
         }
         const step = size + TILE_GAP_PX;
-        const fixed = size + THIS_COMPUTER_MARGIN_PX + step + TILE_GAP_PX;
+        const fixed = standing * step + THIS_COMPUTER_MARGIN_PX;
         const more = Math.ceil(size * 1.5) + TILE_GAP_PX;
         room.value = { all: tilesIn(width, fixed, step), withMore: tilesIn(width, fixed + more, step) };
     };
@@ -103,6 +108,8 @@ export function usePlacesRoom(strip: Readonly<Ref<HTMLElement | null>>, tile: Re
         }
         measure();
     });
+    // A strip drawn once its list is in (Intentic Browser's) has no tile to measure until then, and nothing resizes for it.
+    watch(tile, measure, { flush: `post` });
     onUnmounted(() => sizes?.disconnect());
     return room;
 }

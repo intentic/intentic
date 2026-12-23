@@ -1,6 +1,7 @@
 import type { BookmarkNode } from "@intentic/sandbox-contract/schemas/bookmarks";
 import type { BrowserPermission, PermissionSetting } from "@intentic/sandbox-contract/schemas/browser-tools";
 import type { BrowsingForget, BrowsingHistory } from "@intentic/sandbox-contract/schemas/browsing";
+import type { SandboxPresence } from "../../../client/sandbox/wake/sandboxPresence";
 
 /* INTENTIC BROWSER, AS THE APP KEEPS IT (2026-12-22; its src-tauri/src/browser.rs, docs/architecture/browser.md): the tabs
    whose pages run on this computer, each in a webview the app lays over the rectangle this page leaves for it. The page
@@ -174,8 +175,11 @@ export interface LocalBrowserExtension {
 
 export interface LocalBrowserState {
     readonly tabs: readonly LocalBrowserTab[];
+    /** The tab in front; none while a sandbox is. */
     readonly active: number | null;
-    /** The tab whose page is on screen in its place; what this page drew there is to be seen until it is. */
+    /** The person's sandboxes in front of the tabs: the page they are drawn in, and the one it is on. */
+    readonly editor?: { readonly page: number; readonly sandbox?: string } | null;
+    /** The page on screen in its place, a tab's or the sandboxes'; what this page drew there is to be seen until it is. */
     readonly laid?: number | null;
     /** The colour the page in front comes on, where it is to be shown in the dark. */
     readonly ground?: string | null;
@@ -194,7 +198,27 @@ export type LocalBrowserAct =
     | { readonly do: `navigate`; readonly id: number; readonly url: string }
     | { readonly do: `move`; readonly id: number; readonly to: number }
     | { readonly do: `pin`; readonly id: number; readonly pinned: boolean }
-    | { readonly do: `reopen`; readonly id?: number };
+    | { readonly do: `reopen`; readonly id?: number }
+    /** The sandboxes in front of the tabs, at `path` of the editor's. */
+    | { readonly do: `sandbox`; readonly path: string };
+
+/** One of the person's sandboxes, as the strip draws it. */
+export interface LocalBrowserListed {
+    readonly id: string;
+    readonly name: string;
+    readonly image?: string;
+    /** A word a later app says and this page does not know draws nothing. */
+    readonly presence?: SandboxPresence;
+    /** How many cards wait for the reader there. */
+    readonly needsYou?: number;
+    readonly working?: number;
+}
+
+/** The person's sandboxes, in their own order, which Alt+1–9 counts. */
+export interface LocalBrowserRoster {
+    readonly signedIn: boolean;
+    readonly sandboxes: readonly LocalBrowserListed[];
+}
 
 /** The rectangle left for the page in front, in this page's CSS pixels. */
 export interface LocalBrowserPlace {
@@ -237,8 +261,11 @@ export interface LocalBrowserHost {
     onState(listener: (state: LocalBrowserState) => void): () => void;
     onWanted(listener: (what: LocalBrowserWanted) => void): () => void;
     act(act: LocalBrowserAct): Promise<void>;
+    /** The person's sandboxes for the strip's left end; none in a window that has none (a private one). */
+    roster(): Promise<LocalBrowserRoster | undefined>;
+    onRoster(listener: (roster: LocalBrowserRoster) => void): () => void;
     /** Where the page in front is laid, less the parts something of this page's lies over; nowhere while this page draws
-     *  there itself. `tab` is the one this page had in front as it said so. */
+     *  there itself. `tab` is the one this page had in front as it said so, a tab's page or the sandboxes'. */
     place(place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[], tab: number | undefined): Promise<void>;
     /** The page in front as it looks now, drawn in its place under a dialog that takes the whole window. */
     picture(): Promise<Blob | undefined>;

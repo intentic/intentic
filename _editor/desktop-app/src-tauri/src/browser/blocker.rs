@@ -173,7 +173,7 @@ pub fn choose(app: &AppHandle, label: &str, on: bool, notices: bool) -> Result<(
 pub fn choose_site(app: &AppHandle, label: &str, on: bool) -> Result<(), String> {
     let browser = app.state::<Browser>();
     let front = browser.hosts().get(label).and_then(|host| {
-        let tab = host.tabs.get(host.tabs.active()?)?;
+        let tab = host.tabs.get(host.tab()?)?;
         Some((tab.url.clone(), host.private.is_some()))
     });
     let (address, private) = front.ok_or("There is no page in front.")?;
@@ -213,7 +213,7 @@ fn turned(app: &AppHandle, label: &str, is_other: bool) {
     }
     if is_other {
         let front = browser.hosts().get(label).and_then(|host| {
-            let tab = host.tabs.get(host.tabs.active()?)?;
+            let tab = host.tabs.get(host.tab()?)?;
             Some((tab.id, tab.url.clone(), host.private.is_some()))
         });
         if let Some((id, url, private)) = front {
@@ -349,7 +349,7 @@ pub fn begun(app: &AppHandle, id: u32) {
             .tabs
             .get_mut(id)
             .map(|tab| std::mem::take(&mut tab.blocked));
-        (had != Some(0) && host.tabs.active() == Some(id)).then(|| label.to_string())
+        (had != Some(0) && host.tab() == Some(id)).then(|| label.to_string())
     });
     if let Some(label) = told.flatten() {
         super::tell(app, &label);
@@ -461,7 +461,7 @@ fn tell_stopped(app: &AppHandle, id: u32) {
     let told = browser.with_host_of(id, |label, host| {
         let tab = host.tabs.get_mut(id)?;
         tab.blocked += stopped.count;
-        (host.tabs.active() == Some(id)).then(|| label.to_string())
+        (host.tab() == Some(id)).then(|| label.to_string())
     });
     if let Some(label) = told.flatten() {
         super::tell(app, &label);

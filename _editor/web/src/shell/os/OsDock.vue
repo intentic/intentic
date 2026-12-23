@@ -423,7 +423,7 @@ const openMenu = (event: Event): void => {
     background: var(--color-line-strong);
 }
 
-/* Its mark's count and presence dot, in the corners the bar's own tiles wear them (OsBar.vue `.os-bar-mark`). */
+/* Its mark's count and presence dot, in the corners the bar's own tiles wear them (OsPlaceTile.vue). */
 .os-dock-mark {
     top: 1px;
     right: 1px;

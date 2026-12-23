@@ -18,7 +18,7 @@ struct PendingAttempt {
     /// account the reader just rejected.
     switch_account: bool,
     /// The local window whose press asked for this sign-in — a folder's "Work on this with an agent", whose whole point
-    /// is that folder — or none for the workspace's own. A detail rather than part of the attempt's identity: a second
+    /// is that folder — or the editor's page in Intentic Browser's window that did, or none for the workspace's own. A detail rather than part of the attempt's identity: a second
     /// press writes it (see [`came_from`]), because where the reader ends up is where they last asked from.
     asked_in: Option<String>,
     started_at: Instant,
@@ -364,11 +364,16 @@ fn finish(
     // A session the platform turned away before is a new one now: a folder waiting on the sign-in reads signed in at
     // once, and its sandbox is made once the workspace says who signed in (folder_setup.rs).
     crate::folder_setup::signed_in(app);
+    // Asked for on a sandbox's page in Intentic Browser: that page redeems it, and no folder waits on it.
+    let in_browser = attempt
+        .asked_in
+        .as_deref()
+        .filter(|label| crate::browser::editor::is(label));
     let path = complete_path(
         handoff,
         &attempt.verifier,
         profile,
-        attempt.asked_in.is_some(),
+        attempt.asked_in.is_some() && in_browser.is_none(),
         via,
     );
     // The profile decides the page's scheme before it paints (web index.html), so the app's own faces can
@@ -381,6 +386,9 @@ fn finish(
     // Redeemed by the workspace's page where it stands, the frame left as the reader has it: on screen, its own sign-in
     // dialog takes it in place (the web's signInDialog.ts); out of sight, it routes there out of sight. _(2026-10-26)
     // This put the workspace in the frame whatever the reader was doing, and remembered it as the face in use._
+    if in_browser.is_some_and(|label| crate::browser::editor::signed_in(app, label, &path)) {
+        return;
+    }
     crate::windows::tell_workspace(app, &path);
 }
 

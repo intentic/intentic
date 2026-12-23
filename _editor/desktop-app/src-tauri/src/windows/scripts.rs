@@ -16,6 +16,17 @@ pub(super) const BROWSER_ARGS: &str = concat!(
     " --autoplay-policy=no-user-gesture-required"
 );
 
+/// Where a page the app builds stands, which decides part of what it is told ([`workspace_init_script`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PageIn {
+    /// The workspace, a face of the app's own window.
+    Frame { machine_face: bool },
+    /// A window of its own: a floating panel, or a local page.
+    Window,
+    /// Intentic Browser's window, under its strip (browser/editor.rs).
+    Browser,
+}
+
 /// Advertises desktop/window capabilities without exposing IPC; handoffs use intercepted intentic:// links.
 /// installId is a non-secret analytics id; update seeds pages loaded after the download event. frameless requests page-drawn controls.
 /// Gate projectSync and sandboxWakes links on build support to avoid unsafe older behavior; notices enables native notifications/badges.
@@ -47,23 +58,27 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// section with `at=sound`, windows/system_settings.rs): a build from before refuses it whole, so the page offers no way there.
 /// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
-pub(super) fn workspace_init_script(
-    install_id: &str,
-    update: Option<&str>,
-    wake: bool,
-    machine_face: bool,
-) -> String {
+/// inBrowser is true only for the page in Intentic Browser's window (browser/editor.rs), whose strip lists the sandboxes:
+/// the page draws no list of its own and says which one it is on (`intentic://window?do=at`). The strip is that window's
+/// bar as well, so the page draws neither a title bar nor the system's there; and the app hears a page's word on its
+/// processes from the workspace alone, so this one is told it has none.
+pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: PageIn) -> String {
+    let in_browser = at == PageIn::Browser;
+    let wake = matches!(at, PageIn::Frame { .. });
+    let machine_face = at == PageIn::Frame { machine_face: true };
     let update = match update {
         Some(version) => format!("\"{}\"", crate::update::escape_js(version)),
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, browserPair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, osSettings: true, presence: true, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, osSettings: true, presence: true, inBrowser: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
+        !in_browser,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
         cfg!(windows),
-        crate::os::kiosk(),
+        !in_browser,
+        crate::os::kiosk() && !in_browser,
         crate::launch::telemetry_internal()
     )
 }
@@ -96,7 +111,7 @@ const PAGE_OPENER: &str = "__INTENTIC_OPEN__";
 /// selects a sandbox the path names, when the page is the workspace's and has one; otherwise by loading `target`, as
 /// every app did before the opener existed, so a page older than this app (or one still loading) is never left where
 /// it was. Each value rides as a JSON string, which is a JavaScript string literal, so a path cannot end the statement.
-pub(super) fn open_in_place(origin: &str, path: &str, target: &str) -> String {
+pub(crate) fn open_in_place(origin: &str, path: &str, target: &str) -> String {
     let literal = |value: &str| serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string());
     format!(
         "(() => {{ const open = window.{PAGE_OPENER}; if (location.origin === {origin} && typeof open === 'function') {{ open({path}); }} else {{ location.href = {target}; }} }})();",
@@ -110,10 +125,33 @@ pub(super) fn open_in_place(origin: &str, path: &str, target: &str) -> String {
 mod tests {
     use super::*;
 
+    const FACE: PageIn = PageIn::Frame {
+        machine_face: false,
+    };
+
+    /// Under the browser's strip the page draws no bar and no list of sandboxes, and everywhere else it draws both.
+    #[test]
+    fn only_the_page_in_the_browsers_window_is_told_so() {
+        let script = workspace_init_script("install-1", None, PageIn::Browser);
+        for told in [
+            "inBrowser: true",
+            "frameless: false",
+            "osShell: false",
+            "processes: false",
+            "wake: false",
+            "machineFace: false",
+        ] {
+            assert!(script.contains(told), "{told}: {script}");
+        }
+        for at in [FACE, PageIn::Window] {
+            assert!(workspace_init_script("install-1", None, at).contains("inBrowser: false"));
+        }
+    }
+
     /// The page tags its own events as the app tags its, from the same mark.
     #[test]
     fn the_page_is_told_whether_the_install_is_the_teams_own() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(
             script.contains(&format!(
                 "internal: {} }}",
@@ -125,7 +163,7 @@ mod tests {
 
     #[test]
     fn every_page_gets_the_process_launch_id() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(script.contains(&format!(
             "window.__INTENTIC_LAUNCH_ID__ = \"{}\"",
             crate::launch::id()
@@ -160,7 +198,7 @@ mod tests {
     /// nothing on screen to explain it; one that says so without disabling it costs them the same dialog.
     #[test]
     fn the_page_is_told_the_reach_is_ungated() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(script.contains("loopbackUngated: true"), "{script}");
     }
 
@@ -168,7 +206,7 @@ mod tests {
     /// reports that version so the updater smoke can distinguish it from the old window still being on screen.
     #[test]
     fn the_workspace_reports_the_stamped_release_version() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(
             script.contains(&format!("version: \"{}\"", crate::commands::VERSION)),
             "{script}"
@@ -178,7 +216,7 @@ mod tests {
     /* THE OTHER PAIR THAT HAS TO STAY A PAIR: this window opens with no platform frame, and the page is told so. */
     #[test]
     fn the_page_is_told_the_window_has_no_frame_of_its_own() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(script.contains("frameless: true"), "{script}");
     }
 
@@ -186,7 +224,7 @@ mod tests {
     /// that parses `project=` on a sync link says so, and one that doesn't never reaches that lane.
     #[test]
     fn the_page_is_told_this_build_copies_a_folder_into_its_project() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(script.contains("projectSync: true"), "{script}");
     }
 
@@ -194,7 +232,7 @@ mod tests {
     /// dropped file is: a build anywhere else must not invite a message nothing will answer.
     #[test]
     fn the_page_is_told_whether_this_build_copies_a_drop_itself() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(
             script.contains(&format!("nativeCopy: {}", cfg!(windows))),
             "{script}"
@@ -205,10 +243,11 @@ mod tests {
     /// the workspace window of a computer that hosts sandboxes, on a build that ships the face, and to nothing else.
     #[test]
     fn the_page_is_told_whether_this_computers_sandboxes_can_open_here() {
-        assert!(workspace_init_script("install-1", None, true, true).contains("machineFace: true"));
         assert!(
-            workspace_init_script("install-1", None, true, false).contains("machineFace: false")
+            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
+                .contains("machineFace: true")
         );
+        assert!(workspace_init_script("install-1", None, FACE).contains("machineFace: false"));
     }
 
     /// Every page the app builds, the workspace's and each local window's, draws the system bar itself only on this word:
@@ -216,65 +255,84 @@ mod tests {
     #[test]
     fn every_page_is_told_whether_the_app_is_the_os_shell() {
         let shell = format!("osShell: {},", crate::os::kiosk());
-        assert!(workspace_init_script("install-1", None, true, true).contains(&shell));
-        assert!(workspace_init_script("install-1", None, false, false).contains(&shell));
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
+                .contains(&shell)
+        );
+        assert!(workspace_init_script("install-1", None, PageIn::Window).contains(&shell));
     }
 
     /// The system bar's signs name what they are about only on this word (the web's shell/os/osShell.ts).
     #[test]
     fn the_page_is_told_this_build_opens_this_devices_cards() {
-        assert!(workspace_init_script("install-1", None, false, false).contains("osCards: true"));
+        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osCards: true"));
     }
 
     /// The system bar draws its Desktop press only on this word (the web's shell/os/osShell.ts `desktopShown`).
     #[test]
     fn the_page_is_told_this_build_shows_the_desktop() {
-        assert!(workspace_init_script("install-1", None, false, false).contains("osDesktop: true"));
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Window).contains("osDesktop: true")
+        );
     }
 
     /// The system bar opens a sign's panel under it only on this word (the web's shell/os/osShell.ts), and This device's
     /// card otherwise.
     #[test]
     fn the_page_is_told_this_build_opens_the_bars_panels() {
-        assert!(workspace_init_script("install-1", None, false, false).contains("osPanels: true"));
-        assert!(workspace_init_script("install-1", None, true, true).contains("osPanels: true"));
+        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osPanels: true"));
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
+                .contains("osPanels: true")
+        );
     }
 
     /// The editor sends the docked sandbox on the roster, and offers the dock's way to Sandbox windows, only on
     /// this word (the web's shell/os/).
     #[test]
     fn the_page_is_told_this_build_keeps_a_sandbox_in_the_dock() {
-        assert!(workspace_init_script("install-1", None, false, false).contains("osDock: true"));
-        assert!(workspace_init_script("install-1", None, true, true).contains("osDock: true"));
+        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osDock: true"));
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
+                .contains("osDock: true")
+        );
     }
 
     /// The bar draws the pinned sandbox's every rail tile, not only its agents and apps, only on this word (the web's
     /// shell/os/osShell.ts `opensPages`).
     #[test]
     fn the_page_is_told_this_build_opens_any_page_of_a_sandbox() {
-        assert!(workspace_init_script("install-1", None, false, false).contains("osPages: true"));
-        assert!(workspace_init_script("install-1", None, true, true).contains("osPages: true"));
+        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osPages: true"));
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
+                .contains("osPages: true")
+        );
     }
 
     /// The bar's account menu offers the system settings only on this word (the web's shell/os/osShell.ts).
     #[test]
     fn the_page_is_told_this_build_has_the_system_settings() {
-        assert!(workspace_init_script("install-1", None, false, false).contains("osSettings: true"));
-        assert!(workspace_init_script("install-1", None, true, true).contains("osSettings: true"));
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Window).contains("osSettings: true")
+        );
+        assert!(
+            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
+                .contains("osSettings: true")
+        );
     }
 
     /// The page reads its sandboxes for This computer's rail, and says how they stand, only on this word (the web's
     /// desktopPresence.ts).
     #[test]
     fn the_page_is_told_this_build_carries_which_sandboxes_are_awake() {
-        assert!(workspace_init_script("install-1", None, true, false).contains("presence: true"));
+        assert!(workspace_init_script("install-1", None, FACE).contains("presence: true"));
     }
 
     /// The page offers the app's notifications in its settings, and sends them, only on this word (desktop.ts
     /// `desktopNotices`): a build that hears `notice` and `badge` says so.
     #[test]
     fn the_page_is_told_this_build_puts_up_notifications() {
-        let script = workspace_init_script("install-1", None, true, false);
+        let script = workspace_init_script("install-1", None, FACE);
         assert!(script.contains("notices: true"), "{script}");
     }
 
@@ -282,7 +340,7 @@ mod tests {
     /// (`desktopSandboxWakes` in the SPA): an older one would drop it, and the keeper's poll would be the only wake.
     #[test]
     fn the_page_is_told_this_build_wakes_a_sleeping_sandbox_at_once() {
-        let script = workspace_init_script("install-1", None, false, false);
+        let script = workspace_init_script("install-1", None, PageIn::Window);
         assert!(script.contains("sandboxWakes: true"), "{script}");
     }
 
@@ -290,7 +348,7 @@ mod tests {
     /// an older one would drop the link and leave the reader pressing a button that does nothing.
     #[test]
     fn the_page_is_told_this_build_pairs_a_device_itself() {
-        let script = workspace_init_script("install-1", None, false, false);
+        let script = workspace_init_script("install-1", None, PageIn::Window);
         assert!(script.contains("devicePair: true"), "{script}");
     }
 
@@ -298,7 +356,7 @@ mod tests {
     /// the link and the press would do nothing.
     #[test]
     fn the_page_is_told_this_build_pairs_its_browser() {
-        let script = workspace_init_script("install-1", None, false, false);
+        let script = workspace_init_script("install-1", None, PageIn::Window);
         assert!(script.contains("browserPair: true"), "{script}");
     }
 
@@ -306,7 +364,7 @@ mod tests {
     /// one would drop its hello and its answers, and the page keeps sending the reader to This computer's card instead.
     #[test]
     fn the_page_is_told_this_build_keeps_its_processes_for_it() {
-        let script = workspace_init_script("install-1", None, false, false);
+        let script = workspace_init_script("install-1", None, PageIn::Window);
         assert!(script.contains("processes: true"), "{script}");
     }
 
@@ -314,8 +372,8 @@ mod tests {
     /// the workspace face, never a floating panel or a local window.
     #[test]
     fn only_the_workspace_face_is_told_it_may_listen_for_its_wake_word() {
-        assert!(workspace_init_script("install-1", None, true, false).contains("wake: true"));
-        assert!(workspace_init_script("install-1", None, false, false).contains("wake: false"));
+        assert!(workspace_init_script("install-1", None, FACE).contains("wake: true"));
+        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("wake: false"));
     }
 
     /// The page's AudioContext resumes with nobody there to click (wake.rs), and the flag rides beside the one list of
@@ -344,11 +402,11 @@ mod tests {
         assert_eq!(update_told(&ready, true), None);
         assert_eq!(update_told(&ready, false), Some("9.9.9"));
         assert!(
-            workspace_init_script("install-1", update_told(&ready, true), false, false)
+            workspace_init_script("install-1", update_told(&ready, true), PageIn::Window)
                 .contains("update: null")
         );
         assert!(
-            workspace_init_script("install-1", update_told(&ready, false), true, false)
+            workspace_init_script("install-1", update_told(&ready, false), FACE)
                 .contains("update: \"9.9.9\"")
         );
         assert_eq!(update_told(&crate::update::Stage::Current, false), None);

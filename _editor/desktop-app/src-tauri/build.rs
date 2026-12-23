@@ -64,6 +64,7 @@ const COMMANDS: &[&str] = &[
     "browser_disconnect_sandbox",
     "browser_connect_sandbox",
     "browser_send",
+    "browser_roster",
     "browser_script_code",
     "browser_script_turn",
     "browser_script_remove",

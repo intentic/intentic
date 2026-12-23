@@ -106,7 +106,13 @@ fn tooltip_of(said: Option<&str>) -> String {
 /// drawn. This computer's page marks its own button alone: the tray and the dock's count are the workspace's to say, and
 /// two pages saying them would each take down the other's. An image that will not decode is the app's own icon, never a
 /// blank one.
+///
+/// A sandbox open in Intentic Browser says the same of the same account, so it is heard only while no workspace is up.
 pub fn show(app: &AppHandle, args: BadgeArgs, from: Option<&str>) {
+    if from.is_some_and(crate::browser::editor::is) && crate::frame::face(app, WORKSPACE).is_some()
+    {
+        return;
+    }
     let face = from.and_then(crate::frame::face_label).unwrap_or(WORKSPACE);
     let icon = args.icon.as_deref().and_then(image_of);
     let tray = (face == WORKSPACE).then(|| app.tray_by_id(TRAY)).flatten();

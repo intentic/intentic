@@ -49,6 +49,7 @@ export type Pressed =
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
 type Answers = (state: LocalBrowserState) => Pressed | undefined;
+const isShown = (editor: LocalBrowserState[`editor`]): boolean => editor !== undefined && editor !== null;
 const own =
     (act: `back` | `forward` | `reload` | `close`): Answers =>
     ({ active }) =>
@@ -56,7 +57,11 @@ const own =
 const front = (tab: LocalBrowserTab | undefined): Pressed | undefined => (tab === undefined ? undefined : { act: { do: `select`, id: tab.id } });
 const along =
     (step: number): Answers =>
-    ({ tabs, active }) => {
+    ({ tabs, active, editor }) => {
+        if (isShown(editor)) {
+            // The sandboxes stand before the first tab.
+            return front(step < 0 ? tabs.at(-1) : tabs[0]);
+        }
         const at = tabs.findIndex((tab) => tab.id === active);
         return front(at < 0 ? undefined : tabs[(at + step + tabs.length) % tabs.length]);
     };
@@ -90,11 +95,21 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     ...[0, 1, 2, 3, 4, 5, 6, 7].map((at): [string, Answers] => [`mod+${at + 1}`, ({ tabs }) => front(tabs[at])]),
 ]);
 
+// What a sandbox in front leaves to the browser, as its keys.rs `leaves_a_sandbox`: the rest is of a web page.
+const LEAVES_A_SANDBOX = /^mod\+(?:(?:shift\+)?(?:t|n|tab)|pagedown|pageup|[1-9])$/u;
+
 /** The chords the app answers while a page has the keyboard (its browser/keys.rs), here while this page has it. */
 export const pressedOf = (event: KeyPress, state: LocalBrowserState): Pressed | undefined => {
     const mod = primaryHeld(event);
     const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, (mod || event.altKey) && event.shiftKey ? `shift+` : ``].join(``);
-    return CHORDS.get(`${held}${event.key.toLowerCase()}`)?.(state);
+    const chord = `${held}${event.key.toLowerCase()}`;
+    return isShown(state.editor) && !LEAVES_A_SANDBOX.test(chord) ? undefined : CHORDS.get(chord)?.(state);
+};
+
+/** Which of the person's sandboxes a press asks for, by its place (Alt+1–9, as inside a sandbox). */
+export const sandboxPressed = (event: Pick<KeyboardEvent, `code` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>): number | undefined => {
+    const digit = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? /^Digit([1-9])$/u.exec(event.code)?.[1] : undefined;
+    return digit === undefined ? undefined : Number(digit) - 1;
 };
 
 /** Where a tab dragged to `to` among its own kind goes on the whole strip: the pinned ones come first. */

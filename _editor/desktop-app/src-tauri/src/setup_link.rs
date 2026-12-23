@@ -668,6 +668,9 @@ pub enum WindowVerb {
     /// The workspace's page saying it shows this sandbox, connected and drawn (`window?do=shown&sandbox=<id>`): what a
     /// folder's setup waits for before it calls the folder ready (windows.rs `warm_workspace`).
     Shown(String),
+    /// The editor's page in Intentic Browser's window saying which sandbox it is on, as it goes there
+    /// (`window?do=at&sandbox=<id>`), or that it is on none: which one the window's strip has lit (browser/editor.rs).
+    At(Option<String>),
     /// A page saying the preferences that follow the account (`window?do=prefs&values=<JSON>`): the workspace's whole
     /// set, or a choice made on a local page, which the app carries to its other pages (windows/prefs.rs).
     Prefs(crate::windows::prefs::Values),
@@ -1514,6 +1517,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
                 get("look").and_then(|look| crate::state::Look::parse(&look)),
             ),
             "shown" => WindowVerb::Shown(get("sandbox").filter(|id| is_sandbox_id(id))?),
+            "at" => WindowVerb::At(get("sandbox").filter(|id| is_sandbox_id(id))),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
             "stay" => WindowVerb::Stay,
             _ => return None,
@@ -2814,6 +2818,11 @@ L"}"#,
                 "intentic://window?do=shown&sandbox=cmvjklu9p000201oznem6o5e3",
                 WindowVerb::Shown("cmvjklu9p000201oznem6o5e3".to_string()),
             ),
+            (
+                "intentic://window?do=at&sandbox=cmvjklu9p000201oznem6o5e3",
+                WindowVerb::At(Some("cmvjklu9p000201oznem6o5e3".to_string())),
+            ),
+            ("intentic://window?do=at", WindowVerb::At(None)),
             (
                 "intentic://window?do=prefs&values=%7B%22ui-icon-rail-size%22%3A%22comfortable%22%2C%22ui-text-size%22%3Anull%7D",
                 WindowVerb::Prefs(

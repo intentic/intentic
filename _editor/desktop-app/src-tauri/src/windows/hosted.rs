@@ -1,7 +1,7 @@
 use super::chrome::{announce_frame, arm_frame_fallback, forget_chrome};
 use super::mode::{face_background, look_init_script};
 use super::present::{Asked, Press};
-use super::scripts::{update_told, workspace_init_script, BROWSER_ARGS};
+use super::scripts::{update_told, workspace_init_script, PageIn, BROWSER_ARGS};
 use super::{raise, WORKSPACE};
 use crate::setup_link::Source;
 use crate::state::AppState;
@@ -69,12 +69,13 @@ pub(crate) fn watch_leaving(window: &tauri::Webview, origin: &Url) {
     };
 
     let app = window.app_handle().clone();
+    let label = window.label().to_string();
     let origin = origin.clone();
     let _ = window.with_webview(move |webview| {
         let view = webview.inner();
-        let answered = (app.clone(), origin.clone());
+        let answered = (app.clone(), label.clone(), origin.clone());
         view.connect_decide_policy(move |_view, decision, kind| {
-            let (app, origin) = &answered;
+            let (app, label, origin) = &answered;
             if kind != PolicyDecisionType::Response {
                 return false;
             }
@@ -91,7 +92,7 @@ pub(crate) fn watch_leaving(window: &tauri::Webview, origin: &Url) {
                 return false;
             };
             decision.ignore();
-            open_in_browser(app, url.as_str());
+            take_out(app, label, &url);
             true
         });
         view.connect_load_failed(move |_view, _event, failing, error| {
@@ -105,7 +106,7 @@ pub(crate) fn watch_leaving(window: &tauri::Webview, origin: &Url) {
             {
                 return false;
             }
-            open_in_browser(&app, url.as_str());
+            take_out(&app, &label, &url);
             true
         });
     });
@@ -113,6 +114,14 @@ pub(crate) fn watch_leaving(window: &tauri::Webview, origin: &Url) {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn watch_leaving(_window: &tauri::Webview, _origin: &Url) {}
+
+/// A link out of page `label`: a tab beside a sandbox in Intentic Browser's own window (browser/editor.rs), and the
+/// reader's default browser from every other page.
+fn take_out(app: &AppHandle, label: &str, url: &Url) {
+    if !crate::browser::editor::leaves(app, label, url) {
+        open_in_browser(app, url.as_str());
+    }
+}
 
 /// Open a link in the default browser (on Intentic OS's screen, a web page on the app's link card: shell.rs
 /// `open_link`), off the webview thread. The workspace webview has no IPC surface, so this is the only way out for a
@@ -148,7 +157,7 @@ pub(crate) fn openable(url: &str) -> bool {
 }
 
 /// The origin the page is served from, which is also the one origin whose links stay inside a page window.
-pub(super) fn app_origin(state: &AppState) -> Url {
+pub(crate) fn app_origin(state: &AppState) -> Url {
     state.app_url().parse().unwrap_or_else(|_| {
         crate::state::APP_URL
             .parse()
@@ -183,9 +192,16 @@ macro_rules! hosted_page {
             .initialization_script(workspace_init_script(
                 &install_id,
                 update_told(&crate::update::stage(app), false),
-                label == WORKSPACE,
-                // Read as the page is built: a computer that takes up hosting later tells a workspace built after it.
-                label == WORKSPACE && crate::machine_face::FACE_BUILT && state.hosts_sandboxes(),
+                if crate::browser::editor::is(label) {
+                    PageIn::Browser
+                } else if label == WORKSPACE {
+                    PageIn::Frame {
+                        // Read as the page is built: a computer that takes up hosting later tells a workspace built after it.
+                        machine_face: crate::machine_face::FACE_BUILT && state.hosts_sandboxes(),
+                    }
+                } else {
+                    PageIn::Window
+                },
             ))
             // The look the reader was last seen in, on whichever of the app's pages: this origin's storage is not
             // theirs, and a first sandbox opened in a profile's daylight under a reader the app had just shown sanctum.
@@ -219,7 +235,7 @@ macro_rules! hosted_page {
                     if page_keeps(url, &origin) || decided_at_answer(url, cfg!(target_os = "linux")) {
                         return true;
                     }
-                    open_in_browser(&app, url.as_str());
+                    take_out(&app, &label, url);
                     false
                 }
             })
@@ -244,6 +260,7 @@ macro_rules! hosted_page {
             // window the page gets is built by this app, off the callback, for the same re-entrancy reason as above.
             .on_new_window({
                 let app = app.clone();
+                let label = label.to_string();
                 move |url, features| {
                     match floating_panel(&url, &origin) {
                         Some(panel) => {
@@ -254,7 +271,7 @@ macro_rules! hosted_page {
                                 show_floating(&app, &panel, url, size, position);
                             });
                         }
-                        None => open_in_browser(&app, url.as_str()),
+                        None => take_out(&app, &label, &url),
                     }
                     NewWindowResponse::Deny
                 }
@@ -263,7 +280,7 @@ macro_rules! hosted_page {
 }
 
 /// The workspace face's webview, added to the frame (frame.rs `add_face`), whose window draws no platform title bar.
-pub(super) fn page_webview(app: &AppHandle, label: &str, url: Url) -> WebviewBuilder<tauri::Wry> {
+pub(crate) fn page_webview(app: &AppHandle, label: &str, url: Url) -> WebviewBuilder<tauri::Wry> {
     hosted_page!(
         WebviewBuilder::new(label, WebviewUrl::External(url)),
         app,

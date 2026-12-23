@@ -222,6 +222,7 @@ pub fn run() {
             browser::sandboxes::browser_disconnect_sandbox,
             browser::sandboxes::browser_connect_sandbox,
             browser::send::browser_send,
+            browser::editor::browser_roster,
             browser::browser_script_code,
             browser::browser_script_turn,
             browser::browser_script_remove,

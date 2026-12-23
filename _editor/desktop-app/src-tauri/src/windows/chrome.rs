@@ -58,7 +58,7 @@ pub(crate) fn page_loading(label: &str) {
 
 /// A destroyed window's record goes with it, so the next window under that label starts unannounced and gets
 /// its own grace rather than inheriting a bar that was up in a window that no longer exists.
-pub(super) fn forget_chrome(label: &str) {
+pub(crate) fn forget_chrome(label: &str) {
     CHROMES.lock().unwrap().remove(label);
 }
 
@@ -203,7 +203,8 @@ fn wear_platform_bar(page: &Webview, bare: bool) {
     SAID.notify_waiters();
     if crate::frame::is_face(page.label()) {
         fit_decorations(page.app_handle());
-    } else {
+    } else if !crate::browser::editor::is(page.label()) {
+        // A sandbox in Intentic Browser's window stands under the strip, which is the window's bar whatever it shows.
         let _ = page.window().set_decorations(bare);
     }
 }
@@ -272,9 +273,14 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
             if label == WORKSPACE {
                 crate::processes::page_came_up(app);
             }
+            if crate::browser::editor::is(label) {
+                // It draws no bar to say `ready` with, which is when every other page first hears whether it is seen.
+                crate::shown::tell(&page, true);
+            }
         }
         WindowVerb::Shown(sandbox) if label == WORKSPACE => workspace_shown(app, sandbox),
         WindowVerb::Shown(_) => {}
+        WindowVerb::At(sandbox) => crate::browser::editor::at(app, label, sandbox),
         // Sway owns kiosk sizing: these buttons must not hide the face or cover the system bar.
         WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() && face => {}
         WindowVerb::Minimize => {

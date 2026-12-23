@@ -36,6 +36,9 @@ pub struct Kept {
     pub tabs: Vec<KeptTab>,
     #[serde(default)]
     pub active: usize,
+    /// The sandbox in front of them (editor.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
 }
 
 impl Kept {
@@ -51,6 +54,7 @@ impl Kept {
                 .count()
         });
         (!pages.is_empty()).then(|| Kept {
+            sandbox: None,
             active: before.saturating_sub(1),
             tabs: pages
                 .into_iter()
@@ -194,6 +198,7 @@ mod tests {
                 })
                 .collect(),
             active,
+            sandbox: None,
         }
     }
 

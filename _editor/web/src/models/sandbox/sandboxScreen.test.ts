@@ -62,8 +62,18 @@ const router = createRouter({
 });
 const replace = jest.spyOn(router, `replace`);
 
-const { foldedPath, homeEntryPath, landOnAfterSwitch, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath, sectionEntryPath, unrolledPath } =
-    await import("./sandboxScreen");
+const {
+    foldedPath,
+    homeEntryPath,
+    landOnAfterSwitch,
+    pickedPath,
+    routeChoosesSandbox,
+    sameViewIn,
+    sameViewPath,
+    sandboxEntryPath,
+    sectionEntryPath,
+    unrolledPath,
+} = await import("./sandboxScreen");
 const { homeSection } = await import("../../lib/routes/homeSection");
 const { installNavigation } = await import("../../workbench/navigation/navigation");
 installNavigation(router);
@@ -373,5 +383,34 @@ describe(`the same view of another sandbox, in the frame on screen (Intentic OS'
 
         await go(`${homePath(`sb1`)}?desktop=1`);
         expect(sameViewIn(`sb2`, here())).toBeUndefined();
+    });
+});
+
+describe(`Alt+1…9 to another sandbox`, () => {
+    const here = () => router.currentRoute.value;
+    const app = { version: `1.0.0`, installId: `install`, update: null };
+    // The Workspace of one, the other last left on its board.
+    beforeEach(async () => {
+        await go(insidePath(`sb2`, page.agents()));
+        await go(insidePath(`sb1`, page.workspace()));
+    });
+    afterEach(() => {
+        delete window.__INTENTIC_DESKTOP__;
+    });
+
+    it(`goes where it was last left, in a browser and in the desktop app`, () => {
+        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
+
+        window.__INTENTIC_DESKTOP__ = app;
+        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
+    });
+
+    it(`keeps the view on screen under Intentic Browser's strip, whose tiles it counts, as a press on one does`, async () => {
+        window.__INTENTIC_DESKTOP__ = { ...app, inBrowser: true };
+        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.workspace()));
+
+        // From a page of no sandbox there is no view to keep.
+        await go(homePath(`sb1`));
+        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
     });
 });

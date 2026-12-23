@@ -6992,6 +6992,7 @@
             "privateNote": "Kein Verlauf, keine gespeicherten Anmeldungen, keine Agenten.",
             "pinTab": "Tab anheften",
             "unpinTab": "Tab lösen",
+            "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Dieses Mal",
             "extensions": "Erweiterungen",
             "passwords": "Passwörter",

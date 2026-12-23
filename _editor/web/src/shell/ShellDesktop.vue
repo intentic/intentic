@@ -75,24 +75,33 @@ import { osShell } from "./os/osShell";
 import { useOsHome } from "../features/home/osDesktop";
 import { useAuth } from "../client/auth/useAuth";
 import { activeSandboxId } from "../app/storage/activeSandbox";
+import { inIntenticBrowser } from "../app/environments/presence/intenticBrowser";
+import { useSwitcherDuties } from "../features/sandbox/gates/switching/switcherDuties";
 
 // The tiles themselves, and every badge on them, are rail/sectionTiles.ts's, shared with the phone's rail.
 const t = useT();
 // INTENTIC OS'S SCREEN (os/osShell.ts): the sandboxes are the system bar's, across the top of the screen, so the rail under
 // it holds the open sandbox's own apps alone: no logo, no others' cluster, and it never unrolls.
 const os = osShell();
+// IN INTENTIC BROWSER'S WINDOW (intenticBrowser.ts) they stand on the strip above this page, and the rail is the same;
+// the logo's other duties, which the bar keeps on Intentic OS, are this shell's.
+const inBrowser = inIntenticBrowser();
+const listedAbove = os || inBrowser;
+if (inBrowser) {
+    useSwitcherDuties();
+}
 // All sandboxes, in place: the rail unrolls around the page on screen, and folds back (commands/useHomeCommand.ts). Not on
-// Intentic OS, whose bar holds every sandbox all the time.
-if (!os) {
+// where something above holds every sandbox all the time.
+if (!listedAbove) {
     useHomeCommand(true);
 }
-// Whether the rail has a sandbox's apps to hold. Off Intentic OS always: with no sandbox open the rail unrolls onto the
-// sandboxes (MasterRail.vue) instead. On it the rail never unrolls, so signed out, or before a sandbox is open, every
+// Whether the rail has a sandbox's apps to hold. Always where it lists the sandboxes: with none open it unrolls onto them
+// (MasterRail.vue) instead. Where they are listed above it never unrolls, so signed out, or before a sandbox is open, every
 // section's address falls back to Home (lib/routes/links.ts `here`), and all of them lit up at once as the page on
 // screen (2026-11-30). With no sandbox there are no apps: the rail keeps only what is the reader's own (a sign-in under
 // way, this device's signals).
 const { user } = useAuth();
-const sandboxApps = computed(() => !os || (user.value !== null && activeSandboxId.value !== undefined));
+const sandboxApps = computed(() => !listedAbove || (user.value !== null && activeSandboxId.value !== undefined));
 // THE DESKTOP (features/home/osDesktop.ts): the bar over the wallpaper and nothing else. No rail, no chat, no column for
 // what was opened beside: the rail stands only once a sandbox is gone into (2026-12-04, the owner), and the rest once
 // something is opened from it. A sandbox's Space with nothing opened yet is its rail over that wallpaper.
@@ -353,27 +362,27 @@ useGettingStarted();
             v-if="!desktop"
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
-            :data-rail="masterRail && !os ? `unrolled` : `folded`"
+            :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"
         >
-            <MasterRail v-if="masterRail && !os" />
+            <MasterRail v-if="masterRail && !listedAbove" />
             <template v-else>
                 <!-- Top of the rail: switch between sandboxes, add one, or manage access. No Home tile above it, by the owner's
                  decision (it came back once already): the way to every sandbox is what stands under it, a tile per other
                  place while there are at most three, else the others' cluster, which unrolls them along this rail; a
                  guest, fenced out of Home, sees neither; then the switcher's own
                  header mark and Mod+Alt+H. On Intentic OS all three are the bar's (os/OsBar.vue), which keeps the logo's
-                 duties too, and the rail starts at the sandbox's own apps. -->
-                <template v-if="!os">
+                 duties too, in Intentic Browser's window its strip's, and the rail starts at the sandbox's own apps. -->
+                <template v-if="!listedAbove">
                     <SandboxSwitcher />
                     <OtherSandboxes v-if="!isGuest" />
                 </template>
                 <!-- Other members connected right now, live from the daemon's /events roster. -->
                 <PresenceAvatars :members="presenceOthers" direction="column" :size="28" />
                 <!-- `my-1`, as on the other hairline: with `mb-1` alone this one sat off-centre in its own air. Only under
-                     something on Intentic OS, where nothing heads the rail but who else is here. -->
-                <span v-if="!os || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line"></span>
+                     something where nothing heads the rail but who else is here. -->
+                <span v-if="!listedAbove || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line"></span>
 
                 <!-- Bands (Work/Judge/Know) are separated by whitespace, not lines: the one hairline marks the real boundary, identity above the sections. What the sandbox is running is the tools' at the foot, not a band's. -->
                 <div v-if="sandboxApps" class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">

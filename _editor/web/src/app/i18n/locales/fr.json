@@ -6992,6 +6992,7 @@
             "privateNote": "Aucun historique, aucune connexion conservée, aucun agent.",
             "pinTab": "Épingler l’onglet",
             "unpinTab": "Détacher l’onglet",
+            "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Cette fois",
             "extensions": "Extensions",
             "passwords": "Mots de passe",

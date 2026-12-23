@@ -78,6 +78,10 @@ interface DesktopWebview {
     /* THIS BUILD CARRIES HOW EACH SANDBOX STANDS TO THIS COMPUTER'S RAIL (presence/desktopPresence.ts; its presence.rs), and
      * says when that rail is on screen (onScreen.ts `mirrored`). To an older one the page says nothing. */
     presence?: boolean;
+    /* THIS PAGE STANDS UNDER THE STRIP OF INTENTIC BROWSER'S OWN WINDOW (2026-12-23, the app's browser/editor.rs), which
+     * lists the sandboxes and shows one here at a press: the rail then lists none, as under Intentic OS's bar, and the page
+     * says which one it is on (presence/intenticBrowser.ts). */
+    inBrowser?: boolean;
 }
 
 declare global {

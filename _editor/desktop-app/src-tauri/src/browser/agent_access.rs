@@ -531,7 +531,7 @@ fn look(app: &AppHandle) -> Value {
             .iter()
             .filter(|(_, host)| host.private.is_none())
             .flat_map(|(_, host)| {
-                let front = host.tabs.active();
+                let front = host.tab();
                 host.tabs
                     .list()
                     .iter()

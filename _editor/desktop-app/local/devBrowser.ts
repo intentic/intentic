@@ -9,6 +9,7 @@ import type {
     LocalBrowserCut,
     LocalBrowserExtension,
     LocalBrowserPlace,
+    LocalBrowserRoster,
     LocalBrowserState,
     LocalBrowserBlocker,
     LocalBrowserDark,
@@ -21,6 +22,9 @@ import type {
 
 let next = 1;
 let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowserTab[] } = { tabs: [], active: null, closed: [] };
+// The person's sandboxes' page, once one was opened, and whether it is in front; `?sandbox=<id>` starts on one.
+let editor: { readonly page: number; readonly sandbox?: string; readonly front: boolean; readonly path: string } | undefined;
+let laid: number | null = null;
 let bookmarks: unknown = [];
 let isDefault = false;
 let isPrivate = false;
@@ -171,9 +175,31 @@ const steps = new Map<number, { readonly urls: string[]; at: number }>();
 const frame = document.createElement(`iframe`);
 frame.style.cssText = `position:fixed;border:0;z-index:2147483647;display:none;background:white`;
 
+// `?boxes=<n>` lists that many of the person's sandboxes, and `?signedOut` nobody's.
+const BOXES = [`Bright Harbor`, `Quiet Meadow`, `Tall Cedar`, `Warm Ember`, `Swift River`, `Pale Moon`, `Deep Lake`, `Low Tide`];
+const PRESENCES = [`working`, `awake`, `asleep`, `fault`, `asleep`] as const;
+const logoOf = (at: number): string =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="hsl(${at * 67} 55% 52%)"/><circle cx="16" cy="16" r="8" fill="white" fill-opacity=".85"/></svg>`)}`;
+const roster = (): LocalBrowserRoster => ({
+    signedIn: !query.has(`signedOut`),
+    sandboxes: query.has(`signedOut`)
+        ? []
+        : Array.from({ length: Number(query.get(`boxes`) ?? 5) }, (_, at) => ({
+              id: `box${at + 1}`,
+              name: BOXES[at] ?? `Sandbox ${at + 1}`,
+              ...(at % 4 === 2 ? {} : { image: logoOf(at) }),
+              presence: PRESENCES[at % PRESENCES.length] ?? `asleep`,
+              ...(at === 1 || at === 6 ? { needsYou: 2 } : {}),
+              ...(PRESENCES[at % PRESENCES.length] === `working` ? { working: 3 } : {}),
+          })),
+});
+
+const frontOf = (): number | null => (editor?.front === true ? editor.page : state.active);
 const said = (): LocalBrowserState => ({
     tabs: [...state.tabs],
-    active: state.active,
+    active: editor?.front === true ? null : state.active,
+    ...(editor?.front === true ? { editor: { page: editor.page, ...(editor.sandbox === undefined ? {} : { sandbox: editor.sandbox }) } } : {}),
+    laid,
     closed: [...state.closed],
     private: isPrivate,
     dark,
@@ -186,8 +212,19 @@ const pageHtml = (url: string): string =>
 
 let dark: LocalBrowserDark = `never`;
 let blocker: LocalBrowserBlocker = { on: true, notices: false, here: true, counts: true };
+// A sandbox's page stood in for, as the hosted editor is drawn there: its rail, and what it was asked for.
+const sandboxHtml = (path: string): string =>
+    `<body style="margin:0;font:14px system-ui;background:#fff;color:#223;display:grid;grid-template-columns:48px 1fr;height:100vh"><nav style="background:#eef0f4"></nav><main style="padding:48px"><h1>${editor?.sandbox ?? `No sandbox`}</h1><p>${path}</p></main></body>`;
 let shown = ``;
 const draw = (): void => {
+    if (editor?.front === true) {
+        const key = `editor ${editor.path}`;
+        if (key !== shown) {
+            frame.srcdoc = sandboxHtml(editor.path);
+        }
+        shown = key;
+        return;
+    }
     const tab = state.tabs.find((candidate) => candidate.id === state.active);
     const key = tab === undefined ? `` : `${tab.id} ${tab.url}`;
     if (tab !== undefined && tab.url !== `` && key !== shown) {
@@ -267,8 +304,31 @@ const load = (id: number, loading: boolean): void => {
     }, 400);
 };
 
+// The first of a window has its whole screen to load, `?slow` seconds of it.
+const goInto = (path: string): void => {
+    const url = new URL(path, location.origin);
+    const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1] ?? editor?.sandbox;
+    const isFirst = editor === undefined;
+    editor = { page: editor?.page ?? next++, ...(sandbox === undefined ? {} : { sandbox }), front: true, path };
+    if (isFirst && query.has(`slow`)) {
+        laid = null;
+        setTimeout(() => {
+            laid = frontOf();
+            place(placed, placedCuts);
+            tell();
+        }, Number(query.get(`slow`)) * 1000);
+    }
+};
+const TO_TAB: ReadonlySet<LocalBrowserAct[`do`]> = new Set([`open`, `reopen`, `select`]);
+
 const act = (asked: LocalBrowserAct): void => {
+    if (editor !== undefined && TO_TAB.has(asked.do)) {
+        editor = { ...editor, front: false };
+    }
     switch (asked.do) {
+        case `sandbox`:
+            goInto(asked.path);
+            break;
         case `open`:
             open(asked.url);
             break;
@@ -314,8 +374,16 @@ const outlineOf = (at: LocalBrowserPlace, cuts: readonly LocalBrowserCut[]): str
     return `path(evenodd, "M0 0h${at.width}v${at.height}h${-at.width}z${holes.join(``)}")`;
 };
 
+let placed: LocalBrowserPlace | null = null;
+let placedCuts: readonly LocalBrowserCut[] = [];
 const place = (at: LocalBrowserPlace | null, cuts: readonly LocalBrowserCut[]): void => {
-    frame.style.display = at === null ? `none` : `block`;
+    [placed, placedCuts] = [at, cuts];
+    const isLate = editor?.front === true && laid === null && query.has(`slow`);
+    frame.style.display = at === null || isLate ? `none` : `block`;
+    if (!isLate && laid !== frontOf()) {
+        laid = frontOf();
+        tell();
+    }
     if (at !== null) {
         const box = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
         Object.assign(frame.style, { ...box, clipPath: cuts.length === 0 ? `` : outlineOf(at, cuts) });
@@ -470,8 +538,13 @@ const agentVerbs = (given: Given): Verbs => ({
 
 /** The tabs, the page in front and what is kept of the pages seen. */
 const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
+    browser_roster: () => (isPrivate ? null : roster()),
     browser_state: () => {
         document.documentElement.append(frame);
+        const asked = query.get(`sandbox`);
+        if (asked !== null && editor === undefined) {
+            goInto(`/?sandbox=${asked}`);
+        }
         return said();
     },
     browser_act: () => act(given.act),

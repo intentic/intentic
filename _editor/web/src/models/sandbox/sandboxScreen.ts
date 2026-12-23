@@ -1,5 +1,6 @@
 import { watch } from "vue";
 import { isNavigationFailure, NavigationFailureType, type RouteLocationNormalized } from "vue-router";
+import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
 import { onNavigation } from "../../workbench/navigation/navigation";
 import { readWindowState, writeWindowState } from "../../workbench/window/windowStore";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -91,6 +92,13 @@ export const sameViewIn = (sandboxId: string, route: ScreenRoute): string | unde
     const shown = sectionScreen(sandboxId, { page: section });
     return frame === `home` ? toHome(sandboxId, shown) : toInside(sandboxId, shown);
 };
+
+/**
+ * Where Alt+1…9 takes this page: the sandbox as it was last left, and under Intentic Browser's strip, whose tiles the keys
+ * count, where a press on the tile goes: the view on screen, of that sandbox.
+ */
+export const pickedPath = (sandboxId: string, route: ScreenRoute): string =>
+    (inIntenticBrowser() ? sameViewIn(sandboxId, route) : undefined) ?? sandboxEntryPath(sandboxId);
 
 /**
  * The address on screen with the rail unrolled: the same page of the same sandbox in Home's frame, so "All sandboxes"

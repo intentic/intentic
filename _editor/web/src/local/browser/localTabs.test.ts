@@ -1,5 +1,5 @@
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
-import { frequentSites, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
+import { frequentSites, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -66,6 +66,47 @@ describe(`the keys a browser answers to`, () => {
             expect(pressedOf(press(chord), THREE)).toBeUndefined();
         }
     });
+});
+
+describe(`the keys while a sandbox is in front`, () => {
+    const inSandbox: LocalBrowserState = { ...THREE, editor: { page: 9, sandbox: `shop` } };
+
+    it.each([
+        [`Ctrl+t`, { act: { do: `open` } }],
+        [`Ctrl+n`, { show: `window` }],
+        [`Ctrl+Shift+T`, { act: { do: `reopen` } }],
+        [`Ctrl+2`, { act: { do: `select`, id: 2 } }],
+        [`Ctrl+Tab`, { act: { do: `select`, id: 1 } }],
+        [`Ctrl+Shift+Tab`, { act: { do: `select`, id: 3 } }],
+    ])(`%s leaves it for a tab`, (chord, asked) => {
+        expect(pressedOf(press(chord), inSandbox)).toEqual(asked as never);
+    });
+
+    it(`leaves it the chords that are for a web page, so none closes or reloads the tab behind it`, () => {
+        for (const chord of [`Ctrl+w`, `Ctrl+r`, `F5`, `Ctrl+l`, `Ctrl+d`, `Ctrl+h`, `Alt+ArrowLeft`, `Alt+Shift+D`]) {
+            expect(pressedOf(press(chord), inSandbox)).toBeUndefined();
+        }
+    });
+
+    it(`has no tab to go to when none is open`, () => {
+        expect(pressedOf(press(`Ctrl+Tab`), { ...state(null), editor: { page: 9, sandbox: `shop` } })).toBeUndefined();
+    });
+});
+
+it(`counts the sandboxes by the digit's key, whatever Alt makes of it on this keyboard`, () => {
+    const key = (code: string, more: Partial<Record<`altKey` | `ctrlKey` | `shiftKey` | `metaKey`, boolean>> = { altKey: true }) =>
+        sandboxPressed({ code, altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, ...more });
+    expect(key(`Digit1`)).toBe(0);
+    expect(key(`Digit9`)).toBe(8);
+    for (const nothing of [
+        key(`Digit0`),
+        key(`KeyA`),
+        key(`Digit1`, {}),
+        key(`Digit1`, { altKey: true, ctrlKey: true }),
+        key(`Digit1`, { altKey: true, shiftKey: true }),
+    ]) {
+        expect(nothing).toBeUndefined();
+    }
 });
 
 it(`names a tab by its title, else its site, and a new one as a new one`, () => {

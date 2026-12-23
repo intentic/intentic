@@ -1,7 +1,7 @@
 {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "browser",
-    "description": "A window that is Intentic Browser and nothing else (src/browser.rs): the app's own small page round the web page in front, its tabs and its address bar. Local content, granted the browser's commands and no other of the app's: no folder, no device, no account. Named by WEBVIEW, never by window: each tab's page (`page-<id>`) is a webview of the same window, a stranger's page that must be granted nothing. No capability names a remote origin or a `page-` label, so a page reaches no command at all.",
+    "description": "A window that is Intentic Browser and nothing else (src/browser.rs): the app's own small page round the web page in front, its tabs and its address bar. Local content, granted the browser's commands and no other of the app's: no folder, no device; of the account only its sandboxes' names, pictures and how each stands. Named by WEBVIEW, never by window: each tab's page (`page-<id>`) is a webview of the same window, a stranger's page that must be granted nothing, and so is the person's sandbox shown there (`editor-<id>`, src/browser/editor.rs), the hosted editor, which has only its links. No capability names a remote origin or either label, so neither reaches a command at all.",
     "webviews": ["browser-*"],
     "permissions": [
         "core:default",
@@ -41,6 +41,7 @@
         "allow-browser-disconnect-sandbox",
         "allow-browser-connect-sandbox",
         "allow-browser-send",
+        "allow-browser-roster",
         "allow-browser-script-code",
         "allow-browser-script-turn",
         "allow-browser-script-remove",

@@ -239,6 +239,8 @@ pub fn open(app: &AppHandle, token: &str) {
         Some(path) if path.starts_with(PROCESS) => {
             crate::processes::open_page(app, press, &path[PROCESS.len()..]);
         }
+        // Said by a sandbox open in Intentic Browser, with no workspace up.
+        Some(path) if crate::browser::editor::takes(app, &path) => {}
         Some(path) => crate::windows::show_workspace_at(app, press, Some(&path)),
         None => crate::windows::show_workspace(app, press),
     }

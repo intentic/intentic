@@ -2,6 +2,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, type ComputedRef, onMounted } from "vue";
 import { type Router, useRouter } from "vue-router";
 import { desktopApp } from "../../../../app/environments/desktop";
+import { inIntenticBrowser } from "../../../../app/environments/presence/intenticBrowser";
 import { localFace } from "../../../../app/environments/local";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { hereIn, page } from "../../../../lib/routes/links";
@@ -10,7 +11,7 @@ import { goToThisComputer } from "../../../../models/home/thisComputerAway";
 import { arrangedSandboxes, sandboxOrder } from "../../../../models/home/sandboxOrder";
 import { restartWaiting } from "../../../../models/sandbox/live/sandboxRestart";
 import { GUEST_SECTION } from "../../../../models/sandbox/sandboxNav";
-import { sandboxEntryPath } from "../../../../models/sandbox/sandboxScreen";
+import { pickedPath } from "../../../../models/sandbox/sandboxScreen";
 import type { SandboxPlacement } from "../../overview/placement";
 import { useSandboxPlacement } from "../../overview/useSandboxPlacement";
 import { useFolderPlace } from "../switcherPlace";
@@ -19,8 +20,9 @@ import { useSwitchCommands } from "./useSwitchCommands";
 // WHAT THE RAIL'S TOP DOES BESIDES DRAWING ITSELF (../SandboxSwitcher.vue): Alt+1…9 to the sandboxes and Alt+0 to this
 // computer, and the account's sandboxes asked for. Kept by whichever part stands for the sandboxes in a window: the
 // rail's logo, or, on Intentic OS's screen, where the rail draws no logo, the system bar that lists them
-// (shell/os/OsBar.vue). One of the two is mounted, never both. What the desktop app is told of them is no part's duty but
-// the window's (shell/rail/thisComputerRail.ts), since a rail unrolled onto every sandbox mounts neither.
+// (shell/os/OsBar.vue), or in Intentic Browser's window, whose strip does, the shell itself. One of them is mounted, never
+// two. What the desktop app is told of them is no part's duty but the window's (shell/rail/thisComputerRail.ts), since a
+// rail unrolled onto every sandbox mounts none.
 
 interface SwitcherDuties {
     /** Where the open sandbox runs, which the logo draws. */
@@ -46,13 +48,15 @@ export function useSwitcherDuties(): SwitcherDuties {
     const switchable = computed(() => arrangedSandboxes(sandbox.sandboxes.value, local ? arranged.value : sandboxOrder.value));
 
     // A pick is a navigation into the sandbox, where it was last left: its address names it, which selects it
-    // (router/shellGates.ts), and Back undoes the switch. A local window opens the workspace on it through the app.
+    // (router/shellGates.ts), and Back undoes the switch. A local window opens the workspace on it through the app. Under
+    // Intentic Browser's strip it does what a press on the strip does (shellGates.ts `openNamedSandbox`): the view on
+    // screen, of that sandbox.
     const pick = (option: SandboxSummary): void => {
         if (local) {
             void openFromFolder(option.id);
             return;
         }
-        void router.push(sandboxEntryPath(option.id));
+        void router.push(pickedPath(option.id, router.currentRoute.value));
     };
 
     // THIS COMPUTER, the desktop app's other face: its own window on a folder of this computer, with This device beside it
@@ -60,8 +64,8 @@ export function useSwitcherDuties(): SwitcherDuties {
     // the same link, which is this computer too. A place of the same rank as the sandboxes (2026-11-10, the owner: switching
     // between the two must feel like switching sandboxes): first on the unrolled rail in both faces, and on Alt+0 in the
     // workspace. Not in the account menu, where it sat for four days (2026-11-06) and switching meant hunting at the other
-    // end of the rail.
-    const inDesktopApp = desktopApp() !== undefined && !local;
+    // end of the rail. No place of Intentic Browser's window, which the app would leave for its own.
+    const inDesktopApp = desktopApp() !== undefined && !local && !inIntenticBrowser();
 
     // A local window asks for its list itself (switcherPlace.ts).
     onMounted(() => {

@@ -2,6 +2,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { sandboxOfSegment } from "@intentic/sandbox-contract/app-routes";
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import { t } from "@intentic/ui/i18n";
+import { inIntenticBrowser } from "../app/environments/presence/intenticBrowser";
 import { nothingToOpen } from "../app/environments/nothingToOpen";
 import { openOnProject } from "../app/projectScope";
 import { useAuth } from "../client/auth/useAuth";
@@ -97,15 +98,17 @@ const reportMissing = (): void =>
 // guard runs is the one pressed from. One carrying more (a folder's `project`, a first task) is for the screen it
 // names, as anywhere else. One asking for the rail unrolled (a press on This computer's unrolled rail) lands in Home's
 // frame, where a press on that sandbox's tile on this rail goes (sandboxScreen.ts `sameViewPath`), so the rail keeps the
-// shape the reader pressed on.
+// shape the reader pressed on. A press on the strip of Intentic Browser, which lists the sandboxes over this page as the
+// bar does (its browser/editor.rs), keeps the view the same way, and from nowhere in a sandbox opens it where it was left.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
     const { sandboxes, list, refresh, select } = useSandbox();
-    const pressed = onOsScreen() && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
+    const os = onOsScreen();
+    const pressed = (os || inIntenticBrowser()) && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
     const from = currentRoute();
     const kept = (id: string): string | undefined => (from === undefined ? undefined : sameViewIn(id, from));
     const pressedLanding = (id: string) => {
         const path = kept(id);
-        return path === undefined ? osSpacePath(id) : { path };
+        return path === undefined && os ? osSpacePath(id) : { path: path ?? sandboxEntryPath(id) };
     };
     const linkLanding = (id: string, rail: ArrivalRail) => ({
         path: rail !== `unrolled` ? sandboxEntryPath(id) : from === undefined ? homeEntryPath(id) : sameViewPath(id, from),

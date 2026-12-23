@@ -77,9 +77,14 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
                 .unwrap() = Some(args);
             to_main_window(app, "desktop://pending-sync");
         }
-        // Asked for by link rather than by a window's press: the workspace's own road back in, so it ends there.
+        // Asked for by link rather than by a window's press: the page's own road back in, so it ends there, the
+        // workspace's or the one in Intentic Browser's window (browser/editor.rs).
         Some(Link::SignIn { switch_account }) => {
-            if let Err(error) = crate::auth::start(app, switch_account, None) {
+            let asked_in = source
+                .window()
+                .filter(|label| crate::browser::editor::is(label))
+                .map(str::to_string);
+            if let Err(error) = crate::auth::start(app, switch_account, asked_in) {
                 eprintln!("{error}");
             }
         }
@@ -137,6 +142,7 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             // An empty list for the account already named is no proof of that, and keeps the rows held, in the file
             // and in every window (project.rs `roster_to_keep`).
             let before = app.state::<AppState>().roster();
+            let was = before.account.as_ref().map(|account| account.email.clone());
             let roster = crate::project::roster_to_keep(&before, told);
             crate::project::roster_changed(app, before, roster.clone());
             app.state::<AppState>().remember_roster(roster.clone());
@@ -150,6 +156,11 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             crate::local::holders_changed(app);
             // Who is signed in is what a folder's sandbox waits for (folder_setup.rs).
             crate::folder_setup::account_changed();
+            // Intentic Browser's strips draw the same list, and its editor's pages are signed in as this one is.
+            if was != roster.account.as_ref().map(|account| account.email.clone()) {
+                crate::browser::editor::account_changed(app, source.window());
+            }
+            crate::browser::editor::retell(app);
         }
         // How each of those sandboxes stands, for the local windows' rails (presence.rs).
         Some(Link::Presence(told)) => crate::presence::heard(app, told),

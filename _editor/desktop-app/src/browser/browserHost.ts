@@ -5,6 +5,7 @@ import type {
     LocalBrowserAgents,
     LocalBrowserExtension,
     LocalBrowserHost,
+    LocalBrowserRoster,
     LocalBrowserState,
     LocalBrowserWanted,
 } from "@intentic/web/local-host";
@@ -22,6 +23,8 @@ export const browserHost = (): LocalBrowserHost => ({
     onState: (listener) => heard(`browser://state`, listener),
     onWanted: (listener) => heard<LocalBrowserWanted>(`browser://ask`, listener),
     act: (act) => invoke(`browser_act`, { act }),
+    roster: async () => (await invoke<LocalBrowserRoster | null>(`browser_roster`)) ?? undefined,
+    onRoster: (listener) => heard(`browser://roster`, listener),
     place: (place, cuts, tab) => invoke(`browser_place`, { place: place ?? null, cuts, tab: tab ?? null }),
     picture: async () => {
         const bytes = await invoke<ArrayBuffer>(`browser_picture`);

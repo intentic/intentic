@@ -4,7 +4,7 @@ use super::close::quit_with_last_window;
 use super::hosted::open_in_browser;
 use super::mode::{face_background, look_init_script, settle_face_background};
 use super::present::Press;
-use super::scripts::{update_told, workspace_init_script, BROWSER_ARGS};
+use super::scripts::{update_told, workspace_init_script, PageIn, BROWSER_ARGS};
 use super::unsaved::{ask_here, ask_page, forget_unsaved, page_started, CloseTurn, UNSAVED};
 use super::{frame_in_use, raise, swap_in, when_drawn, HOME};
 use crate::setup_link::Source;
@@ -58,8 +58,7 @@ macro_rules! local_page {
             .initialization_script(workspace_init_script(
                 &state.install_id(),
                 update_told(&crate::update::stage(app), true),
-                false,
-                false,
+                PageIn::Window,
             ))
             // The look the reader was last seen in, as every hosted page is handed it (`hosted_page`).
             .initialization_script(look_init_script(state.ui_look()))
@@ -222,6 +221,8 @@ pub fn build_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindo
     .map_err(|error| format!("the browser's window did not open: {error}"))?;
     crate::browser::identity::put(&window.as_ref().window());
     crate::webview_sync::watch(&window.as_ref().window());
+    // The sandbox in it goes quiet while nobody sees it, and those on its strip are read while somebody does.
+    crate::shown::watch(&window.as_ref().window());
     let handle = app.clone();
     let own = label.to_string();
     window.on_window_event(move |event| match event {

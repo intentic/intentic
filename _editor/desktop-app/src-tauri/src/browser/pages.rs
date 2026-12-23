@@ -162,16 +162,13 @@ pub fn build(
         use tauri::Manager;
         app.state::<super::Browser>().profile.clone()
     };
-    let size = place.map_or(LogicalSize::new(800.0, 600.0), |place| {
-        LogicalSize::new(place.width, place.height)
-    });
     let page = window.add_child(
         builder(app, id, url, session, profile),
         LogicalPosition::new(0.0, 0.0),
-        size,
+        size_at(place),
     )?;
     let _ = page.hide();
-    native::settle(host, &page);
+    lay_over(app, host, &page, id);
     native::listen(app, &page, id);
     super::menu::watch(app, &page, Some(id));
     crate::frame::borders(&window, &page);
@@ -186,6 +183,19 @@ pub fn build(
         super::passwords::page_up(app);
     }
     Ok(page)
+}
+
+/// How large a page is made that will be laid at `place`, or before anything says where.
+pub fn size_at(place: Option<Place>) -> LogicalSize<f64> {
+    place.map_or(LogicalSize::new(800.0, 600.0), |place| {
+        LogicalSize::new(place.width, place.height)
+    })
+}
+
+/// Page `id`, just made in `host`'s window, over the host's own, the browser's keys heard in it.
+pub fn lay_over(app: &AppHandle, host: &Webview, page: &Webview, id: u32) {
+    native::settle(host, page);
+    native::hear_keys(app, page, id);
 }
 
 /// Lays `page` at `place` of `host` with `cuts` out of it; not `seen`, it is there and draws, and is not to be seen yet.
@@ -836,7 +846,13 @@ mod native {
                     hear(&app, id, Word::Loading(view.is_loading()));
                 }
             });
-            view.connect_key_press_event(move |_, event| {
+        });
+    }
+
+    pub fn hear_keys(app: &AppHandle, page: &Webview, id: u32) {
+        let app = app.clone();
+        let _ = page.with_webview(move |view| {
+            view.inner().connect_key_press_event(move |_, event| {
                 let state = event.state();
                 let held = Held {
                     ctrl: state.contains(gtk::gdk::ModifierType::CONTROL_MASK),
@@ -1294,22 +1310,6 @@ mod native {
                 })),
                 &mut token,
             );
-            let on_keys = app.clone();
-            let _ = controller.add_GotFocus(
-                &FocusChangedEventHandler::create(Box::new(move |_, _| {
-                    let label = {
-                        use tauri::Manager;
-                        on_keys
-                            .state::<super::super::Browser>()
-                            .with_host_of(id, |label, _| label.to_string())
-                    };
-                    if let Some(label) = label {
-                        super::super::keys_came(&on_keys, &label, true);
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            );
             // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
             let on_source = app.clone();
             let _ = core.add_SourceChanged(
@@ -1387,6 +1387,30 @@ mod native {
                     &mut token,
                 );
             }
+        });
+    }
+
+    pub fn hear_keys(app: &AppHandle, page: &Webview, id: u32) {
+        let app = app.clone();
+        let _ = page.with_webview(move |view| unsafe {
+            let controller = view.controller();
+            let mut token = 0i64;
+            let on_keys = app.clone();
+            let _ = controller.add_GotFocus(
+                &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    let label = {
+                        use tauri::Manager;
+                        on_keys
+                            .state::<super::super::Browser>()
+                            .with_host_of(id, |label, _| label.to_string())
+                    };
+                    if let Some(label) = label {
+                        super::super::keys_came(&on_keys, &label, true);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
             let _ = controller.add_AcceleratorKeyPressed(
                 &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else {
@@ -1439,6 +1463,7 @@ mod native {
         ));
     }
     pub fn listen(_app: &AppHandle, _page: &Webview, _id: u32) {}
+    pub fn hear_keys(_app: &AppHandle, _page: &Webview, _id: u32) {}
     pub fn with_passwords(_app: &AppHandle, _page: &Webview, _id: u32, _script: String) {}
     pub fn joined(
         _app: &AppHandle,

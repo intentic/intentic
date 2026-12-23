@@ -151,7 +151,7 @@ const goFirst = (): void => {
 </template>
 
 <style scoped>
-/* The count in the press's upper right corner, as a sandbox tile's (OsBar.vue `.os-bar-mark`). */
+/* The count in the press's upper right corner, as a sandbox tile's (OsPlaceTile.vue `.os-place-mark`). */
 .os-more-mark {
     top: 1px;
     right: -2px;

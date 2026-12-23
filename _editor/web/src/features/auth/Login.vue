@@ -15,6 +15,7 @@ import { GOOGLE_ONLY, readSignInOptions } from "./signInOptions";
 import { onOsScreen, waysInHere } from "../../client/auth/waysIn";
 import { useGoogleIdentity } from "../../client/auth/useGoogleIdentity";
 import { desktopVersion, openThisComputer } from "../../app/environments/desktop";
+import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
 import { desktopInstaller } from "../../app/environments/desktopDownloads";
 import { inNativeShell } from "../../workbench/window/capacitor";
 import { toTop } from "../../lib/routes/links";
@@ -182,7 +183,7 @@ watch(
                 <template #icon><Icon name="arrow-left" /></template>
             </Button>
         </div>
-        <div v-else-if="desktop" class="back-band">
+        <div v-else-if="desktop && !inIntenticBrowser()" class="back-band">
             <Button :label="t(`shared.backToThisComputer`)" tier="quiet" class="back" @click="openThisComputer()">
                 <template #icon><Icon name="arrow-left" /></template>
             </Button>

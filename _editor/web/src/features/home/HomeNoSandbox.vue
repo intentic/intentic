@@ -30,6 +30,7 @@ import { Button } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { desktopApp, openThisComputer } from "../../app/environments/desktop";
+import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
 import { goToThisComputer } from "../../models/home/thisComputerAway";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -55,7 +56,7 @@ const unfinished = computed(() => unfinishedSandboxes(sandbox.sandboxes.value).f
 const finish = computed(() => (unfinished.value === undefined ? undefined : finishOnHome(unfinished.value.id)));
 const add = useRequestAddSandbox();
 // Read once: the app says it is there before the page loads.
-const inDesktopApp = desktopApp() !== undefined;
+const inDesktopApp = desktopApp() !== undefined && !inIntenticBrowser();
 </script>
 
 <template>

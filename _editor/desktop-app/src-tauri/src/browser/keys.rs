@@ -35,11 +35,29 @@ pub enum Chord {
     BookmarksBar,
     Along(isize),
     Nth(u8),
+    /// One of the person's sandboxes, by its place at the strip's left end.
+    Sandbox(u8),
     Back,
     Forward,
     Reload,
     /// Show this site in the dark, or as it was made.
     Dark,
+}
+
+impl Chord {
+    /// Whether it is the browser's in a sandbox too, which has uses of its own for the rest: Ctrl+W is a terminal's and an
+    /// editor's, and there is no tab there to close.
+    pub fn leaves_a_sandbox(self) -> bool {
+        matches!(
+            self,
+            Chord::NewTab
+                | Chord::NewWindow
+                | Chord::PrivateWindow
+                | Chord::ReopenTab
+                | Chord::Along(_)
+                | Chord::Nth(_)
+        )
+    }
 }
 
 /// What a press asks of the browser, or nothing: then it is the page's.
@@ -61,6 +79,7 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         (Key::Tab | Key::PageDown, true, false, false) => Chord::Along(1),
         (Key::Tab, true, true, false) | (Key::PageUp, true, false, false) => Chord::Along(-1),
         (Key::Char(digit @ '1'..='9'), true, false, false) => Chord::Nth(digit as u8 - b'0'),
+        (Key::Char(digit @ '1'..='9'), false, false, true) => Chord::Sandbox(digit as u8 - b'0'),
         (Key::Left, false, false, true) => Chord::Back,
         (Key::Right, false, false, true) => Chord::Forward,
         (Key::Char('r'), true, _, false) | (Key::F5, _, _, false) => Chord::Reload,
@@ -103,8 +122,33 @@ mod tests {
         assert_eq!(chord(Key::Char('h'), CTRL), Some(Chord::History));
         assert_eq!(chord(Key::Char('b'), CTRL_SHIFT), Some(Chord::BookmarksBar));
         assert_eq!(chord(Key::F5, Held::default()), Some(Chord::Reload));
+        assert_eq!(chord(Key::Char('2'), ALT), Some(Chord::Sandbox(2)));
         let alt_shift = Held { shift: true, ..ALT };
         assert_eq!(chord(Key::Char('d'), alt_shift), Some(Chord::Dark));
+    }
+
+    #[test]
+    fn a_sandbox_keeps_every_key_but_those_that_leave_it() {
+        for (key, held) in [
+            (Key::Char('t'), CTRL),
+            (Key::Char('t'), CTRL_SHIFT),
+            (Key::Char('n'), CTRL),
+            (Key::Tab, CTRL),
+            (Key::Char('1'), CTRL),
+        ] {
+            assert!(chord(key, held).unwrap().leaves_a_sandbox(), "{key:?}");
+        }
+        for (key, held) in [
+            (Key::Char('w'), CTRL),
+            (Key::Char('l'), CTRL),
+            (Key::Char('r'), CTRL),
+            (Key::Char('h'), CTRL),
+            (Key::Char('1'), ALT),
+            (Key::Left, ALT),
+            (Key::F5, Held::default()),
+        ] {
+            assert!(!chord(key, held).unwrap().leaves_a_sandbox(), "{key:?}");
+        }
     }
 
     /// Typing, a page's own shortcuts, and AltGr (Ctrl+Alt on Windows, how Polish types ł and ą) stay the page's.

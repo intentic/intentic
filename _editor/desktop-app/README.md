@@ -462,7 +462,8 @@ flowchart LR
   Agents card (`browser/asking.rs`), the scripts they wrote, each installed by the person's own press and run in a world
   of its own (`browser/scripts.rs`, over the texts `src/browser/userScripts.ts` builds), what they did
   (`browser/activity.rs`), and a tab sent to one, with its sign-in only on a yes given that time (`browser/send.rs`,
-  `browser/cookies.rs`).
+  `browser/cookies.rs`). The person's sandboxes stand at the left end of its strip, and a press shows one in the place of a
+  web page: the hosted workspace in a page of that window's, which goes between them itself (`browser/editor.rs`).
 - **A Terminal on This computer** (2026-12-22, [src-tauri/src/terminals.rs](src-tauri/src/terminals.rs)). The person's
   own shells in the editor's own terminal panel, started in the window's folder, or in the WSL distro that holds it. The
   shells are `intentic-remoted`'s, from a crate both build ([terminals](../../_devices/remoted/crates/terminals)), and a

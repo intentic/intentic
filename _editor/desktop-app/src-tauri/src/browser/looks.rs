@@ -225,7 +225,7 @@ pub fn choose(app: &AppHandle, when: When) -> Result<(), String> {
 pub fn turn_site(app: &AppHandle, label: &str, dark: Option<bool>) -> Result<(), String> {
     let browser = app.state::<Browser>();
     let front = browser.hosts().get(label).and_then(|host| {
-        let tab = host.tabs.get(host.tabs.active()?)?;
+        let tab = host.tabs.get(host.tab()?)?;
         Some((tab.url.clone(), tab.look, host.private.is_some()))
     });
     let (address, look, private) = front.ok_or("There is no page in front.")?;
