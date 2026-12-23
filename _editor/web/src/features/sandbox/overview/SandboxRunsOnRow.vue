@@ -6,7 +6,7 @@ import MoveProgressLine from "../placement/MoveProgressLine.vue";
 import MoveToPicker from "../placement/MoveToPicker.vue";
 import type { MoveTo } from "../placement/useMoveTo";
 import OverviewSettingRow from "./OverviewSettingRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "./overviewLook";
+import { EDITABLE_VALUE } from "./overviewLook";
 import type { SandboxPlacement } from "./placement";
 
 // WHERE THE SANDBOX RUNS, AND THE PRESS THAT MOVES IT (2026-12-10). The rail's corner mark in words: the machine spelled
@@ -56,13 +56,14 @@ const press = (): void => {
             v-tooltip.top="tip"
             @click="press"
         >
-            <span class="flex min-w-0 items-baseline gap-1.5 [overflow-wrap:anywhere]">
+            <span class="flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
                 <Icon :name="placement.icon" class="shrink-0 text-2xs text-subtle" />{{ placement.label }}
                 <Icon name="arrow-right" class="shrink-0 text-2xs text-subtle opacity-60 transition-opacity group-hover/value:opacity-100" aria-hidden="true" />
             </span>
             <span class="sr-only">{{ t(`sandbox.placement.runsOnMove`) }}</span>
         </button>
-        <span v-else :class="FIXED_VALUE" class="!flex-row items-baseline gap-1.5 [overflow-wrap:anywhere]" v-tooltip.top="tip">
+        <!-- Not FIXED_VALUE: its column's `items-start` also offsets a glyph (utilities.css), and this is a row. -->
+        <span v-else class="flex min-w-0 items-center gap-1.5 py-1 [overflow-wrap:anywhere]" v-tooltip.top="tip">
             <Icon :name="placement.icon" class="shrink-0 text-2xs text-subtle" />{{ placement.label }}
         </span>
         <MoveProgressLine v-if="run" :run="run" class="w-full" @dismiss="moveTo.move.dismiss(slug ?? ``)" />
