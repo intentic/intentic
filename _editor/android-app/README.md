@@ -379,15 +379,21 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   `-Pandroid.injected.signing.*` and stamps the version code with its run number plus one. Play's API cannot upload to
   an app that has never had a build, so the first run's upload step fails: its bundle (versionCode 2), kept with the run
   as `android-release-<version>`, goes up by hand in Play Console. After that, start a new run rather than re-running
-  one, since a re-run repeats its version code and Play refuses it. The listing and Play's declarations are written out in
+  one, since a re-run repeats its version code and Play refuses it. Leave `android_status` on `draft` until the app is
+  first published: Play refuses a completed release of an app that is itself still a draft, and each one is rolled out by
+  hand in the console. Closed testing, which a personal account must pass, is the `alpha` track. The listing and Play's declarations are written out in
   [STORE-LISTING.md](STORE-LISTING.md). That is the `play` flavor. The `direct` one is built with every release
   (`.github/workflows/chat-android.yml`) as `intentic-<version>.apk` with `intentic.json` beside it, signed with
   [Intentic Device's key](../../_devices/android/README.md). Android takes no update under another key, so the two flavors
   never replace each other: a phone with the Play one uninstalls it first, or adds Intentic Device beside it.
 - **Passkeys and App Links rest on the web's asset links.** `app.intentic.dev/.well-known/assetlinks.json` is rendered
   by the web container from `ANDROID_APP_FINGERPRINTS`; the repository keeps no template of it. Release note: that
-  variable needs the SHA-256 of every certificate that signs a build people install. That means Play's app-signing key,
-  Intentic Device's release key for the `direct` flavor, and the upload key for builds sideloaded from CI. Google sign-in
+  variable needs the SHA-256 of every certificate that signs a build people install. That means Play's app-signing keys,
+  Intentic Device's release key for the `direct` flavor, and the upload key for builds sideloaded from CI. Play has three
+  for this app, each with a fingerprint of its own on the console's App signing page: a classical key that Android 16
+  and older check, and a second classical key with a post-quantum one (ML-DSA-65) that Android 17 checks, where the
+  post-quantum one is the app's identity. How Credential Manager and the app's own reading of its certificate behave on
+  Android 17 has not been tried. Google sign-in
   asks the same of its project: an Android OAuth client for `dev.intentic.app` per signing certificate. The app hands the core its passkey origin,
   `android:apk-key-hash:` and the base64url SHA-256 of its own signing certificate (`auth/PasskeyOrigin.kt`). A sandbox
   that asks for a passkey shows "Use passkey" (or "Add a passkey") over the board. Tapping it runs the ceremony through

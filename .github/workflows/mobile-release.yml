@@ -18,10 +18,16 @@ on:
         type: string
         required: true
       android_track:
-        description: Play track for the Android upload
+        description: Play track for the Android upload (alpha is closed testing, beta is open testing)
         type: choice
-        options: [internal, beta, production]
+        options: [internal, alpha, beta, production]
         default: internal
+      # Play refuses any other status than draft until the app's first release went out by hand in the console.
+      android_status:
+        description: draft waits for a roll-out in Play Console, and is all Play takes until the app is first published
+        type: choice
+        options: [draft, completed]
+        default: draft
 
 # One release at a time; a second dispatch queues rather than racing the first's build numbers and uploads.
 concurrency:
@@ -104,7 +110,7 @@ jobs:
           packageName: dev.intentic.app
           releaseFiles: _editor/android-app/app/build/outputs/bundle/playRelease/app-play-release.aab
           track: ${{ inputs.android_track }}
-          status: completed
+          status: ${{ inputs.android_status }}
 
   ios:
     if: inputs.platform != 'android'

@@ -13,12 +13,14 @@ entered by hand.
 | App name | `intentic` |
 | Package name | `dev.intentic.app` (permanent) |
 | Default language | English (United States) |
-| App or game | App |
+| App or game | App. Created as a game by mistake on 2026-12-23: change it under Store settings, App category, before the forms below, since some of them ask a game other questions |
 | Free or paid | Free (a free app can never become a paid one) |
 
 ## Store settings
 
+- **App or game**: App
 - **Category**: Productivity
+- **Email address**: contact@intentic.dev (shown on the listing)
 - **Website**: <https://intentic.dev>
 - **Privacy policy**: <https://intentic.dev/privacy/>
 
@@ -86,8 +88,19 @@ open on their own, with a sandbox that is awake. **None exists yet.**
 
 ### Ads, news, health, government, finance
 
-No ads. Not a news, health or government app. **Finance**: check the wallet extension before answering "none": agents
-can pay from it, and its page can open in the app's web view.
+No ads. Not a news, health or government app.
+
+**Finance**: "My app doesn't provide any financial features", as long as the hosted platform has no wallet. It has none:
+`WALLET_CUSTODY_*` is unset in production (checked 2026-12-23). With one, the app approves an agent's USDC payments
+natively (`mobile-core/src/client/wallet.rs`) and opens the wallet's page in its web view. That has to be declared as a
+cryptocurrency wallet, and Play then asks for a licence per region (FinCEN in the US, MiCA authorisation in the EU, and
+more: <https://support.google.com/googleplay/android-developer/answer/16329703>). So hide the wallet in the app, as
+`sellsPlans` hides the plans, before turning it on in production.
+
+### Trader status
+
+Asked for the European Union, and the owner's to answer: a trader's name, address, phone number and email address are
+shown on the listing there. The account sells hosted plans, on the web.
 
 ### Target audience
 
@@ -149,5 +162,11 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
    plan since 2026-12-23 (`nativeApp.ts`, `sellsPlans`), which reaches the app with the web's deploy, not with a build.
 3. **Privacy policy.** It does not describe what the Android app can read (notifications, a shared screen, picked
    folders, the app list, sign-in forms) or that a reported message is mailed to us.
-4. **Certificates.** Once Play holds its app-signing key, its SHA-256 goes into `ANDROID_APP_FINGERPRINTS` and into an
-   Android OAuth client for Google sign-in (README, "Passkeys and App Links").
+4. **Certificates.** Play signs this app with three keys (README, "Passkeys and App Links"). One SHA-256, the one in
+   Play's own asset links snippet, is in the infra repository's `ANDROID_APP_FINGERPRINTS` since 2026-12-23. The other
+   two are missing there, so passkeys and App Links fail on the phones that check them. No Android OAuth client in the
+   Google Cloud project names any of the three (checked 2026-12-23), so Google sign-in fails in every build installed
+   from Play; an emailed code works.
+5. **The release workflow's access.** Play Console, Users and permissions, lists nobody but the owner. The
+   `play-publisher` service account behind `PLAY_SERVICE_ACCOUNT_JSON` has to be invited there with leave to release to
+   testing tracks, or `mobile-release.yml` cannot upload.
