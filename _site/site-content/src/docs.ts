@@ -108,7 +108,7 @@ export const docsBook: Book = {
                             meta: {
                                 title: "Roles: the kind of work each agent does · intentic docs",
                                 description:
-                                    "A role is the kind of work a conversation does in intentic: the accounts it speaks through, the folder it starts in, its model, instructions and skills.",
+                                    "A role is the kind of work a conversation does in intentic: the accounts it speaks through, the folder it starts in, its instructions and skills.",
                                 datePublished: "2026-12-21",
                             },
                         },

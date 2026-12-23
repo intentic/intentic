@@ -1,4 +1,4 @@
-import type { ModelRole, ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
+import type { ModelRole, ModelRoleEntry, WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { InjectionKey, Ref } from "vue";
 
@@ -17,6 +17,8 @@ export interface JobState {
     readonly note: (role: ModelRole) => JobNote | undefined;
     /** The job as the daemon serves it (useModelRoles.ts): its words, icon, kind and suggested setup. */
     readonly spec: (role: ModelRole) => ModelRoleEntry | undefined;
+    /** The role whose conversations this job is, for a job that is one (`role-<id>`). */
+    readonly worn: (role: ModelRole) => WornRole | undefined;
 }
 
 export const JOB_STATE: InjectionKey<JobState> = Symbol(`jobState`);

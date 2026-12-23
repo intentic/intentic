@@ -25,6 +25,7 @@ const seam: JobPlacementSeam = {
     patch,
     refusal: computed(() => undefined),
     roles: computed(() => served.value),
+    worn: computed(() => []),
     sources: computed(() => []),
     readCatalogs: () => undefined,
 };

@@ -154,10 +154,10 @@ const sceneText =
         <li><strong>Helpers</strong> are one-shot jobs: commit messages, conversation titles, the safety judge, loop verdicts, new chat routing and the like. On no rung, a helper does not run.</li>
         <li><strong>Runs</strong> are whole sessions: fixes, the approvals queue, loop iterations, and extensions' jobs such as pipeline fixes. On no rung, a run opens on your chat's model.</li>
         <li><strong>Automations</strong> that start an agent are jobs here too. A new one goes on Medium unless you pick another rung.</li>
+        <li><strong>Roles</strong> can go on a rung too: a chat that picks the <a href="/docs/roles/">role</a> opens on that rung's model. On no rung, it keeps the chat's.</li>
         <li><strong>Until you place jobs</strong>, each runs on the rung suggested for it.</li>
         <li>A model kept for one-shot jobs, one that cannot call tools or the smallest local one, can be placed here and nowhere else.</li>
     </ul>
-    <p>A <a href="/docs/roles/">role</a> can name its own models too: a chat that picks the role opens on the first one connected.</p>
 
     <h2 id="local">Local models and endpoints</h2>
     <table>
@@ -219,7 +219,7 @@ const sceneText =
     <DocsRelated
         links={[
             { href: "/docs/parallel-agents/", title: "Parallel agents", why: "subagents that name their own provider, engine and model." },
-            { href: "/docs/roles/", title: "Roles", why: "a role's own model list, and the AI accounts its access allows." },
+            { href: "/docs/roles/", title: "Roles", why: "what a role holds, and the AI accounts its access allows." },
             { href: "/docs/automations/", title: "Automations", why: "jobs that run with nobody watching, on a rung of the ladder." },
             { href: "/docs/remote-runners/", title: "Remote runners", why: "which model credentials can serve a turn on another machine." },
             { href: "/docs/data-protection/", title: "Data protection", why: "what a model provider gets to read, and the privacy shield." },

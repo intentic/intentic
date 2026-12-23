@@ -1,5 +1,6 @@
 import { learnBurnRates } from "../agent/run/spend/burn-wiring.js";
 import { answerGrownAllowances } from "../usage/drift/allowance-grew.js";
+import { servedModelRoles } from "../agent/models/declared-roles.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
@@ -60,6 +61,7 @@ import { wakeConversation as wakeForChange } from "../hosts/camera/watching-wake
 import { startPeriodic } from "@intentic/base/async";
 import { inBackground } from "../system/background-git.js";
 import { moveOwnListsOntoRungs } from "../automations/automation-save.js";
+import { moveRoleListsOntoSetups } from "../roles/role-setup.js";
 import { publicAddressOf } from "../env.config.js";
 import { reportedPairings } from "../hosts/device-reports.js";
 import { deviceReports } from "../hosts/enrollment/file-access.js";
@@ -275,6 +277,10 @@ const startAutomations = ({ role, services, shutdown }: Pick<BootPhase, "role" |
         // waits on it, since a record not moved yet runs on the list it still holds (automation-save.ts).
         void inBackground("automations", () => moveOwnListsOntoRungs(services)).catch((error: Error) =>
             services.logger.warn({ err: error }, "automations: their own models were not moved onto rungs this start"),
+        );
+        // (2026-12-23) And what role cards carried before roles ran on setups; no turn waits on it either (role-setup.ts).
+        void inBackground("roles", () => moveRoleListsOntoSetups(services, () => servedModelRoles(services))).catch((error: Error) =>
+            services.logger.warn({ err: error }, "roles: their own models were not moved onto model setups this start"),
         );
         shutdown.push(services.events.subscribe("run.settled", scheduler.nudge));
         shutdown.push(services.automations.onSaved(scheduler.nudge));

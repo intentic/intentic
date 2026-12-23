@@ -9,6 +9,7 @@ import { hasSession } from "../browser/sessions/session-store.js";
 import { revised, StaleRevision, staleCurrent } from "../store/record-revision.js";
 import { opt } from "../opt.js";
 import { assistantsOf, reachableRoles } from "./role-reach.js";
+import { type EveryJob, forgetRoleJob, saveRole } from "./role-setup.js";
 import { refuseBuiltInId, refuseUnlessRemovable } from "./role-wearers.js";
 import {
     listRoleSkills,
@@ -25,7 +26,7 @@ import {
 // with their own lifecycle. What a role owns is its kit folder, written by the routes below and removed with `remove`.
 // Which role a new chat belongs to is not here: it is read with what the chat runs on, in one call (agent.routeChat).
 
-export const createRolesRoutes = (services: Services) => {
+export const createRolesRoutes = (services: Services, everyJob: EveryJob) => {
     const i = implement(rolesContract).$context<OrpcContext>();
     const root = services.workspace.root;
 
@@ -60,13 +61,14 @@ export const createRolesRoutes = (services: Services) => {
             return { roles: roles.map(revised), connected };
         }),
         // Made from the revision the card was read at, when the save names one (schemas/revisions.ts): a card that moved
-        // since is refused with how it stands now, and nothing is written or committed.
+        // since is refused with how it stands now, and nothing is written or committed. A list of models it carries is
+        // moved onto a setup (role-setup.ts).
         save: i.save.handler(async ({ input, errors }) => {
             const { revision: base, ...role } = input;
             refuseBuiltInId(role.id);
             noteAudit({ target: role.id });
             try {
-                const revision = await services.roles.upsertAt(role, base);
+                const revision = await saveRole(services, everyJob, role, base);
                 return { ok: true as const, revision };
             } catch (error) {
                 if (error instanceof StaleRevision) {
@@ -78,6 +80,7 @@ export const createRolesRoutes = (services: Services) => {
         remove: i.remove.handler(async ({ input }) => {
             await refuseUnlessRemovable(services, input.id);
             await services.roles.remove(input.id);
+            await forgetRoleJob(services, input.id);
             await removeRoleKit(root, input.id);
             return { ok: true as const };
         }),

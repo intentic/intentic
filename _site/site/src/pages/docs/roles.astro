@@ -23,7 +23,7 @@ const wearers = [
 const card = [
     { glyph: "globe", tab: "Speaks through", what: "the accounts it signs in as" },
     { glyph: "folder", tab: "Starts in", what: "its folder" },
-    { glyph: "sparkles", tab: "Runs on", what: "its models and repositories" },
+    { glyph: "sparkles", tab: "Runs on", what: "its rung and repositories" },
     { glyph: "pencil", tab: "What it is told", what: "its system prompt and skills" },
 ] as const;
 
@@ -40,7 +40,7 @@ const files = `.intentic/config/roles.json             # the cards: one entry pe
 
 const sceneText =
     "A role is worn by a chat (the role you pick, or the one its first message matches), by an automation (the role it names) and by a subagent (its parent's role). " +
-    "The role card says who the conversation is: the accounts it speaks through, the folder it starts in, its models and repositories, and its system prompt and skills. " +
+    "The role card says who the conversation is: the accounts it speaks through, the folder it starts in, its repositories, and its system prompt and skills. " +
     "Its access, which only people can change, says what it may reach: tool shelves, connections and secrets, AI accounts and folders. " +
     "The turn reaches the role's accounts, within its access and within what the person it works for may. A tool the access withholds is not mounted.";
 ---
@@ -48,11 +48,11 @@ const sceneText =
 <DocsLayout
     pageId="roles"
     heading="Roles"
-    lead="A role is the kind of work a conversation does: the accounts it speaks through, the folder it starts in, its model, its system prompt and its skills. Any number of conversations can wear one at once."
+    lead="A role is the kind of work a conversation does: the accounts it speaks through, the folder it starts in, its system prompt and its skills. Any number of conversations can wear one at once."
 >
     <Fragment slot="gist">
         <li><strong>Every turn wears a role.</strong> A chat started without one wears <strong>All accounts</strong>. Anything that runs with nobody watching and names none wears <strong>No accounts</strong>.</li>
-        <li><strong>The card says who; access says how far.</strong> The role card holds its accounts, folder, models, prompt and skills. What it may reach is the access that holds it.</li>
+        <li><strong>The card says who; access says how far.</strong> The role card holds its accounts, folder, prompt and skills. What it may reach is the access that holds it.</li>
         <li><strong>Withheld means absent.</strong> A tool shelf (a group of tools, such as Files or Commands) the access withholds is not mounted, and an account the role does not speak through is never loaded.</li>
         <li><strong>Never past the person.</strong> A conversation reaches no more than its role's access and the person or bot it works for both allow.</li>
         <li><strong>Picked per message.</strong> The composer's <strong>Acts as</strong> pill or <code>@role:</code> sets it. Otherwise a new chat can be matched to a role by its first message.</li>
@@ -151,7 +151,7 @@ const sceneText =
             <tr>
                 <td><strong>Runs on</strong></td>
                 <td>
-                    Its models, in order. <strong>Carries</strong>: which repositories each of its conversations gets a copy of. <strong>Runs as</strong>: how
+                    The rung its chats, and each automation wearing it, run on. <strong>Carries</strong>: which repositories each of its conversations gets a copy of. <strong>Runs as</strong>: how
                     much of intentic's instructions and tools the model gets, Auto, Full, Standard or Lean (<a href="/docs/models/#local">Models</a>).
                 </td>
             </tr>
@@ -202,7 +202,8 @@ const sceneText =
         </tbody>
     </table>
     <p>
-        Picking a role moves the composer's model to the first model on its list whose provider is connected. A role whose card was deleted
+        A role on a rung of the <a href="/docs/models/">model ladder</a> moves the composer to that rung's model when a chat picks it. On no rung, the
+        chat keeps its own. An automation runs on its own rung, whatever role it wears. A role whose card was deleted
         gives its turns no accounts and no tools, so a role an automation still wears cannot be removed until the automation points elsewhere.
     </p>
 

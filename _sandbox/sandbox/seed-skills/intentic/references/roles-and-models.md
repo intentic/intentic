@@ -4,18 +4,19 @@
 
 A role is the job a conversation does, not an agent: any number of conversations can wear one at once. It decides who
 a turn is and how it works: which signed-in accounts it speaks through, the folder it starts in, the repositories its
-checkout carries, the model it opens on, and its system prompt and skills. What a conversation wearing it may reach
+checkout carries, and its system prompt and skills. It can also be put on a rung of the model ladder, which decides the
+model its chats open on (below). What a conversation wearing it may reach
 (tools, connections, AI accounts, folders) is **access**, not the role: every access that lists the role holds it, the
 way a person's or a bot's access does.
 
-It lives in two places, tracked under `.intentic/config/`:
+It lives in two places, tracked under `.intentic/config/` (its rung is neither: that is kept with the jobs', in
+`settings.json`):
 
 - **The card** is one entry in `roles.json`, with no prompt text and no limits:
   - `id`, `label`, and `brief`: one line saying what it is for, which new chats are matched against.
   - `capabilities`: the signed-in accounts it speaks through, by id.
   - `workspace.startIn`, and `context.repos`: the nested repositories its checkout holds.
   - `briefing.omit`: notes sent with each message that it goes without.
-  - `models`: an ordered list.
   - `systemPromptMode`: `intentic`, `claude` or `custom`. Absent follows the sandbox.
   - `harnessProfile`: `strong`, `standard` or `lean` (below). Absent follows the model.
 - **The kit** is the folder `roles/<id>/`: `PROMPT.md` is its own system prompt when `systemPromptMode` is `custom`
@@ -28,7 +29,7 @@ The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**)
 - **Access**: **Starts in**, and **What it may reach**, the access that holds it with its folders, connections and
   secrets, AI accounts and tools edited in place. Whoever else holds that access is named first, since the change
   reaches them too.
-- **Runs on**: its models, **Carries** (its repositories) and **Runs as**.
+- **Runs on**: the rung its chats and each automation wearing it run on, **Carries** (its repositories) and **Runs as**.
 - **What it is told**: the system prompt (**Sandbox's**, **Intentic**, **Claude** or **Its own**), its own skills and
   the notes it may drop.
 
@@ -129,13 +130,16 @@ model that fails runs Lean, and its card shows the verdict under "Tool calling" 
 The model a conversation runs on is real: it is the provider and model the session starts on, not an instruction. It
 is a default, though, and a model chosen for the turn wins.
 
-- A role's **Runs on** list is ordered: picking the role moves the composer's model pill to the first model whose
-  provider is connected. The pill is what runs.
-- A turn that names no model (a Fix, a chore, another job the sandbox starts) is filled from the role's list, then the
-  job's, stepping over a model whose account is spent or failing. An automation that starts a new agent is a job of
-  its own (`automation-<id>`, listed on Jobs), so it runs on its rung the same way.
+- A role is a job too (`role-<id>`), on a rung or on none. On a rung, picking the role moves the composer's model pill to
+  that rung's first model that can answer. The pill is what runs. On none, the ordinary state, a chat keeps the model it
+  is on (Jobs lists those under **Roles on the chat's model**). The rung is chosen on the role's **Runs on** tab or on
+  Agent ▸ **Jobs**: one placement, in `roleSetups`. A role has no list of models of its own: a `models` list found in
+  `roles.json` is moved onto a rung as the sandbox starts, one named after the role when none holds just those.
+- A turn that names no model (a Fix, a chore, another job the sandbox starts) is filled from its role's rung, then its
+  job's, stepping over a model whose account is spent or failing. An automation that starts a new agent is a job of its
+  own (`automation-<id>`, listed on Jobs) and always runs on that job's rung, whatever rung the role it wears is on.
 - Each job's models are set on Agent ▸ **Jobs**, on the **model ladder**: **rungs**, each a named, ordered list of
-  models (`modelSetups`) that any number of jobs share. **Low**, **Medium** and **High** are always there, worked out
+  models (`modelSetups`) that any number of jobs and roles share. **Low**, **Medium** and **High** are always there, worked out
   from the connected accounts until someone edits one. Until a job is placed, it runs on its suggested rung. Once
   placed, the assignments (`roleSetups`, keyed by job) stay as written. Suggested Low and Medium spend free sign-ins
   (Devin, Google) before subscriptions. Suggested High leads with Claude and Codex. An entry picked by its line

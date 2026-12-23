@@ -10,6 +10,7 @@ import {
     setupForPins,
     storedSetup,
     withJobsPlaced,
+    withoutJob,
 } from "@intentic/sandbox-contract/models/model-setups";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 
@@ -101,11 +102,4 @@ export const rungMove = (
 };
 
 /** The placements without a removed automation's job, or undefined when they never named it. */
-export const withoutAutomationJob = (settings: SetupSettings, id: string): Record<string, string> | undefined => {
-    const job = automationJob(id);
-    if (settings.roleSetups?.[job] === undefined) {
-        return undefined;
-    }
-    const { [job]: _gone, ...rest } = settings.roleSetups;
-    return Object.fromEntries(Object.entries(rest).flatMap(([role, setup]) => (setup === undefined ? [] : [[role, setup]])));
-};
+export const withoutAutomationJob = (settings: SetupSettings, id: string): Record<string, string> | undefined => withoutJob(settings, automationJob(id));

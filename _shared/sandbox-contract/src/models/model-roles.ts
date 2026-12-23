@@ -1,5 +1,6 @@
 import { MODEL_ROLE_ID, MODEL_ROLE_ID_MAX, type ModelRoleContribution } from "@intentic/extension-manifest";
 import { z } from "zod";
+import { entryId } from "../schemas/internal.js";
 
 // Every job that picks a model, one row per job; the unit is the role, not a difficulty tier. A job runs on the setup it
 // was put on (model-setups.ts), an ordered fallback ladder it shares with every other job put there; a job on none, or
@@ -208,8 +209,32 @@ export const ModelRoleEntrySchema = z.object({
 });
 export type ModelRoleEntry = z.infer<typeof ModelRoleEntrySchema>;
 
+// (2026-12-23) A ROLE IS A JOB TOO: what its conversations open on is the setup its job is on (schemas/roles.ts roleJob), kept
+// in `roleSetups` beside every other job's, where until then each role card carried a list of models of its own. Beside
+// the jobs rather than among them, because a role is suggested no setup: on none it follows the chat or the job it is
+// worn in, its ordinary state and never one waiting to be placed.
+export const WornRoleSchema = z.object({
+    id: ModelRoleSchema.describe("The role's job, `role-<id>`: what its setup is stored under in `roleSetups`."),
+    role: entryId.describe("The role."),
+    label: z.string().min(1).describe("What the role is called."),
+    brief: z.string().optional().describe("What the role is for, in its own one line."),
+    on: z
+        .string()
+        .optional()
+        .describe(
+            "The setup its conversations open on now: `low`, `medium`, `high`, or one you made. Absent while it is on none, where they run on the model of the chat or the job the role is worn in.",
+        ),
+});
+export type WornRole = z.infer<typeof WornRoleSchema>;
+
 export const ModelRolesSchema = z.object({
     roles: z.array(ModelRoleEntrySchema).describe("The sandbox's own jobs, then each installed extension's, in the settings page's order."),
+    worn: z
+        .array(WornRoleSchema)
+        .optional()
+        .describe(
+            "The roles a conversation can wear that you may see, each a job of its own. Absent from a sandbox older than roles on setups, where a role runs on the models its card lists.",
+        ),
 });
 export type ModelRoles = z.infer<typeof ModelRolesSchema>;
 

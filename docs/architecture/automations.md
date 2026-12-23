@@ -37,6 +37,8 @@ A saved automation whose *what runs* is a new agent is a job, listed on Agent â–
 
 The automation record does not store the rung. A save may name one (`setup`), and the daemon writes that to `roleSetups` ([`automation-rung.ts`](../../_sandbox/sandbox/src/automations/automation-rung.ts)). A new automation that names none goes on Medium. The list reports each automation's current rung, read back from `roleSetups`, and removing an automation removes its placement. A save that still sends its own `models` list is put on the rung holding exactly those models, and a rung named after the automation is made when none holds them. At start the daemon moves every stored list the same way (`moveOwnListsOntoRungs` in [`automation-save.ts`](../../_sandbox/sandbox/src/automations/automation-save.ts)). An automation keeps running on its own list only while the ladder is full (20 rungs). An edit that leaves that list as it was keeps it, and naming a rung moves the automation onto that rung.
 
+The role an automation wears never decides its model: the fire walks its own job's rung and names the model on the turn, and a turn that names one is not asked about its role. _2026-12-23: a role's card held its own list of models until then, so a role worn only by an automation showed models nothing ran on. The role is a job of its own now (`role-<id>`, for its chats), and its page lists each automation wearing it with the rung that one runs on._
+
 Until 2026-12-20 each automation named its own ordered models, and the Automations extension had its own editor for them. That meant two places to say what a run falls back to, and most automations had a single model with no fallback.
 
 ## Workflow, chain of steps, fan-out

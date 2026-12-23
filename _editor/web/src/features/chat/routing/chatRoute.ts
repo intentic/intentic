@@ -1,15 +1,15 @@
 import type { ChatRoute } from "@intentic/sandbox-contract/schemas/chat-route";
-import { type Role, roleModels } from "@intentic/sandbox-contract/schemas/roles";
+import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { mentionPaths } from "@intentic/sandbox-contract/text/mentions";
 import { parsePinned } from "@intentic/sandbox-contract/models/model-pins";
 import { t } from "@intentic/ui/i18n";
 import { computed, ref, type Ref } from "vue";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
+import { useWornModel } from "../../../models/providers/useWornModel";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useTier } from "../../../client/sandbox/useTier";
 import { modelLabelFor } from "../../../models/providers/providerCatalog";
-import { roleSources } from "../../../models/providers/roleModel";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 
 // What a new chat opens on — which role it belongs to, and which model it runs on — asked of the daemon once, on the
@@ -43,7 +43,7 @@ interface Want {
 interface Worn {
     // The role put on by this reading; undefined when none was, for any reason.
     readonly role?: Role;
-    // That role named its own model, which outranks anything this reading chose.
+    // That role put a model of its setup's on, which outranks anything this reading chose.
     readonly carried: boolean;
     // The reading's own model pick was put on.
     readonly model: boolean;
@@ -111,7 +111,7 @@ const roleClause = (route: ChatRoute, worn: Worn, matched: Role | undefined): re
         : [t(`chat.chatRoute.matchedButHeld`, { name: nameOf(matched) })];
 };
 
-// A role that names its own model has already answered which model this chat runs on; the reading's pick stands
+// A role on a model setup has already answered which model this chat runs on; the reading's pick stands
 // down rather than overruling it, and the line says so instead of naming a model nothing is running.
 const modelClause = (route: ChatRoute, worn: Worn): readonly string[] => {
     const verdict = route.model;
@@ -177,6 +177,7 @@ const wearPick = (chat: Conversation, pick: NonNullable<NonNullable<ChatRoute["m
 export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
     const { settings } = useSandboxSettings();
     const { roles } = useRoles();
+    const { wearModelOf } = useWornModel();
     const { isGuest } = useTier();
     // Off until settings load, so no call fires on a guess about a setting the owner may have turned off. With no
     // roles there is nothing to route onto, and the question is skipped rather than answered `none`. A guest is never
@@ -206,12 +207,7 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
     // a picked one look identical everywhere that reads it.
     const wearRole = (chat: Conversation, role: Role): boolean => {
         chat.selection.apply({ kind: `set`, picks: { actsAs: role.id } });
-        const head = roleModels(role, roleSources.value)[0];
-        if (head === undefined) {
-            return false;
-        }
-        chat.selection.apply({ kind: `wearModel`, pin: head });
-        return true;
+        return wearModelOf(chat.selection, role);
     };
 
     // Applies what came back, re-checking each half against the chat as it is NOW: the pill and the picker may have
@@ -220,7 +216,7 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
         const role = takeable(chat, matched);
         const carried = role !== undefined && wearRole(chat, role);
         const pick = route?.model?.pick;
-        // `carried` first: a role's own ladder outranks a model chosen for a chat that had no role yet.
+        // `carried` first: a role's setup outranks a model chosen for a chat that had no role yet.
         const model = pick !== undefined && !carried && chat.selection.auto.value;
         if (model) {
             wearPick(chat, pick);

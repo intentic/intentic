@@ -394,7 +394,7 @@ export const SandboxSettingsSchema = z.object({
         .record(ModelRoleSchema, z.string().regex(MODEL_SETUP_ID))
         .optional()
         .describe(
-            "Which rung of the model ladder each job runs on, keyed by job (the key keeps its old name): commit messages, conversation titles, the safety judge, the jobs your extensions start runs for (pipeline fixes, maintenance chores) and every other place this sandbox picks a model for you. Left out, every job runs on its suggested Low, Medium or High setup. In a saved map, a job left out, or on a setup with no models, has none, so a one-shot job does not run and a whole session opens on whatever your own chat is set to. A choice for an extension's job is kept while the extension is switched off.",
+            "Which rung of the model ladder each job runs on, keyed by job (the key keeps its old name): commit messages, conversation titles, the safety judge, the jobs your extensions start runs for (pipeline fixes, maintenance chores) and every other place this sandbox picks a model for you, and each role (`role-<id>`). Left out, every job runs on its suggested Low, Medium or High setup. In a saved map, a job left out, or on a setup with no models, has none, so a one-shot job does not run and a whole session opens on whatever your own chat is set to. A role is suggested none, and on none its conversations run on the model of the chat or job it is worn in. A choice for an extension's job is kept while the extension is switched off.",
         ),
     // Folded into the router's prompt (agent/prompt/chat-router.ts), never into a turn's own. Capped small on
     // purpose: the reading runs under a 5s deadline, and this text is paid for on every chat that opens on Auto.

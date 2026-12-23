@@ -1,5 +1,4 @@
 // automations: scheduled agent wake-ups (.intentic/config/automations.json)
-import { MODEL_ROLE_ID_MAX } from "@intentic/extension-manifest";
 import { z } from "zod";
 import { AutomationTargetSchema } from "./automation-target.js";
 import { AgentOriginSchema, ModelPinSchema } from "./agent.js";
@@ -7,6 +6,7 @@ import { entryId } from "./internal.js";
 import { IssuesConfigSchema } from "./issues.js";
 import { RevisionSchema } from "./revisions.js";
 import { ZoneSchema } from "../time/zone.js";
+import { jobIdFor } from "../models/job-ids.js";
 import { WorkspaceEventKindSchema } from "./automation-events.js";
 import { WatchKindSchema, WatchSourceSchema } from "./watch-sources.js";
 export { WorkspaceEventKindSchema, WorkspaceEventSchema, type WorkspaceEventKind, type WorkspaceEvent } from "./automation-events.js";
@@ -461,34 +461,11 @@ export type Automation = z.infer<typeof AutomationSchema>;
 export const startsAgent = (automation: Pick<Automation, "target">): boolean => (automation.target?.kind ?? "agent") === "agent";
 
 // (2026-12-20) THE JOB AN AUTOMATION'S NEW AGENTS RUN AS on Sandbox ▸ Agent ▸ Jobs, the id its rung is stored under
-// (`roleSetups`) and its turns name (`AgentTurn.job`). A job's id is lowercase words joined by dashes, at most
-// MODEL_ROLE_ID_MAX long; an automation's may be wider (capitals, underscores, sixty characters), so one that is not such
-// words already, or is too long, keeps a shortened slug and a digest of its whole id, which keeps it its own.
+// (`roleSetups`) and its turns name (`AgentTurn.job`). How an id becomes a job's is models/job-ids.ts.
 export const AUTOMATION_JOB_PREFIX = "automation-";
 // Where an automation's job goes when nobody named a rung for it: what most automations need, as an extension's job is.
 export const AUTOMATION_JOB_SETUP = "medium";
-const JOB_WORDS = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-const SLUG_KEPT = 20;
-// FNV-1a over the id's UTF-16 units, in base 36: short, stable on every runtime, and no crypto module needed in a browser.
-const digestOf = (text: string): string => {
-    let hash = 0x81_1c_9d_c5;
-    for (let index = 0; index < text.length; index += 1) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
-    }
-    return hash.toString(36);
-};
-export const automationJob = (id: string): string => {
-    if (JOB_WORDS.test(id) && AUTOMATION_JOB_PREFIX.length + id.length <= MODEL_ROLE_ID_MAX) {
-        return `${AUTOMATION_JOB_PREFIX}${id}`;
-    }
-    const slug = id
-        .toLowerCase()
-        .replaceAll(/[^a-z0-9]+/gu, "-")
-        .slice(0, SLUG_KEPT)
-        .replaceAll(/^-+|-+$/gu, "");
-    return `${AUTOMATION_JOB_PREFIX}${slug === "" ? "" : `${slug}-`}${digestOf(id)}`;
-};
+export const automationJob = (id: string): string => jobIdFor(AUTOMATION_JOB_PREFIX, id);
 
 // A wake held for owner approval (automation-holds/<id>.json on the history volume); snapshots the trigger payload so an approved
 // run replays exactly what fired, even across a daemon restart.

@@ -294,6 +294,15 @@ export const withJobsPlaced = (
     return next;
 };
 
+/** The placements without one job, or undefined when they never named it: whose it was (an automation, a role) is gone. */
+export const withoutJob = (settings: Pick<SetupSettings, "roleSetups">, job: ModelRole): Record<ModelRole, string> | undefined => {
+    if (settings.roleSetups?.[job] === undefined) {
+        return undefined;
+    }
+    const { [job]: _gone, ...rest } = placedJobs(settings, []);
+    return rest;
+};
+
 /**
  * The map after an extension arranged one of its own jobs (`POST /settings/model-roles/own`), or undefined where there is
  * nothing to write. `beside` named: `job` goes where that job's stored choice is, or off where it has none; in a sandbox

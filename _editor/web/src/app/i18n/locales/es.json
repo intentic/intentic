@@ -7580,9 +7580,6 @@
         }
     },
     "sandbox": {
-        "addModelButton": {
-            "addModel": "Añadir un modelo…"
-        },
         "agentChangelog": {
             "changelog": "Registro de cambios",
             "offEverywhere": "Desactivado en todos los repositorios. Elige aquellos cuyos commits deban llevar una.",
@@ -7872,6 +7869,17 @@
                 "default": "Lo dibuja el modelo predeterminado de {provider}",
                 "fallbackLine": "Ninguno de estos modelos crea imágenes, así que dibuja el modelo predeterminado de {provider}.",
                 "nothingLine": "Nada conectado crea imágenes, así que los agentes no pueden dibujar ninguna."
+            },
+            "roles": {
+                "following": "Roles con el modelo del chat",
+                "about": "Acerca de los roles con el modelo del chat",
+                "hint": "En ningún peldaño: un chat con ese rol conserva su propio modelo",
+                "hintChat": "En un peldaño, elegir el rol pone en el chat el modelo de ese peldaño.",
+                "hintAutomation": "Una automatización sigue en su propio peldaño, lleve el rol que lleve.",
+                "dropHere": "Suelta un rol aquí para quitarlo de su peldaño",
+                "chatModel": "El modelo del chat",
+                "chatModelNote": "Mantiene lo que tenga el chat",
+                "deleteNote": "Sus roles vuelven al modelo del chat y sus tareas a Sin asignar."
             }
         },
         "agentRunJobs": {
@@ -9668,7 +9676,6 @@
         "roleForm": {
             "checkoutCost": "Unos {bytes} por cada conversación",
             "addAnother": "Añadir otra",
-            "addModelRole": "Añadir un modelo para este rol",
             "backendWorkOnApi": "Trabajo de backend en los servicios api y billing",
             "carries": "Lleva",
             "chooseAccounts": "Elegir cuentas",
@@ -9687,15 +9694,18 @@
             "reachedBy": "Cualquiera con {areas} puede hablar con ella.",
             "reachedByNobody": "Empieza en la raíz del espacio de trabajo, así que solo quien tenga todo el espacio de trabajo puede hablar con ella. Dale una carpeta de inicio para que hablen con ella quienes tengan esa carpeta.",
             "stopSpeakingThrough": "Dejar de hablar a través de {id}",
-            "treeSessionOnRole": "El árbol sobre el que abre una sesión en este rol, y el modelo que lo lee. Ambos son iguales para cada sesión de este rol, que es lo que permite que un chat emparejado con él abra sobre una indicación que el proveedor ya tiene en caché.",
             "what": "Para qué sirve",
             "whatToChangeAbout": "Qué cambiar de este rol",
             "whatTold": "Qué se le dice",
-            "whateverChatJobWould": "Aquello con lo que el chat o la tarea habrían funcionado de todos modos. Añade un modelo para decidirlo en cada sesión en este rol; gana el primero que responda, así que una segunda entrada cubre una cuenta que esté fuera.",
             "wholeWorkspace": "Todo el espacio de trabajo",
             "wholeWorkspaceChatNo": "Todo el espacio de trabajo, tal y como lo ve un chat sin rol.",
             "workspaceNoNestedRepositories": "Este espacio de trabajo no tiene repositorios anidados, así que el repositorio del espacio de trabajo es todo lo que lleva una sesión en cualquier caso.",
             "accountNotSignedIn": "sin sesión iniciada"
+        },
+        "roleRunsOn": {
+            "chats": "Sus chats",
+            "ownModels": "Sus propios modelos",
+            "outdated": "Cuando se actualice, este rol se ejecutará en un peldaño de la escalera de modelos, como cualquier tarea."
         },
         "harnessProfile": {
             "runsAs": "Se ejecuta como",

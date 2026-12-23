@@ -7,7 +7,7 @@ import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { SandboxSettingsSchema, SandboxSettingsWriteSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import { automationJob } from "@intentic/sandbox-contract/schemas/automations";
-import { automationModelRole, modelRolesOf, withAutomationJobs } from "./declared-roles.js";
+import { automationModelRole, modelRolesOf, withAutomationJobs, wornRoles } from "./declared-roles.js";
 
 // The jobs the settings page lists and a run resolves by id: the sandbox's own, then each installed extension's
 // declaration (`contributes.modelRoles`). Pipelines' is read off its manifest in this repository.
@@ -136,5 +136,30 @@ describe(`automations listed as jobs`, () => {
         expect(roles.slice(0, core.length + 1)).toEqual([...core, held]);
         expect(roles.at(-1)?.id).toBe(`automation-x-publish`);
         expect(roles.filter((role) => role.id === `automation-x-grow`)).toEqual([held]);
+    });
+});
+
+// (2026-12-23) Roles are placed beside the jobs, and served beside them rather than among them.
+describe(`roles listed as jobs`, () => {
+    const cards = [
+        { id: `maya`, label: `Maya`, brief: `Answers customers.`, capabilities: [] },
+        { id: `ops`, capabilities: [] },
+    ];
+
+    test(`each under its own job, named as its card is, with the setup it is on`, () => {
+        const settings = SandboxSettingsSchema.parse({ roleSetups: { "role-maya": `high` } });
+        expect(wornRoles(settings, cards, [])).toEqual([
+            { id: `role-maya`, role: `maya`, label: `Maya`, brief: `Answers customers.`, on: `high` },
+            { id: `role-ops`, role: `ops`, label: `ops` },
+        ]);
+    });
+
+    test(`on none in a sandbox that never placed its jobs, and on a setup that is gone`, () => {
+        expect(wornRoles(SandboxSettingsSchema.parse({}), cards, []).map((role) => role.on)).toEqual([undefined, undefined]);
+        expect(wornRoles(SandboxSettingsSchema.parse({ roleSetups: { "role-maya": `setup-9` } }), cards, [])[0]?.on).toBeUndefined();
+    });
+
+    test(`never under an id a job already holds`, () => {
+        expect(wornRoles(SandboxSettingsSchema.parse({}), cards, [{ id: `role-maya` }]).map((role) => role.role)).toEqual([`ops`]);
     });
 });

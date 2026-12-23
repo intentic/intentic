@@ -1,6 +1,6 @@
 import { settingsContract } from "@intentic/sandbox-contract/contracts/settings.contract";
 import { withPlacements } from "@intentic/sandbox-contract/models/model-setups";
-import { servedModelRoles } from "../agent/models/declared-roles.js";
+import { servedModelRoles, wornRoles } from "../agent/models/declared-roles.js";
 import { settingsDiff } from "../audit/settings-diff.js";
 import { noteAudit } from "../audit/audit-http.js";
 import { requireMaintainer } from "../auth/owner-gates.js";
@@ -26,6 +26,7 @@ import { createOwnJobRoutes } from "./own-job.routes.js";
 import { reconcileBakedSkills } from "./skills.js";
 import { requireAgentDomainRollout } from "../workload/domain/agent-domain-rollout.js";
 import { errorMessage } from "@intentic/base/errors";
+import { assistantsOf, reachableRoles } from "../roles/role-reach.js";
 import { outwardActionKeys, settingsPinRefusal } from "../compliance/org-pins.js";
 
 // The settings as a page reads them: with why GPU work is paused while it is, kept apart from them (hosts/gpu/gpu-pause.ts).
@@ -103,8 +104,16 @@ export const createSettingsRoutes = (services: Services) => {
         // What the action rules can be written for: the enabled extensions' own declarations (capabilities/broker/outward-actions.ts).
         outwardActions: i.outwardActions.handler(async () => ({ actions: [...(await services.outwardActions()).offered] })),
         // The jobs a setup can be chosen for: the sandbox's own, each installed extension's, and each automation's that starts
-        // a new agent (agent/models/declared-roles.ts), each with the setup the owner's placements put it on now.
-        modelRoles: i.modelRoles.handler(async () => ({ roles: withPlacements(await services.sandboxSettings.get(), await servedModelRoles(services)) })),
+        // a new agent (agent/models/declared-roles.ts), each with the setup the owner's placements put it on now. Beside
+        // them the roles this reader may see, as `roles.list` shows them (roles/role-reach.ts).
+        modelRoles: i.modelRoles.handler(async ({ context }) => {
+            const [settings, jobs, cards] = await Promise.all([
+                services.sandboxSettings.get(),
+                servedModelRoles(services),
+                reachableRoles(services, context.identity?.areas, assistantsOf(context.identity)),
+            ]);
+            return { roles: withPlacements(settings, jobs), worn: wornRoles(settings, cards, jobs) };
+        }),
         ...createOwnJobRoutes(services),
         set: i.set.handler(({ input }) => saveSettings(services, input)),
         patch: i.patch.handler(({ input }) => saveSettings(services, present(input))),

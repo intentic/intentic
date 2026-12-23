@@ -4,6 +4,7 @@ import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import { type ModelSource, openingRung, pinnedAccount, readyChain } from "@intentic/sandbox-contract/models/model-pins";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
+import { roleCardLadder } from "@intentic/sandbox-contract/schemas/roles";
 import type { Services } from "../../composition.js";
 import { declaredSuggestion } from "./declared-roles.js";
 import { failingStreak } from "./role-model-health.js";
@@ -42,14 +43,14 @@ export const runRoleModel = async (services: Services, role: ModelRole): Promise
     return pinnedRunModel(services, await ladderPinsNow(services, roleLadder(settings, role, suggested)));
 };
 
-// Walks any ordered ladder of pins, whoever wrote it (a setup, a role, an automation); readiness, accounts and quota
+// Walks any ordered ladder of pins, whoever wrote it (a setup, or a role or an automation still holding a list of its own); readiness, accounts and quota
 // are sandbox facts, not the caller's. An empty ladder answers undefined and the caller decides what that means. The
 // pin answered carries the account it names, for the turn to run on (turn-routing.ts).
 export const pinnedRunModel = async (services: Services, written: readonly ModelPin[]): Promise<ModelPin | undefined> => {
     if (written.length === 0) {
         return undefined;
     }
-    // A role's own ladder comes here as stored; a setup's was resolved on the way, and passes through.
+    // A setup's ladder was resolved on the way here, and passes through.
     const pinned = await pinsNow(services, written);
     return headOf(services, readyChain(await withNamedAccounts(services, await readinessSources(services), pinned), pinned));
 };
@@ -67,13 +68,16 @@ export const unpinnedRunProvider = async (services: Services, preferred?: AgentP
 // Said when a run role finds no model at all: no pin that can serve, and no provider connected to fall back to.
 export const NO_PROVIDER_CONNECTED = `No AI provider is connected to this sandbox, so there is no model to run this on. Connect one in Setup, then try again.`;
 
-// Pin from the role's own ladder (schemas/roles.ts `models`), consulted before the role since it is more
-// specific; undefined when the card, its ladder, or every provider in it is unavailable.
+// The pin a role's conversations open on: its job's setup (schemas/roles.ts roleCardLadder), consulted before the turn's
+// own job since it is more specific; undefined when the card is gone, on no setup, or every provider there is unavailable.
 export const roleRunModel = async (services: Services, actsAs: string | undefined): Promise<ModelPin | undefined> => {
     if (actsAs === undefined) {
         return undefined;
     }
-    return pinnedRunModel(services, (await services.roles.get(actsAs))?.models ?? []);
+    const card = await services.roles.get(actsAs);
+    return card === undefined
+        ? undefined
+        : pinnedRunModel(services, await ladderPinsNow(services, roleCardLadder(card, await services.sandboxSettings.get())));
 };
 
 // The rung the run opens on (the contract's openingRung, which the editor names on the job's button too): the first

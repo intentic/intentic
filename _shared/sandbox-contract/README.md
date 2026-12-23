@@ -295,6 +295,11 @@ picks the field a job rides in.
 The names are older than the words on screen: a "model role" is a job, a "setup" is a rung of the model ladder, and
 `roleSetups` maps jobs to rungs. The stored keys keep their names, since a renamed key would be lost on every save
 by an editor and a daemon of different releases.
+A role's conversations are a job too (2026-12-23): `role-<id>` (`roleJob` in `src/schemas/roles.ts`), listed beside the
+jobs as `worn` in the same answer, never among them, since a role is suggested no setup: on none, the ordinary state, it
+leaves the model to the chat. `Role.models`, the list each card held until then, is superseded: one sent with a save, or
+found on a card as the daemon starts, is moved onto a setup (the daemon's `roles/role-setup.ts`), and a card keeps
+running on its own list only while all 20 setups are taken.
 Saved `roleSetups` maps stay as written, including jobs left off, empty maps and the choice for a job whose extension
 is off; connecting an account fills the preset model lists without requiring a placement step. The six jobs the table
 held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLES_BEFORE_CONTRIBUTIONS`,

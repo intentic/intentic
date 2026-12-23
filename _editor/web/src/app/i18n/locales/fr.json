@@ -7580,9 +7580,6 @@
         }
     },
     "sandbox": {
-        "addModelButton": {
-            "addModel": "Ajouter un modèle…"
-        },
         "agentChangelog": {
             "changelog": "Journal des changements",
             "offEverywhere": "Désactivé dans tous les dépôts. Choisissez ceux dont les commits doivent en porter une.",
@@ -7872,6 +7869,17 @@
                 "default": "Dessiné par le modèle par défaut de {provider}",
                 "fallbackLine": "Aucun de ces modèles ne crée d’images, donc le modèle par défaut de {provider} dessine à la place.",
                 "nothingLine": "Rien de connecté ne crée d’images, donc les agents ne peuvent pas en dessiner."
+            },
+            "roles": {
+                "following": "Rôles sur le modèle du chat",
+                "about": "À propos des rôles sur le modèle du chat",
+                "hint": "Sur aucun échelon : un chat qui porte ce rôle garde son propre modèle",
+                "hintChat": "Sur un échelon, choisir le rôle met le modèle de cet échelon dans le chat.",
+                "hintAutomation": "Une automatisation reste sur son propre échelon, quel que soit son rôle.",
+                "dropHere": "Déposez un rôle ici pour le retirer de son échelon",
+                "chatModel": "Le modèle du chat",
+                "chatModelNote": "Garde ce que le chat a choisi",
+                "deleteNote": "Ses rôles reprennent le modèle du chat, ses tâches retournent dans Non attribuées."
             }
         },
         "agentRunJobs": {
@@ -9668,7 +9676,6 @@
         "roleForm": {
             "checkoutCost": "Environ {bytes} par conversation",
             "addAnother": "En ajouter un autre",
-            "addModelRole": "Ajouter un modèle pour ce rôle",
             "backendWorkOnApi": "Travail backend sur les services api et billing",
             "carries": "Porte",
             "chooseAccounts": "Choisir des comptes",
@@ -9687,15 +9694,18 @@
             "reachedBy": "Quiconque a {areas} peut lui parler.",
             "reachedByNobody": "Il démarre à la racine de l’espace de travail, donc seul quelqu’un qui détient tout l’espace de travail peut lui parler. Donnez-lui un dossier de départ pour le confier aux personnes qui ont ce dossier.",
             "stopSpeakingThrough": "Cesser de parler via {id}",
-            "treeSessionOnRole": "L'arbre sur lequel s'ouvre une session sur ce rôle, et le modèle qui le lit. Les deux sont identiques pour chaque session de ce rôle, et c'est ce qui permet à un chat qui lui est associé de s'ouvrir sur une consigne que le fournisseur a déjà mise en cache.",
             "what": "À quoi il sert",
             "whatToChangeAbout": "Ce qu'il faut changer à ce rôle",
             "whatTold": "Ce qu'on lui dit",
-            "whateverChatJobWould": "Ce sur quoi le chat ou la tâche aurait tourné de toute façon. Ajoutez un modèle pour décider pour chaque session sur ce rôle ; le premier qui répond l'emporte, donc une deuxième entrée rattrape un compte hors service.",
             "wholeWorkspace": "Tout l'espace de travail",
             "wholeWorkspaceChatNo": "Tout l'espace de travail, tel qu'un chat sans rôle le voit.",
             "workspaceNoNestedRepositories": "Cet espace de travail n'a aucun dépôt imbriqué : le dépôt de l'espace de travail est donc tout ce qu'une session emporte de toute façon.",
             "accountNotSignedIn": "non connecté"
+        },
+        "roleRunsOn": {
+            "chats": "Ses chats",
+            "ownModels": "Ses propres modèles",
+            "outdated": "Une fois mise à jour, ce rôle tournera sur un échelon de l'échelle de modèles, comme toute tâche."
         },
         "harnessProfile": {
             "runsAs": "Fonctionne en",

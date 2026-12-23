@@ -1,10 +1,10 @@
-import { FULL_ACCESS_ROLE, roleModels } from "@intentic/sandbox-contract/schemas/roles";
+import { FULL_ACCESS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, watch } from "vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { builtInOf, roleLabel } from "../../../../models/sandbox/roles/builtInRoles";
-import { readLatestCatalogs, roleSources } from "../../../../models/providers/roleModel";
+import { useWornModel } from "../../../../models/providers/useWornModel";
 import type { ChatRouting } from "../../routing/chatRoute";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 
@@ -23,25 +23,21 @@ export interface PaneRoleHost {
 export const usePaneRole = (host: PaneRoleHost) => {
     const { conversation } = host;
     const { roles, isConnected: roleSignedIn } = useRoles();
+    const { wearModelOf } = useWornModel();
     const pickedRole = computed(() => roles.value.find((role) => role.id === conversation().selection.actsAs.value));
     // Never blank: no pick is All accounts, a built-in is named, and a card that is gone shows its id.
     const roleName = computed(() => roleLabel(conversation().selection.actsAs.value, roles.value));
     const roleFace = computed(() => pickedRole.value ?? { id: conversation().selection.actsAs.value ?? FULL_ACCESS_ROLE, label: roleName.value });
 
-    // A card's model on the latest of its line is resolved as the card is put on, here or by the router (chatRoute.ts), so
-    // its provider's list is read before either.
-    watch(roles, (cards) => readLatestCatalogs(cards.flatMap((card) => card.models ?? [])), { immediate: true });
-
-    // Picking no longer moves the chat between trees: a card says where it starts and what it may touch, and the
-    // role's own model goes on with it, when it has one (the `wearModel` pick).
+    // Picking no longer moves the chat between trees: a card says where it starts and what it may touch, and the model
+    // the role's setup opens on goes on with it, when it is on one (useWornModel).
     const pickRole = (id: string | undefined): void => {
         host.picked();
         conversation().selection.apply({ kind: `set`, picks: { actsAs: id } });
         host.route.byHand();
         const picked = roles.value.find((role) => role.id === id);
-        const head = picked === undefined ? undefined : roleModels(picked, roleSources.value)[0];
-        if (head !== undefined) {
-            conversation().selection.apply({ kind: `wearModel`, pin: head });
+        if (picked !== undefined) {
+            wearModelOf(conversation().selection, picked);
         }
     };
 

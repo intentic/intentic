@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { seekSetting, SETTING_ATTRIBUTE } from "./settingAnchor";
+import { centreInPane, seekSetting, SETTING_ATTRIBUTE } from "./settingAnchor";
 
 // LANDING ON A CARD THAT IS NOT THERE YET. A hub page reads its settings before it draws its cards, so the card an
 // answer names usually arrives after the address does: the landing has to wait for it, bring it into view and give it
@@ -57,4 +57,25 @@ it(`drops the first wait when a second answer is picked before its card came`, a
     document.body.append(card(`first`), card(`second`));
     expect(await second).toBe(true);
     expect(scrolled).toEqual([`second`]);
+});
+
+it(`scrolls the pane a chip is in and never the clipped shell around it`, () => {
+    const box = (overflowY: string): HTMLElement => {
+        const element = document.createElement(`div`);
+        element.style.overflowY = overflowY;
+        Object.defineProperty(element, `scrollHeight`, { value: 2_000 });
+        Object.defineProperty(element, `clientHeight`, { value: 500 });
+        return element;
+    };
+    const asked: Element[] = [];
+    Element.prototype.scrollTo = function (this: Element) {
+        asked.push(this);
+    };
+    const [shell, pane, clip, chip] = [box(`hidden`), box(`auto`), box(`hidden`), document.createElement(`button`)];
+    clip.append(chip);
+    pane.append(clip);
+    shell.append(pane);
+    document.body.append(shell);
+    centreInPane(chip);
+    expect(asked).toEqual([pane]);
 });

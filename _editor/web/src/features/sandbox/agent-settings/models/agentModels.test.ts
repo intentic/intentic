@@ -3,7 +3,7 @@
 // trip.
 import "@intentic/testing/dom";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
-import { coreModelRoleEntries, type ModelRoleEntry, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
+import { coreModelRoleEntries, type ModelRoleEntry, type PresetSetup, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
@@ -40,7 +40,9 @@ const PIPELINE_FIX: ModelRoleEntry = {
 };
 const MODEL_ROLES: readonly ModelRoleEntry[] = [...coreModelRoleEntries(), PIPELINE_FIX];
 const served = ref<readonly ModelRoleEntry[] | undefined>(MODEL_ROLES);
-jest.doMock(`../../../../models/jobs/useModelRoles`, () => ({ useModelRoles: () => ({ roles: served }) }));
+// The roles as the daemon serves them beside the jobs (2026-12-23): none unless a test says so.
+const worn = ref<readonly WornRole[] | undefined>([]);
+jest.doMock(`../../../../models/jobs/useModelRoles`, () => ({ useModelRoles: () => ({ roles: served, worn }) }));
 
 const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({ roleSetups: {} }));
 const patch = jest.fn((fields: Partial<SandboxSettings>) => {
@@ -197,6 +199,7 @@ afterEach(() => {
     settings.value = SandboxSettingsSchema.parse({ roleSetups: {} });
     commands.value = `allow`;
     served.value = MODEL_ROLES;
+    worn.value = [];
     connected.value = [`codex`, `claude`];
     accessKnown.value = true;
     providerModels.value = {};
@@ -636,6 +639,84 @@ test("not assigned is said in the words the job's kind needs", async () => {
     expect(document.querySelector(`.job-panel`)?.textContent).toContain(`Opens on your chat's model`);
 });
 
+/* ROLES, PLACED BESIDE THE JOBS (2026-12-23) */
+
+const MAYA: WornRole = { id: `role-maya`, role: `maya`, label: `Maya`, brief: `Answers customers.` };
+const OPS: WornRole = { id: `role-ops`, role: `ops`, label: `Ops` };
+const following = (host: HTMLElement): HTMLElement | null => host.querySelector<HTMLElement>(`ul[aria-label="Roles on the chat's model"]`);
+
+test("a role is a chip on the setup it is on, and one on none is listed apart from the jobs waiting to be placed", async () => {
+    worn.value = [MAYA, OPS];
+    settings.value = { ...settings.value, roleSetups: { ...SUGGESTED_PLACES, "role-maya": `high` } };
+    const host = await mountPage();
+
+    expect(layoutOf(host)[`High`]).toEqual([...suggestedOn(`high`), `Maya`]);
+    expect(jobsOf(following(host)!)).toEqual([`Ops`]);
+    // Nothing waits to be placed: a role on none is not a job that is off.
+    expect(host.querySelector(`[data-setup-drop="unassigned"]`)).toBeNull();
+    expect(host.textContent).not.toContain(`Place on suggested rungs`);
+});
+
+test("a role's panel leads with the chat's model, suggests no setup, and places the role alone", async () => {
+    worn.value = [MAYA];
+    settings.value = { ...settings.value, roleSetups: SUGGESTED_PLACES };
+    const host = await mountPage();
+
+    await openJob(host, `Maya`);
+    expect(document.querySelector(`.job-panel`)?.textContent).toContain(`Answers customers.`);
+    expect(choices()).toEqual([`The chat's model`, `Low`, `Medium`, `High`, `New rung`]);
+    expect(ticked()).toBe(`The chat's model`);
+
+    await choose(`Medium`);
+    expect(patch).toHaveBeenLastCalledWith({ roleSetups: { ...SUGGESTED_PLACES, "role-maya": `medium` } });
+    expect(following(host)).toBeNull();
+
+    await openJob(host, `Maya`);
+    await choose(`The chat's model`);
+    expect(patch).toHaveBeenLastCalledWith({ roleSetups: SUGGESTED_PLACES });
+});
+
+test("placing a role in a sandbox that never placed any job keeps every job where it ran", async () => {
+    worn.value = [MAYA, OPS];
+    settings.value = SandboxSettingsSchema.parse({});
+    const host = await mountPage();
+    expect(jobsOf(following(host)!)).toEqual([`Maya`, `Ops`]);
+
+    await openJob(host, `Maya`);
+    await choose(`High`);
+    expect(patch).toHaveBeenLastCalledWith({ roleSetups: { ...SUGGESTED_PLACES, "role-maya": `high` } });
+});
+
+test("a role in flight is let go on the chat's model, and a job in flight among the jobs", async () => {
+    worn.value = [MAYA, OPS];
+    settings.value = { ...settings.value, roleSetups: { [COMMIT]: `low`, "role-maya": `high` } };
+    const host = await mountPage();
+    const zones: string[][] = [];
+    const zonesSeen = (): Element => {
+        zones.push([...host.querySelectorAll(`[data-setup-drop="unassigned"] ul`)].map((list) => list.getAttribute(`aria-label`) ?? ``));
+        return host.querySelector(`[data-setup-drop="unassigned"]`)!;
+    };
+
+    await dragTo(host, `Maya`, zonesSeen);
+    expect(patch).toHaveBeenLastCalledWith({ roleSetups: { [COMMIT]: `low` } });
+    expect(zones.at(-1)).toEqual([`Roles on the chat's model`]);
+
+    await dragTo(host, labelOf(COMMIT), zonesSeen);
+    expect(patch).toHaveBeenLastCalledWith({ roleSetups: {} });
+    expect(zones.at(-1)).toEqual([`Not assigned`]);
+});
+
+test("a link naming a role's job opens it, on the setup it is on", async () => {
+    Element.prototype.scrollTo = () => undefined;
+    worn.value = [MAYA];
+    settings.value = { ...settings.value, roleSetups: { "role-maya": `high` } };
+    await router.push(insidePath(BOX, page.sandboxSettings(`agent`, { query: { job: `role-maya` } })));
+    mount();
+    await flush();
+    await flush();
+    expect(ticked()).toBe(`High`);
+});
+
 /* WHAT ONE JOB CARRIES BESIDE ITS SETUP */
 
 test("with the judge off its chip says it is not in use, and its panel says where the switch is", async () => {
@@ -678,16 +759,18 @@ test("the router's guidance is opened from its panel and handed over as it was s
 
 // "Change in Models" on Safety names the judge's job: the page lands on its chip, with its panel open.
 test("a link naming a job opens that job's panel and drops the name from the address", async () => {
-    const scrolled: string[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
-        scrolled.push(this.closest(`li`)?.id ?? ``);
+    // The pane alone is scrolled to it (settingAnchor.ts `centreInPane`); the test DOM lays nothing out, so where to is not
+    // this test's to measure.
+    let scrolls = 0;
+    Element.prototype.scrollTo = () => {
+        scrolls += 1;
     };
     await router.push(insidePath(BOX, page.sandboxSettings(`agent`, { query: { job: JUDGE } })));
     mount();
     await flush();
     await flush();
 
-    expect(scrolled).toEqual([`model-job-${JUDGE}`]);
+    expect(scrolls).toBe(1);
     expect(document.querySelector(`.job-panel`)?.textContent).toContain(labelOf(JUDGE));
     expect(router.currentRoute.value.query).toEqual({});
 });

@@ -1,9 +1,20 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { contributedModelRole, coreModelRole, coreModelRoleEntries, type ModelRole, type ModelRoleEntry, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
+import {
+    contributedModelRole,
+    coreModelRole,
+    coreModelRoleEntries,
+    type ModelRole,
+    type ModelRoleEntry,
+    type PresetSetup,
+    type WornRole,
+} from "@intentic/sandbox-contract/models/model-roles";
+import { roleSetupId, type SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import { oneLine } from "@intentic/base/one-line";
 import { type Automation, AUTOMATION_JOB_SETUP, automationJob, startsAgent } from "@intentic/sandbox-contract/schemas/automations";
+import { type Role, roleJob } from "@intentic/sandbox-contract/schemas/roles";
 import { installedExtensions, type ExtensionHost, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
+import { opt } from "../../opt.js";
 
 // (2026-11-26) THE JOBS A MODEL SETUP CAN BE CHOSEN FOR: the sandbox's own (the contract's table), then the jobs each
 // installed extension declares (`contributes.modelRoles`), read off the inventory as the watch kinds are. The settings page
@@ -85,6 +96,19 @@ export type JobsHost = ExtensionHost & Pick<Services, "automations">;
 export const servedModelRoles = async (host: JobsHost): Promise<ModelRoleEntry[]> => {
     const declared = await declaredModelRoles(host);
     return withAutomationJobs(declared, await host.automations.list());
+};
+
+/**
+ * (2026-12-23) The roles as the Jobs page lists them, each with the setup its conversations open on now. Not among the
+ * jobs above, and never in the list a placement writes down (`known`): a role is suggested no setup, so in a sandbox that
+ * never placed its jobs it is on none. An id a job already holds keeps its holder, as an automation's does.
+ */
+export const wornRoles = (settings: SetupSettings, cards: readonly Role[], jobs: readonly Pick<ModelRoleEntry, "id">[]): WornRole[] => {
+    const taken = new Set(jobs.map((job) => job.id));
+    return cards.flatMap((card) => {
+        const id = roleJob(card.id);
+        return taken.has(id) ? [] : [{ id, role: card.id, label: card.label ?? card.id, ...opt("brief", card.brief), ...opt("on", roleSetupId(settings, id)) }];
+    });
 };
 
 /**

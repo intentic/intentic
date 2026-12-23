@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AUTO_MODEL_GUIDANCE_MAX } from "@intentic/sandbox-contract/schemas/settings";
-import { type ModelRole, type ModelRoleEntry, PRESET_SETUPS } from "@intentic/sandbox-contract/models/model-roles";
+import { type ModelRole, type ModelRoleEntry, PRESET_SETUPS, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import { Button, MarkdownDocument, Modal, Notice, ResponsiveOverlay, Section, type Tip } from "@intentic/ui";
@@ -13,7 +13,7 @@ import { readConnectedCatalogs, roleSources } from "../../../../models/providers
 import { judgeOff } from "../../../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
-import JobChip from "./JobChip.vue";
+import JobTray from "./JobTray.vue";
 import { JOB_STATE, type JobNote } from "./jobState";
 import type { PinnedList } from "./modelPinList";
 import {
@@ -36,6 +36,7 @@ import ModelPinPicker from "./ModelPinPicker.vue";
 import SetupCard from "./SetupCard.vue";
 import { IMAGE_ROLE, imageChipNote, imageDrawer } from "./imageJob";
 import { providerReady } from "../../../../models/providers/access";
+import { centreInPane } from "../../../../workbench/hub/settingAnchor";
 import { roleLabel, setupName } from "./roleWords";
 import { type DropTarget, useJobDrag } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
@@ -53,16 +54,21 @@ const t = useT();
 const { settings, patch, save, refusal } = useSandboxSettings();
 // The jobs: the sandbox's own and its extensions', as its daemon serves them (useModelRoles.ts). Every one is placed when a
 // map is first written, so a switched-off extension's job keeps its place; only those switched on are drawn.
-const { roles } = useModelRoles();
+const { roles, worn } = useModelRoles();
 const known = computed<readonly ModelRoleEntry[]>(() => roles.value ?? coreRoles());
 const shown = computed(() => shownRoles(known.value));
 const loaded = computed(() => settings.value !== undefined && roles.value !== undefined);
+// The roles, placed on setups beside the jobs (2026-12-23) but suggested none, so never written down for one nobody
+// placed: `known` stays the jobs alone.
+// compat(daemon<1.469.0): the jobs list's `worn`; without it no role is drawn here, and its card keeps its own list.
+const wornRoles = computed<readonly WornRole[]>(() => worn.value ?? []);
+const wornOf = (role: ModelRole | undefined): WornRole | undefined => wornRoles.value.find((entry) => entry.id === role);
 
 // The presets are worked out from each connected provider's catalog, so the page reads them as it opens.
 readConnectedCatalogs();
 
 const stored = computed<SetupSettings>(() => ({ modelSetups: settings.value?.modelSetups ?? [], roleSetups: settings.value?.roleSetups }));
-const view = computed<SetupsView>(() => setupsView(stored.value, roleSources.value, shown.value));
+const view = computed<SetupsView>(() => setupsView(stored.value, roleSources.value, shown.value, wornRoles.value));
 const write = (fields: SetupsWrite | undefined): void => {
     if (fields !== undefined) {
         patch(fields);
@@ -109,6 +115,7 @@ provide(JOB_STATE, {
         return undefined;
     },
     spec: (role: ModelRole): ModelRoleEntry | undefined => known.value.find((entry) => entry.id === role),
+    worn: wornOf,
 });
 
 /* MOVING A JOB: by drag, or from its panel. One write either way. */
@@ -121,13 +128,18 @@ const move = (role: ModelRole, target: DropTarget): void => {
     }
     const id = target.kind === `unassigned` ? undefined : target.id;
     const already =
-        id === undefined ? view.value.unassigned.includes(role) : view.value.setups.find((setup) => setup.id === id)?.roles.includes(role) === true;
+        id === undefined
+            ? view.value.unassigned.includes(role) || view.value.following.includes(role)
+            : view.value.setups.find((setup) => setup.id === id)?.roles.includes(role) === true;
     if (!already) {
         write(withJobOn(stored.value, known.value, role, id));
     }
 };
 
 const drag = useJobDrag(move);
+// A job and a role in flight are let go in different places: one waits to be placed, the other goes back to the chat's model.
+const draggingRole = computed(() => drag.dragging.value && wornOf(drag.dragged.value) !== undefined);
+const draggingJob = computed(() => drag.dragging.value && !draggingRole.value);
 const waiting = computed(() => shown.value.filter((role) => view.value.unassigned.includes(role.id)));
 const placeSuggested = (): void => write(withSuggestedPlaces(stored.value, known.value, waiting.value));
 // What the press will do, on its hover: each waiting job and the setup it lands on.
@@ -154,6 +166,10 @@ const waitingFacts = computed<readonly HintFact[]>(() => [
     { icon: `comments`, text: t(`sandbox.agentModels.hint.sessionsOnChat`) },
     // What an extension starts by itself for a job on a rung (the daemon's extensions/problems/) it leaves to a press here.
     { icon: `pause`, text: t(`sandbox.agentModels.hint.waitsForPress`) },
+]);
+const roleFacts = computed<readonly HintFact[]>(() => [
+    { icon: `comments`, text: t(`sandbox.agentModels.roles.hintChat`) },
+    { icon: `automations`, text: t(`sandbox.agentModels.roles.hintAutomation`) },
 ]);
 
 const jobOpen = shallowRef<{ readonly role: ModelRole; readonly anchor: HTMLElement } | undefined>(undefined);
@@ -187,7 +203,7 @@ const openGuidance = (): void => {
 const route = useRoute();
 const router = useRouter();
 watch(
-    [loaded, () => shown.value.find((role) => role.id === route.query[`job`])?.id],
+    [loaded, () => [...shown.value, ...wornRoles.value].find((role) => role.id === route.query[`job`])?.id],
     async ([isLoaded, role]) => {
         if (!isLoaded || role === undefined) {
             return;
@@ -195,7 +211,7 @@ watch(
         await nextTick();
         const chip = document.getElementById(`model-job-${role}`)?.querySelector(`button`);
         if (chip !== null && chip !== undefined) {
-            chip.scrollIntoView({ block: `center` });
+            centreInPane(chip);
             jobOpen.value = { role, anchor: chip };
         }
         void router.replace({ query: { ...route.query, job: undefined } });
@@ -250,6 +266,10 @@ const configure = (pin: ModelPin): void => {
 
 const cardProps = computed(() => ({ disabled: !loaded.value, loaded: loaded.value, dropping: drag.dragging.value, activeJob: jobOpen.value?.role }));
 const draggedName = computed(() => {
+    const asRole = wornOf(drag.dragged.value);
+    if (asRole !== undefined) {
+        return asRole.label;
+    }
     const dragged = drag.dragged.value === undefined ? undefined : known.value.find((role) => role.id === drag.dragged.value);
     return dragged === undefined ? (drag.dragged.value ?? ``) : roleLabel(dragged);
 });
@@ -263,7 +283,7 @@ const draggedName = computed(() => {
         <!-- Not a <RowGroup>: what sits under these headings are cards and a drop zone, not rows on one surface. What a
              section is for and how it is worked is its (i), never a caption under the header (2026-12-09: the owner read the
              page as text, a title and more text, and the drag caption showed with nothing left to drag). -->
-        <Section v-if="view.unassigned.length > 0 || drag.dragging.value" :label="t(`sandbox.agentModels.notAssigned`)" :heading="2">
+        <Section v-if="view.unassigned.length > 0 || draggingJob" :label="t(`sandbox.agentModels.notAssigned`)" :heading="2">
             <template #info>
                 <FactsHint :label="t(`sandbox.agentModels.hint.aboutNotAssigned`)" :title="t(`sandbox.agentModels.hint.notAssigned`)" :facts="waitingFacts" />
             </template>
@@ -279,26 +299,18 @@ const draggedName = computed(() => {
                     <template #icon><Icon name="sparkles" /></template>
                 </Button>
             </template>
-            <!-- Outlined only while a job is in flight, as a setup's own jobs are: at rest the chips sit straight under the
-                 heading, pulled out by the zone's padding so they line up with it. -->
-            <div
-                data-setup-drop="unassigned"
-                class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-dashed p-2 transition-colors"
-                :class="drag.isOver({ kind: `unassigned` }) ? `border-link bg-link/10` : drag.dragging.value ? `border-line` : `border-transparent`"
-            >
-                <ul v-if="view.unassigned.length > 0" class="contents" :aria-label="t(`sandbox.agentModels.notAssigned`)">
-                    <li v-for="role in view.unassigned" :id="`model-job-${role}`" :key="role">
-                        <JobChip
-                            :role="role"
-                            :disabled="!loaded"
-                            :active="jobOpen?.role === role"
-                            @grab="(event: PointerEvent, chip: HTMLElement) => drag.begin(event, role, chip)"
-                            @open="(chip: HTMLElement) => openJob(role, chip)"
-                        />
-                    </li>
-                </ul>
-                <span v-else class="text-2xs text-subtle">{{ t(`sandbox.agentModels.dropToUnassign`) }}</span>
-            </div>
+            <JobTray
+                :roles="view.unassigned"
+                :label="t(`sandbox.agentModels.notAssigned`)"
+                :disabled="!loaded"
+                :active-job="jobOpen?.role"
+                :target="!draggingRole"
+                :dropping="draggingJob"
+                :over="draggingJob && drag.isOver({ kind: `unassigned` })"
+                :empty="t(`sandbox.agentModels.dropToUnassign`)"
+                @grab="drag.begin"
+                @job="openJob"
+            />
         </Section>
 
         <Section data-setting="agent-model-setups" :label="t(`sandbox.agentModels.setups`)" :heading="2">
@@ -341,6 +353,26 @@ const draggedName = computed(() => {
                     {{ t(`sandbox.agentModels.dropForNew`) }}
                 </div>
             </div>
+        </Section>
+
+        <!-- Last, since nothing here waits for anyone: a role on no setup is an ordinary one. Set off by what the tray above
+             the ladder adds to its own gap, since a card ends flush. -->
+        <Section v-if="view.following.length > 0 || draggingRole" class="mt-3" :label="t(`sandbox.agentModels.roles.following`)" :heading="2">
+            <template #info>
+                <FactsHint :label="t(`sandbox.agentModels.roles.about`)" :title="t(`sandbox.agentModels.roles.hint`)" :facts="roleFacts" />
+            </template>
+            <JobTray
+                :roles="view.following"
+                :label="t(`sandbox.agentModels.roles.following`)"
+                :disabled="!loaded"
+                :active-job="jobOpen?.role"
+                :target="draggingRole"
+                :dropping="draggingRole"
+                :over="draggingRole && drag.isOver({ kind: `unassigned` })"
+                :empty="t(`sandbox.agentModels.roles.dropHere`)"
+                @grab="drag.begin"
+                @job="openJob"
+            />
         </Section>
     </div>
 

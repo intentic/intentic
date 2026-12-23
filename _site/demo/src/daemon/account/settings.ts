@@ -2,6 +2,8 @@ import type { ConversationPrompt } from "@intentic/sandbox-contract/schemas/syst
 import { REPO_CHECKS_FILE, type RepoChecksList, type SavingsReport } from "@intentic/sandbox-contract/schemas/settings";
 import { RUN_TARGETS_FILE, RunTargetsFileSchema, type RunTargetsList } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
+import { automationJob } from "@intentic/sandbox-contract/schemas/automations";
+import { automationsList } from "../../fixture/automations";
 import { ROOT_RUN_JSON, WEB_RUN_JSON } from "../../fixture/workspace";
 import { STARTED_AT } from "../board/roster";
 
@@ -11,7 +13,8 @@ import { STARTED_AT } from "../board/roster";
 // An empty rule table puts a finished agent in Ready to land, with nothing else deciding otherwise. Models: the cheap
 // jobs on Low, which was edited to lead with a provider with no credential here (a pin is written, not resolved, so "not
 // connected" is a state the settings page has to be able to draw, and the only way to see it is to have one); sessions
-// on High, still worked out from what is connected; one job on a setup of the owner's; the rest not yet placed.
+// on High, still worked out from what is connected; one job on a setup of the owner's; the rest not yet placed. Each
+// automation is a job on its own rung, and one of the three roles is on a rung, so its chats open on that rung's model.
 export const DEMO_SETTINGS: SandboxHandlerOutput<`settings`, `get`> = {
     rules: [],
     systemPromptMode: `intentic`,
@@ -29,6 +32,8 @@ export const DEMO_SETTINGS: SandboxHandlerOutput<`settings`, `get`> = {
         "refactor-run": `high`,
         "acceptance-run": `high`,
         "extension-review": `setup-1`,
+        "role-maya-support": `medium`,
+        ...Object.fromEntries(automationsList(STARTED_AT).flatMap(({ id, setup }) => (setup === undefined ? [] : [[automationJob(id), setup]]))),
     },
     // The map is on, since its readout is the only place the measurement block is drawn and an off switch hides it.
     workspaceMap: true,

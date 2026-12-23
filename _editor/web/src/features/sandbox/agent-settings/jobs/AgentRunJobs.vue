@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
-import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import { Notice, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, provide, shallowRef } from "vue";
+import { computed, inject, provide } from "vue";
 import type { ModelRoleContribution } from "@intentic/extension-manifest";
 import { declaredJobs, jobsKnownWith } from "../../../../models/jobs/agentRunJobs";
 import { coreRoles } from "../../../../models/jobs/modelRoles";
 import { JOB_STATE } from "../models/jobState";
 import ModelJobPanel from "../models/ModelJobPanel.vue";
-import { setupsView, type SetupsWrite, withJobOn, withJobOnNewSetup } from "../models/modelSetups";
 import { roleLabel, setupName } from "../models/roleWords";
-import type { DropTarget } from "../models/useJobDrag";
-import { JOB_PLACEMENT_KEY, useJobPlacement } from "./jobPlacement";
+import { JOB_PLACEMENT_KEY, useJobPanel, useJobPlacement } from "./jobPlacement";
 
 // Under "starts agent runs on your models and subscriptions", wherever an extension's powers are put to the owner: which
 // setup each job it declares will spend, and the Jobs page's own panel (ModelJobPanel) on a press of that setup to put
@@ -37,17 +34,17 @@ const {
     editable?: boolean;
 }>();
 
-const { settings, patch, refusal, roles, sources, readCatalogs } = inject(JOB_PLACEMENT_KEY, useJobPlacement, true);
+const place = inject(JOB_PLACEMENT_KEY, useJobPlacement, true);
+const { settings, refusal, roles } = place;
 
 const jobs = computed(() => declaredJobs(declared, extension, roles.value));
 const known = computed(() => jobsKnownWith(roles.value ?? coreRoles(), jobs.value));
-const stored = computed<SetupSettings>(() => ({ modelSetups: settings.value?.modelSetups ?? [], roleSetups: settings.value?.roleSetups }));
-const view = computed(() => setupsView(stored.value, sources.value, jobs.value));
+const { view, setupOf, open, toggle, setOpen, move } = useJobPanel(place, { jobs, known });
 const loaded = computed(() => settings.value !== undefined && roles.value !== undefined);
 
 /** The setup a job runs on, by its name; a job on none opens on the default models. */
 const placeOf = (role: ModelRole): string => {
-    const setup = view.value.setups.find((candidate) => candidate.roles.includes(role));
+    const setup = setupOf(role);
     return setup === undefined ? t(`sandbox.agentRunJobs.defaultModels`) : setupName(setup);
 };
 
@@ -55,36 +52,8 @@ const placeOf = (role: ModelRole): string => {
 provide(JOB_STATE, {
     note: () => undefined,
     spec: (role: ModelRole) => jobs.value.find((job) => job.id === role),
+    worn: () => undefined,
 });
-
-const open = shallowRef<{ readonly role: ModelRole; readonly anchor: HTMLElement } | undefined>(undefined);
-const toggle = (role: ModelRole, anchor: HTMLElement): void => {
-    // The setups' first models are worked out from the connected catalogs, read once something asks.
-    readCatalogs();
-    open.value = open.value?.anchor === anchor ? undefined : { role, anchor };
-};
-const setOpen = (value: boolean): void => {
-    if (!value) {
-        open.value = undefined;
-    }
-};
-
-const write = (fields: SetupsWrite): void => patch(fields);
-// The same two writes the Jobs page makes for a press in this panel: onto a setup (or none), or onto a new one that
-// starts as a copy of what the job runs on now.
-const move = (target: DropTarget): void => {
-    const role = open.value?.role;
-    open.value = undefined;
-    if (role === undefined) {
-        return;
-    }
-    if (target.kind === `new`) {
-        const pins = view.value.setups.find((setup) => setup.roles.includes(role))?.pins ?? [];
-        write(withJobOnNewSetup(stored.value, known.value, role, (n) => t(`sandbox.agentModels.setupN`, { n }), pins));
-        return;
-    }
-    write(withJobOn(stored.value, known.value, role, target.kind === `unassigned` ? undefined : target.id));
-};
 </script>
 
 <template>
