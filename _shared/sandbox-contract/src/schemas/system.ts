@@ -146,8 +146,9 @@ export const InfoSchema = z.object({
         .describe(
             "Set while this copy is on standby (2026-11-11): the machine the platform holds to run the sandbox (`host`, its label and side) and since when this copy stood down (ISO). No turn starts here meanwhile. Absent on the active copy and from an older daemon.",
         ),
-    running: RunningSandboxSchema.describe(
-        "Which build answers and when its daemon started, so a page that asked for a rebuild, an update or a rollback can tell when the new container is the one answering.",
+    // compat(daemon<1.469.0): one run without a name or an image, by hand or in a test, answered `{}` here.
+    running: RunningSandboxSchema.optional().describe(
+        "Which build answers and when its daemon started, so a page that asked for a rebuild, an update or a rollback can tell when the new container is the one answering. Absent from an older sandbox run without a name or an image.",
     ),
 });
 export type Info = z.infer<typeof InfoSchema>;

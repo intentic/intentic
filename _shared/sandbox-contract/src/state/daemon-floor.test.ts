@@ -1,4 +1,5 @@
 import { HelloSchema, type SystemEvent, SystemEventSchema } from "../events/system-events.js";
+import { InfoSchema } from "../schemas/system.js";
 import { daemonBelowFloor, daemonSupportEnding, daemonVersionOfBuild, NEXT_DAEMON_FLOOR, OLDEST_SUPPORTED_DAEMON } from "./daemon-floor.js";
 import { compareVersions, DEV_VERSION, parseVersion } from "./versions.js";
 
@@ -56,6 +57,11 @@ describe(`the oldest supported daemon`, () => {
         expect(daemonBelowFloor(undefined)).toBe(false);
         expect(daemonBelowFloor(`unknown`)).toBe(false);
     });
+});
+
+// The editor's nightly run against the released sandbox failed on it (2026-12-23).
+it(`reads the empty /info a released daemon run without a name or an image answers`, () => {
+    expect(InfoSchema.parse({})).toEqual({});
 });
 
 // WHAT KEEPS THE FLOOR HONEST. A daemon at the floor sends every /events frame with the fields it had then. A field
