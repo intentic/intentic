@@ -2,10 +2,11 @@
 // repository's runner and checks of the test's.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 
 const here = import.meta.dirname;
 const root = mkdtempSync(join(tmpdir(), "checks-run-test-"));
@@ -61,6 +62,32 @@ const running =
             env: { ...env, INTENTIC_QUEUE_DIR: join(root, ".git/queue") },
         });
 const run = running();
+// Whether a process still runs. A killed one whose parent died too stays a zombie wherever PID 1 reaps nothing (a CI
+// job's container), and a signal still reaches a zombie, so its state is read where /proc has it.
+const alive = (pid) => {
+    try {
+        process.kill(pid, 0);
+    } catch (error) {
+        if (error.code === "ESRCH") {
+            return false;
+        }
+        throw error;
+    }
+    try {
+        return !/^State:\s+[ZX]/mu.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+    } catch (error) {
+        // No /proc on this platform leaves the signal's answer; an entry gone or going since means it ended.
+        return !existsSync("/proc/self/status") || !["ENOENT", "ESRCH"].includes(error.code);
+    }
+};
+// SIGKILL is delivered, not awaited: the runner may answer a moment before the kernel has ended the process.
+const ends = async (pid) => {
+    const until = Date.now() + 2000;
+    while (alive(pid) && Date.now() < until) {
+        await setTimeout(20);
+    }
+    return !alive(pid);
+};
 
 test("--help says the options and runs nothing, and an option it does not know is refused rather than run past", () => {
     const help = run("--help");
@@ -79,7 +106,7 @@ test("a run by hand reads a file git does not track yet and says so; --json read
     assert.equal(execFileSync("git", ["ls-files", "new.txt"], { cwd: root, encoding: "utf8" }), "");
 });
 
-test("--within stops the check still running, process and all, and keeps what the others found", () => {
+test("--within stops the check still running, process and all, and keeps what the others found", async () => {
     const verdicts = JSON.parse(run("--only", "tracked,slow", "--json", "--within", "3").stdout);
     assert.deepEqual(
         verdicts.map(({ id, ok, measured, late }) => ({ id, ok, measured, late })),
@@ -88,7 +115,7 @@ test("--within stops the check still running, process and all, and keeps what th
             { id: "slow", ok: false, measured: false, late: true },
         ],
     );
-    assert.throws(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0), { code: "ESRCH" });
+    assert.equal(await ends(Number(readFileSync(pidFile, "utf8"))), true, "the stopped check still runs");
     assert.deepEqual(
         JSON.parse(run("--only", "tracked,slow", "--json", "--within", "0").stdout).map(({ late }) => late),
         [true, true],
@@ -113,7 +140,7 @@ test("a stopped check whose own child lives on in another session does not hold 
             { stopped: answer.error?.code, late: JSON.parse(answer.stdout || "[]").map(({ late }) => late) },
             { stopped: undefined, late: [true] },
         );
-        assert.doesNotThrow(() => process.kill(child, 0));
+        assert.equal(alive(child), true);
     } finally {
         process.kill(child, "SIGKILL");
     }
