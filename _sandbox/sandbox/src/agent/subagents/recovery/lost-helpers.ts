@@ -50,6 +50,7 @@ export const lostHelperNote = async (
     return {
         title: "In-process helpers lost with the previous turn",
         text: `The sandbox ended these in-process helpers when the previous turn ended (${params.reason}). ${params.reason === "allowance hand-off" || params.reason === "sandbox restart" ? "This was not a user stop. " : ""}They cannot receive SendMessage or continue running. Inspect their retained worktrees and partial output before assigning their unfinished work again. A container recreation may have cleared output under /tmp; keep recovered evidence in /work/.intentic/records/artifacts/.\n${lines.join("\n")}`,
+        carries: "work",
     };
 };
 

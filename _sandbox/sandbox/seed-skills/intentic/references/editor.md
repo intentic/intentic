@@ -61,7 +61,8 @@ page by name.
 - **Start fresh** (a switch in the composer, shown once a chat's context is large enough for it to pay: 150k tokens, or
   100k with the prompt cache cold): the next message is answered in a new session of the same chat, which starts from a
   summary (where a model is set for hand-off summaries), the latest messages and where the work stands. The chat, its card
-  and its branch stay. It is off until pressed; **Carry on** beside what a turn left open turns it on.
+  and its branch stay. The context icon on the chat's **Fresh session** divider opens all of what the new session was told,
+  the summary first. It is off until pressed; **Carry on** beside what a turn left open turns it on.
 - The composer shows one strip at a time over it, with "N more". A card shows one notice at a time.
 
 ## Agents

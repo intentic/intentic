@@ -37,7 +37,8 @@ const nextTurn = async (sent: Pick<TurnInput, "startFresh" | "sessionId">, { ran
         await collect(streamAgent(deps, { conversationId: CHAT, prompt: "Make the parser faster", agent: "claude" }, undefined));
     }
     const frames = await collect(streamAgent(deps, { conversationId: CHAT, prompt: "Do the lexer", agent: "claude", ...sent }, undefined));
-    return { started: frames.find((frame) => frame.kind === "fresh_start"), session: sessions.at(-1), prompt: prompts.at(-1) ?? "", deps };
+    const told = frames.flatMap((frame) => (frame.kind === "preamble" ? frame.notes : []));
+    return { started: frames.find((frame) => frame.kind === "fresh_start"), told, session: sessions.at(-1), prompt: prompts.at(-1) ?? "", deps };
 };
 
 test("a message that asks is answered in a fresh session opened on the record, and the chat says so", async () => {
@@ -54,9 +55,20 @@ test("a message that asks is answered in a fresh session opened on the record, a
     expect(deps.conversations.sessionIdOf(CHAT)).toBe("fresh");
 });
 
+test("the chat is told the messages the fresh session opened on, word for word as the prompt carries them", async () => {
+    const { told, prompt } = await nextTurn({ startFresh: true });
+
+    const carried = told.find((note) => note.carries === "messages");
+    expect(carried?.text).toContain("Left to do: the lexer.");
+    expect(prompt).toContain(`${carried?.text}\n\n---\n\nDo the lexer`);
+    // Said once in the prompt: the chat's copy of it is never sent as a note of its own.
+    expect(prompt.split("Left to do: the lexer.")).toHaveLength(2);
+});
+
 test("a message that does not ask resumes the session", async () => {
-    const { started, session } = await nextTurn({ sessionId: "fresh" });
+    const { started, told, session } = await nextTurn({ sessionId: "fresh" });
     expect(started).toBeUndefined();
+    expect(told.some((note) => note.carries !== undefined)).toBe(false);
     expect(session).toBe("fresh");
 });
 

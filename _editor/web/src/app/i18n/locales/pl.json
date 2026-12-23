@@ -4571,7 +4571,16 @@
             "notesHeading": "Wysłane z Twoją pierwszą wiadomością",
             "whenceNote": "Dodane przez Twój sandbox przed Twoją pierwszą wiadomością. Kontekst późniejszej wiadomości jest widoczny przy niej.",
             "tipNote": "Wysłane przed Twoim pierwszym słowem",
-            "tipTitle": "Kontekst agenta"
+            "tipTitle": "Kontekst agenta",
+            "carriedHeading": "Przeniesione z rozmowy",
+            "freshNotesHeading": "Dodane przez Twój sandbox",
+            "freshTitle": "Co dostaje nowa sesja",
+            "freshLede": "Od tego agent zaczyna zamiast od rozmowy powyżej.",
+            "tipFreshNote": "Od czego zaczęła nowa sesja",
+            "whenceSummary": "Napisane przez model, który przeczytał rozmowę.",
+            "whenceMessages": "Skopiowane z tego czatu, długie odpowiedzi skrócone.",
+            "whenceWork": "Odczytane przez Twój sandbox przy otwarciu nowej sesji.",
+            "whenceFreshNote": "Wysłane przed wiadomością, od której zaczęła się nowa sesja."
         },
         "chatTabList": {
             "anotherSandbox": "innym sandboxie",

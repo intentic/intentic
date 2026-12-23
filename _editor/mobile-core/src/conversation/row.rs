@@ -169,6 +169,11 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
             Role::Notice => {
                 if context.receipt.is_none() {
                     notices::notice(&mut builder, row, context);
+                    // A conversation that started fresh holds here what its fresh session was told, summary and all.
+                    if has_notes(row) {
+                        builder.push("\n");
+                        notes(&mut builder, row, context);
+                    }
                 }
                 KIND_NOTICE
             }
@@ -209,7 +214,10 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.span(start, builder.utf16(), SPAN_SIZE, META);
         builder.push("\n");
     }
-    notes(builder, row, context);
+    if has_notes(row) {
+        notes(builder, row, context);
+        builder.push("\n");
+    }
     let text = row.text.trim_end();
     let long = text.lines().count() > PROMPT_LINES || text.chars().count() > PROMPT_CHARS;
     let opened = context.is_open(PART_PROMPT);
@@ -256,13 +264,17 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     }
 }
 
+fn has_notes(row: &TranscriptRow) -> bool {
+    row.notes.as_ref().is_some_and(|notes| !notes.is_empty())
+}
+
 /// What the sandbox put before a message: one quiet line each, opening to what the model was told.
 fn notes(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
-    let Some(notes) = row.notes.as_ref().filter(|notes| !notes.is_empty()) else {
-        return;
-    };
     let opened = context.is_open(PART_NOTES);
-    for note in notes {
+    for (index, note) in row.notes.iter().flatten().enumerate() {
+        if index > 0 {
+            builder.push("\n");
+        }
         let start = builder.utf16();
         builder.icon(glyph::INFO_CIRCLE, TONE_SUBTLE);
         builder.toned(&note.title, TONE_SUBTLE);
@@ -273,12 +285,11 @@ fn notes(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
             press(ACT_FOLD, PART_NOTES as i32),
         );
         builder.span(start, builder.utf16(), SPAN_SIZE, META);
-        builder.push("\n");
         if opened {
+            builder.push("\n");
             let start = builder.utf16();
             builder.toned(note.text.trim(), TONE_MUTED);
             builder.span(start, builder.utf16(), SPAN_SIZE, META);
-            builder.push("\n");
         }
     }
 }

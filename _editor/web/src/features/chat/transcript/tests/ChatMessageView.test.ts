@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { AgentActivity, AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import type { ChildAgentAsk } from "@intentic/sandbox-contract/events/requests";
 import type { QueuePause } from "@intentic/sandbox-contract/schemas/agent";
-import type { TranscriptPermission } from "@intentic/sandbox-contract/events/transcript";
+import type { TranscriptPermission, TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { agentWordsRow, childReportPrompt, peerMessagePrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { asSandboxWords, sandboxFollowUpPrompt, sandboxNotePrompt, sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
@@ -194,6 +194,10 @@ jest.doMock("@intentic/ui", async () => {
         // Named by the graph (the resources dialog, link and port helpers) but never reached by a card here; bun
         // links an ESM import against exactly what this factory returns.
         SandboxResourcesDialog: vue.defineComponent({ render: () => undefined }),
+        // What a session was told, read in a dialog that is its own suite (ChatSystemPrompt); here only its glyph is drawn.
+        Modal: vue.defineComponent({ render: () => undefined }),
+        MarkdownDocument: vue.defineComponent({ render: () => undefined }),
+        Notice: vue.defineComponent({ render: () => undefined }),
         // The permission card's "allow wider" menu; which rows it offers is that card's own suite.
         ContextMenu: vue.defineComponent({ render: () => undefined }),
         // A held turn's "what happens next" (TurnBreakQuestion); which answers it offers is the held line's own suite.
@@ -1119,6 +1123,38 @@ describe(`ChatMessageView errand row`, () => {
         expect(element.textContent).toContain(errands().landFix.detail);
         expect(element.querySelector(`.chat-prompt`)).toBeNull();
         expect(shownText(element)).not.toContain(`changelog.test.ts`);
+    });
+});
+
+// Where a conversation starts fresh, the divider is what a reader looks at, so what the new session was told opens there.
+describe(`ChatMessageView fresh start`, () => {
+    const summary: TurnNote = { title: `Summary of the conversation so far`, text: `The parser is twice as fast.`, carries: `summary` };
+    const started = (notes: TurnNote[] | undefined): ChatMessage => ({
+        id: 5,
+        ...foldTurn([], [{ kind: `fresh_start`, why: `asked`, summarized: true, model: `claude-haiku-5-5` }, { kind: `preamble`, notes: notes ?? [] }])[0]!,
+    });
+
+    const contextGlyph = (element: HTMLElement): Element | null => element.querySelector(`[data-fresh-start] button[aria-label="Context"]`);
+
+    afterEach(() => adoptSandboxMode(`hands-on`));
+
+    it(`opens what the fresh session was told from its divider, with no paperclip saying it twice`, () => {
+        const element = mount(started([summary]));
+        expect(contextGlyph(element)).not.toBeNull();
+        expect(element.querySelector(`.chat-notes-row`)).toBeNull();
+    });
+
+    it(`offers nothing to open on one recorded before its notes were kept there`, () => {
+        const element = mount(started(undefined));
+        expect(element.querySelector(`[data-fresh-start]`)).not.toBeNull();
+        expect(contextGlyph(element)).toBeNull();
+    });
+
+    it(`gives a reader of plain words the paperclip instead, without the system prompt`, () => {
+        adoptSandboxMode(`hands-off`);
+        const element = mount(started([summary]));
+        expect(contextGlyph(element)).toBeNull();
+        expect(element.querySelector(`.chat-notes-row`)).not.toBeNull();
     });
 });
 

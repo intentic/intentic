@@ -7,6 +7,7 @@ import { HOME_SUMMARY_INSTRUCTIONS, type Rollover, homeRolloverFor, startedWorkN
 import { roleModelIsSet } from "../../../models/role-model.js";
 import type { RoutedTurn } from "../../../../seams/turn-starter.js";
 import type { AgentExecutionContext } from "../../../../workload/agent-execution.js";
+import { runtimeHistoryNote } from "../../../../sessions/vocabulary/runtime-history.js";
 import { opt } from "../../../../opt.js";
 import { continuationHelperNote } from "../../../subagents/recovery/lost-helpers.js";
 import { FRESH_SUMMARY_INSTRUCTIONS, summaryNote } from "../../../providers/limit-handoff.js";
@@ -72,7 +73,9 @@ export interface Continuation {
     // What a fresh session opens with beside the record: the summary, then the subagents it started.
     readonly notes: readonly TurnNote[];
     readonly handedOff: HandedOff | undefined;
-    readonly freshStart: FreshStart | undefined;
+    // How it started fresh, where it did, and the latest messages its prompt opens on as the chat shows them: no note of
+    // the request's, which already holds them (withRuntimeHistory).
+    readonly freshStart: { readonly event: FreshStart; readonly carried: readonly TurnNote[] } | undefined;
     readonly stamps: TurnExperimentStamps;
 }
 
@@ -126,10 +129,13 @@ export const continuationOf = async (
         notes: [written, work, helpers].filter((note): note is TurnNote => note !== undefined),
         handedOff: undefined,
         freshStart: {
-            why: rollover.why,
-            ...opt("from", rollover.from),
-            ...opt("model", written === undefined ? undefined : summarized?.event.model),
-            summarized: written !== undefined,
+            event: {
+                why: rollover.why,
+                ...opt("from", rollover.from),
+                ...opt("model", written === undefined ? undefined : summarized?.event.model),
+                summarized: written !== undefined,
+            },
+            carried: params.history.length === 0 ? [] : [runtimeHistoryNote(params.history, input.conversationId)],
         },
         stamps: { ...delivery.stamps, homeFresh: rollover.why },
     };

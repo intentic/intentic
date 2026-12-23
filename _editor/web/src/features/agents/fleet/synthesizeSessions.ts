@@ -80,7 +80,8 @@ const renderQuestion = (question: TranscriptQuestion): string => {
 export const renderTranscript = (label: string, title: string, messages: readonly TranscriptRow[]): string => {
     const sections = messages.map((message, index) => {
         const parts = [`## ${label}.${index + 1}: ${roleNames[message.role]}`];
-        for (const note of message.notes ?? []) {
+        // Less the messages a fresh start handed on, which are this very document's own, quoted a second time.
+        for (const note of (message.notes ?? []).filter(({ carries }) => carries !== `messages`)) {
             parts.push(`> Note: ${note.title}\n${note.text}`);
         }
         if (message.thinking !== undefined && message.thinking !== ``) {

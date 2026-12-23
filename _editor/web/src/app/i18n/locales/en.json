@@ -4571,7 +4571,16 @@
             "notesHeading": "Sent with your first message",
             "whenceNote": "Added by your sandbox ahead of your first message. Context added to a later message stays beside that message.",
             "tipNote": "Sent before your first word",
-            "tipTitle": "Agent context"
+            "tipTitle": "Agent context",
+            "carriedHeading": "Carried over",
+            "freshNotesHeading": "Added by your sandbox",
+            "freshTitle": "What the fresh session is told",
+            "freshLede": "What the agent starts from in place of the conversation above.",
+            "tipFreshNote": "What it started from",
+            "whenceSummary": "Written by a model that read the conversation.",
+            "whenceMessages": "Copied from this chat, long replies cut.",
+            "whenceWork": "Read by your sandbox as the fresh session opened.",
+            "whenceFreshNote": "Sent ahead of the message the fresh session opened on."
         },
         "chatTabList": {
             "anotherSandbox": "another sandbox",

@@ -11,7 +11,7 @@ import type { ContextTrim } from "@intentic/sandbox-contract/schemas/context-tri
 import type { PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { SnapshotTurn } from "@intentic/sandbox-contract/schemas/history";
 import type { TranscriptRow, TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import type { FreshStart, HandedOff, HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import type { HandedOff, HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { createOutboundSniffer, sniffedCommands } from "../../activity/outbound.js";
 import { turnCliEnv } from "./harness/turn-env.js";
 import type { Services } from "../../composition.js";
@@ -68,7 +68,7 @@ import { sessionToResume, handoffOf, attachmentsOf } from "./turn/turn-preflight
 import { trimDelivery, type ColdTrimBasis } from "./turn/cold-trim.js";
 import { carriedOffOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
 import { withProfileLoop } from "./decide/turn-loop.js";
-import { continuationInput, continuationOf, continuationTrim, type FreshContinuation, freshContinuationOf } from "./turn/holds/turn-continuation.js";
+import { type Continuation, continuationInput, continuationOf, continuationTrim, type FreshContinuation, freshContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
 import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
 import { codedFailure, refusalFrame } from "./frames/error-frames.js";
@@ -484,7 +484,7 @@ interface Preflight {
     // How a spent allowance's held turn continued, where a person had a choice of ways (agent/providers/limit-handoff.ts).
     readonly handedOff: HandedOff | undefined;
     // How the conversation went on in a fresh session instead of its old one (holds/turn-continuation.ts).
-    readonly freshStart: FreshStart | undefined;
+    readonly freshStart: Continuation["freshStart"];
     // How many of the conversation's layers its placement set aside to come up (layer-repair.ts), for the chat's notice.
     readonly repaired: number | undefined;
     readonly coldTrimStamps: TurnExperimentStamps;
@@ -710,7 +710,7 @@ async function* prepareTurn(
         yield { kind: "handoff", ...ready.handedOff };
     }
     if (ready.freshStart !== undefined) {
-        yield { kind: "fresh_start", ...ready.freshStart };
+        yield { kind: "fresh_start", ...ready.freshStart.event };
     }
     if (ready.repaired !== undefined) {
         yield { kind: "workspace_repaired", layers: ready.repaired };
@@ -730,7 +730,7 @@ async function* prepareTurn(
     // Taken here, after placement anchored the turn: the capture that anchor just made is told in this very prompt.
     const checkpoint = takeCheckpointNote(input.conversationId);
     const wire = wireOf(plan, advisory, checkpoint, ready.handoffNotes);
-    yield* preambleDisclosure(wire.notes, wire.trim);
+    yield* preambleDisclosure([...wire.notes, ...(ready.freshStart?.carried ?? [])], wire.trim);
     recordSystemPrompt(services, input, wire.request);
     recordSurroundingsSaid(services.conversations, input.conversationId, { notes: wire.request.spec.notes, fresh: wire.request.spec.sessionId === undefined });
     // An isolated turn takes no history capture: history covers only the main tree, which it never touches.

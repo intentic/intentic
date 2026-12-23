@@ -263,6 +263,7 @@ export const handoffStateNote = async (deps: HandoffStateDeps, state: HandoffSta
                 () => render(tree, edited, verification, checklist, now, true),
                 () => render(tree, edited, verification, checklist, now, false),
             ),
+            carries: "work",
         };
     } catch (error) {
         deps.logger.warn({ err: error, conversationId: state.conversationId }, "hand-off state: the note could not be measured, the turn starts without it");

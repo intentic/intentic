@@ -13,7 +13,7 @@ import {
     type TranscriptTool,
 } from "../events/transcript.js";
 import { keptWarmLine, keptWarmNotice } from "../schemas/keep-warm.js";
-import { isStartingFrame, startingRow } from "./notice-rows.js";
+import { freshStartToNote, isStartingFrame, startingRow } from "./notice-rows.js";
 import { isLandConflict } from "../events/land-conflict.js";
 import { turnedAwayCode } from "../policy/failure-codes.js";
 import { errorRow, RENEWAL_WITHDRAWN, RENEWING } from "../events/failure-rows.js";
@@ -221,8 +221,8 @@ export class TranscriptFold {
                     Object.assign(row, { checkpointId: event.id }, event.index === undefined ? {} : { rewindIndex: event.index }),
                 );
             case "preamble":
-                // Collapses the daemon's preamble notes onto the user row; an empty note list is not a disclosure.
-                return event.notes.length === 0 ? [] : this.stampOpener((row) => (row.notes = [...event.notes]));
+                // Collapses the daemon's preamble notes onto the row they went out with; an empty list is not a disclosure.
+                return event.notes.length === 0 ? [] : this.stampOpener((row) => (row.notes = [...event.notes]), freshStartToNote(this.rows));
             case "prompt_cache": {
                 // Only a conversation the sandbox kept warm gets a row: every other turn's cache is its own business.
                 const line = keptWarmLine(event);
@@ -678,12 +678,12 @@ export class TranscriptFold {
         return text === "" ? [] : this.pushRow({ role: "notice", text, noticeCode: noticeCode({ code: "synced", params }) });
     }
 
-    private stampOpener(mutate: (row: TranscriptRow) => void): TranscriptPatch[] {
-        if (this.opener === undefined) {
+    private stampOpener(mutate: (row: TranscriptRow) => void, index: number | undefined = this.opener): TranscriptPatch[] {
+        if (index === undefined) {
             return [];
         }
-        mutate(this.rows[this.opener]!);
-        return [this.replace(this.opener)];
+        mutate(this.rows[index]!);
+        return [this.replace(index)];
     }
 
     private replace(index: number): TranscriptPatch {

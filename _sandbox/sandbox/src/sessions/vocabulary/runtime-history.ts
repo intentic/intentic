@@ -2,7 +2,7 @@
 // then reverses the envelope on store so it never becomes one giant user bubble. Built from the daemon's own transcript
 // record, not the client's, since it holds tool calls and attachments the client's mirror drops.
 
-import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import type { TranscriptRow, TranscriptTool, TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { formatAnswers } from "./question-answers.js";
 
 export interface RuntimeHistoryMessage {
@@ -79,7 +79,8 @@ const guidance = (conversationId: string | undefined): string => {
     ].join("\n");
 };
 
-export const withRuntimeHistory = (prompt: string, history: readonly TranscriptRow[], conversationId?: string): string => {
+// The handoff in front of the prompt: the guidance, then the excerpt it describes.
+const excerptOf = (history: readonly TranscriptRow[], conversationId: string | undefined): string => {
     const lines: string[] = [];
     let used = 0;
     // Newest first, so a transcript over budget keeps the end of the conversation rather than its opening.
@@ -92,8 +93,18 @@ export const withRuntimeHistory = (prompt: string, history: readonly TranscriptR
         lines.unshift(line);
         used += line.length;
     }
-    return `${guidance(conversationId)}${EXCERPT_OPENING}${lines.join("\n\n")}${SEPARATOR}${prompt}`;
+    return `${guidance(conversationId)}${EXCERPT_OPENING}${lines.join("\n\n")}`;
 };
+
+export const withRuntimeHistory = (prompt: string, history: readonly TranscriptRow[], conversationId?: string): string =>
+    `${excerptOf(history, conversationId)}${SEPARATOR}${prompt}`;
+
+/** The same handoff as the chat discloses it, word for word what the prompt carries; never sent as a note of its own. */
+export const runtimeHistoryNote = (history: readonly TranscriptRow[], conversationId?: string): TurnNote => ({
+    title: "Latest messages",
+    text: excerptOf(history, conversationId),
+    carries: "messages",
+});
 
 // Where the excerpt starts in a handoff of either version; undefined for a text that is none.
 const excerptStart = (text: string): number | undefined => {

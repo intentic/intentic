@@ -1,6 +1,6 @@
 import { STATE_DIR } from "@intentic/constants";
 import { type AgentErrorCode, AgentErrorCodeSchema, type AgentEvent } from "../events/agent-events.js";
-import { type TranscriptPatch, type TranscriptRow, TranscriptRowSchema, type TranscriptTool } from "../events/transcript.js";
+import { type TranscriptPatch, type TranscriptRow, TranscriptRowSchema, type TranscriptTool, type TurnNote } from "../events/transcript.js";
 import { sandboxNoticeOf } from "../events/sandbox-notice.js";
 import { watchWakePrompt } from "../events/watch-wake.js";
 import { LAND_CONFLICT_OPENING } from "../events/land-conflict.js";
@@ -694,6 +694,31 @@ describe("foldTurn", () => {
             rewindIndex: 4,
             notes: [{ title: "Map of this project", text: "## Map" }],
         });
+    });
+
+    // The fresh session was told all of it, and the row saying it started is where a reader asks what it started from.
+    it("puts the notes of a turn that started fresh on the row saying so, whether or not a person's message opened it", () => {
+        const notes: TurnNote[] = [
+            { title: "Map of this project", text: "## Map" },
+            { title: "Summary of the conversation so far", text: "The parser is twice as fast.", carries: "summary" },
+        ];
+        const events: AgentEvent[] = [
+            { kind: "fresh_start", why: "asked", summarized: true, model: "haiku" },
+            { kind: "preamble", notes },
+            { kind: "delta", text: "on it" },
+        ];
+        const [message, started] = foldOf("do the lexer", events);
+        expect(message?.notes).toBeUndefined();
+        expect(started).toMatchObject({ role: "notice", noticeCode: { code: "freshStart" }, notes });
+
+        const woken = foldTurn([{ role: "notice", text: "A subagent reported." }], events);
+        expect(woken[1]).toMatchObject({ noticeCode: { code: "freshStart" }, notes });
+
+        // Carried on after a restart, the turn is told something else, which is not what its fresh session started from.
+        const resumed: TurnNote[] = [{ title: "Helpers lost with the previous turn", text: "None left.", carries: "work" }];
+        const [again, kept] = foldTurn([message!, started!], [{ kind: "preamble", notes: resumed }]);
+        expect(again?.notes).toEqual(resumed);
+        expect(kept?.notes).toEqual(notes);
     });
 
     it("records the question a turn asked, with the picks that answered it, and closes the bubble on the card", () => {

@@ -21,6 +21,7 @@ import { openLoopbackPreview } from "../../../models/terminal/portPreview";
 import { runnerOf } from "../../../models/placement/runnerPlacement";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
+import { useAudience } from "../../../app/useAudience";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatReadAloud from "../voice/ChatReadAloud.vue";
 import ChatPinnedAttachments from "./attachments/ChatPinnedAttachments.vue";
@@ -78,6 +79,11 @@ const props = defineProps<{
     // The reports, or news about subagents, that arrived back to back with this one, drawn as one here (noticeLayout.ts ArrivalGroup).
     arrivals?: readonly ChatMessage[] | undefined;
 }>();
+
+// A fresh start's divider opens the notes it holds from its own Context glyph (NoticeFreshStart), except for a reader of
+// plain words, who is not shown the system prompt that opens with them.
+const { maker } = useAudience();
+const contextOnDivider = computed(() => isFreshStart(props.message) && !maker.value);
 
 // A one-line row of the meta lane; an arrival's card, news on the owner's edge and a turn's failure strip are drawn on
 // their own, which a run of lines does not close up around.
@@ -370,7 +376,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
          notes, a `---`, then the user's words (turn-preamble.ts withTurnPreamble). It is a row of its own, not part of the
          bubble below, because a pinned prompt charges its whole height against reading room. `chat-notes-row`: shut, it
          is no row at all, just its paperclip in the left gutter in the seam above the message (chat.css). -->
-    <div v-if="message.notes?.length && !opening" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
+    <div v-if="message.notes?.length && !opening && !contextOnDivider" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
         <ChatNotes :notes="message.notes" />
     </div>
 

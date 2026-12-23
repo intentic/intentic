@@ -4571,7 +4571,16 @@
             "notesHeading": "Envoyé avec votre premier message",
             "whenceNote": "Ajouté par votre sandbox avant votre premier message. Le contexte d'un message ultérieur reste à côté de ce message.",
             "tipNote": "Envoyé avant votre premier mot",
-            "tipTitle": "Contexte de l'agent"
+            "tipTitle": "Contexte de l'agent",
+            "carriedHeading": "Repris de la conversation",
+            "freshNotesHeading": "Ajouté par votre sandbox",
+            "freshTitle": "Ce que la nouvelle session apprend",
+            "freshLede": "Ce dont l'agent part à la place de la conversation ci-dessus.",
+            "tipFreshNote": "Son point de départ",
+            "whenceSummary": "Écrit par un modèle qui a lu la conversation.",
+            "whenceMessages": "Copié de ce chat, les longues réponses coupées.",
+            "whenceWork": "Lu par votre sandbox à l'ouverture de la nouvelle session.",
+            "whenceFreshNote": "Envoyé avant le message qui a ouvert la nouvelle session."
         },
         "chatTabList": {
             "anotherSandbox": "un autre sandbox",

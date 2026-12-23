@@ -166,5 +166,6 @@ export const startedWorkNote = (services: Pick<Services, "agents">, conversation
     return {
         title: STARTED_WORK_NOTE_TITLE,
         text: `This session opened fresh, so the subagents you started earlier are listed here rather than remembered, newest first. Act on them by id as before (wait, send, answer, merge).\n${lines.join("\n")}`,
+        carries: "work",
     };
 };

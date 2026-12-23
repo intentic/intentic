@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import type { TranscriptRow, TranscriptTool, TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "@intentic/sandbox-contract/events/agent-words";
 import { landedWords, movedHereWords, restartedWords, stoppedWords, waitingWords } from "@intentic/sandbox-contract/events/child-news";
 import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
@@ -52,6 +52,39 @@ const heldAt = (at: number): TranscriptRow => {
     fold.apply({ kind: `error`, code: `claude-not-entitled`, message: HELD_FOR_ACCOUNT, own: true, held: { ran: false } });
     return fold.rows.at(-1)!;
 };
+// WHAT A FRESH SESSION IS GIVEN in place of the conversation above it: the summary a model wrote, where the work stands,
+// and the latest messages as its prompt carries them, beside the notes any session opens on.
+const FRESH_NOTES: readonly TurnNote[] = [
+    {
+        title: `Map of this project`,
+        text: `## Map of this project\n\nProject areas as they are on disk now.\n\ncli        212 files · rs\ninstall     38 files · sh, ps1`,
+    },
+    {
+        title: `Summary of the conversation so far`,
+        carries: `summary`,
+        text: [
+            `## 1. Requests and intent`,
+            `Hunt bugs in \`ic list\` and both install kits before the release. "Leave the sh kit alone: it is green on main."`,
+            `## 2. Decisions`,
+            `- Labels are cut on a char boundary, never on a byte: a wide glyph at the edge broke the table.\n- The sh fix lands on its own branch, so it can ship today.`,
+            `## 3. Files`,
+            `- \`cli/src/render.rs\`: \`cut_label\` added, covered by \`cuts_on_a_boundary\`.\n- \`install/install.ps1\`: read, not changed yet.`,
+            `## 4. Pending`,
+            `1. Reproduce the \`-Force\` bug against a target that already exists.\n2. Pass \`-Force\` through to \`Remove-Item\`.\n3. A Pester test for both paths.`,
+        ].join(`\n\n`),
+    },
+    {
+        title: `Where the work stands`,
+        carries: `work`,
+        text: `## Where the work stands\n\n- cli: 2 files changed on agent/bughunt (+48 -6)\n- Last check: cargo test, passed`,
+    },
+    {
+        title: `Latest messages`,
+        carries: `messages`,
+        text: `This conversation continues from another AI runtime.\n\nPrior transcript (oldest first):\n\nUser: Hunt for bugs in the CLI before we cut the release.\n\nAssistant: Two of the five areas are done. The PowerShell kit is next.\n[used: Read cli/src/render.rs, Edit cli/src/render.rs, Bash cargo test]`,
+    },
+];
+
 const sliceReport = (slug: string, title: string): TranscriptRow =>
     unspokenPromptRow(childReportPrompt({ child: `sub-${slug}`, title, failed: true, report: ``, verification: undefined }))!;
 const fleetBurst = (at: number): TranscriptRow[] => {
@@ -412,6 +445,8 @@ const messages: TranscriptRow[] = [
         rewindIndex: 9,
         checkpointId: `chk_spec_9`,
     },
+    // Asked for on that message: the session starts over, and its divider opens what the new one was given.
+    { ...startingRow({ kind: `fresh_start`, why: `asked`, summarized: true, model: `claude-haiku-5-5` }), notes: [...FRESH_NOTES] },
     {
         role: `assistant`,
         text: ``,

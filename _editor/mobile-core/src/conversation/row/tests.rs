@@ -306,6 +306,27 @@ fn counts_a_turns_machinery_on_its_receipt() {
 }
 
 #[test]
+fn opens_what_a_fresh_session_was_told_from_the_line_saying_it_started() {
+    let started = row(serde_json::json!({
+        "role": "notice",
+        "text": "Started fresh, as you asked, from a summary.",
+        "noticeCode": {"code": "freshStart", "params": {"why": "asked", "summarized": true}},
+        "notes": [
+            {"title": "Map of this project", "text": "## Map"},
+            {"title": "Summary of the conversation so far", "text": "The parser is twice as fast.", "carries": "summary"},
+        ],
+    }));
+    assert_eq!(
+        shown(&alone(started.clone()).1),
+        "◇ Started fresh, as you asked, from a summary.\n◇ Map of this project\n◇ Summary of the conversation so far"
+    );
+    assert!(
+        shown(&drawn(&[started], 0, 1 << PART_NOTES).1)
+            .ends_with("\n◇ Summary of the conversation so far\nThe parser is twice as fast.")
+    );
+}
+
+#[test]
 fn says_a_notice_in_the_readers_language_from_its_code() {
     let compacted = notice(
         serde_json::json!({"code": "compacted"}),

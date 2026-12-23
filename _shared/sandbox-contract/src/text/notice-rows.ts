@@ -36,6 +36,16 @@ export const startingRow = (event: StartingFrame): TranscriptRow => {
     }
 };
 
+/**
+ * Where the notes of a turn that started its conversation fresh go: the row saying so, which a turn no person's message
+ * opened has too. Undefined for any other turn, and for one carried on after a restart, whose row already holds what its
+ * fresh session was told.
+ */
+export const freshStartToNote = (rows: readonly TranscriptRow[]): number | undefined => {
+    const index = rows.findLastIndex((row) => row.noticeCode?.code === "freshStart" && row.notes === undefined);
+    return index === -1 ? undefined : index;
+};
+
 /** A move off one account onto another before a turn ran, as its notice carries it. */
 export type AccountMoved = Extract<SandboxNotice, { code: "accountMoved" }>["params"];
 

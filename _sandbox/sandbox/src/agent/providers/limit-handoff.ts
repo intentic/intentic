@@ -242,7 +242,7 @@ export const summaryNote = async (
             { conversationId: params.conversationId, ...opt("excludeProviders", params.spentProvider === undefined ? undefined : [params.spentProvider]) },
         );
         return {
-            note: { title: SUMMARY_NOTE_TITLE, text: value },
+            note: { title: SUMMARY_NOTE_TITLE, text: value, carries: "summary" },
             event: { mode: "summary", model: choice.model, ...(from === undefined ? {} : { from }) },
         };
     } catch (error) {

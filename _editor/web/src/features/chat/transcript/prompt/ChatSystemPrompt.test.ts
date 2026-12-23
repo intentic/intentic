@@ -46,10 +46,10 @@ jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSa
 
 let app: App | undefined;
 
-const mount = (notes?: readonly TurnNote[]): HTMLElement => {
+const mount = (notes?: readonly TurnNote[], fresh = false): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
-    app = createApp({ render: () => h(ChatSystemPrompt, { conversationId: `c-1`, notes }) });
+    app = createApp({ render: () => h(ChatSystemPrompt, { conversationId: `c-1`, notes, fresh }) });
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
@@ -116,4 +116,36 @@ test("the first message's context follows the prompt as its own group, read with
     const opened = document.querySelector(`[role="dialog"]`)?.textContent ?? ``;
     expect(opened).toContain(`five areas`);
     expect(opened.match(/Map of this project/g)).toHaveLength(1);
+});
+
+// On a fresh start's divider the question is what the agent still knows, so its answer leads and stands open.
+describe("where a conversation started fresh", () => {
+    const MAP: TurnNote = { title: `Map of this project`, text: `## Map of this project\n\nfive areas` };
+    const SUMMARY: TurnNote = { title: `Summary of the conversation so far`, text: `## Requests\n\nMake the parser faster.`, carries: `summary` };
+    const MESSAGES: TurnNote = { title: `Latest messages`, text: `User: And the lexer?`, carries: `messages` };
+
+    const openOn = async (notes: readonly TurnNote[]) => {
+        mount(notes, true);
+        document.querySelector<HTMLButtonElement>(`button`)?.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const dialog = document.querySelector(`[role="dialog"]`);
+        return {
+            headings: [...(dialog?.querySelectorAll(`h3`) ?? [])].map((heading) => heading.textContent?.trim()),
+            open: [...(dialog?.querySelectorAll(`button[aria-expanded="true"] span:first-of-type`) ?? [])].map((title) => title.textContent?.trim()),
+            text: dialog?.textContent ?? ``,
+        };
+    };
+
+    it("leads with what was carried over, the summary open and whole", async () => {
+        const { headings, open, text } = await openOn([MAP, SUMMARY, MESSAGES]);
+        expect(headings).toEqual([`Carried over`, `Added by your sandbox`, `System prompt`]);
+        expect(open).toEqual([SUMMARY.title]);
+        // The summary's first heading is its own section, not a repeat of the row's title.
+        expect(text).toContain(`Requests`);
+        expect(text).toContain(`Make the parser faster.`);
+    });
+
+    it("opens the latest messages where no model wrote a summary", async () => {
+        expect((await openOn([MAP, MESSAGES])).open).toEqual([MESSAGES.title]);
+    });
 });

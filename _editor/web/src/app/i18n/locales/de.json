@@ -4571,7 +4571,16 @@
             "notesHeading": "Mit Ihrer ersten Nachricht gesendet",
             "whenceNote": "Von Ihrer Sandbox vor Ihre erste Nachricht gesetzt. Kontext zu einer späteren Nachricht steht bei dieser Nachricht.",
             "tipNote": "Vor Ihrem ersten Wort gesendet",
-            "tipTitle": "Agent-Kontext"
+            "tipTitle": "Agent-Kontext",
+            "carriedHeading": "Aus dem Gespräch übernommen",
+            "freshNotesHeading": "Von Ihrer Sandbox hinzugefügt",
+            "freshTitle": "Was die neue Sitzung erfährt",
+            "freshLede": "Womit der Agent anstelle des Gesprächs darüber beginnt.",
+            "tipFreshNote": "Womit sie begann",
+            "whenceSummary": "Von einem Modell geschrieben, das das Gespräch gelesen hat.",
+            "whenceMessages": "Aus diesem Chat kopiert, lange Antworten gekürzt.",
+            "whenceWork": "Von Ihrer Sandbox beim Öffnen der neuen Sitzung ausgelesen.",
+            "whenceFreshNote": "Vor der Nachricht gesendet, mit der die neue Sitzung begann."
         },
         "chatTabList": {
             "anotherSandbox": "eine andere Sandbox",

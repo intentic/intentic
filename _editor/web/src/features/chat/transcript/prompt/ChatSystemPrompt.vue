@@ -19,11 +19,17 @@ import { useT } from "@intentic/ui/i18n";
 // project map, the checks, the skills) is read here too, as a second group, rather than as a paperclip on that message
 // that says the same thing. Context added to a LATER message stays beside that message
 // (ChatNotes): there the paperclip answers "what changed on this turn", which a list at the top could not.
+//
+// A chat begins again where it starts fresh, so the same glyph stands on that divider (NoticeFreshStart, `fresh`). What
+// was asked there is what the agent still knows of the conversation above, so that comes first, its summary already
+// open, and the prompt every session gets comes last.
 
 const props = defineProps<{
     conversationId: string;
-    // The notes the first message went out with, drawn here instead of on it (ChatPaneTurns).
+    // The notes the session's first message went out with, drawn here instead of on it (ChatPaneTurns).
     notes?: readonly TurnNote[];
+    // The session is a fresh start's, not the one the conversation opened on.
+    fresh?: boolean;
 }>();
 
 const t = useT();
@@ -117,26 +123,65 @@ const rows = computed((): readonly Row[] => {
     ];
 });
 
-// Already in the transcript, so drawn the moment the dialog opens, whatever the fetch above is still doing. A note's
-// first line is its own heading, worded differently from its title (turn-preamble.ts), so any heading is dropped.
-const noteRows = computed((): readonly Row[] =>
-    (props.notes ?? []).map((note) => ({
-        key: `note:${note.title}`,
-        title: note.title,
-        whence: t(`chat.chatSystemPrompt.whenceNote`),
-        text: note.text,
-        reading: note.text.replace(/^#{1,6} .*(\n|$)/, ``).trim(),
-    })),
-);
+const whenceOfNote = ({ carries }: TurnNote): string =>
+    carries === `summary`
+        ? t(`chat.chatSystemPrompt.whenceSummary`)
+        : carries === `messages`
+          ? t(`chat.chatSystemPrompt.whenceMessages`)
+          : carries === `work`
+            ? t(`chat.chatSystemPrompt.whenceWork`)
+            : props.fresh
+              ? t(`chat.chatSystemPrompt.whenceFreshNote`)
+              : t(`chat.chatSystemPrompt.whenceNote`);
 
-// The prompt group is always drawn, since its fetch has states to say; the notes group only when there are notes.
-const groups = computed(() => [
-    { key: `prompt`, heading: t(`chat.chatSystemPrompt.promptHeading`), rows: rows.value },
-    ...(noteRows.value.length > 0 ? [{ key: `notes`, heading: t(`chat.chatSystemPrompt.notesHeading`), rows: noteRows.value }] : []),
-]);
+const noteKey = (note: TurnNote): string => `note:${note.title}`;
+
+// Already in the transcript, so drawn the moment the dialog opens, whatever the fetch above is still doing. A note's
+// first line is its own heading, worded differently from its title (turn-preamble.ts), so any heading is dropped; a
+// summary's is the model's own section, which no title repeats.
+const rowOfNote = (note: TurnNote): Row => ({
+    key: noteKey(note),
+    title: note.title,
+    whence: whenceOfNote(note),
+    text: note.text,
+    reading: note.carries === `summary` ? note.text : note.text.replace(/^#{1,6} .*(\n|$)/, ``).trim(),
+});
+
+interface Group {
+    readonly key: `carried` | `notes` | `prompt`;
+    readonly heading: string;
+    readonly rows: readonly Row[];
+}
+
+// The prompt group is always drawn, since its fetch has states to say; a group of notes only when there are any.
+const groups = computed((): readonly Group[] => {
+    const notes = props.notes ?? [];
+    const noted = (key: `carried` | `notes`, heading: string, held: readonly TurnNote[]): readonly Group[] =>
+        held.length === 0 ? [] : [{ key, heading, rows: held.map(rowOfNote) }];
+    const prompt: Group = { key: `prompt`, heading: t(`chat.chatSystemPrompt.promptHeading`), rows: rows.value };
+    if (!props.fresh) {
+        return [prompt, ...noted(`notes`, t(`chat.chatSystemPrompt.notesHeading`), notes)];
+    }
+    return [
+        ...noted(`carried`, t(`chat.chatSystemPrompt.carriedHeading`), notes.filter((note) => note.carries !== undefined)),
+        ...noted(`notes`, t(`chat.chatSystemPrompt.freshNotesHeading`), notes.filter((note) => note.carries === undefined)),
+        prompt,
+    ];
+});
+
+// What the session had for a memory, open as the dialog opens: the summary, or the messages where no model wrote one.
+const memory = computed(() => {
+    const notes = props.fresh ? (props.notes ?? []) : [];
+    const note = notes.find(({ carries }) => carries === `summary`) ?? notes.find(({ carries }) => carries === `messages`);
+    return note === undefined ? undefined : noteKey(note);
+});
 
 // One row open at a time: the list is what the dialog is for, and two open sections bury it.
 const opened = ref<string>();
+const show = (): void => {
+    opened.value ??= memory.value;
+    open.value = true;
+};
 const toggle = (key: string): void => {
     opened.value = opened.value === key ? undefined : key;
 };
@@ -163,15 +208,20 @@ const shown = (text: string, title: string): string => {
         type="button"
         :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: open }, `-my-0.5`)"
         :aria-label="t(`chat.chatSystemPrompt.label`)"
-        v-tooltip.bottom="{ title: t(`chat.chatSystemPrompt.tipTitle`), note: t(`chat.chatSystemPrompt.tipNote`) }"
-        @click="open = true"
+        v-tooltip.bottom="{ title: t(`chat.chatSystemPrompt.tipTitle`), note: fresh ? t(`chat.chatSystemPrompt.tipFreshNote`) : t(`chat.chatSystemPrompt.tipNote`) }"
+        @click="show"
     >
         <Icon name="align-left" class="text-2xs" />
     </button>
 
-    <Modal v-model:open="open" size="lg" :header="t(`chat.chatSystemPrompt.title`)" :description="t(`chat.chatSystemPrompt.lede`)">
+    <Modal
+        v-model:open="open"
+        size="lg"
+        :header="fresh ? t(`chat.chatSystemPrompt.freshTitle`) : t(`chat.chatSystemPrompt.title`)"
+        :description="fresh ? t(`chat.chatSystemPrompt.freshLede`) : t(`chat.chatSystemPrompt.lede`)"
+    >
         <div class="flex flex-col gap-5">
-            <!-- Two groups, each headed: the figure's own word is "Context", so the heading is where "System prompt" is said. -->
+            <!-- Groups, each headed: the figure's own word is "Context", so the heading is where "System prompt" is said. -->
             <section v-for="group in groups" :key="group.key" class="flex flex-col gap-2">
                 <h3 class="text-xs font-medium text-content">{{ group.heading }}</h3>
                 <template v-if="group.key === `prompt`">

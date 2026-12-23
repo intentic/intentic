@@ -247,6 +247,14 @@ export type TranscriptBackgroundJob = z.infer<typeof TranscriptBackgroundJobSche
 export const TurnNoteSchema = z.object({
     title: z.string().describe("The one line a reader sees, on a row that opens to the text below."),
     text: z.string().describe("The note itself, which is also exactly what the model was told."),
+    // What a session opened without the conversation has in its place, so a reader can put it ahead of the notes any
+    // message may carry (the project map, the skills): a model's summary, the latest messages, where the work stands.
+    carries: z
+        .enum(["summary", "messages", "work"])
+        .optional()
+        .describe(
+            "What of the conversation so far this note stands in for, where the session it opened remembers none of it: a summary a model wrote, its latest messages, or where its work stands. Absent on every other note.",
+        ),
 });
 export type TurnNote = z.infer<typeof TurnNoteSchema>;
 
@@ -330,12 +338,14 @@ export const TranscriptRowSchema = z.object({
     tools: z.array(TranscriptToolSchema).optional().describe("The tool calls this part of the turn made."),
     todos: z.array(TodoItemSchema).optional().describe("The agent's task checklist, as of this bubble."),
     usage: TranscriptUsageSchema.optional().describe("What the turn cost, on the bubble its answer ended in."),
-    // The daemon's preamble notes for this message; on the message, not its own row, since they were part of it.
+    // The daemon's preamble notes for this message; on the message, not its own row, since they were part of it. A turn
+    // that starts its conversation fresh has them on its `freshStart` row instead: there they are all the model knows of
+    // what stands above it, and a turn no person's message opened has no message to carry them.
     notes: z
         .array(TurnNoteSchema)
         .optional()
         .describe(
-            "What the sandbox added to this message before the model saw it. Carried on the message rather than as rows of their own, because they genuinely were part of what was sent.",
+            "What the sandbox added to this message before the model saw it. Carried on the message rather than as rows of their own, because they genuinely were part of what was sent. On the row saying a conversation started fresh, what the fresh session was given to start from.",
         ),
     // Who spoke a message row, as the sandbox verified it (schemas/speaker.ts), and what a composed one is for: a reader
     // shows the sandbox's own words as the sandbox's, never as the owner's. Absent on rows written before rows said so,
