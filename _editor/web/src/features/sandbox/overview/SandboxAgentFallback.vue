@@ -1,6 +1,6 @@
 <!-- One Agent category before the sandbox's settings have answered, the first time it is opened: its sections under their real headings. -->
 <script setup lang="ts">
-import { Button, Icon, RowGroup, Section, SkeletonRows, ui } from "@intentic/ui";
+import { Button, Icon, Row, RowGroup, SearchBar, Section, SkeletonRows, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ShelfSkeleton from "../agent-settings/skills/ShelfSkeleton.vue";
 
@@ -78,7 +78,14 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
             <Section :label="t(`sandbox.agentSkills.skills`)">
                 <template #actions>
                     <!-- The filter shows from eight skills, which the built-in ones and a connection or two already make. -->
-                    <span class="skeleton block h-8 w-56 max-w-full rounded-md" aria-hidden="true" />
+                    <SearchBar
+                        model-value=""
+                        variant="field"
+                        :placeholder="t(`sandbox.agentSkills.nameTriggerOrigin`)"
+                        :aria-label="t(`sandbox.agentSkills.filterSkills`)"
+                        class="w-56 max-w-full"
+                        disabled
+                    />
                     <Button size="small" tier="boring" :label="t(`sandbox.words.writeSkill`)" disabled>
                         <template #icon><Icon name="plus" /></template>
                     </Button>
@@ -97,7 +104,27 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
 
         <template v-else-if="section === `tools`">
             <RowGroup :label="t(`sandbox.agentChatPages.group`)"><SkeletonRows :rows="1" description control /></RowGroup>
-            <RowGroup :label="t(`sandbox.agentVoice.group`)"><SkeletonRows :rows="4" description control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentVoice.group`)">
+                <SkeletonRows :rows="4" description control />
+                <!-- The language and its voice, too wide for the row's end: on a line of their own. -->
+                <Row
+                    icon="globe"
+                    :title="t(`sandbox.agentVoice.voiceFor`)"
+                    :description="t(`sandbox.agentVoice.voiceForNote`)"
+                    wide-control
+                    indent
+                    aria-hidden="true"
+                >
+                    <template #control>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="skeleton block h-6.5 w-36 rounded-md" /><span class="skeleton block h-6.5 w-60 rounded-md" /><span
+                                class="skeleton block h-2.5 w-10"
+                            />
+                        </div>
+                    </template>
+                </Row>
+            </RowGroup>
+            <RowGroup :label="t(`sandbox.agentVoice.providerGroup`)"><SkeletonRows :rows="1" description control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentDocumentSearch.group`)"><SkeletonRows :rows="1" description control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentCodeSearch.codeSearch`)"><SkeletonRows :rows="1" description control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentCommandOutput.commandOutput`)"><SkeletonRows :rows="1" description control /></RowGroup>

@@ -75,7 +75,7 @@ const WORKING = computed(() => words(WORKING_ROWS));
 <template>
     <!-- The numbers are the sandbox's own or nothing: never the schema's defaults standing in for a read that has not
          answered, or that failed (the page showed "0 · forever" for every record under a failing read). -->
-    <Await :of="loaded" imprint="sandbox.retention">
+    <Await :of="loaded" :imprint="advanced ? `sandbox.retention.advanced` : `sandbox.retention`">
         <!-- The rows as they land with only the answers waiting, the same outline the wait for this page's code draws
              (RetentionOutline.vue). -->
         <template #fallback><RetentionOutline /></template>

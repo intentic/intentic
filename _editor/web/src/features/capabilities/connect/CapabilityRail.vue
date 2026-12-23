@@ -8,8 +8,8 @@ export interface CapabilityScope {
     readonly key: string;
     readonly label: string;
     readonly icon: IconName;
-    /** Tiles in this slice. */
-    readonly total: number;
+    /** Tiles in this slice; undefined while what it counts is still being read, which is not none. */
+    readonly total: number | undefined;
     /** How many of them already have a connection. */
     readonly connected: number;
     /** For a slice whose total isn't a tile count (Connected counts connections): how many tiles those span. */
@@ -59,20 +59,20 @@ const groups = computed<NavGroup<CapabilityScope>[]>(() => [{ key: `add`, label:
 const tone = (scope: CapabilityScope): string => (scope.connected > 0 ? `text-success` : ``);
 const meta = (scope: CapabilityScope): Tip => {
     if (scope.counts !== undefined) {
-        return { title: scope.label, rows: [{ label: scope.counts, value: scope.total }] };
+        return { title: scope.label, rows: [{ label: scope.counts, value: scope.total ?? `` }] };
     }
     return scope.tiles === undefined
         ? {
               title: scope.label,
               rows: [
-                  { label: t(`capabilities.capabilityRail.capabilities`), value: scope.total },
+                  { label: t(`capabilities.capabilityRail.capabilities`), value: scope.total ?? `` },
                   { label: t(`capabilities.capabilityRail.connected`), value: scope.connected === 0 ? `` : scope.connected },
               ],
           }
         : {
               title: scope.label,
               rows: [
-                  { label: t(`capabilities.capabilityRail.connections`), value: scope.total },
+                  { label: t(`capabilities.capabilityRail.connections`), value: scope.total ?? `` },
                   { label: t(`capabilities.capabilityRail.capabilities`), value: scope.tiles },
               ],
           };
@@ -85,10 +85,15 @@ const compact = useCompact();
 const options = computed<PickerOptions<string>>(() => [
     ...(pinned.length === 0
         ? []
-        : [{ options: pinned.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })) }]),
+        : [{ options: pinned.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total ?? ``), icon: scope.icon })) }]),
     {
         label: t(`capabilities.capabilityRail.add`),
-        options: [all, ...categories].map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })),
+        options: [all, ...categories].map((scope) => ({
+            value: scope.key,
+            label: scope.label,
+            description: String(scope.total ?? ``),
+            icon: scope.icon,
+        })),
     },
 ]);
 </script>
@@ -119,7 +124,8 @@ const options = computed<PickerOptions<string>>(() => [
                 @click="picked = scope.key"
             >
                 <template #meta>
-                    <span v-tooltip.bottom="meta(scope)" :class="tone(scope)">{{ scope.total }}</span>
+                    <span v-if="scope.total === undefined" class="skeleton block h-2.5 w-3" aria-hidden="true" />
+                    <span v-else v-tooltip.bottom="meta(scope)" :class="tone(scope)">{{ scope.total }}</span>
                 </template>
             </Row>
         </template>

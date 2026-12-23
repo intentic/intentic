@@ -374,14 +374,24 @@ const toggleDetail = (id: string): void => {
                 </div>
 
                 <!-- Skeletons distinguish the pending list from a true empty state. -->
-                <Await :of="loaded" imprint="automations.list" :label="t(`automationsView.readingAutomations`)">
+                <Await
+                    :of="loaded"
+                    :imprint="lens === `calendar` ? `automations.calendar` : `automations.list`"
+                    :label="t(`automationsView.readingAutomations`)"
+                >
                     <!-- The list as it draws with a rail beside it: the filter field and the state filter, then the shelves' own groups,
                          of which a rail means there are at least two. -->
                     <template #fallback>
                         <div class="flex flex-col gap-6" role="status" aria-busy="true">
                             <span class="sr-only">{{ t(`automationsView.readingAutomations`) }}</span>
                             <div v-if="lens === `list`" class="flex flex-wrap items-center gap-x-3 gap-y-2" aria-hidden="true">
-                                <span class="skeleton block h-8 w-56 min-w-0 max-w-sm grow rounded-md" />
+                                <SearchBar
+                                    model-value=""
+                                    variant="field"
+                                    :placeholder="t(`automationsView.filterByNamePrompt`)"
+                                    class="w-56 min-w-0 max-w-sm grow"
+                                    disabled
+                                />
                                 <span class="skeleton ml-auto block h-7 w-60 rounded-md" />
                             </div>
                             <RowGroup v-for="rows in [3, 2]" :key="rows">

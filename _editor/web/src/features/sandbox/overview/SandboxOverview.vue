@@ -417,8 +417,8 @@ const saveStyledLogo = async (image: string): Promise<void> => {
             >
                 <section :class="LIST_SECTION" :aria-label="t(`shared.settings`)">
                     <dl data-overview="settings" :class="LIST">
-                        <Await :of="settingsLoaded" imprint="sandbox.overview.settings">
-                            <template #fallback><OverviewSettingsOutline /></template>
+                        <Await :of="settingsLoaded" :imprint="advanced ? `sandbox.overview.settings` : `sandbox.overview.answers`">
+                            <template #fallback><OverviewSettingsOutline :advanced="advanced" /></template>
                             <!-- A failed read leaves the rows that read it hidden, as before: the page says nothing more of it. -->
                             <template #failed />
                         <!-- The three answers, first: how it runs decides what the rest of the app asks of the reader

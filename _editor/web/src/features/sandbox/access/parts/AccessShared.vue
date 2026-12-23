@@ -137,10 +137,15 @@ const destroy = async (id: string): Promise<void> => {
 <template>
     <Await :of="loaded" imprint="sandbox.access.profiles">
         <!-- Until it has been seen once: the group under its real header, a couple of profiles each with its reach under its
-             name and its Edit beside it. -->
+             name and its Edit beside it, and the button that adds one, which gives the header its height. -->
         <template #fallback>
-            <RowGroup :label="t(`sandbox.accessProfiles.title`)">
-                <div role="status" aria-busy="true"><SkeletonRows :rows="2" :lead="false" description control /></div>
+            <RowGroup :label="t(`sandbox.accessProfiles.title`)" role="status" aria-busy="true">
+                <template v-if="runsPeople && supportsRoute(`accessProfiles.save`)" #actions>
+                    <Button :label="t(`sandbox.accessProfiles.add`)" size="small" tier="boring" disabled
+                        ><template #icon><Icon name="plus" /></template
+                    ></Button>
+                </template>
+                <SkeletonRows :rows="2" :lead="false" description meta />
             </RowGroup>
         </template>
         <RowGroup data-setting="access-shared" :label="t(`sandbox.accessProfiles.title`)">

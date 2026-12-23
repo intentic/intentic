@@ -5,7 +5,6 @@ import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import { Button, FilterBar, Section, toneTint, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
-import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { entryDescription, entryName } from "../../../models/capabilities/catalogCopy";
 import type { ConnectRun } from "../../../models/capabilities/connect/connectRun";
@@ -16,17 +15,13 @@ import CapabilityEffects from "./CapabilityEffects.vue";
 
 const t = useT();
 
-const { catalog, making, icons, walkCount, opening, outlined } = defineProps<{
+const { catalog, making, icons, walkCount } = defineProps<{
     catalog: ReturnType<typeof useCapabilityCatalog>;
     /** The connections being made now, by the tile each is on. */
     making: ReadonlyMap<string, ConnectRun>;
     icons: ReadonlyMap<string, string>;
     /** How many connections the workspace's own code asks for. */
     walkCount: number;
-    /** Not read yet: nothing is listed, and nothing is said to be missing. */
-    opening: boolean;
-    /** Its outline is drawn meanwhile, once the wait is long enough to see. */
-    outlined: boolean;
 }>();
 const search = defineModel<string>({ required: true });
 const emit = defineEmits<{ pick: [entry: CapabilityCatalogEntry]; open: [entry: string, connection: string]; setup: [] }>();
@@ -62,13 +57,11 @@ const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnec
 
         <!-- `pr-2` keeps tiles clear of the scrollbar; the reserved gutter stops the grid shifting when a filter removes the last row. -->
         <div class="scrollbar-stable @container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-2">
-            <!-- Which services there are and which are connected decide the slice itself, so neither is guessed at. -->
-            <CatalogSkeleton v-if="outlined" :tiles="12" />
             <!-- The one slice that isn't a shorter catalog: it answers "what have I got" with the connections themselves, named and stated. -->
-            <CapabilityConnections v-else-if="!opening && showingConnections" :groups="connectionGroups" :icons="icons" @open="(entry, connection) => emit(`open`, entry, connection)" />
+            <CapabilityConnections v-if="showingConnections" :groups="connectionGroups" :icons="icons" @open="(entry, connection) => emit(`open`, entry, connection)" />
 
             <!-- Headings only when the grid spans more than one category; a single category's heading is already the page description. -->
-            <template v-else-if="!opening">
+            <template v-else>
                 <!-- Label alone: the category's own sentence is already the page description once the rail points at it. -->
                 <Section v-for="group in groupedCatalog" :key="group.label" :label="inCategory ? undefined : group.label">
                     <CatalogGrid>
@@ -123,7 +116,7 @@ const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnec
             </template>
 
             <!-- Reachable only via the filter, since every slice the rail offers has something in it; answers about whichever list is actually on screen. -->
-            <div v-if="nothingMatches && !opening" :class="ui.emptyState()">
+            <div v-if="nothingMatches" :class="ui.emptyState()">
                 <p class="text-sm">
                     {{ t(`capabilities.capabilities.nothingInMatches`, { label: activeScope.label, trim: search.trim() }) }}
                 </p>

@@ -169,6 +169,10 @@ export function useExtensionList() {
 
     // Extensions running but absent from the daemon's list (loader's unlisted path); shown in a group of their own.
     const unlisted = computed(() => {
+        // Before the list has answered, everything running is absent from it, and the tab wore an alarm for each.
+        if (loaded.value.state === `waiting`) {
+            return [];
+        }
         const listed = new Set(extensions.value.map((extension) => extension.id));
         return extensionStatuses.value.filter((status) => !listed.has(status.id));
     });

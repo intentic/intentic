@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import { IMPRINT_VERSION, sameImprint, type SkeletonImprint } from "./skeletonImprint.js";
+import { IMPRINT_VERSION, sameImprint, type SkeletonImprint } from "./imprintModel.js";
 
 // The imprints views last left, per scope (the app's scope is the sandbox: two sandboxes' secrets lists are two
 // different lengths), then per name. Memory is what a render reads, synchronously, so a placeholder is drawn in its
@@ -192,6 +192,9 @@ export const imprintOf = (name: string): SkeletonImprint | undefined => {
     void loadImprintScope(scope);
     return held.get(scope)?.get(name) ?? (lends(name) ? lent.get(unscoped(scope, name)) : undefined);
 };
+
+/** Whether `scope` holds a look of its own for `name`, one lent from elsewhere not counted. Not reactive. */
+export const holdsImprint = (scope: string, name: string): boolean => held.get(scope)?.has(name) === true;
 
 const flush = (): void => {
     flushing = undefined;

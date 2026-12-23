@@ -23,6 +23,8 @@ import { DEMO_SANDBOX } from "../fixtures/demo-pages.ts";
 //   … --shots=/tmp/skeletons         the placeholder and the content as two screenshots, each region outlined
 //   … --imprints                     a second visit instead: the remembered look, not the hand-drawn fallback
 //   … --json                         the scores as data
+// Words the page says while it waits and takes back once it has loaded are listed with a `?`, for a person to judge: "No
+// projects yet" over a list still being read is a fault no score sees, and a queue that moved on is not.
 // It fails under FAIL_BELOW, except on a surface whose placeholder is generic by design (`generic`): the outline drawn
 // while a route's or a section's code is on its way, or an extension's view never seen, promises the shape most pages
 // have, and the page's own look replaces it once the page has been seen here or in any other sandbox (the store's
@@ -106,7 +108,7 @@ const SURFACES: readonly Surface[] = [
         (ext) => ({ name: `ext-${ext}`, path: inDemo(pages.extension(ext)), mode: `full` as const, generic: true as const }),
     ),
     ...HUB_SECTIONS.map(([tab]) => ({ name: `hub-${tab}`, path: hub(tab) })),
-    ...[`profile`, `billing`, `access`, `tokens`, `data`].map((tab) => ({ name: `account-${tab}`, path: account(tab) })),
+    ...[`profile`, `billing`, `access`, `projects`, `tokens`, `data`].map((tab) => ({ name: `account-${tab}`, path: account(tab) })),
     // The outlines drawn while code is on its way: the hub's route outline, then a section's under a drawn hub.
     { name: `route-hub`, path: hub(`secrets`), hold: [`/SandboxHub`], generic: true },
     { name: `route-account`, path: account(`profile`), hold: [`/SettingsHub`], generic: true },
@@ -136,6 +138,8 @@ interface Result {
     readonly generic: boolean;
     readonly mode: `reads` | `code`;
     readonly regions: readonly Scored[];
+    /** Words the page said while its reads were out and took back once they answered (`wordsIn`). */
+    readonly withdrawn?: readonly string[];
     readonly error?: string;
 }
 
@@ -254,6 +258,37 @@ const inkIn = (page: Page, regions: readonly Region[]): Promise<number[][]> =>
         { regions, cell: CELL, drawing: DRAWING_SIDE },
     );
 
+/*
+ * The words on screen in the page itself, outside any placeholder: a page that says "No projects yet" or "Devices 0" while
+ * it is still reading draws no placeholder to score, and is the worse for it. Browser realm.
+ */
+const wordsIn = (page: Page): Promise<string[]> =>
+    page.evaluate(() => {
+        const said = new Set<string>();
+        const walker = document.createTreeWalker(document.querySelector(`main`) ?? document.body, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            const words = node.textContent?.trim() ?? ``;
+            // A bare figure or a time changes by itself between two loads.
+            if (parent === null || !/\p{L}{3}/u.test(words) || !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+                continue;
+            }
+            range.selectNodeContents(node);
+            const box = range.getBoundingClientRect();
+            if (
+                box.width >= 2 &&
+                box.height >= 2 &&
+                box.bottom > 0 &&
+                box.top < innerHeight &&
+                parent.closest(`.sr-only, [aria-busy="true"]`) === null
+            ) {
+                said.add(words);
+            }
+        }
+        return [...said];
+    });
+
 /* Dice over cells, where a cell counts as met when the other side has ink within one cell of it. */
 const fidelity = (region: Region, placeholder: readonly number[], content: readonly number[]): number => {
     if (placeholder.length === 0 && content.length === 0) {
@@ -351,24 +386,29 @@ const audit = async (browser: Browser, origin: string, surface: Surface, shots: 
         await waiting.page.waitForTimeout(PLACEHOLDER_SETTLE_MS);
         const regions = await findPlaceholders(waiting.page);
         const placeholderInk = await inkIn(waiting.page, regions);
+        const said = await wordsIn(waiting.page);
         if (shots !== undefined && regions.length > 0) {
             await outline(waiting.page, regions);
             await waiting.page.screenshot({ path: join(shots, `${surface.name}-1-placeholder.png`) });
         }
         await waiting.context.close();
-        if (regions.length === 0) {
-            return { surface: surface.name, generic: surface.generic === true, mode, regions: [] };
-        }
         const loaded = await open(browser, origin, surface, false);
         await loaded.page.waitForTimeout(CONTENT_SETTLE_MS);
         const contentInk = await inkIn(loaded.page, regions);
+        const still = new Set(await wordsIn(loaded.page));
         if (shots !== undefined) {
             await outline(loaded.page, regions);
             await loaded.page.screenshot({ path: join(shots, `${surface.name}-2-content.png`) });
         }
         await loaded.context.close();
         const scored = regions.map((region, index) => ({ ...region, score: fidelity(region, placeholderInk[index] ?? [], contentInk[index] ?? []) }));
-        return { surface: surface.name, generic: surface.generic === true, mode, regions: scored };
+        return {
+            surface: surface.name,
+            generic: surface.generic === true,
+            mode,
+            regions: scored,
+            withdrawn: said.filter((words) => !still.has(words)),
+        };
     } catch (error) {
         return { surface: surface.name, generic: surface.generic === true, mode, regions: [], error: String(error).split(`\n`)[0] };
     }
@@ -405,9 +445,11 @@ const run = async (): Promise<void> => {
                 console.log(`✗ ${result.surface.padEnd(24)} ERROR ${result.error}`);
                 continue;
             }
+            for (const words of result.withdrawn ?? []) {
+                console.log(`? ${result.surface.padEnd(24)} said while it waited, gone once loaded: “${words.slice(0, 90)}”`);
+            }
             if (result.regions.length === 0) {
                 console.log(`· ${result.surface.padEnd(24)} no placeholder on screen`);
-                continue;
             }
             for (const region of result.regions) {
                 const mark = region.score >= FAIL_BELOW ? `✓` : result.generic ? `~` : `✗`;

@@ -18,7 +18,7 @@ type StandingConversation = StandingGrants["conversations"][number];
 // `enabled` holds the read for a reader the daemon refuses it to (below maintainer), for a caller drawn whoever reads.
 export function useStandingGrants(enabled: MaybeRefOrGetter<boolean> = true) {
     const queryClient = useQueryClient();
-    const { query, error } = useSandboxQuery({
+    const { query, error, loaded } = useSandboxQuery({
         queryKey: standingGrantsKey,
         queryFn: () => sandboxRpc.needs.grants(),
         enabled: computed(() => toValue(enabled)),
@@ -31,5 +31,5 @@ export function useStandingGrants(enabled: MaybeRefOrGetter<boolean> = true) {
         mutationFn: (grant: GrantRevoke) => sandboxRpc.needs.revokeGrant(grant),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: rpcPrefix(`needs.grants`) }),
     });
-    return { conversations, error, ownerWide, revoke, unreadable };
+    return { conversations, error, loaded, ownerWide, revoke, unreadable };
 }

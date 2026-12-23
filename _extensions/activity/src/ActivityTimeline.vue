@@ -64,9 +64,9 @@ const days = computed(() => byDay(episodes, Date.now()));
                         <span class="skeleton block h-2 w-12" />
                     </div>
                     <!-- The outline is the ROW's own, at the tier the feed actually draws, rather than a second hand-built guess at this row's shape.
-                         `control` is the facts and time that ride every row's right edge. -->
+                         `meta` is the facts and time that ride every row's right edge. -->
                     <div class="flex flex-col divide-y divide-line-subtle/50">
-                        <SkeletonRows :rows="6" density="compact" description control />
+                        <SkeletonRows :rows="6" density="compact" description meta />
                     </div>
                 </div>
             </template>

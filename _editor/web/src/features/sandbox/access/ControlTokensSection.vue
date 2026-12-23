@@ -5,7 +5,21 @@ import {
     type ControlTokenMint,
     type ControlTokenSummary,
 } from "@intentic/sandbox-contract/policy/control-scopes";
-import { Button, Code, CopyButton, Notice, Picker, type PickerOption, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import {
+    Await,
+    Button,
+    Code,
+    CopyButton,
+    Notice,
+    Picker,
+    type PickerOption,
+    Row,
+    RowGroup,
+    RowNote,
+    SkeletonRows,
+    StatusBadge,
+    ui,
+} from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import ServicePicker from "./profiles/ServicePicker.vue";
@@ -39,7 +53,7 @@ interface MintRequest {
 
 const { daemonUrl, active } = useSandbox();
 // Unfiltered by scope: hiding tokens minted elsewhere would let a leaked one stay live unnoticed.
-const { tokens, minted, minting, notice, mint, forgetMinted, revoke } = useMintedTokens({
+const { loaded, minted, minting, notice, mint, forgetMinted, revoke } = useMintedTokens({
     list: async () => (await sandboxRpc.controlTokens.list()).tokens,
     mint: async ({ label, scope, expiresAt, runAs }: MintRequest) => {
         const named = label.trim();
@@ -315,16 +329,24 @@ const describe = (token: ControlTokenSummary): string =>
             </div>
         </RowNote>
 
-        <Row v-for="token in tokens" :key="token.id" icon="key" :title="token.label" :description="describe(token)">
-            <!-- Same tag the member roster uses for the same word, so "expired" doesn't get two spellings. -->
-            <template v-if="expired(token)" #meta>
-                <StatusBadge variant="danger" :label="t(`sandbox.controlTokensSection.expired`)" size="xs" />
+        <!-- The tokens as they last looked here while they are read: until 2026-12-23 a list on its way said there were
+             none. Making one never waits on it, and a list that did not load is said in the notice above. -->
+        <Await :of="loaded" imprint="sandbox.access.tokens">
+            <template #default="{ data: tokens }">
+                <Row v-for="token in tokens" :key="token.id" icon="key" :title="token.label" :description="describe(token)">
+                    <!-- Same tag the member roster uses for the same word, so "expired" doesn't get two spellings. -->
+                    <template v-if="expired(token)" #meta>
+                        <StatusBadge variant="danger" :label="t(`sandbox.controlTokensSection.expired`)" size="xs" />
+                    </template>
+                    <template #control>
+                        <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="revoke(token.id)" />
+                    </template>
+                </Row>
+                <!-- No token, and none being made: what one is for, so the empty card is not a blank. -->
+                <RowNote v-if="tokens.length === 0 && !creating && !minted" variant="empty">{{ t(`sandbox.controlTokensSection.empty`) }}</RowNote>
             </template>
-            <template #control>
-                <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="revoke(token.id)" />
-            </template>
-        </Row>
-        <!-- No token, and none being made: what one is for, so the empty card is not a blank. -->
-        <RowNote v-if="tokens.length === 0 && !creating && !minted" variant="empty">{{ t(`sandbox.controlTokensSection.empty`) }}</RowNote>
+            <template #fallback><SkeletonRows :rows="2" description meta /></template>
+            <template #failed />
+        </Await>
     </RowGroup>
 </template>

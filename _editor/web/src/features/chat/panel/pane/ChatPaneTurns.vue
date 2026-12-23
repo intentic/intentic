@@ -219,7 +219,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
         <!-- Rows above the window are not drawn: this mark, within a screen of the top, draws the next slice of them. -->
         <div v-if="messages.length > 0 && !whole" ref="edge" class="h-px shrink-0" aria-hidden="true"></div>
         <!-- The turns as one element, so the skeleton has one thing to remember them by; stacked by the column's own gap. -->
-        <div v-if="messages.length > 0" v-skeleton-source="imprint" class="chat-stack flex flex-col">
+        <div v-if="messages.length > 0" v-skeleton-source.end="imprint" class="chat-stack flex flex-col">
             <!-- One section per turn, so each prompt's sticky range ends where its own answer does. -->
             <!-- `index` is for the day marker below, the one row that cares about its column position, not its turn. -->
             <template v-for="(turn, index) in shownTurns" :key="turn.id">

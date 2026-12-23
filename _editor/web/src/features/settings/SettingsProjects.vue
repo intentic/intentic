@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ProjectClaim } from "@intentic/api-contract";
 import { errorMessage } from "@intentic/base/errors";
-import { Button, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { useLoaded } from "@intentic/extension-api";
+import { Await, Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
@@ -11,6 +12,7 @@ import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { PROJECT_SUGGESTIONS } from "../../lib/queryKeys";
 import { apiClient } from "../../lib/useApi";
+import { projectsRead } from "./projectsRead";
 import FactsHint, { type HintFact, type HintStep } from "../../components/FactsHint.vue";
 
 // Which of this account's sandboxes answers for which project: the directory behind account-level report routing
@@ -28,7 +30,7 @@ const owned = computed(() => sandboxes.value.filter((sandbox) => sandbox.tier ==
 // What the open sandbox's repos could claim, from their remotes, less what the account claims already: one press each.
 // Read only from a sandbox the reader owns and whose daemon serves the route; anything else offers none.
 const suggestible = computed(() => active.value?.tier === `owner` && supportsRoute(`account.suggestProjects`));
-const { query: suggestionsQuery } = useSandboxQuery({
+const { query: suggestionsQuery, loaded: suggestionsRead } = useSandboxQuery({
     queryKey: PROJECT_SUGGESTIONS.of(),
     queryFn: async () => (await sandboxRpc.account.suggestProjects()).projects,
     enabled: suggestible,
@@ -37,6 +39,15 @@ const suggestions = computed(() => {
     const claimed = new Set((claims.data.value ?? []).map((row) => row.project));
     return (suggestionsQuery.data.value ?? []).filter((name) => !claimed.has(name));
 });
+
+const claimsRead = useLoaded(() => ({
+    data: claims.data.value,
+    error: claims.error.value === null ? undefined : errorMessage(claims.error.value),
+    fetching: claims.isFetching.value,
+    wanted: true,
+    retry: () => void claims.refetch(),
+}));
+const listed = computed(() => projectsRead(claimsRead.value, suggestionsRead.value));
 
 const project = ref(``);
 // The sandbox a claim goes to: the one picked, else the first the reader owns. The picker shows that default rather than
@@ -113,35 +124,58 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
                     :facts="hintFacts"
                 />
             </template>
-            <RowNote v-if="claims.isSuccess.value && (claims.data.value ?? []).length === 0 && suggestions.length === 0" variant="empty">{{
-                t(`settings.settingsProjects.none`)
-            }}</RowNote>
-            <div v-if="(claims.data.value ?? []).length > 0" class="divide-y divide-line-subtle">
-                <Row
-                    v-for="row in claims.data.value"
-                    :key="row.project"
-                    icon="folder"
-                    :title="row.project"
-                    :description="t(`settings.settingsProjects.reportsLandIn`, { sandbox: nameOf(row) })"
-                >
-                    <template #control>
-                        <Button :label="t(`settings.settingsProjects.release`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="release(row.project)" />
-                    </template>
-                </Row>
-            </div>
-            <div v-if="suggestions.length > 0" class="divide-y divide-line-subtle" data-project-suggestions>
-                <Row
-                    v-for="name in suggestions"
-                    :key="name"
-                    icon="folder"
-                    :title="name"
-                    :description="t(`settings.settingsProjects.suggested`, { sandbox: active?.name ?? `` })"
-                >
-                    <template #control>
-                        <Button :label="t(`settings.settingsProjects.claim`)" size="small" tier="quiet" :disabled="busy" @click="claimSuggested(name)" />
-                    </template>
-                </Row>
-            </div>
+            <!-- The form below never waits on the list. -->
+            <Await :of="listed" imprint="settings.projects">
+                <template #default>
+                    <RowNote v-if="(claims.data.value ?? []).length === 0 && suggestions.length === 0" variant="empty">{{
+                        t(`settings.settingsProjects.none`)
+                    }}</RowNote>
+                    <div v-if="(claims.data.value ?? []).length > 0" class="divide-y divide-line-subtle">
+                        <Row
+                            v-for="row in claims.data.value"
+                            :key="row.project"
+                            icon="folder"
+                            :title="row.project"
+                            :description="t(`settings.settingsProjects.reportsLandIn`, { sandbox: nameOf(row) })"
+                        >
+                            <template #control>
+                                <Button
+                                    :label="t(`settings.settingsProjects.release`)"
+                                    size="small"
+                                    tier="quiet"
+                                    tone="danger"
+                                    :disabled="busy"
+                                    @click="release(row.project)"
+                                />
+                            </template>
+                        </Row>
+                    </div>
+                    <div v-if="suggestions.length > 0" class="divide-y divide-line-subtle" data-project-suggestions>
+                        <Row
+                            v-for="name in suggestions"
+                            :key="name"
+                            icon="folder"
+                            :title="name"
+                            :description="t(`settings.settingsProjects.suggested`, { sandbox: active?.name ?? `` })"
+                        >
+                            <template #control>
+                                <Button
+                                    :label="t(`settings.settingsProjects.claim`)"
+                                    size="small"
+                                    tier="quiet"
+                                    :disabled="busy"
+                                    @click="claimSuggested(name)"
+                                />
+                            </template>
+                        </Row>
+                    </div>
+                </template>
+                <template #fallback>
+                    <div role="status" aria-busy="true" class="divide-y divide-line-subtle">
+                        <SkeletonRows :rows="2" description meta />
+                    </div>
+                </template>
+            </Await>
             <RowNote variant="block">
                 <div class="flex flex-col gap-3">
                     <Notice v-if="notice" :of="notice" />

@@ -85,7 +85,14 @@ const openFileFromSheet = (path: string): void => {
             <Section :label="t(`sandbox.agentSkills.skills`)">
                 <template #actions>
                     <!-- The filter shows from eight skills, which the built-in ones and a connection or two already make. -->
-                    <span class="skeleton block h-8 w-56 max-w-full rounded-md" aria-hidden="true" />
+                    <SearchBar
+                        model-value=""
+                        variant="field"
+                        :placeholder="t(`sandbox.agentSkills.nameTriggerOrigin`)"
+                        :aria-label="t(`sandbox.agentSkills.filterSkills`)"
+                        class="w-56 max-w-full"
+                        disabled
+                    />
                     <Button size="small" tier="boring" :label="t(`sandbox.words.writeSkill`)" disabled>
                         <template #icon><Icon name="plus" /></template>
                     </Button>

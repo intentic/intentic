@@ -4,7 +4,7 @@
      switch pauses all of it and keeps the list. The owner's alone, so drawn for the owner only, and only
      once there is such a browser (AccessAllowed.vue). Never called "your browser": that is the owner's Chrome. -->
 <script setup lang="ts">
-import { Button, Notice, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
+import { Await, Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ToggleSwitch, ui } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -12,7 +12,7 @@ import ScreenBrowserExplainer from "./ScreenBrowserExplainer.vue";
 import { type SiteProblem, siteToAdd, useScreenBrowserAccess } from "./useScreenBrowserAccess";
 
 const t = useT();
-const { access, busy, notice, change } = useScreenBrowserAccess(true);
+const { access, loaded, busy, notice, change } = useScreenBrowserAccess(true);
 
 const sites = computed(() => access.value?.sites ?? []);
 const paused = computed(() => access.value?.paused === true);
@@ -101,46 +101,49 @@ const setPaused = (value: boolean): Promise<boolean> => change({ kind: `pause`, 
             </form>
         </RowNote>
 
-        <RowNote v-if="ready && sites.length === 0 && !adding" variant="empty">{{ t(`sandbox.screenBrowser.empty`) }}</RowNote>
+        <Await :of="loaded" imprint="sandbox.access.screen-browser">
+            <RowNote v-if="sites.length === 0 && !adding" variant="empty">{{ t(`sandbox.screenBrowser.empty`) }}</RowNote>
 
-        <!-- The pause leads the sites it holds back, and only while there is something to hold back. -->
-        <Row
-            v-if="sites.length > 0 || paused"
-            :title="t(`sandbox.screenBrowser.pause`)"
-            :description="paused ? t(`sandbox.screenBrowser.pausedLine`) : t(`sandbox.screenBrowser.pauseLine`)"
-            data-screen-browser-pause
-        >
-            <template #control>
-                <ToggleSwitch
-                    :model-value="paused"
-                    :disabled="busy"
-                    :aria-label="t(`sandbox.screenBrowser.pause`)"
-                    class="ui-switch-sm shrink-0"
-                    @update:model-value="setPaused"
-                />
-            </template>
-        </Row>
-        <Row
-            v-for="entry in sites"
-            :key="entry.site"
-            :description="t(`sandbox.screenBrowser.allowedAt`, { when: timeAgo(Date.parse(entry.addedAt), { days: true }) })"
-            :data-screen-browser-site="entry.site"
-        >
-            <template #title>
-                <span class="break-all font-mono" :class="paused ? `text-muted` : ``">{{ entry.site }}</span>
-            </template>
-            <template #control>
-                <Button
-                    :label="t(`ui.action.remove`)"
-                    :aria-label="t(`sandbox.screenBrowser.remove`, { site: entry.site })"
-                    size="small"
-                    tier="quiet"
-                    tone="danger"
-                    :disabled="busy"
-                    @click="remove(entry.site)"
-                />
-            </template>
-        </Row>
+            <!-- The pause leads the sites it holds back, and only while there is something to hold back. -->
+            <Row
+                v-if="sites.length > 0 || paused"
+                :title="t(`sandbox.screenBrowser.pause`)"
+                :description="paused ? t(`sandbox.screenBrowser.pausedLine`) : t(`sandbox.screenBrowser.pauseLine`)"
+                data-screen-browser-pause
+            >
+                <template #control>
+                    <ToggleSwitch
+                        :model-value="paused"
+                        :disabled="busy"
+                        :aria-label="t(`sandbox.screenBrowser.pause`)"
+                        class="ui-switch-sm shrink-0"
+                        @update:model-value="setPaused"
+                    />
+                </template>
+            </Row>
+            <Row
+                v-for="entry in sites"
+                :key="entry.site"
+                :description="t(`sandbox.screenBrowser.allowedAt`, { when: timeAgo(Date.parse(entry.addedAt), { days: true }) })"
+                :data-screen-browser-site="entry.site"
+            >
+                <template #title>
+                    <span class="break-all font-mono" :class="paused ? `text-muted` : ``">{{ entry.site }}</span>
+                </template>
+                <template #control>
+                    <Button
+                        :label="t(`ui.action.remove`)"
+                        :aria-label="t(`sandbox.screenBrowser.remove`, { site: entry.site })"
+                        size="small"
+                        tier="quiet"
+                        tone="danger"
+                        :disabled="busy"
+                        @click="remove(entry.site)"
+                    />
+                </template>
+            </Row>
+            <template #fallback><SkeletonRows :rows="1" :lead="false" description meta /></template>
+        </Await>
         <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
     </RowGroup>
 </template>

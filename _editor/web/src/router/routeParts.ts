@@ -11,22 +11,34 @@ import { SETTINGS_DEFAULT_SECTION, settingsGroups, settingsPartHosts, settingsSe
 // Words and the index's groups read when the outline draws, not when the routes are built, so a language switch reaches
 // them. `rail` is how many rows each of the index's groups holds, read from the hub's own nav table where it has one.
 // `head` says what heads the real index, so its rows land where the outline's bars were: the hubs' settings search
-// (HubLayout's `search`), whether its groups stand under headings, and whether its page takes the wide column.
+// (HubLayout's `search`), the rows pinned above its groups, the groups' headings, and whether its page takes the wide
+// column.
 export const hubOutline = (
     title: () => string,
     description: () => string,
     rail: () => readonly number[],
-    head: { readonly search?: boolean; readonly labelled?: boolean; readonly wide?: boolean } = {},
+    {
+        labels,
+        ...head
+    }: { readonly search?: boolean; readonly pinned?: number; readonly labels?: () => readonly string[]; readonly wide?: boolean } = {},
 ): FunctionalComponent => {
-    return () => h(SplitViewOutline, { title: title(), description: description(), rail: rail(), ...head });
+    return () => h(SplitViewOutline, { title: title(), description: description(), rail: rail(), labels: labels?.() ?? [], ...head });
 };
 
 // The account's index as SettingsHub draws it for most readers: every section a hosted plan offers, under its headings.
-const accountRail = (): readonly number[] => settingsGroups(settingsSections(true)).map((group) => group.sections.length);
+const accountGroups = () => settingsGroups(settingsSections(true));
 
 /** The account's settings, as both tables draw them; the outline mirrors the page's own heading (SettingsHub.vue). */
 export const accountSettingsView = (): Component =>
-    asyncView(() => import(`../features/settings/SettingsHub.vue`), hubOutline(() => t(`shared.account`), () => ``, accountRail, { search: true }));
+    asyncView(
+        () => import(`../features/settings/SettingsHub.vue`),
+        hubOutline(
+            () => t(`shared.account`),
+            () => ``,
+            () => accountGroups().map((group) => group.sections.length),
+            { search: true, labels: () => accountGroups().map((group) => group.label) },
+        ),
+    );
 
 // Voice and Data were Settings rows of their own until 2026-10-17; each is drawn at the foot of another section now
 // (settingsNav.ts `within`), so its old address opens that section at the part's anchor. `base` is where the account's

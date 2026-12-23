@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import {
+    Await,
     Button,
     ConfirmDialog,
     Notice,
     type NoticeModel,
     Row,
     RowGroup,
-    SkeletonRows,
     SplitView,
     StatusBadge,
     ui,
@@ -41,10 +41,11 @@ import CapabilityContext from "./connect/CapabilityContext.vue";
 import BackgroundProcessRows from "./connect/rows/BackgroundProcessRows.vue";
 import CapabilityDraftRow from "./connect/rows/CapabilityDraftRow.vue";
 import CapabilitySetupForm from "./connect/CapabilitySetupForm.vue";
-import CapabilityTileOutline from "./connect/rows/CapabilityTileOutline.vue";
 import CatalogDetail from "../../components/catalog/CatalogDetail.vue";
 import CapabilityInstanceRow from "./connect/rows/CapabilityInstanceRow.vue";
 import CapabilityRail from "./connect/CapabilityRail.vue";
+import ConnectionsOutline from "./connect/connected/ConnectionsOutline.vue";
+import RailOutline from "../../components/RailOutline.vue";
 import CapabilityRemovedNote from "./connect/rows/CapabilityRemovedNote.vue";
 import CapabilityRenameDialog from "./connect/CapabilityRenameDialog.vue";
 import { useFieldStandIns } from "./model/fieldStandIns";
@@ -59,13 +60,13 @@ import { catalogEntries, entryIcon } from "../../models/capabilities/tiles";
 import { addsUnderWay, settledOnes, withOnesUnderWay } from "../../models/capabilities/connect/savesUnderWay";
 import { useSetupWalk } from "./setupWalk";
 import { useTileHub, useTilePane } from "./tilePane";
-import { usePageReading } from "./tile/pageReading";
 import { useRowNews } from "./tile/rowNews";
 import { useTileDraft } from "./tile/tileDraft";
 import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
 import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
+import { listedRegion } from "./model/listedRegion";
 import { ADVANCED_CATEGORIES, MACHINES } from "./model/slices";
 import { isExtensionKind } from "../../models/capabilities/connections";
 
@@ -99,7 +100,7 @@ const { links: netdiskLinks } = useLiveLinks(`netdisk`);
 // Background gateway liveness for relay connectors (Discord, IMAP), scoped to this tile.
 const { rows: processRows, busy: processBusy, start: startProcess, stop: stopProcess } = useBackgroundProcesses();
 // Desktop sync, the other door a machine arrives through, holds no tile; read off the Devices tab's list, never polled here.
-const { devices: fleet, readAt: fleetReadAt, refetch: refetchFleet } = useDevices({ poll: false });
+const { devices: fleet, readAt: fleetReadAt, loaded: fleetRead, refetch: refetchFleet } = useDevices({ poll: false });
 const { mobile } = useDevice();
 // Devices (host-kind), browsers (webext-kind) and phones (phone-kind) of the user's own, each paired through its own
 // door, read from the one table every peer kind must have a door in.
@@ -160,11 +161,14 @@ const {
     openConnection,
 } = page;
 
-const tileOpen = computed(() => typeof route.params[`entry`] === `string` && route.params[`entry`] !== ``);
-const { opening, outlined, unreadable } = usePageReading({ tileOpen, tile, selected, extensions: extensionsRead, connections: listRead });
+const { listed, imprint: listedImprint, outline: listedOutline } = listedRegion([listRead, extensionsRead], route, page.scope);
+// Its connections could not be read: said above, and a tile offers no form, which might be one for a connection it has.
+const unreadable = computed(() => listRead.value.state === `failed`);
 
 // The Devices row counts computers as the board draws them: a PC and the WSL distros on it are one.
-const machines = computed(() => (canShip.value ? machinesOf(fleet.value).length : undefined));
+const machines = computed(() =>
+    canShip.value ? { count: fleetRead.value.state === `waiting` ? undefined : machinesOf(fleet.value).length } : undefined,
+);
 const catalog = useCapabilityCatalog({
     entries,
     capabilities: underWay,
@@ -176,6 +180,7 @@ const catalog = useCapabilityCatalog({
     contributionOf,
     advanced: detail.advanced,
     machines,
+    reading: computed(() => listed.value.state === `waiting`),
 });
 const { tiles, pinnedScopes, allScope, categoryScopes, showingConnections, description: sliceDescription } = catalog;
 const activeScope = computed(() =>
@@ -396,14 +401,17 @@ onBeforeUnmount(() => {
 
         <!-- The rail narrows the grid rather than replacing it, so on mobile <SplitView> folds it above the grid (`mobile="collapse"`, the default). -->
         <template #rail>
-            <CapabilityRail
-                v-model="railScope"
-                :active="railActive"
-                :pinned="pinnedScopes"
-                :all="allScope"
-                :categories="categoryScopes"
-                :remembered="rememberedScope"
-            />
+            <Await :of="listed" imprint="connections.rail">
+                <template #fallback><RailOutline :pinned="2" :groups="[10]" :labels="[t(`capabilities.capabilityRail.add`)]" /></template>
+                <CapabilityRail
+                    v-model="railScope"
+                    :active="railActive"
+                    :pinned="pinnedScopes"
+                    :all="allScope"
+                    :categories="categoryScopes"
+                    :remembered="rememberedScope"
+                />
+            </Await>
         </template>
 
         <template #detail>
@@ -412,109 +420,134 @@ onBeforeUnmount(() => {
                 <slot name="devices" />
             </div>
 
-            <!-- What the address opens, not read yet: its outline, once the wait is long enough to see. -->
-            <div v-else-if="tileOpen && !selected && opening" class="min-h-0 flex-1 overflow-hidden pr-2" aria-busy="true">
-                <CapabilityTileOutline v-if="outlined" />
-            </div>
-
-            <!-- Capability configuration and apply share the tile layout. -->
-            <div v-else-if="selected" class="scrollbar-stable min-h-0 flex-1 overflow-y-auto pr-2">
-                <!-- Back to the slice the tile was picked from, named rather than a generic "All"; an extension's git install
-                     goes back to the Extensions it is added from. -->
-                <CatalogDetail
-                    :back="installsExtension ? t(`sandbox.sandboxNav.extensions`) : activeScope.label"
-                    :name="entryName(selected)"
-                    :description="entryDescription(selected)"
-                    :logo="selected.logo"
-                    :icon="entryIcon(selected)"
-                    @back="backFromTile"
-                >
-                    <!-- The walk's own strip: position in it, and a way past a tile. -->
-                    <template v-if="walking" #lead>
-                        <div class="mb-4 flex items-center gap-2 rounded-lg bg-card shadow-sm px-3 py-2">
-                            <Icon name="sparkles" class="text-info" />
-                            <span class="text-xs text-content">{{ t(`capabilities.capabilities.recommendedSetup`) }}</span>
-                            <span class="text-2xs text-muted">{{ t(`capabilities.capabilities.left`, { count: walkQueue.length }) }}</span>
-                            <Button class="ml-auto" :label="t(`ui.action.skip`)" size="small" tier="quiet" @click="skip" />
-                        </div>
-                    </template>
-
-                    <!-- For a singleton tile, its state (which describes the whole screen, not one row) and its removal control. -->
-                    <template v-if="soleInstance" #badge>
-                        <span v-if="workOf(soleInstance.id)" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
-                            <Icon name="spinner" spin class="text-info" />{{ workOf(soleInstance.id)?.words }}
-                        </span>
-                        <StatusBadge v-else-if="landedOn(soleInstance.id)" size="xs" variant="success" icon="check" :label="landedOn(soleInstance.id)" role="status" />
-                        <StatusBadge v-else size="xs" :variant="rowState(selected, soleInstance).tone" :label="rowState(selected, soleInstance).label" />
-                    </template>
-                    <template v-if="soleInstance" #actions>
-                        <Button
-                            :label="t(`ui.action.remove`)"
-                            size="small"
-                            tier="quiet"
-                            tone="danger"
-                            :disabled="workOf(soleInstance.id) !== undefined"
-                            @click="confirmRemoveId = soleInstance.id"
-                        >
-                            <template #icon><Icon name="trash" /></template>
-                        </Button>
-                    </template>
-
-                    <div class="flex flex-col gap-6">
-                        <!-- A singleton tile with no finished setup has no row to carry its pending step, so it goes here instead. -->
-                        <RouterLink
-                            v-if="soleInstance && soleRebuildStep(soleInstance)"
-                            :to="here(pages.sandboxSettings(`environment`))"
-                            class="inline-flex w-fit items-center gap-1 text-xs text-warning hover:underline"
-                        >
-                            <Icon name="exclamation-triangle" />
-                            {{ soleInstance.status.detail ?? t(`capabilities.words.needsSandboxRebuild`)
-                            }}{{ t(`capabilities.capabilities.finishSetup`) }}
-                        </RouterLink>
-
-                        <!-- What the tile's kind adds above its list: where extensions are found, on the tile people arrive at wanting one. -->
-                        <component v-if="headerExtra" :is="headerExtra.is" v-bind="headerExtra.props" />
-
-                        <!-- Its connections, not read yet: neither listed nor said to be none. -->
-                        <template v-if="opening || unreadable">
-                            <RowGroup v-if="outlined" :label="t(`shared.connections`)" aria-busy="true"><SkeletonRows :rows="1" description /></RowGroup>
+            <!-- What the address opens, once both reads it is made of are in; until then, as it last looked. -->
+            <Await v-else :of="listed" :imprint="listedImprint">
+                <template #fallback><ConnectionsOutline v-bind="listedOutline" /></template>
+                <!-- Capability configuration and apply share the tile layout. -->
+                <div v-if="selected" class="scrollbar-stable min-h-0 flex-1 overflow-y-auto pr-2">
+                    <!-- Back to the slice the tile was picked from, named rather than a generic "All"; an extension's git install
+                         goes back to the Extensions it is added from. -->
+                    <CatalogDetail
+                        :back="installsExtension ? t(`sandbox.sandboxNav.extensions`) : activeScope.label"
+                        :name="entryName(selected)"
+                        :description="entryDescription(selected)"
+                        :logo="selected.logo"
+                        :icon="entryIcon(selected)"
+                        @back="backFromTile"
+                    >
+                        <!-- The walk's own strip: position in it, and a way past a tile. -->
+                        <template v-if="walking" #lead>
+                            <div class="mb-4 flex items-center gap-2 rounded-lg bg-card shadow-sm px-3 py-2">
+                                <Icon name="sparkles" class="text-info" />
+                                <span class="text-xs text-content">{{ t(`capabilities.capabilities.recommendedSetup`) }}</span>
+                                <span class="text-2xs text-muted">{{ t(`capabilities.capabilities.left`, { count: walkQueue.length }) }}</span>
+                                <Button class="ml-auto" :label="t(`ui.action.skip`)" size="small" tier="quiet" @click="skip" />
+                            </div>
                         </template>
 
-                        <!-- A singleton tile has no list: its one connection is the tile, and its settings are the page. -->
-                        <template v-else-if="selected.singleton">
-                            <Notice v-if="soleInstance && troubleOf(soleInstance.id)" :of="troubleOf(soleInstance.id)" />
-                            <CapabilitySetupForm
-                                v-bind="formProps"
-                                :entry="selected"
-                                :editing="editing"
-                                :running="unseenRun"
-                                :held="soleInstance !== undefined && removalOf(soleInstance.id) !== undefined"
-                                v-on="formEvents"
-                            />
+                        <!-- For a singleton tile, its state (which describes the whole screen, not one row) and its removal control. -->
+                        <template v-if="soleInstance" #badge>
+                            <span v-if="workOf(soleInstance.id)" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
+                                <Icon name="spinner" spin class="text-info" />{{ workOf(soleInstance.id)?.words }}
+                            </span>
+                            <StatusBadge v-else-if="landedOn(soleInstance.id)" size="xs" variant="success" icon="check" :label="landedOn(soleInstance.id)" role="status" />
+                            <StatusBadge v-else size="xs" :variant="rowState(selected, soleInstance).tone" :label="rowState(selected, soleInstance).label" />
+                        </template>
+                        <template v-if="soleInstance" #actions>
+                            <Button
+                                :label="t(`ui.action.remove`)"
+                                size="small"
+                                tier="quiet"
+                                tone="danger"
+                                :disabled="workOf(soleInstance.id) !== undefined"
+                                @click="confirmRemoveId = soleInstance.id"
+                            >
+                                <template #icon><Icon name="trash" /></template>
+                            </Button>
                         </template>
 
-                        <!-- Tunnels and disks: the same rows, each also dialling or mounting its live link from the list. -->
-                        <LiveLinkRows
-                            v-else-if="liveKind"
-                            :kind="liveKind"
-                            :instances="selectedInstances"
-                            :open-id="editing?.id"
-                            :work-of="workOf"
-                            :landed-on="landedOn"
-                            :trouble-of="troubleOf"
-                            @toggle="toggleRow"
-                            @rename="askRename"
-                            @remove="confirmRemoveId = $event"
-                        >
-                            <!-- Unseen while the new row is open, but holding its line: the list under it must not move as it comes and goes. -->
-                            <template #actions>
-                                <Button :label="t(`ui.action.add`)" size="small" tier="boring" :class="offersAdd ? `` : `invisible`" @click="addNew">
-                                    <template #icon><Icon name="plus" /></template>
-                                </Button>
+                        <div class="flex flex-col gap-6">
+                            <!-- A singleton tile with no finished setup has no row to carry its pending step, so it goes here instead. -->
+                            <RouterLink
+                                v-if="soleInstance && soleRebuildStep(soleInstance)"
+                                :to="here(pages.sandboxSettings(`environment`))"
+                                class="inline-flex w-fit items-center gap-1 text-xs text-warning hover:underline"
+                            >
+                                <Icon name="exclamation-triangle" />
+                                {{ soleInstance.status.detail ?? t(`capabilities.words.needsSandboxRebuild`)
+                                }}{{ t(`capabilities.capabilities.finishSetup`) }}
+                            </RouterLink>
+
+                            <!-- What the tile's kind adds above its list: where extensions are found, on the tile people arrive at wanting one. -->
+                            <component v-if="headerExtra" :is="headerExtra.is" v-bind="headerExtra.props" />
+
+                            <!-- A singleton tile has no list: its one connection is the tile, and its settings are the page. -->
+                            <template v-if="!unreadable && selected.singleton">
+                                <Notice v-if="soleInstance && troubleOf(soleInstance.id)" :of="troubleOf(soleInstance.id)" />
+                                <CapabilitySetupForm
+                                    v-bind="formProps"
+                                    :entry="selected"
+                                    :editing="editing"
+                                    :running="unseenRun"
+                                    :held="soleInstance !== undefined && removalOf(soleInstance.id) !== undefined"
+                                    v-on="formEvents"
+                                />
                             </template>
-                            <template v-if="draftOpen || removedHere" #draft>
-                                <CapabilityRemovedNote v-if="removedHere" :name="removedHere" :tile="entryName(selected)" @connect="addNew" />
-                                <CapabilityDraftRow v-else :name="draftName" :connecting="connecting">
+
+                            <!-- Tunnels and disks: the same rows, each also dialling or mounting its live link from the list. -->
+                            <LiveLinkRows
+                                v-else-if="!unreadable && liveKind"
+                                :kind="liveKind"
+                                :instances="selectedInstances"
+                                :open-id="editing?.id"
+                                :work-of="workOf"
+                                :landed-on="landedOn"
+                                :trouble-of="troubleOf"
+                                @toggle="toggleRow"
+                                @rename="askRename"
+                                @remove="confirmRemoveId = $event"
+                            >
+                                <!-- Unseen while the new row is open, but holding its line: the list under it must not move as it comes and goes. -->
+                                <template #actions>
+                                    <Button :label="t(`ui.action.add`)" size="small" tier="boring" :class="offersAdd ? `` : `invisible`" @click="addNew">
+                                        <template #icon><Icon name="plus" /></template>
+                                    </Button>
+                                </template>
+                                <template v-if="draftOpen || removedHere" #draft>
+                                    <CapabilityRemovedNote v-if="removedHere" :name="removedHere" :tile="entryName(selected)" @connect="addNew" />
+                                    <CapabilityDraftRow v-else :name="draftName" :connecting="connecting">
+                                        <CapabilitySetupForm
+                                            v-bind="formProps"
+                                            :entry="selected"
+                                            :editing="undefined"
+                                            :running="draftRun"
+                                            :cancellable="selectedInstances.length > 0"
+                                            v-on="formEvents"
+                                        />
+                                    </CapabilityDraftRow>
+                                </template>
+                                <template #settings="{ id }">
+                                    <CapabilitySetupForm
+                                        v-if="editing?.id === id"
+                                        v-bind="formProps"
+                                        :entry="selected"
+                                        :editing="editing"
+                                        :running="unseenRun"
+                                        :cancellable="true"
+                                        v-on="formEvents"
+                                    />
+                                </template>
+                            </LiveLinkRows>
+
+                            <!-- Every other tile: its connections (a git install's installs), the new one opening at the top where Add put it. -->
+                            <RowGroup v-else-if="!unreadable" :label="installsExtension ? t(`sandbox.words.installed`) : t(`shared.connections`)">
+                                <!-- Unseen while the new row is open, but holding its line: the list under it must not move as it comes and goes. -->
+                                <template #actions>
+                                    <Button :label="t(`ui.action.add`)" size="small" tier="boring" :class="offersAdd ? `` : `invisible`" @click="addNew">
+                                        <template #icon><Icon name="plus" /></template>
+                                    </Button>
+                                </template>
+                                <CapabilityDraftRow v-if="draftOpen" :name="draftName" :connecting="connecting">
                                     <CapabilitySetupForm
                                         v-bind="formProps"
                                         :entry="selected"
@@ -524,141 +557,108 @@ onBeforeUnmount(() => {
                                         v-on="formEvents"
                                     />
                                 </CapabilityDraftRow>
-                            </template>
-                            <template #settings="{ id }">
-                                <CapabilitySetupForm
-                                    v-if="editing?.id === id"
-                                    v-bind="formProps"
+                                <CapabilityInstanceRow
+                                    v-for="instance in selectedInstances"
+                                    :key="instance.id"
                                     :entry="selected"
-                                    :editing="editing"
-                                    :running="unseenRun"
-                                    :cancellable="true"
-                                    v-on="formEvents"
+                                    :instance="instance"
+                                    :peer="peerOf(selected.kind, instance.id)"
+                                    :state="rowState(selected, instance)"
+                                    :facts="cardRowFacts(instance)"
+                                    :open="editing?.id === instance.id"
+                                    :hub="hubRow(instance.id)"
+                                    :work="workOf(instance.id)"
+                                    :landed="landedOn(instance.id)"
+                                    :trouble="troubleOf(instance.id)"
+                                    @update:open="toggleRow(instance.id, $event)"
+                                    @connect="openPairing(selected, instance)"
+                                    @revoke="removePairedAccess(selected, instance.id)"
+                                    @browse="openBrowser(instance.id, instance.id, `browse`)"
+                                    @login="openBrowser(instance.id, instance.id)"
+                                    @agent-login="startAgentLogin(instance.id)"
+                                    @rename="askRename(instance.id)"
+                                    @remove="confirmRemoveId = instance.id"
+                                    @save="saveToHub(instance.id, $event)"
+                                >
+                                    <CapabilitySetupForm
+                                        v-if="editing?.id === instance.id"
+                                        v-bind="formProps"
+                                        :entry="selected"
+                                        :editing="editing"
+                                        :running="unseenRun"
+                                        :cancellable="true"
+                                        v-on="formEvents"
+                                    />
+                                    <!-- The pairing a Connect or a fresh add started, under the row it pairs rather than over the page. -->
+                                    <template v-if="pairingDialog?.id === instance.id" #pairing>
+                                        <component :is="pairingDialog.is" v-bind="pairingDialog.props" />
+                                    </template>
+                                </CapabilityInstanceRow>
+                                <!-- Last, after what is actually connected: machines already reachable through desktop sync, which this tile would give commands, files and screen. -->
+                                <SyncOnlyDeviceRow
+                                    v-for="device in selectedDevices"
+                                    :key="device.id"
+                                    :device="device"
+                                    :leaving="disconnectingAt(device.machine)"
+                                    @connect="openConnection(device.entryId, device.id)"
+                                    @disconnect="disconnecting = device"
                                 />
-                            </template>
-                        </LiveLinkRows>
+                                <!-- The last one just went: said where it stood, with the way back one press away. -->
+                                <CapabilityRemovedNote v-if="removedHere" :name="removedHere" :tile="entryName(selected)" @connect="addNew" />
+                            </RowGroup>
 
-                        <!-- Every other tile: its connections (a git install's installs), the new one opening at the top where Add put it. -->
-                        <RowGroup v-else :label="installsExtension ? t(`sandbox.words.installed`) : t(`shared.connections`)">
-                            <!-- Unseen while the new row is open, but holding its line: the list under it must not move as it comes and goes. -->
-                            <template #actions>
-                                <Button :label="t(`ui.action.add`)" size="small" tier="boring" :class="offersAdd ? `` : `invisible`" @click="addNew">
-                                    <template #icon><Icon name="plus" /></template>
-                                </Button>
-                            </template>
-                            <CapabilityDraftRow v-if="draftOpen" :name="draftName" :connecting="connecting">
-                                <CapabilitySetupForm
-                                    v-bind="formProps"
-                                    :entry="selected"
-                                    :editing="undefined"
-                                    :running="draftRun"
-                                    :cancellable="selectedInstances.length > 0"
-                                    v-on="formEvents"
-                                />
-                            </CapabilityDraftRow>
-                            <CapabilityInstanceRow
-                                v-for="instance in selectedInstances"
-                                :key="instance.id"
-                                :entry="selected"
-                                :instance="instance"
-                                :peer="peerOf(selected.kind, instance.id)"
-                                :state="rowState(selected, instance)"
-                                :facts="cardRowFacts(instance)"
-                                :open="editing?.id === instance.id"
-                                :hub="hubRow(instance.id)"
-                                :work="workOf(instance.id)"
-                                :landed="landedOn(instance.id)"
-                                :trouble="troubleOf(instance.id)"
-                                @update:open="toggleRow(instance.id, $event)"
-                                @connect="openPairing(selected, instance)"
-                                @revoke="removePairedAccess(selected, instance.id)"
-                                @browse="openBrowser(instance.id, instance.id, `browse`)"
-                                @login="openBrowser(instance.id, instance.id)"
-                                @agent-login="startAgentLogin(instance.id)"
-                                @rename="askRename(instance.id)"
-                                @remove="confirmRemoveId = instance.id"
-                                @save="saveToHub(instance.id, $event)"
-                            >
-                                <CapabilitySetupForm
-                                    v-if="editing?.id === instance.id"
-                                    v-bind="formProps"
-                                    :entry="selected"
-                                    :editing="editing"
-                                    :running="unseenRun"
-                                    :cancellable="true"
-                                    v-on="formEvents"
-                                />
-                                <!-- The pairing a Connect or a fresh add started, under the row it pairs rather than over the page. -->
-                                <template v-if="pairingDialog?.id === instance.id" #pairing>
-                                    <component :is="pairingDialog.is" v-bind="pairingDialog.props" />
-                                </template>
-                            </CapabilityInstanceRow>
-                            <!-- Last, after what is actually connected: machines already reachable through desktop sync, which this tile would give commands, files and screen. -->
-                            <SyncOnlyDeviceRow
-                                v-for="device in selectedDevices"
-                                :key="device.id"
-                                :device="device"
-                                :leaving="disconnectingAt(device.machine)"
-                                @connect="openConnection(device.entryId, device.id)"
-                                @disconnect="disconnecting = device"
+                            <BackgroundProcessRows
+                                v-if="detail.advanced.value && cardProcesses.length > 0"
+                                :rows="cardProcesses"
+                                :busy="processBusy"
+                                @start="startProcess"
+                                @stop="stopProcess"
                             />
-                            <!-- The last one just went: said where it stood, with the way back one press away. -->
-                            <CapabilityRemovedNote v-if="removedHere" :name="removedHere" :tile="entryName(selected)" @connect="addNew" />
-                        </RowGroup>
 
-                        <BackgroundProcessRows
-                            v-if="detail.advanced.value && cardProcesses.length > 0"
-                            :rows="cardProcesses"
-                            :busy="processBusy"
-                            @start="startProcess"
-                            @stop="stopProcess"
-                        />
-
-                        <!-- What the tile does and how to get its credential, after what is there to do about it: whole under a first
-                             connection's form, folded into one line once something is listed, and beside an open form on a
-                             wide pane, where the side column carries it instead. -->
-                        <div v-if="!opening && hasContext" :class="formOpen ? `@3xl:hidden` : ``">
-                            <button
-                                v-if="!contextWhole"
-                                type="button"
-                                :class="ui.textButton({ tone: `quiet` })"
-                                :aria-expanded="contextOpen"
-                                @click="contextOpen = !contextOpen"
-                            >
-                                <Icon :name="contextOpen ? 'chevron-down' : 'chevron-right'" class="text-2xs" />
-                                {{ t(`capabilities.capabilities.howItWorks`) }}
-                            </button>
-                            <CapabilityContext
-                                v-if="contextOpen || contextWhole"
-                                :class="contextWhole ? `` : `mt-3`"
-                                :entry="selected"
-                                :values="values"
-                                :effects="contextEffects"
-                            />
+                            <!-- What the tile does and how to get its credential, after what is there to do about it: whole under a first
+                                 connection's form, folded into one line once something is listed, and beside an open form on a
+                                 wide pane, where the side column carries it instead. -->
+                            <div v-if="hasContext" :class="formOpen ? `@3xl:hidden` : ``">
+                                <button
+                                    v-if="!contextWhole"
+                                    type="button"
+                                    :class="ui.textButton({ tone: `quiet` })"
+                                    :aria-expanded="contextOpen"
+                                    @click="contextOpen = !contextOpen"
+                                >
+                                    <Icon :name="contextOpen ? 'chevron-down' : 'chevron-right'" class="text-2xs" />
+                                    {{ t(`capabilities.capabilities.howItWorks`) }}
+                                </button>
+                                <CapabilityContext
+                                    v-if="contextOpen || contextWhole"
+                                    :class="contextWhole ? `` : `mt-3`"
+                                    :entry="selected"
+                                    :values="values"
+                                    :effects="contextEffects"
+                                />
+                            </div>
                         </div>
-                    </div>
 
-                    <!-- Docked reference column while a form is open, shown only above @3xl (below it, the form or the fold carries it). -->
-                    <template v-if="formOpen && !opening" #aside>
-                        <CapabilityContext :entry="selected" :values="values" :effects="liveEffects" />
-                    </template>
-                </CatalogDetail>
-            </div>
+                        <!-- Docked reference column while a form is open, shown only above @3xl (below it, the form or the fold carries it). -->
+                        <template v-if="formOpen" #aside>
+                            <CapabilityContext :entry="selected" :values="values" :effects="liveEffects" />
+                        </template>
+                    </CatalogDetail>
+                </div>
 
-            <!-- Step 1: the catalog. -->
-            <CapabilityCatalogPane
-                v-else
-                v-model="search"
-                :catalog="catalog"
-                :making="making"
-                :icons="siteIcons"
-                :walk-count="walkQueue.length"
-                :opening="opening"
-                :outlined="outlined"
-                @pick="pick"
-                @open="openConnection"
-                @setup="startSetup"
-            />
+                <!-- Step 1: the catalog. -->
+                <CapabilityCatalogPane
+                    v-else
+                    v-model="search"
+                    :catalog="catalog"
+                    :making="making"
+                    :icons="siteIcons"
+                    :walk-count="walkQueue.length"
+                    @pick="pick"
+                    @open="openConnection"
+                    @setup="startSetup"
+                />
+            </Await>
 
             <!-- Removal tears down real sandbox state (MCP config, SSH host, service provisioning); confirm first. -->
             <ConfirmDialog

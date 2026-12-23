@@ -82,8 +82,8 @@ const doors = computed(() => {
                 <Row v-for="door in doors" :key="door.key" :icon="door.icon" :title="door.title" :description="door.description" />
             </RowGroup>
             <template #fallback>
-                <RowGroup :label="t(`sandbox.sandboxAccess.otherWaysIn`)">
-                    <div role="status" aria-busy="true"><SkeletonRows :rows="3" description /></div>
+                <RowGroup :label="t(`sandbox.sandboxAccess.otherWaysIn`)" role="status" aria-busy="true">
+                    <SkeletonRows :rows="3" description />
                 </RowGroup>
             </template>
         </Await>

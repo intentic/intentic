@@ -12,6 +12,11 @@ describe(`pageImprint`, () => {
         );
     });
 
+    test(`a side or a step a page has open is a part of it too`, () => {
+        expect(pageImprint({ path: `/sandbox/extensions`, query: { view: `installed` } })).toBe(`/sandbox/extensions?view=installed`);
+        expect(pageImprint({ path: `/sandbox/privacy`, query: { step: `test` } })).toBe(`/sandbox/privacy?step=test`);
+    });
+
     test(`the rest of the query does not name a new look`, () => {
         expect(pageImprint({ path: `/sandbox/models`, query: { provider: `openai` } })).toBe(`/sandbox/models`);
         expect(pageImprint({ path: `/sandbox/agent`, query: { section: `` } })).toBe(`/sandbox/agent`);

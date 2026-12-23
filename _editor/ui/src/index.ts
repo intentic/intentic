@@ -363,7 +363,7 @@ export {
     type SkeletonPersistence,
     type SkeletonSnapshotOptions,
 } from "./lib/skeleton/skeletonStore.js";
-export { IMPRINT_VERSION, type SkeletonImprint } from "./lib/skeleton/skeletonImprint.js";
+export { IMPRINT_VERSION, type SkeletonImprint } from "./lib/skeleton/imprintModel.js";
 // The other half of a wait: an answer already on screen while a newer one is asked for. Every read with one reports
 // its age (`reportFreshness`), and the <FreshnessFrame> around a pane says when what it shows may be out of date.
 export { default as FreshnessFrame } from "./components/feedback/FreshnessFrame.vue";

@@ -2,7 +2,9 @@
 // to show no trace of it while the Devices board listed it as live — one machine, two screens, two answers. These
 // mount the Linux PC tile with exactly that machine in the daemon's device list.
 import "@intentic/testing/dom";
+import type { Loaded } from "@intentic/extension-api";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
+import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { computed, createApp, defineComponent, h, nextTick, ref } from "vue";
@@ -23,14 +25,17 @@ jest.doMock(`vue-router`, () => ({
     useRouter: () => ({ push, replace: jest.fn() }) as never,
 }));
 
+const READ: Loaded<unknown> = { state: `ready`, data: {}, refreshing: false, refreshError: undefined };
+const capabilitiesRead = ref<Loaded<unknown>>(READ);
+
 // No capabilities at all: the tile exists, and nothing is connected on it. The machine below is the only row it can
 // possibly draw, so anything on screen came from the device list.
 jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: () => undefined,
         capabilities: ref([]),
+        loaded: capabilitiesRead,
         error: ref(undefined),
-        loaded: ref({ state: `ready` }),
         add: jest.fn(),
         remove: { mutateAsync: jest.fn(), isPending: ref(false) },
         rename: { mutateAsync: jest.fn(), isPending: ref(false) },
@@ -91,6 +96,7 @@ jest.doMock(`../../models/sandbox/devices/useDevices`, () => ({
     useDevices: () => ({
         devices: computed(() => fleet.value),
         readAt: computed(() => NOW),
+        loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }),
         error: computed(() => undefined),
         isLoading: ref(false),
         refetch: jest.fn(),
@@ -154,6 +160,24 @@ it(`lists a machine that only syncs, on the tile that would give it commands`, a
     expect(group?.textContent).toContain(`Live`);
     // And what it still cannot do, which is the reason it is on this tile rather than absent from it.
     expect(group?.textContent).toContain(`no command access`);
+});
+
+// Until 2026-12-23 it drew the tiles the app itself brings, with the counts they made, and swapped them for the real ones.
+it(`lists and counts nothing before what is connected has been read, and all of it once it has`, async () => {
+    fleet.value = [syncOnly()];
+    capabilitiesRead.value = { state: `waiting`, since: Date.now(), retry: undefined };
+    const el = mount();
+    await nextTick();
+    expect(connectionsGroup(el)?.textContent ?? ``).not.toContain(`radarsu-rog`);
+    expect(el.querySelector(`nav`)).toBeNull();
+
+    // One that could not be read keeps nobody waiting for the rest of the page, and still claims nothing of the tile.
+    capabilitiesRead.value = { state: `failed`, error: `no answer`, retry: undefined };
+    await waitFor(() => expect(el.querySelector(`nav`)?.textContent).toContain(`Your devices`));
+    expect(connectionsGroup(el)).toBeUndefined();
+
+    capabilitiesRead.value = READ;
+    await waitFor(() => expect(connectionsGroup(el)?.textContent).toContain(`radarsu-rog`));
 });
 
 it(`carries the machine's own name into the form that connects it`, async () => {

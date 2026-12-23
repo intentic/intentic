@@ -37,6 +37,7 @@ const {
     activation,
     imprint: imprintName,
     waiting = false,
+    section = false,
 } = defineProps<{
     /** Unset while the host is still finding out which view this is (the extension has not registered yet). */
     extension?: ViewRegistration | undefined;
@@ -48,6 +49,8 @@ const {
     imprint?: string | undefined;
     /** The host has more to learn before it can say whether this view exists: keep drawing the wait. */
     waiting?: boolean;
+    /** Drawn as a section of a page that heads it (the Sandbox hub's), rather than as a page of its own. */
+    section?: boolean;
 }>();
 
 const imprint = computed(() => imprintName ?? `ext:${extension?.id ?? ``}/${activation?.key ?? ``}`);
@@ -68,7 +71,7 @@ const { loaded: view, offline } = useChunkLoaded(
                 <component :is="data" v-bind="{ ...(activation.repo !== undefined ? { repo: activation.repo } : {}), ...activation.props }" />
             </ExtensionErrorBoundary>
         </template>
-        <template #fallback><ExtensionViewOutline :title="activation?.title" /></template>
+        <template #fallback><ExtensionViewOutline :title="activation?.title" :section="section" /></template>
         <template #failed="{ error, retry }">
             <div v-if="offline" class="ui-page"><ChunkLoadNotice :retry="retry" /></div>
             <EmptyState

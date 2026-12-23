@@ -1,9 +1,9 @@
 <!-- The judge's log before it is read: the shape a log with entries has, the filter bar (drawn only once there are entries,
-     so blocks of its field and its outcome switch) and decisions as they land, a command with its reason under it, the
+     so nothing can be typed in it yet) and decisions as they land, a command with its reason under it, the
      verdict and when at its end, and the chevron that opens it. Drawn by the log's own wait (AgentSafetyLog.vue) and by
      the wait for its code (SandboxActivity.vue), so the two cannot differ. -->
 <script setup lang="ts">
-import { Row, RowGroup } from "@intentic/ui";
+import { Row, RowGroup, SearchBar } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
@@ -16,10 +16,16 @@ const DECISIONS = [
 
 <template>
     <div role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)" class="flex flex-col gap-3">
-        <span class="flex flex-wrap items-center gap-2" aria-hidden="true">
-            <span class="skeleton block h-8 min-w-[min(100%,14rem)] flex-1 rounded-md" />
+        <div class="flex flex-wrap items-center gap-2" aria-hidden="true">
+            <SearchBar
+                model-value=""
+                variant="field"
+                :placeholder="t(`sandbox.agentSafetyLog.filterDecisionsByCommand`)"
+                class="min-w-[min(100%,14rem)] flex-1"
+                disabled
+            />
             <span class="skeleton block h-8 w-56 rounded-md max-md:h-10" />
-        </span>
+        </div>
         <RowGroup :label="t(`sandbox.words.recentDecisions`)">
             <Row v-for="([command, reason], index) in DECISIONS" :key="index" chevron aria-hidden="true">
                 <template #lead><span class="skeleton block size-4.5 shrink-0" /></template>

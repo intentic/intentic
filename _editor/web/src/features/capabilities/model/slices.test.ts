@@ -89,7 +89,7 @@ describe(`the rail`, () => {
 
     // The Devices board is a filter of the page: there for a reader it is offered to, empty or not, counting computers.
     it(`pins the Devices board between Connected and Recommended, counting computers`, () => {
-        const scopes = railScopes(tiles, { machines: 0 });
+        const scopes = railScopes(tiles, { machines: { count: 0 } });
 
         expect(scopes.pinned.map((scope) => scope.key)).toEqual([CONNECTED, MACHINES, RECOMMENDED]);
         expect(scopes.pinned[1]).toEqual({ key: MACHINES, label: `Devices`, icon: `desktop`, total: 0, connected: 0, counts: `Computers` });
@@ -116,7 +116,7 @@ describe(`the rail`, () => {
     });
 
     it(`lands no slice, an unknown or an emptied one on Connected while anything is connected, else on All`, () => {
-        const scopes = railScopes(tiles, { machines: 2 });
+        const scopes = railScopes(tiles, { machines: { count: 2 } });
 
         expect(activeScopeOf(scopes, `data`).key).toBe(`data`);
         expect(activeScopeOf(scopes, ALL)).toBe(scopes.all);

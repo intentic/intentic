@@ -1,26 +1,33 @@
-<!-- A tile's page before anything is known of it: its heading and one row, where they will be. -->
+<!-- A tile's page before anything is known of it, as <CatalogDetail> lays it out: the way back, the tile's mark and name, then its connections. -->
 <script setup lang="ts">
-import { RowGroup, SkeletonRows } from "@intentic/ui";
+import { Button, RowGroup, SkeletonRows, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+
+const t = useT();
 </script>
 
 <template>
-    <div class="@container" aria-hidden="true">
-        <div class="mx-auto flex max-w-xl flex-col @3xl:max-w-none @3xl:flex-row @3xl:justify-center @3xl:gap-6">
-            <div class="flex min-w-0 flex-1 flex-col @3xl:max-w-lg">
-                <span class="skeleton mb-4 block h-3 w-20" />
-                <div class="mb-4 flex items-center gap-3">
-                    <span class="skeleton block size-8 shrink-0" />
-                    <div class="flex flex-1 flex-col gap-2">
-                        <span class="skeleton block h-3 w-28" />
-                        <span class="skeleton block h-2.5 w-56 max-w-full" />
-                    </div>
+    <div role="status" aria-busy="true" class="scrollbar-stable @container min-h-0 flex-1 overflow-y-auto pr-2">
+        <span class="sr-only">{{ t(`ui.status.loading`) }}</span>
+        <div class="mx-auto flex max-w-xl flex-col @3xl:max-w-lg" aria-hidden="true">
+            <span :class="ui.textButton({ tone: `quiet` }, `mb-4 self-start`)">
+                <Icon name="arrow-left" class="text-2xs" /> <span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-16" /></span>
+            </span>
+            <div class="mb-4 flex items-center gap-3">
+                <span class="skeleton block size-8 shrink-0" />
+                <div class="min-w-0 flex-1">
+                    <span class="flex h-[1lh] items-center"><span class="skeleton block h-3.5 w-28" /></span>
+                    <span class="flex h-[1lh] items-center text-xs"><span class="skeleton block h-2.5 w-52 max-w-full" /></span>
                 </div>
-                <RowGroup>
-                    <template #label><span class="skeleton inline-block h-2 w-24 align-middle" /></template>
-                    <SkeletonRows :rows="1" description />
-                </RowGroup>
             </div>
-            <div class="hidden @3xl:block @3xl:w-80 @3xl:shrink-0 @4xl:w-96" />
+            <RowGroup :label="t(`shared.connections`)">
+                <template #actions>
+                    <Button :label="t(`ui.action.add`)" size="small" tier="boring" disabled
+                        ><template #icon><Icon name="plus" /></template
+                    ></Button>
+                </template>
+                <SkeletonRows :rows="1" />
+            </RowGroup>
         </div>
     </div>
 </template>

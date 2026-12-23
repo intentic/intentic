@@ -1,6 +1,7 @@
 import type { Directive } from "vue";
-import { emptyImprint, rendersNothing, takeImprint } from "./skeletonImprint.js";
-import { rememberImprint, skeletonScope } from "./skeletonStore.js";
+import { emptyImprint } from "./imprintModel.js";
+import { readImprint, rendersNothing } from "./skeletonImprint.js";
+import { holdsImprint, rememberImprint, skeletonScope } from "./skeletonStore.js";
 
 // `v-skeleton-source="name"` on the element a loading placeholder stands in for: once that element has settled (no
 // resize and no change inside it for a moment, then idle time), what it shows is taken as `name`'s imprint in the
@@ -8,16 +9,26 @@ import { rememberImprint, skeletonScope } from "./skeletonStore.js";
 // ever drawn with its answer (<Await>'s), one that shows nothing at all (a section that turned out empty) is remembered
 // as nothing, so its next wait does not promise what is no longer there. A later resize or change (rows arriving,
 // an editor filling a pane of fixed size, a reply streaming in) takes it again once things are quiet. The name may
-// carry a variant (`diff:${path}`); changing it re-arms the capture under the new one.
+// carry a variant (`diff:${path}`); changing it re-arms the capture under the new one. With `.end`, an element that opens
+// on its last screens (a transcript) is taken from there, and every other from its top, wherever it is scrolled to.
+//
+// A LOOK ALREADY HELD GIVES WAY ONLY TO A WHOLE ONE (2026-12-23). What is on screen is not always what the next visit
+// opens on: part of it may still be a placeholder, or the reader may be typing into its filter, with eleven of its
+// twelve rows gone. Each of those took the look's place, and the next wait drew it. A walk the clock cut short, on a
+// busy page, is taken again with twice the time, and what it had is kept only until then.
 
 // Long enough for a list to finish arriving and its reveal to play; short enough that a quick visit still counts.
 const SETTLE_MS = 500;
 const IDLE_TIMEOUT_MS = 2_000;
+// The time each walk of one settled page may take: the second only when the first ran out.
+const WALK_BUDGETS_MS = [24, 48] as const;
 
 interface Source {
     name: string | undefined;
     /** Showing nothing is an answer worth remembering (`.empty`). */
     readonly empty: boolean;
+    /** It opens on its end (`.end`). */
+    readonly end: boolean;
     timer: ReturnType<typeof setTimeout> | undefined;
     idle: number | undefined;
     /** What the observer watches: the element, or its parent when the element is `display: contents` and has no box. */
@@ -39,16 +50,44 @@ const cancel = (source: Source): void => {
     source.idle = undefined;
 };
 
-const capture = (element: Element, source: Source, scope: string): void => {
+const TYPED_INTO = `input:not([type="checkbox"], [type="radio"], [type="range"]), textarea`;
+const filtering = (element: Element): boolean => {
+    const focused = element.ownerDocument.activeElement;
+    if (!(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) {
+        return false;
+    }
+    return focused.value !== `` && focused.matches(TYPED_INTO) && element.contains(focused);
+};
+// Any bar standing in it: a region inside that still waits, whether it draws a fallback or its own remembered look.
+const waitingInside = (element: Element): boolean => element.querySelector(`.skeleton`) !== null;
+
+const whenIdle = (source: Source, task: () => void): void => {
+    if (`requestIdleCallback` in globalThis) {
+        source.idle = requestIdleCallback(task, { timeout: IDLE_TIMEOUT_MS });
+        return;
+    }
+    task();
+};
+
+const capture = (element: Element, source: Source, scope: string, walk = 0): void => {
     source.idle = undefined;
     const name = source.name;
     // A scope that changed while this waited has already redrawn the element for another sandbox, or is about to.
     if (name === undefined || name === `` || scope !== skeletonScope()) {
         return;
     }
-    const imprint = takeImprint(element) ?? (source.empty && rendersNothing(element) ? emptyImprint() : undefined);
-    if (imprint !== undefined) {
+    const held = holdsImprint(scope, name);
+    if (held && (waitingInside(element) || filtering(element))) {
+        return;
+    }
+    const taken = readImprint(element, { from: source.end ? `end` : `top`, budgetMs: WALK_BUDGETS_MS[walk] });
+    const again = taken?.cut === true && walk + 1 < WALK_BUDGETS_MS.length;
+    const imprint = taken?.imprint ?? (source.empty && rendersNothing(element) ? emptyImprint() : undefined);
+    if (imprint !== undefined && !(again && held)) {
         rememberImprint(scope, name, imprint);
+    }
+    if (again) {
+        whenIdle(source, () => capture(element, source, scope, walk + 1));
     }
 };
 
@@ -66,11 +105,7 @@ const schedule = (element: Element): void => {
     const scope = skeletonScope();
     source.timer = setTimeout(() => {
         source.timer = undefined;
-        if (`requestIdleCallback` in globalThis) {
-            source.idle = requestIdleCallback(() => capture(element, source, scope), { timeout: IDLE_TIMEOUT_MS });
-            return;
-        }
-        capture(element, source, scope);
+        whenIdle(source, () => capture(element, source, scope));
     }, SETTLE_MS);
 };
 
@@ -124,7 +159,15 @@ export const vSkeletonSource: Directive<HTMLElement, string | undefined> = {
     mounted(element, { value, modifiers }) {
         const changes = `MutationObserver` in globalThis ? new MutationObserver(() => schedule(element)) : undefined;
         changes?.observe(element, { childList: true, subtree: true, characterData: true });
-        sources.set(element, { name: value, empty: modifiers[`empty`] === true, timer: undefined, idle: undefined, watched: element, changes });
+        sources.set(element, {
+            name: value,
+            empty: modifiers[`empty`] === true,
+            end: modifiers[`end`] === true,
+            timer: undefined,
+            idle: undefined,
+            watched: element,
+            changes,
+        });
         const watcher = observing();
         if (watcher === undefined) {
             schedule(element);

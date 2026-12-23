@@ -61,8 +61,8 @@ jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: (id: string) => recommendations.value.find((recommendation) => recommendation.entry === id),
         capabilities: ref([]),
+        loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }),
         error: ref(undefined),
-        loaded: ref({ state: `ready` }),
         add: jest.fn(),
         remove: { mutateAsync: jest.fn(), isPending: ref(false) },
         rename: { mutateAsync: jest.fn(), isPending: ref(false) },

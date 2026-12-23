@@ -48,7 +48,11 @@ const empty = computed(() => !proposal.value && !pending.value && !applied.value
         </div>
         <!-- The card draws nothing until the overlay is read, and the empty-state sentence must not speak for an unread one:
              both wait as they last looked in this sandbox, as a card's shape before either has been seen. -->
-        <Await :of="loaded" imprint="sandbox.environment.overlay" :label="t(`sandbox.sandboxEnvironment.readingSandboxsEnvironment`)">
+        <Await
+            :of="loaded"
+            :imprint="advanced ? `sandbox.environment.overlay.advanced` : `sandbox.environment.overlay`"
+            :label="t(`sandbox.sandboxEnvironment.readingSandboxsEnvironment`)"
+        >
             <EnvironmentCard />
             <div v-if="empty" :class="ui.emptyState('py-10')">{{ t(`sandbox.sandboxEnvironment.noEnvironmentChangesYet`) }}</div>
             <!-- Until it has been seen once: the card an applied environment draws, the same outline the wait for this page's

@@ -18,6 +18,7 @@ Playwright tests that drive the real web app in Chromium, plus screenshots and t
 - Sign-in in the browser tier is faked with a seeded cookie. `smoke-signin.mjs`, run after each platform deploy, is the only check against Google's real origin rule.
 - The alignment check runs nightly only. Building a screen does not require it.
 - A new accepted finding in `accessibility/baseline.json` needs a note saying why.
+- The skeleton checks need a running demo dev server, since they read the kit's source from it. A new page or sub-tab goes in `skeletons/surfaces.mts`.
 - Demo-based runs start their own server unless you name one (`A11Y_DEMO_URL`, `ACCESS_DEMO_URL`, `--origin`).
 
 ## Key files
@@ -35,7 +36,8 @@ pnpm e2e:signin       # needs Docker
 pnpm e2e:compat
 pnpm e2e:browser      # SANDBOX_E2E_IMAGE picks the sandbox image
 pnpm e2e:mobile
-pnpm e2e:skeletons --origin=http://127.0.0.1:47146
+pnpm e2e:skeletons --origin=http://127.0.0.1:47146          # a first visit's placeholders
+pnpm e2e:skeletons:replay --origin=http://127.0.0.1:47146   # the remembered ones, on every page; --only, --width, --scheme, --shots=<dir>
 pnpm e2e:alignment
 pnpm e2e:local
 ```

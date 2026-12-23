@@ -99,11 +99,17 @@ const profileName = (id: string | undefined): string =>
 <template>
     <Await v-if="available" :of="loaded" imprint="sandbox.access.services">
         <!-- Until it has been seen once: the group under its real header, a couple of services each with its steward and
-             reach under its name and its Delete beside it. -->
+             reach under its name and its Delete beside it, and the button that adds one, which gives the header its
+             height. -->
         <template #fallback>
-            <RowGroup :label="t(`sandbox.accessServices.title`)">
+            <RowGroup :label="t(`sandbox.accessServices.title`)" role="status" aria-busy="true">
                 <template #info><ServicesExplainer /></template>
-                <div role="status" aria-busy="true"><SkeletonRows :rows="2" :lead="false" description control /></div>
+                <template v-if="supportsRoute(`services.save`)" #actions>
+                    <Button :label="t(`sandbox.accessServices.add`)" size="small" tier="boring" disabled
+                        ><template #icon><Icon name="plus" /></template
+                    ></Button>
+                </template>
+                <SkeletonRows :rows="2" :lead="false" description meta />
             </RowGroup>
         </template>
         <RowGroup data-setting="access-bots" :label="t(`sandbox.accessServices.title`)">

@@ -47,11 +47,13 @@ const { loaded, pending, adopt } = useRepoChecks();
             </RowGroup>
         </template>
         <template #fallback>
-            <RowGroup :label="t(`sandbox.agentRepoChecks.checksAfterEdits`)">
-                <div role="status" aria-busy="true">
-                    <span class="sr-only">{{ t(`sandbox.agentRepoChecks.readingWhatWorkspacesRepositories`) }}</span>
-                    <SkeletonRows :rows="2" description control />
-                </div>
+            <RowGroup
+                :label="t(`sandbox.agentRepoChecks.checksAfterEdits`)"
+                role="status"
+                aria-busy="true"
+                :aria-label="t(`sandbox.agentRepoChecks.readingWhatWorkspacesRepositories`)"
+            >
+                <SkeletonRows :rows="2" description control />
             </RowGroup>
         </template>
         <template #failed="{ error }">

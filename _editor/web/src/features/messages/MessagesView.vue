@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Button, EmptyState, SplitView } from "@intentic/ui";
+import { allLoaded, type Loaded } from "@intentic/extension-api";
+import { Await, Button, EmptyState, SplitView } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -24,13 +25,15 @@ import ContactList from "./list/ContactList.vue";
 const t = useT();
 const route = useRoute();
 const router = useRouter();
-const { canShip } = useTier();
+const { canShip, isGuest } = useTier();
 
-const { contacts } = useContacts();
-const { threads, loaded } = useThreads();
+const { contacts, loaded: contactsRead } = useContacts();
+const { threads, loaded: threadsRead } = useThreads();
 const { tasks } = useContactTasks();
 const writing = useWriting();
 const list = computed(() => chatList(contacts.value, threads.value, tasks.value));
+// The list is its contacts and what was said with each; a guest is never read the second (useThreads).
+const loaded = computed((): Loaded<unknown> => (isGuest.value ? contactsRead.value : allLoaded([contactsRead.value, threadsRead.value])));
 
 const picked = computed((): string | undefined => {
     const param = route.params[`contact`];
@@ -78,20 +81,26 @@ watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) =>
             <AddContact v-if="adding" :manages="canShip" :compact="compact" @done="show" @cancel="show(undefined)" />
             <ContactRequest v-else-if="request" :key="request.id" :contact="request" :manages="canShip" :compact="compact" @closed="show(undefined)" />
             <Conversation v-else-if="partner" :key="partner.id" :partner="partner" :compact="compact" @closed="show(undefined)" />
-            <EmptyState
-                v-else
-                class="flex-1"
-                icon="users"
-                size="page"
-                :title="picked === undefined ? t(`sandbox.messages.view.pickOne`) : t(`sandbox.messages.view.gone`)"
-                :line="list.partners.length === 0 && list.requests.length === 0 ? t(`sandbox.messages.view.noneYet`) : ``"
-            >
-                <template v-if="list.partners.length === 0 && list.requests.length === 0" #actions>
-                    <Button :label="t(`sandbox.messages.view.add`)" tier="accent" size="small" :as="RouterLink" :to="addLink">
-                        <template #icon><Icon name="plus" /></template>
-                    </Button>
-                </template>
-            </EmptyState>
+            <!-- Nobody is picked, or a link names somebody: which of the two notes is true, and whether there is anybody to
+                 pick, is only known once the contacts are. Until then the pane is left blank, as it is beside them. -->
+            <Await v-else :of="loaded">
+                <template #fallback
+                    ><span role="status" class="sr-only">{{ t(`ui.status.loading`) }}</span></template
+                >
+                <EmptyState
+                    class="flex-1"
+                    icon="users"
+                    size="page"
+                    :title="picked === undefined ? t(`sandbox.messages.view.pickOne`) : t(`sandbox.messages.view.gone`)"
+                    :line="list.partners.length === 0 && list.requests.length === 0 ? t(`sandbox.messages.view.noneYet`) : ``"
+                >
+                    <template v-if="list.partners.length === 0 && list.requests.length === 0" #actions>
+                        <Button :label="t(`sandbox.messages.view.add`)" tier="accent" size="small" :as="RouterLink" :to="addLink">
+                            <template #icon><Icon name="plus" /></template>
+                        </Button>
+                    </template>
+                </EmptyState>
+            </Await>
         </template>
     </SplitView>
 </template>

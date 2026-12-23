@@ -12,7 +12,6 @@ const t = useT();
     <RowGroup :label="t(`sandbox.agentPrivacyShield.title`)">
         <Row icon="eye-slash" :title="t(`sandbox.agentPrivacyShield.shieldPersonalData`)" :description="t(`sandbox.agentPrivacyShield.whatItKeeps`)">
             <template #control><span class="skeleton block h-7 w-36 rounded-md" aria-hidden="true" /></template>
-            <template #below><span class="flex h-4 items-center" aria-hidden="true"><span class="skeleton block h-2.5 w-96 max-w-full" /></span></template>
         </Row>
     </RowGroup>
 </template>

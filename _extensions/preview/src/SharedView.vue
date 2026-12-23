@@ -215,9 +215,13 @@ const stopWords = computed(() => {
 <template>
     <Await :of="loaded" imprint="preview.shared" :label="t(`shared.reading`)">
         <template #fallback>
-            <RowGroup role="status" aria-busy="true" :aria-label="t(`shared.reading`)">
-                <SkeletonRows :rows="3" description control />
-            </RowGroup>
+            <!-- Under the section's own heading, as the links land: without it the rows dropped a line when they came. -->
+            <Section :label="t(`shared.shared`)" :heading="3">
+                <template #info><SharedExplainer /></template>
+                <RowGroup role="status" aria-busy="true" :aria-label="t(`shared.reading`)">
+                    <SkeletonRows :rows="3" description control />
+                </RowGroup>
+            </Section>
         </template>
         <template #default="{ data: [list], refreshError }">
             <Section :label="t(`shared.shared`)" :heading="3">

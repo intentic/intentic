@@ -6,9 +6,11 @@ import SectionsOutline from "../components/SectionsOutline.vue";
 
 const t = useT();
 
-const { title } = defineProps<{
+const { title, section = false } = defineProps<{
     /** The activation's own title once it is known; before that the heading is a bar, never a guess. */
     title?: string | undefined;
+    /** A section of a page that heads it already: the groups alone. */
+    section?: boolean;
 }>();
 </script>
 
@@ -16,7 +18,8 @@ const { title } = defineProps<{
     <!-- <SplitView>'s undocked shape, which most views with a title draw: the name over the page (PageHeader), so the real
          one lands where this one stood. An empty title draws a bar in its place. The body is the one a hub's section draws
          while it waits (SectionsOutline.vue): most views are labelled groups of rows too. -->
-    <SplitView :title="title ?? ``" scroll="page">
+    <SectionsOutline v-if="section" :label="t(`views.extensionView.loading`)" />
+    <SplitView v-else :title="title ?? ``" scroll="page">
         <template #detail>
             <SectionsOutline :label="t(`views.extensionView.loading`)" />
         </template>

@@ -8,6 +8,7 @@ import { effectScope, type EffectScope, ref } from "vue";
 import { useCapabilityCatalog } from "./capabilityCatalog";
 import type { ConnectionSources } from "./model/connectionRows";
 import type { DeviceConnection } from "./model/deviceConnections";
+import type { RailOptions } from "./model/slices";
 
 // A connector bringing a client binary, so its grid tile carries a badge only its contribution knows about.
 const SENTRY: CapabilityContribution = {
@@ -68,7 +69,8 @@ const catalogAt = (slice: string, filter = ``) => {
         syncOnly: ref([SYNCED]),
         contributionOf: (kind: string, id: string) => (kind === SENTRY.kind && id === SENTRY.id ? SENTRY : undefined),
         advanced: ref(true),
-        machines: ref<number | undefined>(undefined),
+        machines: ref<RailOptions[`machines`]>(undefined),
+        reading: ref(false),
     };
     const scope = effectScope();
     scopes.push(scope);
@@ -85,6 +87,16 @@ describe(`the rail`, () => {
         expect(catalog.categoryScopes.value.map((scope) => scope.key)).toEqual([`observability`, `devices`, `servers`]);
         expect([catalog.activeScope.value.key, catalog.inCategory.value]).toEqual([`servers`, true]);
         expect(catalog.description.value).toBe(`Give the agent remote machines over SSH, private networks over VPN, and the disks on them.`);
+    });
+
+    it(`describes the page as Connected while what is connected is still being read, and keeps the words once it is`, () => {
+        const { state, catalog } = catalogAt(``);
+        const settled = catalog.description.value;
+        state.reading.value = true;
+        state.capabilities.value = [];
+        state.syncOnly.value = [];
+        expect(catalog.activeScope.value.key).toBe(`all`);
+        expect(catalog.description.value).toBe(settled);
     });
 
     it(`follows the URL's slice, and reads none or an unknown one as Connected while anything is connected`, () => {
@@ -106,7 +118,11 @@ describe(`the rail`, () => {
         const { state, catalog } = catalogAt(`all`);
         expect(catalog.pinnedScopes.value.some((scope) => scope.key === `machines`)).toBe(false);
 
-        state.machines.value = 2;
+        // Offered, and not yet counted: a row with no number, never a row that says none.
+        state.machines.value = { count: undefined };
+        expect(catalog.pinnedScopes.value.map((scope) => [scope.key, scope.total])).toContainEqual([`machines`, undefined]);
+
+        state.machines.value = { count: 2 };
         expect(catalog.pinnedScopes.value.map((scope) => [scope.key, scope.total])).toEqual([
             [`connected`, 1],
             [`machines`, 2],

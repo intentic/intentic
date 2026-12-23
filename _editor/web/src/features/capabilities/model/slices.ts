@@ -65,8 +65,8 @@ export interface RailScopes {
 }
 
 export interface RailOptions {
-    /** How many computers the Devices board holds; undefined for a reader it is not offered to. */
-    readonly machines?: number | undefined;
+    /** How many computers the Devices board holds, unknown until they are read; undefined for a reader it is not offered to. */
+    readonly machines?: { readonly count: number | undefined } | undefined;
     /** Whether the page is at Advanced, which lists the categories only it lists. */
     readonly advanced?: boolean;
 }
@@ -101,8 +101,8 @@ export const railScopes = (allTiles: readonly CatalogTile[], { machines, advance
             key: MACHINES,
             label: t(`sandbox.words.devicesSection`),
             icon: `desktop`,
-            total: machines,
-            connected: machines,
+            total: machines.count,
+            connected: machines.count ?? 0,
             counts: t(`capabilities.capabilityRail.computers`),
         });
     }

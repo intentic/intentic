@@ -43,7 +43,7 @@ const { advanced, level } = detail;
 <template>
     <!-- The page draws the sandbox's guardrails and settings: never their defaults standing in for a read that has not
          answered or failed. The guardrails read joins this region by itself. -->
-    <Await :of="settingsRead" imprint="sandbox.guardrails">
+    <Await :of="settingsRead" :imprint="advanced ? `sandbox.guardrails.advanced` : `sandbox.guardrails`">
         <!-- The first screen as it lands, the same outline the wait for this page's code draws (GuardrailsOutline.vue). -->
         <template #fallback><GuardrailsOutline /></template>
         <div class="@container flex flex-col gap-6">

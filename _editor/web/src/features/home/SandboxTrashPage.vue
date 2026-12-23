@@ -65,11 +65,10 @@ const restore = async (trashId: string): Promise<void> => {
         <div class="flex flex-col gap-6">
             <Notice v-if="notice" :of="notice" />
 
-            <RowGroup v-if="state === `reading`">
-                <div role="status" aria-busy="true">
-                    <span class="sr-only">{{ t(`sandbox.recentlyDeleted.reading`) }}</span>
-                    <SkeletonRows :rows="2" description control />
-                </div>
+            <!-- One lane, its heading a bar: which machines had anything deleted is not known yet. -->
+            <RowGroup v-if="state === `reading`" role="status" aria-busy="true" :aria-label="t(`sandbox.recentlyDeleted.reading`)">
+                <template #label><span class="skeleton block h-2.5 w-24" aria-hidden="true" /></template>
+                <SkeletonRows :rows="2" description meta />
             </RowGroup>
 
             <RowGroup v-else-if="state === `empty`">

@@ -92,6 +92,7 @@ import { selfSettled } from "../../client/sandbox/useMembers";
 import AccessGate from "../../components/access/AccessGate.vue";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { type ActiveExtension, activationBadge, detectActivations } from "../../workbench/views/registry";
+import { extensionsSettling } from "../../workbench/views/extensionStatuses";
 import ExtensionView from "../../core-views/ExtensionView.vue";
 import HubLayout from "../../workbench/hub/HubLayout.vue";
 import { type HubTab, hubRowSections } from "../../workbench/hub/hubNav";
@@ -247,6 +248,13 @@ const activations = computed<readonly ActiveExtension[]>(() =>
 const contributed = computed<readonly ActiveExtension[]>(() => activations.value.filter(({ activation }) => sandboxKeyAllowed(activation.key)));
 const extensionFor = (slug: string): ActiveExtension | undefined => contributed.value.find(({ activation }) => activation.key === slug);
 
+// Which sections there are is not known until the repositories are read and every extension has run: a section not found
+// before that is late, not missing. It waits as the view it will be (ExtensionView `waiting`), and its address is left
+// alone. Until 2026-12-23 a cold load of Ports or Public drew nothing at all until its extension had registered.
+const viewsPending = computed(() => isLoading.value || extensionsSettling());
+// Remembered apart from the same view at its own address (`ext/<id>`), which is a page wide where a section is a column.
+const viewImprint = (slug: string): string => `hub:ext/${slug}`;
+
 // The view a section draws as a part of its own, if the one extension it names contributes it now: switched off or not
 // yet loaded, the section goes without that part.
 const embedded = (slug: string): ActiveExtension | undefined => {
@@ -333,7 +341,7 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
         :addressable="isGuest"
         :groups="groups"
         :withheld="withheld"
-        :ready="!isLoading"
+        :ready="!viewsPending"
         :search="search"
         :section-icons="true"
     >
@@ -350,8 +358,16 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
                 <SandboxPrivacyShield v-else-if="slug === `privacy-shield`" />
                 <SandboxGuardrails v-else-if="slug === `guardrails`" />
                 <SandboxRetention v-else-if="slug === `retention`" />
-                <SandboxActivity v-else-if="slug === `activity`" :turns="embedded(`activity`) !== undefined">
-                    <template #turns><ExtensionView :extension="embedded(`activity`)!.extension" :activation="embedded(`activity`)!.activation" /></template>
+                <SandboxActivity v-else-if="slug === `activity`" :turns="embedded(`activity`) !== undefined || viewsPending">
+                    <template #turns>
+                        <ExtensionView
+                            :extension="embedded(`activity`)?.extension"
+                            :activation="embedded(`activity`)?.activation"
+                            :imprint="viewImprint(`activity`)"
+                            :waiting="viewsPending"
+                            section
+                        />
+                    </template>
                 </SandboxActivity>
                 <!-- The audit log, then the way to how it is kept (Keeping), as each of Activity's records ends on its settings. -->
                 <div v-else-if="slug === `audit`" class="flex flex-col gap-6">
@@ -369,9 +385,12 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
             </OrgHeldSection>
             <!-- Extension-contributed sections, with the same error boundary and lazy-view cache the rail's routed host uses. -->
             <ExtensionView
-                v-else-if="extensionFor(slug) !== undefined"
-                :extension="extensionFor(slug)!.extension"
-                :activation="extensionFor(slug)!.activation"
+                v-else-if="extensionFor(slug) !== undefined || viewsPending"
+                :extension="extensionFor(slug)?.extension"
+                :activation="extensionFor(slug)?.activation"
+                :imprint="viewImprint(slug)"
+                :waiting="viewsPending"
+                section
             />
         </template>
     </HubLayout>

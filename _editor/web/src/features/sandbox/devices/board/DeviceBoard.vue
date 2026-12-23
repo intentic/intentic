@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
 import PlacementBoard from "../../placement/PlacementBoard.vue";
+import PlacementOutline from "../../placement/PlacementOutline.vue";
 import type { BoardView } from "../../../../models/sandbox/devices/deviceLinks";
 import { fleetCounts, type MachineRow, type MachineStatus, machineVerdict, ownMachineFirst, rowMatches, showFilter } from "../../../../models/sandbox/devices/deviceRows";
 import { desktopApp } from "../../../../app/environments/desktop";
@@ -77,7 +78,14 @@ const inDesktopApp = desktopApp() !== undefined;
 <template>
     <PageHeader :title="t(`sandbox.words.devicesSection`)">
         <template #actions>
-            <SegmentedControl v-if="rows.length > 0" v-model="shownView" :options="views" size="xs" :aria-label="t(`sandbox.deviceBoard.showAs`)" />
+            <!-- Standing while the board is read, as the filter below: the reader may already want the other face. -->
+            <SegmentedControl
+                v-if="rows.length > 0 || loaded.state === `waiting`"
+                v-model="shownView"
+                :options="views"
+                size="xs"
+                :aria-label="t(`sandbox.deviceBoard.showAs`)"
+            />
             <PageAction icon="plus" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
         </template>
     </PageHeader>
@@ -112,9 +120,17 @@ const inDesktopApp = desktopApp() !== undefined;
             <Notice v-if="notice" :of="notice" />
             <!-- Drawn as the board last looked in this sandbox; until it has been seen once, two tiles in the board's own grid,
                  each the tile's own plate with a mark and a name over a facts line, so the board does not jump when they land. -->
-            <Await :of="loaded" imprint="sandbox.devices.board" :label="t(`sandbox.deviceBoard.readingDevices`)">
+            <!-- Each face is remembered apart: they share nothing below the header. -->
+            <Await
+                :of="loaded"
+                :imprint="placing ? `sandbox.devices.placement` : `sandbox.devices.board`"
+                :label="t(`sandbox.deviceBoard.readingDevices`)"
+            >
                 <template #fallback>
-                    <div class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
+                    <div v-if="placing" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
+                        <PlacementOutline />
+                    </div>
+                    <div v-else class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
                         <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3" aria-hidden="true">
                             <div v-for="width in [`w-24`, `w-32`]" :key="width" class="ui-card flex items-start gap-3 rounded-xl px-4 py-3.5">
                                 <span class="skeleton block size-10 shrink-0 rounded-lg" />

@@ -197,9 +197,22 @@ const standing = ref<readonly StandingConversation[]>([]);
 // Beside them the yeses that name no conversation, and the kinds of those this sandbox could not read.
 const ownerWide = ref<readonly OwnerGrant[]>([]);
 const unreadable = ref<readonly OwnerGrantKind[]>([]);
+// Whether that list has been read; the test about the wait holds it back.
+const grantsRead = ref(true);
 const takeBackGrant = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
 jest.doMock(`./useStandingGrants`, () => ({
-    useStandingGrants: () => ({ conversations: standing, ownerWide, unreadable, error: ref(undefined), revoke: { mutateAsync: (...args: unknown[]) => takeBackGrant(...args) } }),
+    useStandingGrants: () => ({
+        conversations: standing,
+        ownerWide,
+        unreadable,
+        error: ref(undefined),
+        loaded: computed(() =>
+            grantsRead.value
+                ? { state: `ready`, data: undefined, refreshing: false, refreshError: undefined }
+                : { state: `waiting`, since: 0, retry: undefined },
+        ),
+        revoke: { mutateAsync: (...args: unknown[]) => takeBackGrant(...args) },
+    }),
 }));
 
 // The AI notice reads the sandbox's settings, which no test here is about.
@@ -360,6 +373,7 @@ afterEach(() => {
     standing.value = [];
     ownerWide.value = [];
     unreadable.value = [];
+    grantsRead.value = true;
     takeBackGrant.mockReset();
     app?.unmount();
     app = undefined;
@@ -898,7 +912,7 @@ it(`lists what conversations were allowed, each with Revoke`, async () => {
     await openPart(`Allowed`);
     expect(shown()).not.toContain(`Conversation permissions`);
     // Nothing standing is said, not drawn as a blank part.
-    expect(shown()).toContain(`Nothing is allowed past the rules`);
+    await waitFor(() => expect(shown()).toContain(`Nothing is allowed past the rules`));
     app?.unmount();
     document.body.innerHTML = ``;
 
@@ -929,6 +943,17 @@ it(`says nothing about a sandbox browser on the owner's screen until one was ope
     mount();
     await openPart(`Allowed`);
     expect(document.body.querySelector(`[data-screen-browser]`)?.textContent).toContain(`Sandbox browser on your screen`);
+});
+
+// Said while the list was still being read, it stood for a moment over the yeses about to land (2026-12-23).
+it(`does not say nothing is allowed before the list has been read`, async () => {
+    grantsRead.value = false;
+    mount();
+    await openPart(`Allowed`);
+    expect(shown()).not.toContain(`Nothing is allowed past the rules`);
+
+    grantsRead.value = true;
+    await waitFor(() => expect(shown()).toContain(`Nothing is allowed past the rules`));
 });
 
 // The yeses that name no conversation sit above the conversations, in a group of their own: a policy line allowed with

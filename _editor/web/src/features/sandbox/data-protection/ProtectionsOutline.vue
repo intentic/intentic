@@ -40,7 +40,10 @@ const PENDING_IN_PLACE = [`w-28`, `w-36`, `w-32`, `w-40`, `w-28`, `w-36`] as con
                 <span class="flex min-h-[1lh] items-center"><span class="skeleton block h-3.5" :class="width" /></span>
             </template>
             <template #control>
-                <span class="flex items-center gap-2"><span class="skeleton block h-5 w-10 rounded-full" /><span class="skeleton block h-7 w-16 rounded-md" /></span>
+                <!-- Its state and its Change, both words: a boxed block there promised a button the row does not have. -->
+                <span class="flex h-7 items-center gap-4 pe-2"
+                    ><span class="skeleton block h-2.5 w-7" /><span class="skeleton block h-2.5 w-12"
+                /></span>
             </template>
         </Row>
     </RowGroup>

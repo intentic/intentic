@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Loaded } from "@intentic/extension-api";
-import { Avatar, Await, NavRail, type NavGroup, Row, RowNote } from "@intentic/ui";
+import { Avatar, Await, NavRail, type NavGroup, Row, RowNote, SkeletonRows } from "@intentic/ui";
 import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -148,7 +148,14 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
             </RouterLink>
         </template>
         <template #empty>
-            <Await :of="loaded">
+            <Await :of="loaded" imprint="messages.contacts">
+                <!-- Until it has been seen once: a few contacts as the list draws them, a face beside a name over its last
+                     words. -->
+                <template #fallback>
+                    <div class="flex flex-col gap-0.5" role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)">
+                        <SkeletonRows :rows="4" density="dense" lead="face" description />
+                    </div>
+                </template>
                 <RowNote variant="empty">{{ query.trim() === `` ? t(`sandbox.messages.list.empty`) : t(`sandbox.messages.list.noMatch`) }}</RowNote>
             </Await>
         </template>

@@ -5,16 +5,21 @@
 <script setup lang="ts">
 import { Card, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { computed } from "vue";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
+import { storedDetail } from "../../../../parts/sandbox/detailLevel";
 import OverviewSettingRow from "../OverviewSettingRow.vue";
 import OverviewSettingsOutline from "./OverviewSettingsOutline.vue";
 import DiskOutline from "../storage/DiskOutline.vue";
-import { FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "../overviewLook";
+import { FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, LISTS_ONE, NAMEPLATE } from "../overviewLook";
 
 const t = useT();
 const sandbox = useSandbox();
 const { canShip } = useTier();
+// The page's own level (SandboxOverview.vue `usePageDetail`), read where it is kept: the page is not here yet to ask.
+const { level } = storedDetail(`page:overview`);
+const advanced = computed(() => level.value === `advanced`);
 </script>
 
 <template>
@@ -31,13 +36,13 @@ const { canShip } = useTier();
                     </div>
                 </div>
             </div>
-            <div :class="LISTS">
+            <div :class="advanced ? LISTS : LISTS_ONE">
                 <section :class="LIST_SECTION">
                     <dl :class="LIST">
-                        <OverviewSettingsOutline />
+                        <OverviewSettingsOutline :advanced="advanced" />
                     </dl>
                 </section>
-                <section :class="[LIST_SECTION, LIST_SECTION_AFTER]">
+                <section v-if="advanced" :class="[LIST_SECTION, LIST_SECTION_AFTER]">
                     <dl :class="LIST">
                         <OverviewSettingRow brief :label="t(`sandbox.sandboxOverview.runsOn`)">
                             <span :class="FIXED_VALUE"><span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-20" /></span></span>
@@ -51,6 +56,6 @@ const { canShip } = useTier();
             </div>
         </Card>
         <!-- The disk's group, read by maintainers and up, as its own wait draws it. -->
-        <DiskOutline v-if="canShip" />
+        <DiskOutline v-if="advanced && canShip" />
     </div>
 </template>

@@ -78,6 +78,15 @@ const formerMessages = (to: RouteLocationNormalized): boolean | RouteLocationRaw
 // The Agents board: its own page, and where a desktop's /chat lands.
 const agentsView = asyncView(() => import(`../features/agents/fleet/Agents.vue`));
 
+// The Connections page before its code, Devices being one of its filters: what is here (Connected, Devices), over the
+// catalog (All and the categories Simple lists). Drawn as one run of nine rows until 2026-12-23, every one of them off.
+const connectionsOutline = hubOutline(
+    () => t(`shared.capabilities`),
+    () => t(`capabilities.slices.catalogDescription`),
+    () => [10],
+    { pinned: 2, labels: () => [t(`capabilities.capabilityRail.add`)], wide: true },
+);
+
 // In-shell routes wrap in asyncView so a click never blocks on a chunk download; only first-paint entry routes (login,
 // setup, invite, the shell) stay bare lazy imports. `mobile` ranks a view in a phone's idle prefetch: `first` where its
 // next tap goes (an agent's page from the board, the menu), `skip` for the two surfaces a phone never draws.
@@ -108,8 +117,14 @@ const SANDBOX_VIEWS = {
     // maintainers as that page is.
     devices: {
         title: () => t(`sandbox.words.devicesSection`),
-        component: asyncView(async () =>
-            heldView((await import(`../features/sandbox/devices/DevicesView.vue`)).default, () => t(`sandbox.words.devicesSection`), `capabilities.list`),
+        component: asyncView(
+            async () =>
+                heldView(
+                    (await import(`../features/sandbox/devices/DevicesView.vue`)).default,
+                    () => t(`sandbox.words.devicesSection`),
+                    `capabilities.list`,
+                ),
+            connectionsOutline,
         ),
     },
     // A paired phone's rules, for whoever manages it and for whoever carries it, who may be a guest with a home and nothing
@@ -121,18 +136,11 @@ const SANDBOX_VIEWS = {
     // The Connections page (Capabilities until 2026-12-19, its name in code).
     capabilities: {
         title: () => t(`shared.capabilities`),
-        // Title and description mirror the page's own copy, so the outline wears the real heading immediately. Held for
-        // maintainers: anyone below meets the gate naming it, never the catalog's refused reads.
+        // Held for maintainers: anyone below meets the gate naming it, never the catalog's refused reads.
         component: asyncView(
             async () =>
                 heldView((await import(`../features/capabilities/Capabilities.vue`)).default, () => t(`shared.capabilities`), `capabilities.list`),
-            // Connected and Devices, then All and the catalog's categories, as one run of rows.
-            hubOutline(
-                () => t(`shared.capabilities`),
-                () => t(`capabilities.slices.catalogDescription`),
-                () => [9],
-                { labelled: false, wide: true },
-            ),
+            connectionsOutline,
         ),
     },
     extension: { component: asyncView(() => import(`../features/extensions/ExtensionHost.vue`)) },
@@ -147,7 +155,7 @@ const SANDBOX_VIEWS = {
                 () => t(`shared.settings`),
                 () => ``,
                 () => sandboxSectionGroups().map((group) => group.items.length),
-                { search: true },
+                { search: true, labels: () => sandboxSectionGroups().map((group) => group.label) },
             ),
         ),
     },

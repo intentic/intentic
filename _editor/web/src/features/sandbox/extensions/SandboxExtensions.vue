@@ -96,11 +96,12 @@ const show = (next: View): void => {
 };
 
 const { entries, pending, invalid, unlisted, create, updatedSinceLoaded, installedSinceLoaded } = useExtensionList();
-const { extensions } = useExtensions();
+const { extensions, loaded: extensionsRead } = useExtensions();
 // Read as the page opens, on either tab: the search is over both.
 const { entries: listed, isFetching, refetch } = useRegistry({ read: browsable });
 const listings = computed(() => listed.value.map((entry) => toListing(entry, extensions.value)));
-const toAdd = computed(() => listingsToAdd(listings.value));
+// Until what is installed is known every listing is one to add, and the tab's count fell once it was.
+const toAdd = computed(() => (extensionsRead.value.state === `waiting` ? [] : listingsToAdd(listings.value)));
 const verifiedCount = computed(() => toAdd.value.filter((listing) => listing.entry.trust === `verified`).length);
 
 const query = ref(``);
@@ -128,7 +129,8 @@ const readNotices = computed(() => VIEWS.map((list) => (drawn(list) ? failed.val
 
 // Below this many altogether a search box would be more chrome than the lists themselves.
 const FILTERABLE_FROM = 8;
-const filterable = computed(() => entries.value.length + toAdd.value.length >= FILTERABLE_FROM);
+// There while the list is being read, as nearly every one is long enough: arriving with it, it pushed the tiles down.
+const filterable = computed(() => extensionsRead.value.state === `waiting` || entries.value.length + toAdd.value.length >= FILTERABLE_FROM);
 
 const clearSearch = (): void => {
     query.value = ``;

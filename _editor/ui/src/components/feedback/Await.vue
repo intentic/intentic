@@ -142,8 +142,9 @@ provide(AWAIT_SCOPE, { join: (read) => joined.add(read), leave: (read) => joined
 // them and the placeholder has been up long enough to register.
 const hidden = computed(() => covering.value || revealed.value);
 // Taken only from the answer on screen and only once its insides have answered: a hidden region measures as nothing,
-// and a half-read one as its insides' placeholders, and neither is what the region looks like.
-const source = computed(() => (hidden.value || holding.value ? undefined : imprint));
+// and a half-read one as its insides' placeholders, and neither is what the region looks like. The hold's budget running
+// out shows a half-read region (`released`); it does not make it whole, so its look waits for the last of its reads.
+const source = computed(() => (hidden.value || holding.value || inside.value.length > 0 ? undefined : imprint));
 
 const now = useNow(() => revealed.value && of.state === `waiting` && !held.value);
 const elapsed = computed(() =>

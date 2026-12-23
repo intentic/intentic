@@ -12,7 +12,9 @@ TypeScript source with no build of its own. The editor, the Desktop app's launch
 - Old recipe names (`ui.x("classes")`, `linkButton`, `inputSm`) still work because installed extensions call them.
 - Use the primitive (`SegmentedControl`, `SearchBar`, `DisclosureRow`, `DatePicker`, `TimeField`) instead of drawing a copy.
 - A new control with a value or a popup registers with `useAgentControl`, so agents can work it.
-- A region that is still loading is drawn by `<Await>`. Its fallback uses the same containers as the answer, and draws fixed text for real.
+- A region that is still loading is drawn by `<Await>`. Its fallback uses the same containers as the answer, and draws fixed text for real. Nothing is counted or called empty before the read that says it.
+- A remembered placeholder keeps everything a stylesheet can see of an element; only its paint is removed, in `styles/utilities.css`. Do not bring back a list of what matters. Check a change with `pnpm e2e:skeletons:replay`, and look at its pictures.
+- An element only the placeholder draws (a bar, a dot, a picture's block) has a tag of its own, never `span`: a page's rule on its own `span`s would restyle it.
 - Every dynamic import goes through `loadChunk`, and every reload the app starts through `noteReload`, or a missing chunk loops.
 - Browser storage goes through `lib/browserStorage.ts`, which keeps each account's keys apart.
 - The `./markdown` export holds no `.vue` files and touches no DOM on import, so node tests can load it.
@@ -24,5 +26,6 @@ TypeScript source with no build of its own. The editor, the Desktop app's launch
 - [src/plugin.ts](src/plugin.ts): `installUi`.
 - [src/lib/ui.ts](src/lib/ui.ts): the class recipes.
 - [src/lib/tone.ts](src/lib/tone.ts): the tone vocabulary.
+- [src/lib/skeleton/skeletonImprint.ts](src/lib/skeleton/skeletonImprint.ts): what a placeholder remembers of a view.
 - [src/markdown/render.ts](src/markdown/render.ts): the sanitizing markdown renderer.
 - [src/styles/index.css](src/styles/index.css): the one stylesheet import.

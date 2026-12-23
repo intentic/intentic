@@ -5,7 +5,11 @@ import CatalogGrid from "./CatalogGrid.vue";
 // and a line, so nothing moves when the real tiles land. For the first visit only: after that <Await>'s imprint draws the
 // list as it last looked.
 
-const { tiles = 6, control = false, roomy = false } = defineProps<{
+const {
+    tiles = 6,
+    control = false,
+    roomy = false,
+} = defineProps<{
     tiles?: number;
     /** The tiles will hold a switch at their end (an installed extension's), so the placeholder holds one too. */
     control?: boolean;
@@ -19,14 +23,17 @@ const NAME_WIDTHS = [`w-24`, `w-32`, `w-20`];
 
 <template>
     <CatalogGrid :roomy="roomy" aria-hidden="true">
-        <!-- Same height as a tile with its two lines, so the grid neither grows nor shrinks when they replace it. -->
-        <div v-for="tile in tiles" :key="tile" class="flex h-[2.875rem] items-stretch overflow-hidden rounded-lg bg-card shadow-sm">
+        <!-- A tile's own padding and two lines of its own type, so the grid neither grows nor shrinks when they replace it: as a
+             height typed here it was 2px short a tile, and a list of nine landed 18px lower (2026-12-23). -->
+        <div v-for="tile in tiles" :key="tile" class="flex items-stretch overflow-hidden rounded-lg bg-card shadow-sm">
             <span class="skeleton block w-11 shrink-0 rounded-none" />
-            <div class="flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-2.5">
-                <span class="skeleton block h-3" :class="NAME_WIDTHS[tile % NAME_WIDTHS.length]" />
-                <span class="skeleton block h-2 w-4/5" />
+            <div class="min-w-0 flex-1 px-2.5 py-2">
+                <span class="flex h-[1lh] items-center text-xs"
+                    ><span class="skeleton block h-2.5" :class="NAME_WIDTHS[tile % NAME_WIDTHS.length]"
+                /></span>
+                <span class="flex h-[1lh] items-center text-2xs"><span class="skeleton block h-2 w-3/5" /></span>
             </div>
-            <span v-if="control" class="skeleton mr-3 ml-1 block h-4 w-7 shrink-0 self-center rounded-full" />
+            <span v-if="control" class="skeleton mr-3 ml-1 block h-4.5 w-8 shrink-0 self-center rounded-full" />
         </div>
     </CatalogGrid>
 </template>

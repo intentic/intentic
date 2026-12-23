@@ -127,7 +127,8 @@ const pageNotice = computed<NoticeModel | undefined>(() =>
                 <span class="-mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold" :class="discOf(tile)">
                     <Icon v-if="tile.done" name="check" class="text-2xs" />
                     <Icon v-else-if="tile.icon !== undefined" :name="tile.icon" class="text-2xs" />
-                    <template v-else>{{ index + 1 }}</template>
+                    <!-- A number only where the steps are an order to work through; until that is read, an empty disc. -->
+                    <template v-else-if="recommends === true">{{ index + 1 }}</template>
                 </span>
                 <span class="flex min-w-0 flex-col gap-0.5">
                     <span class="text-sm font-medium text-content" data-select-title>{{ tile.title }}</span>

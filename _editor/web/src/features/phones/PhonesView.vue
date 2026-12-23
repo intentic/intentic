@@ -54,8 +54,9 @@ const rows = computed(() =>
     <Await v-else :of="loaded" :imprint="`phones.${named ?? ``}`">
         <template #fallback>
             <Page>
-                <PageHeader title="" />
-                <RowGroup><SkeletonRows :rows="4" description control /></RowGroup>
+                <!-- One phone's page is headed by the phone, whose name is not here yet; the list by its own title. -->
+                <PageHeader :title="named === undefined ? t(`phoneRules.page.title`) : ``" />
+                <RowGroup><SkeletonRows :rows="4" description meta /></RowGroup>
             </Page>
         </template>
         <template #failed="{ error }">

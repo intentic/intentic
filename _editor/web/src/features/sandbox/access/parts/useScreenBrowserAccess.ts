@@ -46,7 +46,7 @@ export const hasScreenBrowser = (access: ScreenBrowserAnswer | undefined): boole
     access !== undefined && (access.opened !== false || access.paused || access.sites.length > 0);
 
 export function useScreenBrowserAccess(enabled: MaybeRefOrGetter<boolean>) {
-    const { query, error } = useSandboxQuery({ ...rpcQuery(`system.screenBrowserAccess`), enabled: computed(() => toValue(enabled)) });
+    const { query, error, loaded } = useSandboxQuery({ ...rpcQuery(`system.screenBrowserAccess`), enabled: computed(() => toValue(enabled)) });
     const access = computed<ScreenBrowserAnswer | undefined>(() => query.data.value);
     const busy = ref(false);
     const notice = shallowRef<NoticeModel>();
@@ -68,5 +68,5 @@ export function useScreenBrowserAccess(enabled: MaybeRefOrGetter<boolean>) {
             busy.value = false;
         }
     };
-    return { access, busy, notice, change, error };
+    return { access, loaded, busy, notice, change, error };
 }
