@@ -55,7 +55,7 @@ describe(`asking`, () => {
 
     it(`holds nothing up where no answer could be had`, async () => {
         expect(await askService(input, answering({ ok: false, checked: false }))).toBeUndefined();
-        expect(await askService(input, async () => Promise.reject(new Error(`offline`)))).toBeUndefined();
+        expect(await askService(input, async () => { throw new Error(`offline`); })).toBeUndefined();
     });
 });
 
