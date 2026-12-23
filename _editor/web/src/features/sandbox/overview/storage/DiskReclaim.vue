@@ -5,8 +5,7 @@ import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { choiceBytes, cleanChoices, FREEABLE } from "./map/diskMap";
-import DiskGlyph from "./map/DiskGlyph.vue";
-import { storageCategoryLabel, storageCategoryText } from "./storageCategories";
+import { STORAGE_GLYPH, storageCategoryLabel, storageCategoryText } from "./storageCategories";
 import { diskSpace } from "./storageView";
 
 // Getting space back in one decision (2026-11-24): every category the daemon would clean now, in one list, the safe
@@ -119,7 +118,7 @@ const go = (): void => {
             <li v-for="choice in choices" :key="choice.id" class="border-t border-line-subtle first:border-t-0">
                 <label class="grid cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 py-2" :data-disk-choice="choice.id">
                     <Checkbox binary size="small" :model-value="ticked.has(choice.id)" @update:model-value="(on: boolean) => tick(choice.id, on)" />
-                    <DiskGlyph :ids="[choice.id]" group="free" class="size-6" />
+                    <Icon :name="STORAGE_GLYPH[choice.id]" class="text-sm text-muted" />
                     <span class="min-w-0 truncate text-sm text-content">{{ storageCategoryLabel(choice.id) }}</span>
                     <span class="text-xs tabular-nums text-muted">{{
                         choice.exact ? formatBytes(choice.bytes) : t(`sandbox.diskReclaim.upTo`, { bytes: formatBytes(choice.bytes) })

@@ -40,11 +40,15 @@ export const OBJECT_GLYPHS = {
     // A test, as every editor's test runner draws it: the flask, its liquid the solid that tells it from a bottle.
     flask: { outline: `M8 3h8 M10 3v6l-6 10v2h16v-2l-6-10V3`, solid: `M6.4 15h11.2l2.4 4H4Z` },
     "folder-open": { outline: `M3 18V5h6l3 3h8v3 M3 11h19l-3 9H5Z` },
+    // Two folders, one behind the other: copies of the same tree, where `copy` is the act of copying.
+    folders: { outline: `M2 9h5l2 2h9v8l-2 2H2Z M7 5V3h5l2 2h8v10h-1` },
     gift: { outline: `M3 8h18v5H3Z M5 13v8h14v-8 M12 8v13 M12 8H8a3 3 0 1 1 3-3l1 3 1-3a3 3 0 1 1 3 3Z` },
     globe: { outline: `M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z M3 12h18 M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z` },
     hammer: { outline: `m3 20 3 2 9-12-3-2Z M8 5l4-3 9 7-3 4Z` },
     image: { outline: `M3 3h18v18H3Z M3 17l6-6 4 4 3-3 5 5`, solid: `m16 5 2 2-2 2-2-2Z` },
     key: { outline: `M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z M10 11l10 10 2-2 M15 16l3-3`, solid: `M6 6h2v2H6Z` },
+    // Books on a shelf, one leaning: what is kept to be looked up, where `book` is the one being read.
+    library: { outline: `M3 3h5v18H3Z M8 3h5v18H8Z M3 8h10 M15 5l4-1 3 16-4 1Z` },
     // A phone held upright: the body, and the bar a modern one draws at its bottom edge instead of a button.
     mobile: { outline: `M6 2h12v20H6Z M10 18h4` },
     microphone: { outline: `M8 6a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0Z M4 10v2a8 8 0 0 0 16 0v-2 M12 20v2` },
@@ -62,6 +66,8 @@ export const OBJECT_GLYPHS = {
     "th-large": { outline: `M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z` },
     // A role: an identity the box acts as outward, so a card with a face on it, not the bare person (`user`) a member is.
     "id-card": { outline: `M2 5h20v14H2Z M10 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M4 19a4 4 0 0 1 8 0 M14 10h5 M14 14h3` },
+    // A cut-cornered toolbox, its clasp the pack's lozenge.
+    toolbox: { outline: `M5 9h14l2 2v9H3v-9Z M8 9V6l2-2h4l2 2v3 M3 14h6 M15 14h6`, solid: `m12 11 3 3-3 3-3-3Z` },
     user: { outline: `M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-3l4-4h8l4 4v3` },
     users: { outline: `M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M2 21v-4l3-3h8l3 3v4 M17 4a4 4 0 0 1 0 8 M19 15l3 3v3` },
     wrench: { outline: `m14 3-1 5 3 3 5-1a6 6 0 0 1-8 7l-6 5-4-4 6-6a6 6 0 0 1 5-9Z` },

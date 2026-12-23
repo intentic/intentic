@@ -4,12 +4,11 @@ import type { Tip } from "@intentic/ui";
 import { formatBytes, formatPercent } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { fluidBand } from "./diskFluid";
-import DiskFluid from "./DiskFluid.vue";
-import { type DiskSegment, type DiskTile, diskSegments, groupBytes, groupsBySize, groupSwatch, groupTile, layRegions, mapRegions } from "./diskMap";
+import { fluidBand, fluidPath } from "./diskFluid";
+import { type DiskSegment, type DiskTile, diskSegments, FREEABLE, groupBytes, groupsBySize, groupSwatch, groupTile, layRegions, mapRegions } from "./diskMap";
 import DiskTileFace from "./DiskTileFace.vue";
 import { tileText } from "./diskTileText";
-import { diskGroupLabel, storageCategoryLabel } from "../storageCategories";
+import { diskGroupLabel, STORAGE_GLYPH, storageCategoryLabel } from "../storageCategories";
 import { diskSpace, shareOfCounted } from "../storageView";
 
 // The disk drawn to scale (2026-11-24, redrawn 2026-12-23). What is left leads, since that is the question a disk card is
@@ -18,7 +17,7 @@ import { diskSpace, shareOfCounted } from "../storageView";
 // region (diskMap.ts layRegions), every tile as big as what it holds; a press on one opens its page (StoragePage.vue).
 //
 // Colour says what kind of space it is, and only the accent at full strength says what can go: the part of a tile that
-// cleaning would give back now stands in it as a liquid (DiskFluid.vue), as high as its share of the tile. Until
+// cleaning would give back now stands in it like a liquid (diskFluid.ts), as high as its share of the tile. Until
 // 2026-12-23 a whole category wore the accent as "can be cleaned", so the map promised 87 GB over a clean-up row that
 // offered 13.
 
@@ -113,13 +112,13 @@ const tiles = computed(() =>
             face: {
                 label,
                 bytes,
-                ids: tile.kind === `category` ? [tile.id] : tile.ids,
-                group: tile.group,
+                // Several folded into one wear the mark the rail's own "more" tile does.
+                glyph: tile.kind === `category` ? STORAGE_GLYPH[tile.id] : (`ellipsis` as const),
                 text,
             },
-            // The part of the tile that can go now. Each starts at its own place along the swell (the golden ratio's
+            // The part of the tile that can go now. Each starts at its own place along the wave (the golden ratio's
             // step), so neighbours do not wave in step.
-            fluid: holds ? { width, height, share, rem: rem.value, phase: (index * 0.618) % 1, words: text.reach * rem.value } : undefined,
+            freeable: holds ? { clipPath: `path("${fluidPath({ width, height, share, rem: rem.value, phase: (index * 0.618) % 1 })}")` } : undefined,
             style: { ...groupTile(tile.group), left: `${tile.x + GAP}px`, top: `${tile.y + GAP}px`, width: `${width}px`, height: `${height}px` },
             tip: {
                 title: label,
@@ -144,7 +143,7 @@ const tiles = computed(() =>
                 <span class="text-xs text-muted">{{ t(`sandbox.diskMap.ofTotal`, { total: formatBytes(disk.totalBytes) }) }}</span>
             </p>
             <div
-                class="disk-bar relative mt-2 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full"
+                class="mt-2 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full"
                 role="img"
                 :aria-label="t(`sandbox.sandboxStorageCard.diskUsed`, { used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) })"
             >
@@ -180,15 +179,17 @@ const tiles = computed(() =>
                 v-for="entry in tiles"
                 :key="entry.key"
                 type="button"
-                class="disk-tile absolute cursor-pointer overflow-hidden rounded-md text-left text-content outline-none"
+                class="absolute cursor-pointer overflow-hidden rounded-md text-left text-content outline-none hover:ring-2 hover:ring-content/30 focus-visible:ring-2 focus-visible:ring-primary-500/60"
                 :style="entry.style"
                 :data-disk-tile="entry.key"
                 :aria-label="`${entry.face.label}, ${entry.face.bytes}`"
                 v-tooltip.top="entry.tip"
                 @click="emit(`open`, entry.tile)"
             >
-                <DiskTileFace v-bind="entry.face" on="tile" />
-                <DiskFluid v-if="entry.fluid" v-bind="entry.fluid"><DiskTileFace v-bind="entry.face" on="liquid" /></DiskFluid>
+                <DiskTileFace v-bind="entry.face" />
+                <span v-if="entry.freeable" class="absolute inset-0 text-fill-content" :class="FREEABLE" :style="entry.freeable" data-disk-freeable>
+                    <DiskTileFace v-bind="entry.face" />
+                </span>
             </button>
             <span ref="sizeProbe" class="invisible absolute top-0 left-0 whitespace-nowrap text-2xs tabular-nums" aria-hidden="true" />
             <span ref="nameProbe" class="invisible absolute top-0 left-0 whitespace-nowrap text-xs font-medium" aria-hidden="true" />
@@ -203,46 +204,3 @@ const tiles = computed(() =>
         </ul>
     </div>
 </template>
-
-<style scoped>
-/* The bar lit from above like the tiles under it. */
-.disk-bar::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(to bottom, rgb(255 255 255 / 0.22), transparent 45%, rgb(0 0 0 / 0.1));
-    pointer-events: none;
-}
-
-/* A lip of light along the top edge and round the rest a breath of it, over whatever the tile holds: a liquid full to the
-   brim lies under the rim. The ring says which tile the pointer or the focus is on. */
-.disk-tile::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.2),
-        inset 0 0 0 1px rgb(255 255 255 / 0.06);
-    transition: box-shadow var(--motion-hover);
-    pointer-events: none;
-}
-
-.disk-tile:hover::after {
-    box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.5);
-}
-
-.disk-tile:focus-visible::after {
-    box-shadow: inset 0 0 0 2px var(--color-primary-500);
-}
-
-/* The glyph lifts toward the pointer, both its drawings together. */
-.disk-tile :deep(.disk-glyph) {
-    transition: transform var(--motion-base) var(--ease-smooth);
-}
-
-.disk-tile:hover :deep(.disk-glyph) {
-    transform: translateY(-0.125rem) scale(1.05);
-}
-</style>

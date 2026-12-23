@@ -21,13 +21,12 @@ export const storageCategoryText = ({ id, cleanability }: Pick<StorageCategoryUs
     ...(cleanability === `confirm` ? { warning: t(`sandbox.storageCategories.${id}.warning`) } : {}),
 });
 
-// A line icon per category, for the places that take only an icon of the app: its page's tab in the side panel. The map, the
-// page and the clean-up list draw it as an object (diskGlyphs.ts), each of the same thing as the icon here, so a category
-// learned in one place is found by eye in the others.
+// A glyph per category from the app's own pack, the one it is drawn with on the map, at the head of its page, on that
+// page's tab and in the clean-up list, so a category learned in one of them is found by eye in the others.
 export const STORAGE_GLYPH = {
     workspace: `folder`,
     conversations: `comments`,
-    checkouts: `copy`,
+    checkouts: `folders`,
     restorePoints: `history`,
     repositories: `git-branch`,
     engines: `robot`,
@@ -43,13 +42,13 @@ export const STORAGE_GLYPH = {
     browserCaptures: `camera`,
     browserProfiles: `key`,
     modelWeights: `cpu`,
-    toolCaches: `wrench`,
+    toolCaches: `toolbox`,
     logs: `terminal`,
     scratch: `file-edit`,
     packageStores: `box`,
     buildCaches: `hammer`,
     buildOutputs: `boxes`,
-    references: `book`,
+    references: `library`,
 } as const satisfies Record<StorageCategoryId, IconName>;
 
 // What kind of space a stretch of the disk is (diskMap.ts groupOf), or the stretch no category holds.
