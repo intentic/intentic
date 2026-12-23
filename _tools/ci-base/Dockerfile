@@ -77,7 +77,7 @@ COPY --from=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e732
 # because only that proves the parsers read what the binaries print, and pyright's `--outputjson` is a wire format.
 # So CI runs the SAME versions the sandbox image ships, fetched the same way (~62 MB, ~6s of build).
 # ponytail: keep both versions in lockstep with _sandbox/sandbox/image-packs/python.Dockerfile.
-RUN ruff_version=0.17.7 \
+RUN ruff_version=0.17.8 \
     && case "$(dpkg --print-architecture)" in \
         amd64) triple=x86_64-unknown-linux-gnu ;; \
         arm64) triple=aarch64-unknown-linux-gnu ;; \
