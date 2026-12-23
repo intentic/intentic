@@ -68,8 +68,11 @@ test("the retention passes are periodic chores, scoped by role", () => {
     // settings.retention's sweeps (retention/retention-sweep.ts): hourly, restore points daily, and a five-minute look
     // for a changed setting. Root-scoped like the rest: they delete what the root's history holds.
     const dataRetention = [hourly("data-retention"), ["data-retention-restore-points", 24 * HOUR_MS] as const, ["data-retention-settings", 5 * 60_000] as const];
+    // Notes nobody opened in a long while (notes/unopened-notes.ts), looked at daily: they are the root's workspace files.
+    const unopenedNotes = ["unopened-notes", 24 * HOUR_MS] as const;
     expect(cadenceOf(phaseOf({ roots: true, container: true }))).toEqual([
         ...dataRetention,
+        unopenedNotes,
         hourly("agents-aged-archive"),
         quarterHourly("agents-build-outputs"),
         quarterHourly("settled-child-checkouts"),
@@ -88,6 +91,7 @@ test("the retention passes are periodic chores, scoped by role", () => {
     expect(cadenceOf(phaseOf({ roots: false, container: true }))).toEqual([hourly("finished-terminal-sessions"), hourly("tmp-scratch"), hourly("tmp-cargo-targets")]);
     expect(cadenceOf(phaseOf({ roots: true, container: false }))).toEqual([
         ...dataRetention,
+        unopenedNotes,
         hourly("agents-aged-archive"),
         quarterHourly("agents-build-outputs"),
         quarterHourly("settled-child-checkouts"),

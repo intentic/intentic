@@ -35,6 +35,7 @@ test("isChatModel drops the image/audio/embedding endpoints the channel ships be
     expect(isChatModel("claude-opus-4-6-thinking")).toBe(true);
     expect(isChatModel("gemini-3.1-flash-image")).toBe(false);
     expect(isChatModel("imagen-4.0-generate-001")).toBe(false);
+    expect(isChatModel("gemini-nano-banana-3")).toBe(false);
     // Antigravity's background safety classifier, kept out of Google's own picker.
     expect(isChatModel("gemini-4-hydrogen-sonar")).toBe(false);
 });
@@ -258,15 +259,15 @@ test("drops a model whose published window cannot hold an agent turn", async () 
     const fake = translator(
         [
             { id: "tab_flash_lite_preview", owned_by: "antigravity" },
-            { id: "gemini-nano-banana-3", owned_by: "antigravity" },
+            { id: "gemini-3-flash", owned_by: "antigravity" },
         ],
         [
             { name: "models/tab_flash_lite_preview", inputTokenLimit: 16_384, outputTokenLimit: 4_096 },
-            { name: "models/gemini-nano-banana-3", inputTokenLimit: 131_072, outputTokenLimit: 65_536 },
+            { name: "models/gemini-3-flash", inputTokenLimit: 131_072, outputTokenLimit: 65_536 },
         ],
     );
 
-    expect((await discoverGeminiModels("http://127.0.0.1:8788", "local-bearer", fake))?.map((model) => model.id)).toEqual(["gemini-nano-banana-3"]);
+    expect((await discoverGeminiModels("http://127.0.0.1:8788", "local-bearer", fake))?.map((model) => model.id)).toEqual(["gemini-3-flash"]);
 });
 
 // The translator names every thinking level of a Google model as an id of its own beside the one id that takes the level

@@ -28,6 +28,7 @@ import { logsSamples } from "./logs.samples.ts";
 import { loopsSamples } from "./loops.samples.ts";
 import { nativeAppsSamples } from "./nativeApps.samples.ts";
 import { needsSamples } from "./needs.samples.ts";
+import { notesSamples } from "./notes.samples.ts";
 import { netdiskSamples } from "./netdisk.samples.ts";
 import { bookmarksSamples } from "./bookmarks.samples.ts";
 import { offloadSamples } from "./offload.samples.ts";
@@ -127,6 +128,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         ports: portsSamples(context),
         panels: panelsSamples(context),
         extensions: extensionsSamples(context),
+        notes: notesSamples(context),
         approvals: approvalsSamples(context),
         activity: activitySamples(context),
         history: historySamples(context),
