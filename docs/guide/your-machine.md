@@ -17,12 +17,13 @@ Let your sandbox's agents work on your Windows or Linux PC: run commands, handle
 
 ## Sync a folder and ports
 
-Open **Devices**, press **Add a device**, choose a folder and press **Enable desktop sync**. Run the command it gives you. The folder stays in step both ways, and the sandbox's ports appear on your `localhost`. This lets no agent act on the computer.
+Open **Devices**, press **Add a device**, choose a folder and press **Enable desktop sync**. Run the command it gives you. The folder stays in step both ways, and the sandbox's ports appear on your `localhost`. An agent gets no other way into the computer, but what it changes or deletes in the folder changes on your side too.
 
 ## Good to know
 
 - Check the Access choice before adding: a new computer may open at **Full control**.
-- The computer connects out to the sandbox. No port opens on your network, and the computer itself refuses what a switch leaves off.
+- The computer connects out to the sandbox and refuses what a switch leaves off. The sandbox sends it those switches, so a hacked sandbox could widen them.
+- Watching its screen opens one UDP port on that computer.
 - Sound, cameras and **Remote access** for people are separate switches, all off to start.
 - **Revoke** cuts a computer off at once. To remove the agent, run this on it:
 

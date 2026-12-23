@@ -221,8 +221,10 @@ function renderList(node, ctx) {
     if (items.length === 0) {
         return "";
     }
+    // A list that goes on after a code block starts where the one before it stopped.
+    const first = Number(node.attrs.start ?? 1);
     const lines = items.map((item, index) => {
-        const marker = ordered ? `${index + 1}. ` : "- ";
+        const marker = ordered ? `${index + first}. ` : "- ";
         const body = renderNodes(item.children, ctx).trim();
         // Continuation lines (including a nested list) sit under the marker.
         return marker + body.split("\n").join(`\n${" ".repeat(marker.length)}`);
@@ -399,6 +401,8 @@ export function htmlToMarkdown(html, ctx) {
             .replace(/[ \t]+/g, (run, at, text) => (text[at + run.length] === "\n" ? "" : run))
             .replace(/\n{3,}/g, "\n\n")
             .replace(/[ \t]{2,}/g, " ")
+            // Two links the page sets apart with space of its own would run into one word here.
+            .replace(/\]\([^()\s]*\)(?=\[)/g, "$& ")
             .trim()
             .replace(/\u0000(\d+)\u0000/g, (token, index) => blocks[Number(index)] ?? token)
     );

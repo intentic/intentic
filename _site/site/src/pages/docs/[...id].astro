@@ -1,7 +1,7 @@
 ---
 import { docsHref, docsMap, docsPages, drawnPages, type DocsPageKind } from "@intentic/site-content/docs";
 import { githubUrl } from "@intentic/site-content/site";
-import { groupHtml, MAP_CSS, overviewHtml, partHtml } from "../../../../../docs/architecture/map.mjs";
+import { groupHtml, MAP_CSS, overviewHtml, partHtml, stepsHtml, wordsHtml } from "../../../../../docs/architecture/map.mjs";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import WorksiteFigure from "../../components/figures/WorksiteFigure.astro";
 import { guideBody } from "../../lib/guide-body";
@@ -19,7 +19,7 @@ interface Props {
 const { id, kind } = Astro.props;
 const page = docsPages.find((entry) => entry.id === id);
 
-const at = { href: (what: "group" | "part" | "task" | "code", target: string) => (what === "code" ? `${githubUrl}/tree/main/${target}` : docsHref(target)) };
+const at = { href: (what: "group" | "part" | "guide" | "code", target: string) => (what === "code" ? `${githubUrl}/tree/main/${target}` : docsHref(target)) };
 const drawing = {
     map: () => overviewHtml(docsMap, at),
     index: () => "",
@@ -36,6 +36,7 @@ if (kind.kind === "guide" && guide === undefined) {
 const written = guide === undefined ? "" : guideBody(await guide.compiledContent());
 
 const part = kind.kind === "part" ? kind.part : undefined;
+const facts = part?.facts ?? (kind.kind === "group" ? (kind.group.facts ?? []) : []);
 const tasks = (kind.kind === "map" ? docsMap.start : (part?.tasks ?? [])).flatMap((task) => docsPages.find((entry) => entry.id === task) ?? []);
 const folders = [...(part?.packages ?? []), ...(part?.areas ?? [])];
 const heading = kind.kind === "map" ? docsMap.title : (page?.title ?? id);
@@ -46,25 +47,58 @@ const listed =
               ...(group.links ?? []),
           ])
         : [];
-const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" ? (kind.group.oneLiner ?? kind.group.asks) : undefined, part: undefined, guide: page?.blurb }[kind.kind];
+const lead = {
+    map: docsMap.oneLiner,
+    index: page?.blurb,
+    group: kind.kind === "group" ? (kind.group.oneLiner ?? kind.group.asks) : undefined,
+    part: part?.oneLiner,
+    guide: page?.blurb,
+}[kind.kind];
 ---
 
 <DocsLayout pageId={id} heading={heading} lead={lead}>
+    {drawing !== "" && <style is:inline set:html={MAP_CSS} />}
     {
-        drawing !== "" && (
-            <div class="docs-embed map">
-                <style is:inline set:html={MAP_CSS} />
-                <Fragment set:html={drawing} />
-            </div>
+        kind.kind === "map" && (
+            <Fragment>
+                <h2>One task, start to finish</h2>
+                <div class="docs-embed map" set:html={stepsHtml(docsMap, at)} />
+                <h2>The parts</h2>
+            </Fragment>
+        )
+    }
+    {drawing !== "" && <div class="docs-embed map" set:html={drawing} />}
+    {
+        kind.kind === "map" && (
+            <Fragment>
+                <h2>Words you will meet</h2>
+                <div class="docs-embed map" set:html={wordsHtml(docsMap, at)} />
+            </Fragment>
         )
     }
 
     {/* The one picture of a machine with its sandboxes on it (docs/marketing/landing-blueprint.md keeps it in the docs). */}
     {
         id === "machines" && (
-            <div class="docs-embed mt-12">
-                <WorksiteFigure />
-            </div>
+            <Fragment>
+                <h2>One machine, up close</h2>
+                <div class="docs-embed">
+                    <WorksiteFigure />
+                </div>
+            </Fragment>
+        )
+    }
+
+    {
+        facts.length > 0 && (
+            <Fragment>
+                <h2>Good to know</h2>
+                <ul>
+                    {facts.map((fact) => (
+                        <li>{fact}</li>
+                    ))}
+                </ul>
+            </Fragment>
         )
     }
 
@@ -106,11 +140,13 @@ const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" 
         folders.length > 0 && (
             <Fragment>
                 <h2>In the code</h2>
-                <p class="docs-embed folders">
+                <ul class="docs-embed folders">
                     {folders.map((dir) => (
-                        <a href={at.href("code", dir)}>{dir}</a>
+                        <li>
+                            <a href={at.href("code", dir)}>{dir}</a>
+                        </li>
                     ))}
-                </p>
+                </ul>
             </Fragment>
         )
     }
@@ -135,8 +171,7 @@ const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" 
         --color-series-3: var(--series-3);
         --color-series-4: var(--series-4);
         --color-series-5: var(--series-5);
-        --dm-ground: var(--color-canvas);
-        margin-block: 0.25rem 2rem;
+        margin-block: 0.25rem 0;
     }
     .tasks {
         display: grid;
@@ -168,6 +203,8 @@ const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" 
         display: flex;
         flex-wrap: wrap;
         gap: 0.25rem 1.25rem;
+        padding: 0;
+        list-style: none;
         font-family: var(--font-mono);
         font-size: var(--text-xs);
     }

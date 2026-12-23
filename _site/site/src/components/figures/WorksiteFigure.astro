@@ -1,21 +1,13 @@
 ---
 import { worksiteScene, type WorksitePart } from "@intentic/site-content/worksite";
 
-/* The relief on /docs/ (One machine, up close): one walled camp, a bay and a worker for each sandbox, a board on each bay, buildings
-   going up beyond the wall. Geometry is COMPUTED from a stone grid and a bay pitch, not drawn by hand, so a bay added
-   or a course laid carries its worker, its board, its report line and its label pin with it. The words are
-   worksite.ts's. Highlighting is CSS only (`:has`), so a browser without it shows the whole relief at rest rather than
-   a figure that needs a script to read. */
-
-interface Props {
-    /** The parts defined in a card under the drawing. A part left out is defined by the page, which gives that
-        definition the id `ws-<part>` so the part's label still lands on it. */
-    cards?: readonly WorksitePart["id"][];
-}
+/* The relief on /docs/machines/ (One machine, up close): one walled camp, a bay for each sandbox, a worker for each agent in
+   it, a board on each bay, buildings going up beyond the wall. Geometry is COMPUTED from a stone grid and a bay pitch,
+   not drawn by hand, so a bay added or a course laid carries its workers, its board, their lines and its label pin with
+   it. The words are worksite.ts's. Highlighting is CSS only (`:has`), so a browser without it shows the whole relief at
+   rest rather than a figure that needs a script to read. */
 
 const scene = worksiteScene;
-const { cards = scene.parts.map((part) => part.id) } = Astro.props;
-const carded = scene.parts.filter((part) => cards.includes(part.id));
 
 type Pt = readonly [number, number];
 
@@ -49,8 +41,8 @@ interface Site {
     scaffold?: "left" | "right";
 }
 
-/* Four plots for three workers, and the last two have nobody on them: a project nobody has been put on is the
-   ordinary case, and a drawing where every project is worked would be saying otherwise. */
+/* Four plots, and one has nobody on it: a project nobody has been put on is the ordinary case, and a drawing where every
+   project is worked would be saying otherwise. */
 const plots: Site[] = [
     { cx: 210, courses: [3, 3, 2, 2, 2, 1], scaffold: "right" },
     { cx: 420, courses: [4, 4, 3, 3, 2, 2, 1, 1], scaffold: "left" },
@@ -91,22 +83,26 @@ const built = plots.map((plot) => ({
     footing: `M${n(plot.cx - widthOf(plot) / 2 - 6)} ${BACK}h${n(widthOf(plot) + 12)}`,
 }));
 
-/* The yard, divided: one bay per worker, all of one pitch, and nothing in one bay reaches into the next. */
+/* The yard, divided: one bay per sandbox, all of one pitch, and nothing in one bay reaches into the next. */
 const BAY = { from: 210, to: 714, beam: 372 };
-const BOARD = { w: 40, h: 30, dx: 16, y: 386 };
-const CHEST = { w: 30, h: 20, dx: -72 };
+const BOARD = { w: 40, h: 30, dx: 28, y: 386 };
+const CHEST = { w: 30, h: 20, dx: -74 };
+/* Where the first worker of a bay stands, how far the next one stands from it, and the height of a head. */
+const WORKER = { dx: -22, apart: 32, head: 42 };
 
 interface Station {
     /** Accounts the role names, drawn as filled pegs on its board; a 0 is one it leaves out, drawn as an empty peg. */
     live: readonly (0 | 1)[];
-    /** Index into `plots`: the building this worker reports to. Two stations may name the same one. */
+    /** The building its workers are on, as an index into `plots`. */
     on: number;
+    /** How many agents this sandbox has at work. */
+    workers: number;
 }
 
 const crew: Station[] = [
-    { live: [1, 1, 0, 1, 1], on: 0 },
-    { live: [1, 0, 1, 1, 1], on: 1 },
-    { live: [0, 1, 1, 0, 1], on: 1 },
+    { live: [1, 1, 0, 1, 1], on: 0, workers: 1 },
+    { live: [1, 0, 1, 1, 1], on: 1, workers: 2 },
+    { live: [0, 1, 1, 0, 1], on: 3, workers: 1 },
 ];
 
 const bayWidth = (BAY.to - BAY.from) / crew.length;
@@ -115,25 +111,26 @@ const stations = crew.map((station, index) => {
     const cx = BAY.from + bayWidth * (index + 0.5);
     const board = { x: n(cx + BOARD.dx), y: BOARD.y };
     const plot = plots[station.on]!;
-    /* The report line meets the near foot of the building, so it never crosses the stones it is pointing at. */
-    const toward = Math.sign(plot.cx - (board.x + BOARD.w / 2)) || 1;
+    /* The line meets the near foot of the building, so it never crosses the stones it is pointing at. */
+    const toward = Math.sign(plot.cx - (cx + WORKER.dx)) || 1;
     const foot: Pt = [n(plot.cx - toward * (widthOf(plot) / 2 - 5)), BACK];
     return {
         left: n(cx - bayWidth / 2),
         right: n(cx + bayWidth / 2),
-        worker: n(cx - 14),
         chest: n(cx + CHEST.dx),
         board,
         pegs: station.live.map((live, i) => ({ cx: n(board.x + 7 + i * 6.5), cy: board.y + BOARD.h - 8, live })),
         rules: `M${n(board.x + 6)} ${board.y + 9}h${BOARD.w - 12}M${n(board.x + 6)} ${board.y + 15}h${BOARD.w - 19}`,
-        reports: `M${n(board.x + BOARD.w / 2)} ${board.y}L${foot[0]} ${foot[1]}`,
         foot,
-        /* Seconds of offset on the hammer, so no two workers strike together. */
-        delay: n(-1.7 * index),
+        workers: Array.from({ length: station.workers }, (_, nth) => {
+            const x = n(cx + WORKER.dx + nth * WORKER.apart);
+            /* Seconds of offset on the hammer, so no two workers strike together. */
+            return { x, reports: `M${x} ${GROUND - WORKER.head - 6}L${foot[0]} ${foot[1]}`, delay: n(-1.7 * index - 0.9 * nth) };
+        }),
     };
 });
 
-/* The fire, standing in the yard past the last bay: the one thing in the camp that belongs to no worker. */
+/* The fire, standing in the yard past the last bay: the one thing in the camp that belongs to no bay. */
 const BRAZIER = { cx: 736, bowl: GROUND - 26 };
 
 /** A pin naming one part: what it points at, where its plate sits, and which way the plate hangs off the leader. */
@@ -145,10 +142,11 @@ interface Pin {
 }
 
 const pinnedTo: Record<WorksitePart["id"], Omit<Pin, "part">> = {
-    /* On the yard floor, which is the part of the camp every bay stands on. */
-    machine: { anchor: [500, GROUND], at: [500, 516], align: "center" },
+    machine: { anchor: [WALL.from + 28, WALL.top], at: [WALL.from + 28, 268], align: "center" },
+    /* The bay's own floor, clear of its workers: the sandbox is the place, and the worker beside it is an agent. */
+    sandbox: { anchor: [stations[1]!.right - 28, GROUND - 24], at: [stations[1]!.right - 28, 516], align: "center" },
     /* The worker's plate sits below the board's, so the two leaders run in their own lanes instead of crossing. */
-    sandbox: { anchor: [stations[0]!.worker, GROUND - 38], at: [180, 452], align: "end" },
+    agent: { anchor: [stations[0]!.workers[0]!.x, GROUND - 38], at: [180, 452], align: "end" },
     role: { anchor: [stations[0]!.board.x, BOARD.y + 13], at: [180, 392], align: "end" },
     project: { anchor: [plots[1]!.cx, topOf(plots[1]!)], at: [420, 96], align: "center" },
 };
@@ -170,7 +168,7 @@ const leader = (pin: Pin): string => {
 const leftPct = (x: number): string => `${n((x / VIEW.w) * 100)}%`;
 const topPct = (y: number): string => `${n(((y - VIEW.top) / VIEW.h) * 100)}%`;
 
-/* The highlight table, emitted from the parts list rather than written out four times: a fifth part would otherwise
+/* The highlight table, emitted from the parts list rather than written out for each: a part added would otherwise
    light nothing and no test would notice. `:has` is the whole mechanism, so a browser without it simply never dims.
    Pointer and focus are transient; a tapped plate (`:target`) is sticky and steps aside for them, because two parts
    lit at once is the one state that makes the drawing say nothing. */
@@ -270,7 +268,7 @@ const highlightCss = [
                 <path class="ws-brazier-legs" d={`M${BRAZIER.cx - 10} ${BRAZIER.bowl + 12}L${BRAZIER.cx - 14} ${GROUND}M${BRAZIER.cx + 10} ${BRAZIER.bowl + 12}L${BRAZIER.cx + 14} ${GROUND}M${BRAZIER.cx} ${BRAZIER.bowl + 12}V${GROUND}`} />
             </g>
 
-            {/* One bay per sandbox: its own frame, its own worker, its own locked kit. */}
+            {/* One bay per sandbox: its own frame, its own locked kit. */}
             <g class="ws-part ws-p-sandbox">
                 {
                     stations.map((station) => (
@@ -280,29 +278,16 @@ const highlightCss = [
                             <rect class="ws-chest" x={station.chest} y={GROUND - CHEST.h} width={CHEST.w} height={CHEST.h} rx="1.5" />
                             <path class="ws-chest-band" d={`M${station.chest} ${GROUND - CHEST.h + 7}h${CHEST.w}`} />
                             <circle class="ws-chest-lock" cx={n(station.chest + CHEST.w / 2)} cy={GROUND - CHEST.h + 13} r="2.4" />
-                            {/* Head, trunk, a steady arm and a hammer arm that swings; the legs carry no motion. */}
-                            <g class="ws-fig" transform={`translate(${station.worker} ${GROUND})`}>
-                                <circle cx="0" cy="-38" r="4" />
-                                <path d="M0-34v14" />
-                                <path d="M0-31-9-24" />
-                                <g class="ws-hammer" style={`--d:${station.delay}s`}>
-                                    <path d="M0-31 11-33" />
-                                    <path class="ws-hammer-head" d="M11-36v6" />
-                                </g>
-                                <path d="M0-20-6 0M0-20 6 0" />
-                            </g>
                         </g>
                     ))
                 }
             </g>
 
-            {/* One board per bay: the trade written on it, the tools it carries, and the building it reports to. */}
+            {/* One board per bay: what it says, and the accounts it names. */}
             <g class="ws-part ws-p-role">
                 {
                     stations.map((station) => (
                         <g class="ws-order">
-                            <path class="ws-report" d={station.reports} />
-                            <circle class="ws-report-dot" cx={station.foot[0]} cy={station.foot[1]} r="3" />
                             <path class="ws-hanger" d={`M${n(station.board.x + BOARD.w / 2)} ${BAY.beam}V${station.board.y}`} />
                             <rect class="ws-board" x={station.board.x} y={station.board.y} width={BOARD.w} height={BOARD.h} rx="1.5" />
                             <path class="ws-board-rule" d={station.rules} />
@@ -311,6 +296,33 @@ const highlightCss = [
                                     <circle class:list={["ws-peg", peg.live === 1 && "ws-peg-on"]} cx={peg.cx} cy={peg.cy} r="2.3" />
                                 ))
                             }
+                        </g>
+                    ))
+                }
+            </g>
+
+            {/* One worker per agent, and the building each is on. */}
+            <g class="ws-part ws-p-agent">
+                {
+                    stations.map((station) => (
+                        <g>
+                            <circle class="ws-report-dot" cx={station.foot[0]} cy={station.foot[1]} r="3" />
+                            {station.workers.map((worker) => (
+                                <Fragment>
+                                    <path class="ws-report" d={worker.reports} />
+                                    {/* Head, trunk, a steady arm and a hammer arm that swings; the legs carry no motion. */}
+                                    <g class="ws-fig" transform={`translate(${worker.x} ${GROUND})`}>
+                                        <circle cx="0" cy="-38" r="4" />
+                                        <path d="M0-34v14" />
+                                        <path d="M0-31-9-24" />
+                                        <g class="ws-hammer" style={`--d:${worker.delay}s`}>
+                                            <path d="M0-31 11-33" />
+                                            <path class="ws-hammer-head" d="M11-36v6" />
+                                        </g>
+                                        <path d="M0-20-6 0M0-20 6 0" />
+                                    </g>
+                                </Fragment>
+                            ))}
                         </g>
                     ))
                 }
@@ -329,7 +341,7 @@ const highlightCss = [
             </g>
         </svg>
 
-        {/* Real links, over the drawing rather than inside it: they carry the words, and tapping one opens its card. */}
+        {/* Real links, over the drawing rather than inside it: they carry the words, and each leads to its line below. */}
         {
             pins.map((pin) => (
                 <a
@@ -337,6 +349,8 @@ const highlightCss = [
                     data-part={pin.part.id}
                     href={`#ws-${pin.part.id}`}
                     style={`left:${leftPct(pin.at[0])};top:${topPct(pin.at[1])}`}
+                    tabindex="-1"
+                    aria-hidden="true"
                 >
                     {pin.part.word}
                 </a>
@@ -344,23 +358,20 @@ const highlightCss = [
         }
     </div>
 
-    <div class="ws-defs">
+    <ul class="ws-defs">
         {
-            carded.map((part) => (
-                <div class="ws-t ws-def" data-part={part.id} id={`ws-${part.id}`}>
-                    {/* What it is drawn as is a sibling of the heading, not a span inside it: in the markdown mirror an
-                        inline one reads as part of the heading ("### A role the board in each bay"). */}
-                    <div class="ws-def-head">
-                        <h3 class="ws-def-word">{part.word}</h3>
-                        <p class="ws-def-drawn">{part.drawnAs}</p>
-                    </div>
-                    <p class="ws-def-literal">{part.literal}</p>
-                    {/* In its own paragraph for the same reason: a bare link after the text is glued to it. */}
-                    <p class="ws-def-link"><a class="ws-def-more" href={part.href}>{part.page}</a></p>
-                </div>
+            scene.parts.map((part) => (
+                <li class="ws-t ws-def" data-part={part.id} id={`ws-${part.id}`}>
+                    <span class="ws-def-head">
+                        <a class="ws-def-word" href={part.href}>{part.word}<span class="sr-only">:</span></a>
+                        {/* The drawing is a picture to whoever reads this as text, and its own label describes it. */}
+                        <span class="ws-def-drawn" aria-hidden="true">{part.drawnAs}</span>
+                    </span>
+                    <span class="ws-def-literal">{part.literal}</span>
+                </li>
             ))
         }
-    </div>
+    </ul>
 </div>
 
 <style is:inline set:html={highlightCss}></style>
@@ -574,67 +585,38 @@ const highlightCss = [
 
     /* The definitions. Always present and always readable: the highlight is an aid, never the way in. */
     .ws-defs {
-        display: grid;
-        gap: 0.75rem;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        margin-top: 1.5rem;
+        margin: 1.5rem 0 0;
+        padding: 0;
+        list-style: none;
     }
     .ws-def {
-        border: 1px solid var(--ws-edge, var(--color-line));
-        background: var(--color-card);
-        padding: 1.1rem 1.2rem 1.2rem;
+        display: grid;
+        gap: 0.2rem 1rem;
+        grid-template-columns: minmax(150px, 1fr) 3.4fr;
+        margin: 0;
+        border-top: 1px solid var(--ws-edge, var(--color-line));
+        padding: 0.7rem 0.5rem;
+        font-size: 0.875rem;
+        line-height: 1.5;
         transition: border-color var(--motion-base) var(--ease-smooth);
     }
-    .ws-def-head {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0.2rem 0.6rem;
-    }
     .ws-def-word {
-        font-family: var(--font-sans);
-        font-size: 1.0625rem;
+        display: block;
         font-weight: var(--font-weight-semibold);
-        line-height: 1.2;
         color: var(--ws-word, var(--color-content));
+        text-decoration: none;
         transition: color var(--motion-base) var(--ease-smooth);
     }
     .ws-def-drawn {
-        font-family: var(--font-sans);
         font-size: 0.75rem;
-        font-weight: var(--font-weight-normal);
-        letter-spacing: 0.02em;
         color: var(--color-gold);
     }
     .ws-def-literal {
-        margin-top: 0.7rem;
-        font-size: 0.875rem;
-        line-height: 1.6;
         color: var(--color-muted);
     }
-    .ws-def-link {
-        margin-top: 0.9rem;
-    }
-    .ws-def-more {
-        font-size: 0.8125rem;
-        color: var(--color-link);
-    }
-    .ws-def-more::after {
-        content: " →";
-    }
-    .ws-def-more:hover {
-        text-decoration: underline;
-    }
 
-    /* A docs column beside both rails is 40rem: the cards stack there, and the plates stay on the drawing. */
-    @container (max-width: 40rem) {
-        .ws-defs {
-            grid-template-columns: minmax(0, 1fr);
-        }
-    }
     /* Narrow: the plates come off the drawing, which has no room for them, and the strip below the yard is cropped
-       away. The drawing is decorative at this width: every word it labels is defined in a card or on the page around
-       it. */
+       away. The drawing is decorative at this width: every word it labels is defined in the list under it. */
     @container (max-width: 36rem) {
         .ws-pin,
         .ws-leads {
@@ -642,6 +624,9 @@ const highlightCss = [
         }
         .ws-art {
             aspect-ratio: 760 / 436;
+        }
+        .ws-def {
+            grid-template-columns: minmax(0, 1fr);
         }
     }
 

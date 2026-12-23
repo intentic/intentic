@@ -25,5 +25,5 @@ One sandbox per job makes a team. [Create them from a file](fleet.md) and [pair 
 ## Good to know
 
 - One sandbox reaches another only through a connection or contact you approved.
-- If it posts or mails more than it should, give it a role with fewer accounts, or make the role draft-only.
-- If work stops overnight, a guardrail is holding a step. Answer it on **Asks**.
+- If it posts or mails more than it should, give it a role with fewer accounts, or make that step wait under [Guardrails](set-guardrails.md).
+- If work stops overnight, look on **Asks** for a step waiting for your yes. If there is none, the computer may have gone to sleep.

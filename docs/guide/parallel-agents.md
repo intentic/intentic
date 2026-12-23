@@ -1,6 +1,6 @@
 # Run several agents at once
 
-Give each task its own agent and its own copy of the code, so their edits never collide.
+Give each task its own agent and its own copy of the code, so none overwrites another.
 
 1. Press **New agent** and write the task.
 2. Press **New agent** again for the next one. Each works on a branch named `agent/<conversation>`.
@@ -28,6 +28,7 @@ A child's finished work comes back into its parent's copy and lands with it. If 
 
 ## Good to know
 
+- If two agents change the same lines, the second one [cannot land](review.md) until the clash is resolved.
 - Before each turn the agent's branch is rebased onto your main line. If that would conflict, the branch stays as it was.
 - A child sees none of its parent's chat. Put everything it needs in the task.
 - One conversation can run 20 subagents at once, 200 in all, 3 levels deep.

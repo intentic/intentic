@@ -5,7 +5,7 @@
 // titles are drawn from the generated index.json, so that has to match them too.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mapProblems, partsOf } from "../../docs/architecture/map.mjs";
+import { guidesOf, mapProblems, partsOf } from "../../docs/architecture/map.mjs";
 import { leadParagraph, packageOf, PAGE_MAX_WORDS, wordsOf } from "./lib/readme-packages.mjs";
 import { root, trackedFiles } from "./lib/repo.mjs";
 import { finish } from "./lib/report.mjs";
@@ -24,7 +24,7 @@ const MAP_FILES = new Set(["repo.json", "index.json", "map.mjs", "map.d.mts"].ma
 const unshown = trackedFiles().filter((path) => path.startsWith("docs/architecture/") && !MAP_FILES.has(path) && existsSync(join(root, path)));
 
 const guides = readdirSync(join(root, "docs/guide")).filter((name) => name.endsWith(".md")).map((name) => name.slice(0, -".md".length));
-const named = new Set([...(map.start ?? []), ...parts.flatMap((part) => part.tasks ?? [])]);
+const named = new Set(guidesOf(map));
 const ids = new Set([...parts, ...(map.groups ?? [])].map((entry) => entry.id));
 const indexed = new Map((index.guides ?? []).map((guide) => [guide.id, guide.title]));
 

@@ -28,4 +28,5 @@ automations propose morning-brief --cron '0 9 * * *' --guard 'true' --target new
 
 - Schedules use the clock under **Sandbox ▸ Agent ▸ Finishing**, unless the automation names its own zone.
 - A failing automation keeps firing and is listed under **Errors**. To have it switched off after repeated failures, use **Stop a failing automation** under **Sandbox ▸ Agent ▸ Finishing**.
-- A new agent from an automation runs on the **Medium** rung. Change it under [Choose a model](models.md).
+- A new agent from an automation uses the models listed under **Medium**. Change them under [Choose a model](models.md).
+- Your own computer must be awake at the set time. A free hosted machine wakes for it while it has awake hours left.

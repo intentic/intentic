@@ -10,7 +10,7 @@ flowchart LR
     api -- "Fly Machines API" --> hosted["Hosted sandbox<br/>Fly machine"]
     browser -- "sandbox-id hostname" --> ingress(["ingress<br/>*.sbx.intentic.dev"])
     ingress -- "does it exist?" --> api
-    ingress -- "tunnel" --> own["User's sandbox<br/>own machine"]
+    own["User's sandbox<br/>own machine"] -- "tunnel" --> ingress
     hosted -- "tunnel" --> ingress
 ```
 

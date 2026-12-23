@@ -6,7 +6,8 @@ The file format of an extension registry, a git repository of sha-pinned pointer
 flowchart LR
     curated["marketplace.json<br/>curated by review"] --> resolve(["resolveRegistry"])
     facts["registry.generated.json<br/>facts from the source host"] --> resolve
-    scan["registry-scan"] -- "writes facts<br/>opens listing PRs" --> facts
+    scan["registry-scan"] -- "writes" --> facts
+    scan -- "opens listing PRs against" --> curated
     resolve --> daemon["Daemon<br/>Extensions tab browse"]
     resolve --> site["Site gallery"]
 ```

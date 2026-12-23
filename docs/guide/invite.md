@@ -23,5 +23,5 @@ The person opens the link in the mail, signs in with that address and presses **
 - A new person can read the whole workspace. Choose **Only these folders** to narrow it.
 - **Run agents** spends the sandbox's AI accounts, usually your subscription.
 - Their agents' work lands in your files when someone with Full access lands it.
-- **Full access** includes a terminal, which gets around every other limit.
+- **Full access** makes someone a maintainer, who can land work and change settings. It includes a terminal, which gets around every other limit.
 - To show one file, app or chat without an invite, use **Share…** in its menu. Nobody can drive your sandbox through a share link.

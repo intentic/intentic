@@ -6,14 +6,14 @@ Decides which paths in a workspace are project files and which are machine noise
 flowchart LR
     gitignore[".gitignore files<br/>accumulated per directory"] --> scope(["IgnoreScope"])
     denylist["Built-in denylist<br/>node_modules, dist, caches"] --> scope
-    reserved["refs/ · public/<br/>agent worktrees · browser profiles"] --> scope
-    scope --> tree["File tree<br/>daemon + web"]
-    scope --> search["Search<br/>text-search · fileq"]
+    reserved["refs/<br/>agent worktrees · browser profiles"] --> scope
+    scope --> tree["File tree<br/>daemon"]
+    scope --> search["Search<br/>text-search"]
 ```
 
 - Ignored means "not part of the tracked project". Ignored directories stay listed and lazy-load, so nothing is hidden and this is not a security boundary.
 - The `./constants` entry point has no Node imports, so the browser bundle shares the same lists as the daemon.
-- `refs/` and `public/` count only at the workspace root. A repository's own `public/` stays ordinary content.
+- `refs/` counts only at the workspace root. `public/` is reserved there too, but a scope does not ignore it; ask `isPublicPath`.
 - A scope keeps rules as text and asks its matchers for compiled ones, because a compiled matcher remembers every path. The daemon keeps scopes forever, so it uses `passMatchers()` and releases them after each pass.
 - `descend()` treats a directory without a `.gitignore` as adding no rules, and rejects when one exists but cannot be read, since reading it as empty would count everything under it as tracked.
 

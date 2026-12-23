@@ -2,12 +2,12 @@
 
 Create a sandbox, connect your AI plan and land an agent's first change.
 
-A sandbox is the machine your agents work on. It can be a cloud machine intentic hosts, your own computer through the Desktop app, your own server, or a spare PC running [Intentic OS](intentic-os.md). You open it at https://app.intentic.dev.
+A sandbox is your agents' own computer. It runs on a machine: one intentic hosts, your own computer through the Desktop app, your own server, or a spare PC running [Intentic OS](intentic-os.md). You open it at https://app.intentic.dev.
 
 1. Sign in at https://app.intentic.dev and go to **Home ▸ Add sandbox**.
 2. Answer the questions and press **Create sandbox**:
    - **Who handles the code?** **I do** means you review and land. **Intentic does** means finished work ships by itself.
-   - **How careful should agents be?** **Comfort** makes only risky steps wait for you. **Secure** asks before each guarded step.
+   - **How careful should agents be?** **Comfort** lets most steps run. **Secure** makes more of them wait for you.
    - **Where it runs.** For a server, open **More ways**, pick **A command for a server**, and run the command there without `sudo`.
 3. Open **Sandbox ▸ Models** and sign in to a provider, or add an API key.
 4. In **Workspace**, paste a repository address and press **Clone**. You can also press **Upload files** or **Start from scratch**.
@@ -29,5 +29,6 @@ The Desktop app for Windows and Linux is at https://intentic.dev/download/.
 
 - Agents run on your own AI plan or key.
 - In **Auto** mode an agent runs without asking. A new agent on its own branch starts in **Auto**.
-- A hosted machine sleeps when idle and wakes when you open the sandbox.
+- Agents keep working after you close the window. On your own computer, they stop while it sleeps.
+- The free hosted machine sleeps when idle, and wakes when you open the sandbox or a schedule is due.
 - Next: [run several agents at once](parallel-agents.md) and [review their work](review.md).

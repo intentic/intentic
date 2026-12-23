@@ -903,6 +903,8 @@
 /* Prose, tables, and code share the full content column. */
     .docs-body {
         font-size: 0.95rem;
+        /* A docs figure is read for its wires, so they stand out more here than on a page that only shows them. */
+        --role-edge: color-mix(in oklab, var(--color-muted) 65%, transparent);
     }
 /* A rule above every h2 rather than more space: on pages with a dozen sections. */
     .docs-body h2 {

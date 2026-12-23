@@ -185,7 +185,7 @@ export const specialDrawings: readonly { name: string; where: string; why: strin
     {
         name: "The worksite",
         where: "WorksiteFigure",
-        why: "An analogy where place matters: the camp that explains machine, sandbox, role and project.",
+        why: "An analogy where place matters: the camp that explains machine, sandbox, agent, role and project.",
         files: ["components/figures/WorksiteFigure.astro"],
     },
     {

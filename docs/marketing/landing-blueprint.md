@@ -156,11 +156,11 @@ bring as stone, agents as a crew and your software as the temple going up. Befor
 for a day. The lesson from both: a stranger who has just seen the app does not need a metaphor for it. The
 drawing is in git history. The temple photograph behind the first and last screens is untouched.
 
-**The camp lives in the docs, and only there (2026-09-15, recorded decision).** The docs home (`/docs/`, "One machine, up close") explains
-machine, sandbox, role and project as a building camp: the camp is the machine, each worker in it is a
-sandbox, the board hanging in a worker's bay is its role, and the buildings going up beyond the wall are
-the projects. Two of those four (**role**, **project**) are defined nowhere else on the site, which is what
-the page is for. It was drawn as an octopus for a day — one body whose arms have brains of their own — and
+**The camp lives in the docs, and only there (2026-09-15, recorded decision).** The Machines page (`/docs/machines/`, "One machine, up close") explains
+machine, sandbox, agent, role and project as a building camp: the camp is the machine, each bay in it is a
+sandbox, each worker is an agent, the board hanging in a bay is the role its workers read, and the buildings
+going up beyond the wall are the projects. Until 2026-12-23 a worker stood for a sandbox, which contradicted every
+other docs page (agents do the work, the sandbox is where). It was drawn as an octopus for a day — one body whose arms have brains of their own — and
 that was a second metaphor, allowed on the argument that a docs reader has already bought the claim and can
 afford the switch. The camp stays in the temple photograph's own world of stone and builders. Both directions of
 the old mistake are still regressions: do not promote the camp onto this page, which has no room for four

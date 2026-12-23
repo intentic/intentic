@@ -7,8 +7,8 @@ flowchart LR
     pins["extensions.json<br/>repo + sha"] --> sync["scripts/sync-extensions.mjs"]
     github["Extension repos<br/>on GitHub"] --> sync
     sync --> vendor(["vendor/extensions/"])
-    vendor --> fixture["src/fixture<br/>extension list, bundles"]
-    fixture --> views["Extension views<br/>in the demo"]
+    vendor --> list["src/daemon/extensions<br/>extension list, bundles"]
+    list --> views["Extension views<br/>in the demo"]
 ```
 
 - `extensions.json` pins each listed extension to its repository and a full commit sha, the same commit the registry lists. A pin that is not a sha leaves that extension out of the demo with a warning.

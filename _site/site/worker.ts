@@ -70,6 +70,7 @@ const MOVED_PAGES: Record<string, string> = {
     "/docs/architecture": "/docs/security/",
     "/docs/sandboxing": "/docs/security/",
     "/docs/glossary": "/docs/",
+    "/docs/way-in": "/docs/relay/",
     "/docs/worksite": "/docs/",
     "/docs/big-picture": "/docs/",
     "/docs/first-task": "/docs/quickstart/",

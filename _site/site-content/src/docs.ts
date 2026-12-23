@@ -50,7 +50,7 @@ const partsIn = (group: MapGroup): MapPart[] => map.components.filter((part) => 
 const shelf = (group: MapGroup): BookSection => ({
     label: group.name,
     entry: group.id,
-    page: page(group.id, group.name, [group.oneLiner ?? `${group.asks}.`, `${partsIn(group).map((part) => part.name).join(", ")}.`]),
+    page: page(group.id, group.name, [group.oneLiner ?? `${group.asks}.`, ...(group.facts ?? []), `${partsIn(group).map((part) => part.name).join(", ")}.`]),
     groups: [{ items: partsIn(group).map((part) => page(part.id, part.name, [part.oneLiner, ...(part.facts ?? [])], (part.tasks ?? []).map(guidePage))) }],
 });
 
@@ -113,10 +113,10 @@ export const docsBook: Book = {
             label: "Start",
             entry: "",
             page: {
-                ...page("", "Start", [`Every part of intentic on one map: ${groupNames}.`]),
+                ...page("", "Start", [map.oneLiner]),
                 meta: {
                     title: `${map.title} · intentic docs`,
-                    description: `Every part of intentic on one map: ${groupNames}. Press one to see what it holds.`,
+                    description: `${map.oneLiner} Every part on one map: ${groupNames}.`,
                     datePublished: PUBLISHED,
                 },
             },

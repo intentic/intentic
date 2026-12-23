@@ -29,6 +29,16 @@ describe("htmlToMarkdown", () => {
         expect(htmlToMarkdown(html, { origin: "https://intentic.dev" })).toBe("A package install: pnpm add");
     });
 
+    it("numbers on where a list goes on after a code block", () => {
+        const html = `<ol><li>Ask.</li></ol><pre><code>ask</code></pre><ol start="2"><li>Read.</li><li>Close.</li></ol>`;
+        expect(htmlToMarkdown(html, { origin: "https://intentic.dev" })).toBe("1. Ask.\n\n```\nask\n```\n\n2. Read.\n3. Close.");
+    });
+
+    it("keeps two links apart that only the page's own spacing separates", () => {
+        const html = `<p><a href="/a/">One</a><a href="/b/">Two</a></p>`;
+        expect(htmlToMarkdown(html, { origin: "https://intentic.dev" })).toBe("[One](https://intentic.dev/a/) [Two](https://intentic.dev/b/)");
+    });
+
     it("keeps a code block's indentation and aligned columns while prose is re-flowed", () => {
         const html = `<p>Two   spaces  go.</p><pre data-language="json"><code>{\n    "a": 1,\n    "b": [2]\n}</code></pre><pre><code>ic sandbox fix      # repair\nic sandbox logs     # read</code></pre>`;
         expect(htmlToMarkdown(html, { origin: "https://intentic.dev" })).toBe(

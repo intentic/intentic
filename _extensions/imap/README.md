@@ -9,7 +9,7 @@ calendar and files, use [Microsoft 365](../microsoft-365).
 
 - The password and tokens live only in the extension's backend, never in the agent's environment. The `imap` command
   holds no credential.
-- The owner's rules decide every send, and a send with no rule is held. A held send keeps the exact message, and it
+- The owner's guardrails and rules decide every send. A held send keeps the exact message, and it
   goes out only if that still matches after a person says yes.
 - Never retry a refused login. Providers lock accounts, so the watcher stops until the card changes.
 
