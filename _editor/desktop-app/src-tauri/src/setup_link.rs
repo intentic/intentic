@@ -1058,6 +1058,10 @@ pub enum Link {
     },
     /// `intentic://device-pair?url=…&pair=…`: this computer connected to a sandbox as a device (device_pair.rs).
     DevicePair(crate::device_pair::DevicePairArgs),
+    /// `intentic://browser-pair?code=ixb1_…[&sandbox=<id>]`: a sandbox whose agents would work in Intentic Browser
+    /// (browser/sandboxes.rs). Heard from anywhere, as a pairing code pasted into the browser extension is, and worth
+    /// nothing until the person says yes in the browser itself.
+    BrowserPair(crate::browser::sandboxes::Paired),
     Sync(SyncArgs),
     /// `intentic://signin[?switch=1]` — the SPA's login screen asking to be signed in the way this app can be:
     /// in the user's real browser. `switch` is the one thing it carries, because it is the one thing the page
@@ -1445,6 +1449,12 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             crate::device_pair::args_of(get("url"), get("pair")).map(Link::DevicePair)
         }
         "device-pair" => None,
+        // From any page, since it only ever asks (browser/asking.rs). What the workspace calls the sandbox is taken from
+        // the workspace alone: a stranger's word for it would name the page the app opens on it later.
+        "browser-pair" => {
+            let id = get("sandbox").filter(|id| source.is_app() && is_sandbox_id(id));
+            crate::browser::sandboxes::offered(&get("code")?, id).map(Link::BrowserPair)
+        }
         "sandbox-wakes" => source.is_app().then_some(Link::SandboxWakes),
         "machine-face"
             if matches!(
@@ -2241,6 +2251,28 @@ mod tests {
             parse_link("intentic://device-pair?url=https%3A%2F%2Fx.test", APP),
             None
         );
+    }
+
+    /// A sandbox at the browser's door may come from any page, and is only ever asked about; its id is the workspace's to
+    /// say, and a code that is not one is no link.
+    #[test]
+    fn a_browser_pair_link_is_heard_from_anywhere_and_named_by_the_workspace_alone() {
+        let link = "intentic://browser-pair?code=ixb1_eyJ1cmwiOiJodHRwczovL3NhbmRib3gtMS5zYnguaW50ZW50aWMuZGV2IiwidG9rZW4iOiJwSzNfeDktUWE3WnIyTG1ONHRZdiIsIm5hbWUiOiJaYcW8w7PFgsSHIn0&sandbox=box_1";
+        let id_from = |source| match parse_link(link, source) {
+            Some(Link::BrowserPair(offered)) => {
+                assert_eq!(offered.url, "https://sandbox-1.sbx.intentic.dev");
+                Some(offered.id)
+            }
+            _ => None,
+        };
+        assert_eq!(id_from(APP), Some(Some("box_1".into())));
+        assert_eq!(id_from(Source::External), Some(None));
+        assert_eq!(id_from(FILES), None);
+        assert_eq!(
+            parse_link("intentic://browser-pair?code=ixb1_e30", APP),
+            None
+        );
+        assert_eq!(parse_link("intentic://browser-pair", APP), None);
     }
 
     /// A collection of this computer's wake requests runs `ic` the moment it lands, so only the app's own windows may

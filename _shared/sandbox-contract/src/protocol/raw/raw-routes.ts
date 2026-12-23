@@ -295,6 +295,8 @@ export const RAW_ROUTES = {
     // A connected browser's credential doors, on its durable token: a sign-in moves in (`session`) or out (`lend`).
     "POST /system/webext/session": { auth: "door", control: "never" },
     "POST /system/webext/lend": { auth: "door", control: "never" },
+    // A page the person opens here from Intentic Browser, with their sign-in for its site where they said so.
+    "POST /system/webext/page": { auth: "door", control: "never" },
     // A secret the browser types for the agent (`type_secret` aimed at it): one value for one ticket the daemon minted
     // for this browser and one host, handed back on the browser's own request rather than over the tool socket.
     "POST /system/webext/secret": { auth: "door", control: "never" },

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { errorMessage } from "@intentic/base/errors";
-import { oneLine } from "@intentic/base/one-line";
 import { PLATFORM_SITE_ORIGIN } from "@intentic/constants";
 import { fillScript, inPage, selectScript, textWaitScript } from "@intentic/browser/actions";
 import { clickRef, collectPage, describeRef, pressKeyOnPage, readPageText, scrollPage } from "@intentic/browser/in-page";
@@ -8,19 +7,21 @@ import { type PageElement, renderPage, toPageState } from "@intentic/browser/pag
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
 import type { AppBrowser, Look, Tab } from "./app.js";
-import { type AskingTurn, type Consent, NOT_A_PAGE, PAUSED, Refused, shownSite } from "./consent.js";
+import { type Deed, type Leave, NOT_A_PAGE, PAUSED, quoted, Refused } from "./consent.js";
 
 // WHAT AN AGENT CAN DO IN INTENTIC BROWSER, in the words and the shapes the extension's tools have for a Chrome or an Edge
 // (`_devices/webext`, background/mcp.ts), so an agent that knows one knows the other. Every action answers with the page
 // as it stands afterwards. The page side of each is @intentic/browser's.
 
-// What one call works with: the conversation's own.
+// What one call works with: the conversation's own, or a sandbox's.
 export interface Desk {
     readonly browser: AppBrowser;
-    readonly consent: Consent;
-    readonly turn: AskingTurn;
-    // The folder the conversation works in, whose window its tabs open in.
-    readonly folder: string;
+    readonly consent: Leave;
+    // The folder the conversation works in, whose window its tabs open in; nothing for a sandbox's agent, whose tabs open
+    // where the person browses.
+    readonly folder: string | undefined;
+    // The origins of the sandboxes this browser is paired with, whose own app is never a page to work on.
+    readonly sandboxes: () => readonly string[];
     // The tabs it opened, and those its pages opened: the ones it may leave a page on or close.
     readonly mine: Set<number>;
     // The tab it opened last: where a call that names none works.
@@ -50,7 +51,7 @@ const DoneSchema = z.object({ ok: z.boolean(), message: z.string() });
 const PickedSchema = z.object({ picked: z.array(z.string()) });
 const WaitedSchema = z.object({ met: z.boolean() });
 
-const looking = async (desk: Desk): Promise<Look> => {
+export const looking = async (desk: Desk): Promise<Look> => {
     const look = await desk.browser.look();
     if (look.paused) {
         throw new Refused(PAUSED);
@@ -58,7 +59,7 @@ const looking = async (desk: Desk): Promise<Look> => {
     return look;
 };
 
-const tabNamed = (desk: Desk, look: Look, id: number | undefined): Tab => {
+export const tabNamed = (desk: Desk, look: Look, id: number | undefined): Tab => {
     const wanted = id ?? desk.tab;
     const found = look.tabs.find((tab) => tab.id === wanted);
     if (found === undefined) {
@@ -117,7 +118,7 @@ const afterwards = async (desk: Desk, { tab: before, site, open }: Pick<Aimed, `
     return textResult(`${did}.${moved}${beside}\n\n${await pageAt(desk, look, now)}`);
 };
 
-const aim = async (desk: Desk, id: number | undefined, ref: string, asks: (name: string) => string, judged: boolean): Promise<Aimed> => {
+const aim = async (desk: Desk, id: number | undefined, ref: string, wants: (name: string) => Deed, judged: boolean): Promise<Aimed> => {
     const look = await looking(desk);
     const tab = tabNamed(desk, look, id);
     if (tab.site === null) {
@@ -130,11 +131,11 @@ const aim = async (desk: Desk, id: number | undefined, ref: string, asks: (name:
         throw new Refused(`No element ${ref} on this page: take a new snapshot, the page has changed.`);
     }
     const name = described.name === `` ? ref : described.name;
-    const title = `${asks(name)} on ${shownSite(site)}`;
+    const deed = wants(name);
     if (judged && described.sensitive) {
-        await desk.consent.ask(desk.turn, { site, need: `act`, title, about: tab.url, everyTime: true });
+        await desk.consent.ask(look, { site, need: `act`, deed, about: tab.url, everyTime: true });
     } else if (!desk.consent.covers(look, site, `act`)) {
-        await desk.consent.ask(desk.turn, { site, need: `act`, title, about: tab.url });
+        await desk.consent.ask(look, { site, need: `act`, deed, about: tab.url });
     }
     return { tab, site, pin, name, open: idsIn(look) };
 };
@@ -146,7 +147,8 @@ const done = (answer: unknown): void => {
     }
 };
 
-const addressOf = (said: string): URL => {
+/** The page an agent named, where it is one an agent may be on at all. */
+export const addressOf = (desk: Pick<Desk, `sandboxes`>, said: string): URL => {
     const text = /^[a-z][a-z\d+.-]*:\/\//i.test(said) ? said : `https://${said}`;
     if (!URL.canParse(text) || !/^https?:$/.test(new URL(text).protocol)) {
         throw new Refused(`"${said}" is not the address of a web page.`);
@@ -157,11 +159,11 @@ const addressOf = (said: string): URL => {
     if (url.hostname === hostname || url.hostname.endsWith(`.${hostname}`)) {
         throw new Refused(`Intentic's own pages are never a page to work on in the browser.`);
     }
+    if (desk.sandboxes().includes(url.origin)) {
+        throw new Refused(`That is a sandbox's own app, which is never a page to work on in the browser.`);
+    }
     return url;
 };
-
-// Quoted for a card's title, which is one line.
-const quoted = (text: string): string => `“${oneLine(text, 60)}”`;
 
 const listed = (desk: Desk, look: Look): string => {
     const rows = look.tabs.map((tab) => {
@@ -202,15 +204,10 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
             tab: z.enum(["current", "new"]).default("current").describe("Reuse the tab you opened last, or open another."),
         }),
         run: async ({ url, tab: where }, desk: Desk) => {
-            const target = addressOf(url);
+            const target = addressOf(desk, url);
             const look = await looking(desk);
             if (!desk.consent.covers(look, target.origin, `read`)) {
-                await desk.consent.ask(desk.turn, {
-                    site: target.origin,
-                    need: `read`,
-                    title: `Open ${shownSite(target.origin)} in your browser`,
-                    about: target.href,
-                });
+                await desk.consent.ask(look, { site: target.origin, need: `read`, deed: { kind: `open` }, about: target.href });
             }
             const mine = where === "current" ? look.tabs.find((held) => held.id === desk.tab && desk.mine.has(held.id)) : undefined;
             const opened = mine === undefined ? await desk.browser.open(desk.folder, target.href) : await desk.browser.go(mine.id, target.href);
@@ -231,7 +228,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         run: async ({ tab: id }, desk: Desk) => {
             const look = await looking(desk);
             const found = tabNamed(desk, look, id);
-            return textResult(await pageOf(desk, found, await desk.consent.read(desk.turn, look, found)));
+            return textResult(await pageOf(desk, found, await desk.consent.read(look, found)));
         },
     }),
     tool({
@@ -242,7 +239,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         run: async ({ tab: id }, desk: Desk) => {
             const look = await looking(desk);
             const found = tabNamed(desk, look, id);
-            const site = await desk.consent.read(desk.turn, look, found);
+            const site = await desk.consent.read(look, found);
             const page = TextSchema.parse(await desk.browser.run(found.id, site, inPage(readPageText)));
             const text = page.text === `` ? `(no readable text on this page: try a snapshot)` : page.text;
             return textResult(`Page: ${page.title}\n${page.url}\n\n${text}${page.truncated ? `\n…(cut here)` : ``}`);
@@ -255,7 +252,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         effect: "destructive",
         input: z.object({ ref, tab }),
         run: async ({ ref: at, tab: id }, desk: Desk) => {
-            const aimed = await aim(desk, id, at, (name) => `Click ${quoted(name)}`, true);
+            const aimed = await aim(desk, id, at, (what) => ({ kind: `click`, what }), true);
             done(await desk.browser.run(aimed.tab.id, aimed.site, inPage(clickRef, at, aimed.pin)));
             return afterwards(desk, aimed, `Clicked ${quoted(aimed.name)}`);
         },
@@ -267,7 +264,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         effect: "destructive",
         input: z.object({ ref, text: z.string(), submit: z.boolean().default(false), tab }),
         run: async ({ ref: at, text, submit, tab: id }, desk: Desk) => {
-            const aimed = await aim(desk, id, at, (name) => `Type ${quoted(text)} into ${quoted(name)}${submit ? ` and press Enter` : ``}`, submit);
+            const aimed = await aim(desk, id, at, (what) => ({ kind: `type`, what, text, ...(submit ? { submit } : {}) }), submit);
             const note = z
                 .string()
                 .nullish()
@@ -281,7 +278,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         effect: "write",
         input: z.object({ ref, values: z.array(required).min(1), tab }),
         run: async ({ ref: at, values, tab: id }, desk: Desk) => {
-            const aimed = await aim(desk, id, at, () => `Choose ${quoted(values.join(`, `))}`, false);
+            const aimed = await aim(desk, id, at, () => ({ kind: `choose`, what: values.join(`, `) }), false);
             const { picked } = PickedSchema.parse(await desk.browser.run(aimed.tab.id, aimed.site, selectScript(at, values)));
             return afterwards(desk, aimed, `Chose ${quoted(picked.join(`, `))}`);
         },
@@ -298,12 +295,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
                 throw new Refused(NOT_A_PAGE);
             }
             if (!desk.consent.covers(look, found.site, `act`)) {
-                await desk.consent.ask(desk.turn, {
-                    site: found.site,
-                    need: `act`,
-                    title: `Press ${key} on ${shownSite(found.site)}`,
-                    about: found.url,
-                });
+                await desk.consent.ask(look, { site: found.site, need: `act`, deed: { kind: `press`, what: key }, about: found.url });
             }
             done(await desk.browser.run(found.id, found.site, inPage(pressKeyOnPage, key)));
             return afterwards(desk, { tab: found, site: found.site, open: idsIn(look) }, `Pressed ${key}`);
@@ -321,7 +313,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         run: async ({ direction, amount, tab: id }, desk: Desk) => {
             const look = await looking(desk);
             const found = tabNamed(desk, look, id);
-            const site = await desk.consent.read(desk.turn, look, found);
+            const site = await desk.consent.read(look, found);
             done(await desk.browser.run(found.id, site, inPage(scrollPage, direction, amount)));
             return textResult(await pageOf(desk, found, site));
         },
@@ -341,7 +333,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         run: async ({ text, textGone, seconds, tab: id }, desk: Desk) => {
             const look = await looking(desk);
             const found = tabNamed(desk, look, id);
-            const site = await desk.consent.read(desk.turn, look, found);
+            const site = await desk.consent.read(look, found);
             const { met } = WaitedSchema.parse(await desk.browser.run(found.id, site, textWaitScript(text, textGone, seconds * 1000)));
             return textResult(`${met ? `It is there.` : `Not yet, after ${seconds} seconds.`}\n\n${await pageOf(desk, found, site)}`);
         },
@@ -354,7 +346,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         run: async ({ tab: id }, desk: Desk) => {
             const look = await looking(desk);
             const found = tabNamed(desk, look, id);
-            const site = await desk.consent.read(desk.turn, look, found);
+            const site = await desk.consent.read(look, found);
             return { content: [{ type: "image", data: await desk.browser.picture(found.id, site), mimeType: "image/jpeg" }] };
         },
     }),

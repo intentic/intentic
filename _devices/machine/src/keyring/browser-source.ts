@@ -28,10 +28,11 @@ type Built = { -readonly [K in keyof SourceState]: SourceState[K] };
 
 export const browserSource = (facts: BrowserSourceFacts): SourceState => {
     const browsers = facts.statuses.map(rowOf);
+    // Intentic Browser reaches Passwords by itself, with no native host registered for it, so its word is all there is.
     const state: Built =
-        facts.hosts.browsers.length === 0
+        facts.hosts.browsers.length === 0 && browsers.length === 0
             ? { source: "browser", on: facts.on, ready: false, available: false, why: "No Chrome, Chromium, Brave or Edge has been run here." }
-            : { source: "browser", on: facts.on, ready: browsers.some((row) => row.extension === "capturing"), available: facts.desktop, detail: facts.hosts.browsers.join(", ") };
+            : { source: "browser", on: facts.on, ready: browsers.some((row) => row.extension === "capturing"), available: facts.desktop, detail: (facts.hosts.browsers.length > 0 ? facts.hosts.browsers : browsers.map((row) => row.name)).join(", ") };
     // `setup-source browser` writes the host's manifest for every browser found: worth offering only while one lacks it.
     if (facts.hosts.browsers.length > 0 && facts.hosts.ready.length < facts.hosts.browsers.length) {
         state.asks = "Lets the Intentic extension reach Passwords in each browser found.";

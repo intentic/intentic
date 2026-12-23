@@ -31,8 +31,7 @@ jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
 const appPairs = ref(false);
 const opened: string[] = [];
 jest.doMock(`../../../../app/environments/desktop`, () => ({
-    desktopPairsDevices: () => appPairs.value,
-    desktopDevicePairLink: (url: string, pair: string) => `intentic://device-pair?${new URLSearchParams({ url, pair }).toString()}`,
+    desktopApp: () => ({ devicePair: appPairs.value }),
     openDesktopLink: (link: string) => opened.push(link),
 }));
 

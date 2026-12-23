@@ -49,6 +49,31 @@ pub async fn launch(
     Ok(launch)
 }
 
+/// What a distro's shell is told it is called: the variable `consoles::busy_in` finds it by, since no list of Windows'
+/// processes has what runs in a distro.
+pub const NAMED: &str = "INTENTIC_TERMINAL";
+
+/// Names the terminal to the distro's shell it opens. A shell of this system's own is found by its process, so it is told
+/// nothing.
+pub fn named(command: &mut CommandBuilder, terminal: &str) {
+    if command
+        .get_argv()
+        .first()
+        .is_none_or(|program| program != "wsl.exe")
+    {
+        return;
+    }
+    // Only what WSLENV lists crosses into a distro; `/u` is this way and not back.
+    let crossing = command
+        .get_env("WSLENV")
+        .and_then(|listed| listed.to_str())
+        .filter(|listed| !listed.is_empty())
+        .map(|listed| format!("{listed}:"))
+        .unwrap_or_default();
+    command.env("WSLENV", format!("{crossing}{NAMED}/u"));
+    command.env(NAMED, terminal);
+}
+
 // Only the fixed script runs through a shell, inside the container. Its name is a single Docker argument,
 // checked here too so an option can never stand in for it.
 fn docker_shell(
@@ -283,6 +308,26 @@ fn basename(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_distros_shell_is_told_its_name_beside_what_already_crosses() {
+        let env = |command: &CommandBuilder, name: &str| {
+            command
+                .get_env(name)
+                .map(|value| value.to_str().unwrap().to_owned())
+        };
+        let mut command = CommandBuilder::new("wsl.exe");
+        command.env("WSLENV", "GOPATH/p");
+        named(&mut command, "web-1");
+        assert_eq!(env(&command, NAMED).as_deref(), Some("web-1"));
+        assert_eq!(
+            env(&command, "WSLENV").as_deref(),
+            Some("GOPATH/p:INTENTIC_TERMINAL/u")
+        );
+        let mut native = CommandBuilder::new("pwsh.exe");
+        named(&mut native, "web-1");
+        assert_eq!(env(&native, NAMED), None);
+    }
 
     #[test]
     fn a_container_name_is_one_argument_to_docker_in_the_chosen_environment() {

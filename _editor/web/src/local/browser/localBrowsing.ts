@@ -14,10 +14,14 @@ import { SEARCH_ENGINE_CHOICE, type SearchEngineChoice } from "../../features/br
 
 const ENGINE_KEY = `intentic-local-browser-engine`;
 
-const sourceOf = (host: LocalBrowserHost): BrowsingSource => ({
+const sourceOf = (host: LocalBrowserHost, isPrivate: () => boolean): BrowsingSource => ({
     history: (_profile, since) => host.history(since),
     forget: ({ forget }) => host.forget(forget),
     suggest: async (q, engine) => {
+        // What is typed in a private window goes to the search engine when it is sent, not letter by letter.
+        if (isPrivate()) {
+            return { q, suggestions: [] };
+        }
         try {
             return { q, suggestions: parseSuggestions(await host.suggest(SUGGEST_URL[engine](q))) };
         } catch {
@@ -72,13 +76,14 @@ export const localBookmarks = (
 /** Hands this computer's own history, bookmarks and search engine to every browser part drawn below the caller. */
 export const provideLocalBrowsing = (
     host: LocalBrowserHost,
+    isPrivate: () => boolean,
 ): { readonly engine: SearchEngineChoice; readonly bookmarks: BookmarksHandle; readonly profile: string } => {
     const engine = engineChoice();
     const { handle, read } = localBookmarks(host);
     const follow = (): void => void read().catch((error: unknown) => console.warn(`bookmarks: could not be read`, error));
     follow();
     onBeforeUnmount(host.onBookmarks(follow));
-    provide(BROWSING_SOURCE, sourceOf(host));
+    provide(BROWSING_SOURCE, sourceOf(host, isPrivate));
     provide(SEARCH_ENGINE_CHOICE, engine);
     provide(BOOKMARKS, handle);
     return { engine, bookmarks: handle, profile: OWN_BROWSING_PROFILE };

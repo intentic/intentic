@@ -1,13 +1,19 @@
 <!-- WHAT AGENTS MAY DO IN THIS BROWSER, site by site, and the pause that stops them all (the app's browser/agent_access.rs). At
      the end of the address bar while the page in front is on a site they may work on, and in the browser's menu always. A
-     yes given on a card in a chat, for good, is kept here too, and this is where it is taken back. -->
+     yes given on a card in a chat, for good, is kept here too, and this is where it is taken back.
+
+     The agents of a sandbox are in a chat that is not on this computer, so what they ask is asked here: the card opens by
+     itself on it, and goes once it is answered. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { LocalBrowserAgents, LocalBrowserHost } from "../../app/environments/localHost";
+import type { AskAnswer } from "./agentAsks";
 import { agentSites, type AgentMode, shownSite, siteOf } from "./agentSites";
+import BrowserAsk from "./BrowserAsk.vue";
+import BrowserSandboxes from "./BrowserSandboxes.vue";
 
 const { host, url, menu } = defineProps<{
     host: LocalBrowserHost;
@@ -18,18 +24,38 @@ const { host, url, menu } = defineProps<{
 }>();
 
 const t = useT();
-const agents = shallowRef<LocalBrowserAgents>({ paused: false, sites: {} });
-const here = computed(() => siteOf(url));
+const agents = shallowRef<LocalBrowserAgents>({ paused: false, sites: {}, sandboxes: [], asks: [] });
+const asks = computed(() => agents.value.asks);
+const here = computed(() => siteOf(url, agents.value.sandboxes));
 const allowed = computed(() => here.value !== undefined && agents.value.sites[here.value] !== undefined);
-const rows = computed(() => agentSites(agents.value, here.value));
+// The page in front is listed off until it is allowed, unless it is what is being asked about just above.
+const asked = computed(() => new Set(asks.value.flatMap((ask) => (ask.kind === `site` ? [ask.site] : []))));
+const rows = computed(() => agentSites(agents.value, here.value).filter(({ site, mode }) => mode !== `off` || !asked.value.has(site)));
 
 const button = useTemplateRef<HTMLElement>(`button`);
 const shown = ref(false);
 const failed = ref<string>();
+// Whether a question brought it up, rather than the reader.
+let byItself = false;
 const open = (): void => {
     failed.value = undefined;
+    byItself = false;
     shown.value = true;
 };
+const openToAsk = async (): Promise<void> => {
+    // The mark it hangs from comes with the first question.
+    await nextTick();
+    if (asks.value.length > 0 && !shown.value) {
+        open();
+        byItself = true;
+    }
+};
+// Answered, or no longer asked: the page comes back. Not while a sandbox just let in is still connecting, which shows here.
+watch([() => asks.value.length, () => agents.value.sandboxes], ([waiting, sandboxes]) => {
+    if (byItself && waiting === 0 && !sandboxes.some(({ state }) => state === `joining` || state === `failed`)) {
+        shown.value = false;
+    }
+});
 
 const MODES = computed(() => [
     { value: `off` as const, label: t(`local.browser.agentsOff`) },
@@ -46,26 +72,36 @@ const change = async (made: Promise<void>): Promise<void> => {
 };
 const allow = (site: string, mode: AgentMode): Promise<void> => change(host.allowAgents(site, mode === `off` ? undefined : mode));
 
-let stop: (() => void) | undefined;
-onMounted(async () => {
-    stop = host.onAgents((now) => (agents.value = now));
-    agents.value = await host.agents();
-});
-onBeforeUnmount(() => stop?.());
+const answer = (id: number, said: AskAnswer): Promise<void> => change(host.answerAgents(id, said));
 
-defineExpose({ open });
+let stops: readonly (() => void)[] = [];
+onMounted(async () => {
+    stops = [host.onAgents((now) => (agents.value = now)), host.onAgentsAsk(() => void openToAsk())];
+    void change(host.watchAgents(true));
+    agents.value = await host.agents();
+    await openToAsk();
+});
+onBeforeUnmount(() => {
+    stops.forEach((stop) => stop());
+    void host.watchAgents(false).catch((error: unknown) => console.warn(`browser: the app was not told its agents are out of sight`, error));
+});
+
+// The sandboxes a tab's page can be opened in.
+const sandboxes = computed(() => agents.value.sandboxes.filter(({ state }) => state === `open` || state === `connecting`));
+defineExpose({ open, sandboxes });
 </script>
 
 <template>
     <button
-        v-if="allowed"
+        v-if="allowed || asks.length > 0"
         ref="button"
         type="button"
-        :class="ui.iconButton({ round: true, on: shown }, `shrink-0`)"
+        :class="ui.iconButton({ round: true, on: shown }, `relative shrink-0`)"
         :aria-label="t(`local.browser.agents`)"
         @click="open"
     >
         <Icon name="robot" class="text-2xs" :class="agents.paused ? `text-subtle` : `text-accent`" />
+        <span v-if="asks.length > 0" class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning" />
     </button>
     <AnchoredOverlay v-model="shown" :anchor="button ?? menu" side="bottom" cross="end">
         <div class="flex w-80 flex-col gap-2 p-3">
@@ -80,7 +116,14 @@ defineExpose({ open });
                     />
                 </span>
             </label>
-            <div v-if="rows.length > 0" class="flex max-h-72 flex-col gap-1.5 overflow-y-auto" :class="agents.paused && `opacity-60`">
+            <div v-if="asks.length > 0" class="flex max-h-96 flex-col gap-3 overflow-y-auto border-t border-line pt-2">
+                <BrowserAsk v-for="ask in asks" :key="ask.id" :ask="ask" @answer="(said) => answer(ask.id, said)" />
+            </div>
+            <div
+                v-if="rows.length > 0"
+                class="flex max-h-72 flex-col gap-1.5 overflow-y-auto"
+                :class="[agents.paused && `opacity-60`, asks.length > 0 && `border-t border-line pt-2`]"
+            >
                 <div v-for="row in rows" :key="row.site" class="flex items-center justify-between gap-3" data-agent-site>
                     <span class="min-w-0 truncate text-xs text-content" :title="row.site">{{ shownSite(row.site) }}</span>
                     <SegmentedControl
@@ -91,6 +134,13 @@ defineExpose({ open });
                         @update:model-value="(mode) => allow(row.site, mode)"
                     />
                 </div>
+            </div>
+            <div class="flex flex-col border-t border-line pt-2">
+                <BrowserSandboxes
+                    :sandboxes="agents.sandboxes"
+                    @connect="change(host.connectSandbox())"
+                    @disconnect="(sandbox) => change(host.disconnectSandbox(sandbox))"
+                />
             </div>
             <p v-if="failed" class="text-2xs text-danger" role="alert">{{ failed }}</p>
         </div>

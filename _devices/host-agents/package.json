@@ -38,6 +38,7 @@
         "@intentic/constants": "workspace:*",
         "@intentic/contract-serve": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
+        "@orpc/server": "catalog:",
         "zod": "catalog:"
     },
     "devDependencies": {

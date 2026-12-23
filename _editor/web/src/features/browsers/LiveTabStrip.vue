@@ -307,8 +307,9 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
                         :data-selected="item.tab.id === activeId"
                         :data-seam="item.seam"
                         :data-tab-id="item.tab.id"
-                        class="browser-tab group/tab @container relative flex h-8 w-60 min-w-14 shrink items-center transition-colors"
+                        class="browser-tab group/tab @container relative flex h-8 items-center transition-colors"
                         :class="[
+                            item.tab.compact === true ? 'w-11 shrink-0' : 'w-60 min-w-14 shrink',
                             item.tab.id === activeId ? 'text-content' : 'text-muted hover:text-content',
                             carrying(item.tab.id) ? 'tab-carried' : carry?.ids ? 'tab-stepping' : '',
                         ]"
@@ -322,7 +323,8 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
                             role="tab"
                             :aria-selected="item.tab.id === activeId"
                             class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-t-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
-                            v-tooltip.bottom="hoverOf(item.tab)"
+                            :aria-label="item.tab.compact === true ? item.tab.label : undefined"
+                            v-tooltip.bottom="item.tab.compact === true ? item.tab.label : hoverOf(item.tab)"
                             @click="emit('pick', item.tab)"
                         >
                             <!-- Squeezed, a tab gives up what a browser's does: the selected one its glyph and then its title, keeping

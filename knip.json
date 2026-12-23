@@ -117,7 +117,9 @@
                 "scripts/*.sh",
                 "scripts/*.mjs",
                 "src/**/*.test.{ts,mts,mjs}",
-                "local/**/*.test.ts"
+                "local/**/*.test.ts",
+                // Read into the app by include_str!, to run in an extension's panel (browser/extensions/popup.rs).
+                "src-tauri/src/browser/extensions/*.js"
             ],
             // Orders the local-files build before the app's, which bundles its binary.
             "ignoreDependencies": ["@intentic/local-files"]
@@ -258,7 +260,8 @@
         // read every file in it as unreachable. Its three real roots — the service worker, the content script,
         // the popup — are already found in its build script, so what is left to declare is the suite.
         "_devices/webext": {
-            "entry": ["src/**/*.test.{ts,mts,mjs}"]
+            // The desktop app builds the content script for Intentic Browser (its vite.page.config.ts).
+            "entry": ["src/**/*.test.{ts,mts,mjs}", "src/content/intentic-browser.ts"]
         },
         "_devices/local-files": {
             "entry": ["src/index.ts", "src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]

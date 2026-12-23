@@ -27,6 +27,9 @@ pub struct Tab {
     /// An agent opened it (agent_access.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
+    /// Held at the strip's start, drawn as its icon alone, and spared by "Close other tabs".
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
     /// Brought back from before (session.rs) and not looked at yet: its page is made when it is.
     #[serde(skip)]
     pub asleep: bool,
@@ -64,6 +67,7 @@ impl Tabs {
                 url: tab.url,
                 title: tab.title,
                 favicon: tab.favicon,
+                pinned: tab.pinned,
                 asleep: true,
                 ..Tab::default()
             })
@@ -102,6 +106,11 @@ impl Tabs {
         self.list.iter_mut().find(|tab| tab.id == id)
     }
 
+    /// How many are pinned, which are the first ones.
+    fn pinned(&self) -> usize {
+        self.list.iter().take_while(|tab| tab.pinned).count()
+    }
+
     fn at(&self, id: u32) -> Option<usize> {
         self.list.iter().position(|tab| tab.id == id)
     }
@@ -130,7 +139,8 @@ impl Tabs {
             .filter(|last| *last > home)
             .unwrap_or(home);
         let id = tab.id;
-        self.list.insert(after + 1, tab);
+        // A pinned page's links open after every pinned tab, never among them.
+        self.list.insert((after + 1).max(self.pinned()), tab);
         self.opened_after = Some(id);
         if front {
             self.select(id);
@@ -192,18 +202,43 @@ impl Tabs {
         let tab = Tab {
             title: was.title,
             favicon: was.favicon,
+            pinned: was.pinned,
             ..Tab::new(id, &was.url)
         };
-        self.list.insert(at.min(self.list.len()), tab);
+        self.put(at, tab);
         self.active = Some(id);
         true
+    }
+
+    /// `tab` at place `at` of the strip, or as near to it as its own kind goes: the pinned ones first.
+    fn put(&mut self, at: usize, tab: Tab) {
+        let pinned = self.pinned();
+        let at = if tab.pinned {
+            at.min(pinned)
+        } else {
+            at.clamp(pinned, self.list.len())
+        };
+        self.list.insert(at, tab);
     }
 
     pub fn move_to(&mut self, id: u32, to: usize) {
         if let Some(at) = self.at(id) {
             let tab = self.list.remove(at);
-            self.list.insert(to.min(self.list.len()), tab);
+            self.put(to, tab);
         }
+    }
+
+    /// Pinned after the ones pinned before it; let go, it is the first of the rest. A new tab has nothing to pin.
+    pub fn pin(&mut self, id: u32, pinned: bool) {
+        let Some(at) = self
+            .at(id)
+            .filter(|at| self.list[*at].pinned != pinned && !self.list[*at].url.is_empty())
+        else {
+            return;
+        };
+        let mut tab = self.list.remove(at);
+        tab.pinned = pinned;
+        self.put(self.pinned(), tab);
     }
 
     /// The tab `step` places along from the one in front, round the ends.
@@ -261,6 +296,30 @@ mod tests {
         let mut tabs = three();
         tabs.close(1);
         assert_eq!((ids(&tabs), tabs.active()), (vec![2, 3], Some(3)));
+    }
+
+    #[test]
+    fn pinned_tabs_lead_and_stay_together_wherever_a_tab_is_put() {
+        let mut tabs = three();
+        tabs.pin(3, true);
+        tabs.pin(2, true);
+        assert_eq!((ids(&tabs), tabs.active()), (vec![3, 2, 1], Some(3)));
+        // A pinned one is dragged among the pinned, another among the rest.
+        tabs.move_to(3, 2);
+        tabs.move_to(1, 0);
+        assert_eq!(ids(&tabs), vec![2, 3, 1]);
+        // What a pinned page opens lands after them all.
+        tabs.open_from(2, Tab::new(10, "https://a.test/"), false);
+        assert_eq!(ids(&tabs), vec![2, 3, 10, 1]);
+        tabs.pin(2, false);
+        assert_eq!(ids(&tabs), vec![3, 2, 10, 1]);
+        tabs.close(3);
+        assert!(tabs.reopen(None, 11));
+        assert_eq!(ids(&tabs), vec![11, 2, 10, 1]);
+        assert!(tabs.get(11).is_some_and(|tab| tab.pinned));
+        tabs.open(Tab::new(12, ""));
+        tabs.pin(12, true);
+        assert!(!tabs.get(12).is_some_and(|tab| tab.pinned));
     }
 
     #[test]

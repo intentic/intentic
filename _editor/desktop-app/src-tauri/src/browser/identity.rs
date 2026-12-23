@@ -11,6 +11,13 @@ pub const CLASS: &str = "intentic-browser";
 /// Before the window is shown: a dock reads whose a window is as it appears.
 pub fn put(window: &Window) {
     if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../../icons/browser.png")) {
+        // What a running window's taskbar button draws, which `set_icon` leaves the program's (badge.rs `big_icon`).
+        #[cfg(windows)]
+        {
+            let (own, icon) = (window.clone(), icon.clone());
+            let _ =
+                window.run_on_main_thread(move || crate::badge::big_icon::put_shared(&own, &icon));
+        }
         let _ = window.set_icon(icon);
     }
     system::put(window);

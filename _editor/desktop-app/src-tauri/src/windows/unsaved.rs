@@ -218,7 +218,7 @@ pub(super) fn ask_here(app: &AppHandle, window: &Webview) {
             // relied on to let its window go either.
             if close {
                 quit_with_last_window(&handle, &label);
-                if let Some(window) = handle.get_webview_window(&label) {
+                if let Some(window) = handle.get_window(&label) {
                     let _ = window.destroy();
                 }
             }

@@ -1,11 +1,10 @@
 import { errorMessage } from "@intentic/base/errors";
-import { parseWebextPairingCode } from "@intentic/sandbox-contract/webext";
+import { parseWebextPairingCode, redeemPairing } from "@intentic/sandbox-contract/webext";
 // Named imports, as in store.ts: the `z` namespace would keep zod's locales in the bundle.
 import { literal, object, string } from "zod";
 import { isAppOrigin, senderOrigin } from "../content/app-origins.js";
 import { agentWindow, forgetClosedWindow, rememberBounds, showTab } from "./agent-window.js";
 import { answerAsking, clearStaleAsking } from "./asking.js";
-import { redeemPairing } from "./enroll.js";
 import { connecting } from "./connecting.js";
 import { closeLink, ensureLinks, followLinkAlarm, LINK_ALARM, linkState } from "./link.js";
 import { ALL_SITES, type PasswordsPageState, type PopupCommand, type PopupState, type SandboxState } from "./messages.js";

@@ -42,6 +42,9 @@ interface DesktopWebview {
     /* THIS BUILD CONNECTS THIS COMPUTER TO A SANDBOX AS A DEVICE FROM A CARD'S BUTTON (`intentic://device-pair`, the app's
      * device_pair.rs). An older one drops the link, so the card offers only the command to paste. */
     devicePair?: boolean;
+    /* THIS BUILD LETS A SANDBOX'S AGENTS INTO INTENTIC BROWSER BY A LINK (`intentic://browser-pair`, the app's
+     * browser/sandboxes.rs), asking the reader there. An older one drops it, so the card offers only the extension. */
+    browserPair?: boolean;
     /* THE TEAM MARKED THIS INSTALL AS ITS OWN (the app's launch.rs `telemetry_internal`): the page's analytics say
      * `internal: true` on every event, as the app's own do (analyticsConsent.ts). */
     internal?: boolean;
@@ -527,14 +530,6 @@ export const desktopFixLink = (slug: string, code?: string): string => {
 // taken from the app's own windows only). `slug` names the sandbox the reader was looking at, absent where there is none.
 export const desktopAgentHereLink = (slug?: string): string =>
     slug === undefined || slug === `` ? `intentic://agent-here` : `intentic://agent-here?${new URLSearchParams({ slug }).toString()}`;
-
-// Whether this app runs a device's pairing on this computer itself (`intentic://device-pair`); false in a browser and in
-// a build from before it.
-export const desktopPairsDevices = (): boolean => desktopApp()?.devicePair === true;
-
-// Connects THIS computer to the sandbox at `url` as a device, with the single-use pairing a device's card just minted:
-// the card's one-liner, run by the app with nothing to paste. The app hears it only from its own window.
-export const desktopDevicePairLink = (url: string, pair: string): string => `intentic://device-pair?${new URLSearchParams({ url, pair }).toString()}`;
 
 /** Opens Repair in the desktop app's main window (`intentic://repair`, repair/mod.rs). */
 export const desktopRepairLink = (options?: { slug?: string; from?: string; reason?: string }): string => {

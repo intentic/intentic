@@ -307,7 +307,10 @@ pub fn ensure(app: &AppHandle) -> Result<u16, Trouble> {
     if moved {
         crate::local::rehome(app, port);
     }
-    for line in crate::local::live_grant_lines(app) {
+    for line in crate::local::live_grant_lines(app)
+        .into_iter()
+        .chain(crate::browser::sandboxes::first_line(app))
+    {
         let _ = stdin.write_all(line.as_bytes());
     }
     let _ = stdin.flush();
@@ -368,7 +371,8 @@ pub fn grant(app: &AppHandle, token: &str, line: &str) -> Result<Granted, Troubl
 
 /// Everything one process says, until it exits. An exit is acted on only while that process is the current one:
 /// a process a start gave up on, or one already replaced, ends without anything following from it. An exit of the
-/// current one with windows still open is a crash, answered by a restart that serves them again.
+/// current one with windows still open, or with sandboxes connected to the browser, is a crash, answered by a restart
+/// that serves them again.
 fn read_events(app: &AppHandle, stdout: ChildStdout, generation: u64) {
     let sidecar = app.state::<Sidecar>();
     for line in BufReader::new(stdout).lines() {
@@ -435,10 +439,11 @@ fn read_events(app: &AppHandle, stdout: ChildStdout, generation: u64) {
         return;
     };
     reap(&mut gone.child);
-    if !crate::local::serving(app) {
+    // The browser's sandboxes are reached through it with no window open at all (browser/sandboxes.rs).
+    if !crate::local::serving(app) && !crate::browser::sandboxes::any(app) {
         return;
     }
-    eprintln!("intentic-files stopped with windows open: starting it again");
+    eprintln!("intentic-files stopped while it was needed: starting it again");
     std::thread::sleep(Duration::from_secs(1));
     if let Err(trouble) = ensure(app) {
         eprintln!("{}", trouble.detail());

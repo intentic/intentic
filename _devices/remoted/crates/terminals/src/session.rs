@@ -6,7 +6,7 @@
 //! recomputed on join, resize, `away` and leave, and applied to the pseudo-terminal only when it changes. A read-only
 //! viewer is drawn the grid and bounds nothing, as castd ignores a read-only viewer's resize.
 //!
-//! Where the foreground process group can be read (Linux, [`crate::procs`]), the hub says what runs in front of the
+//! Where what runs in front can be read (Linux and Windows, [`crate::procs`]), the hub says what runs in front of the
 //! shell: looked at shortly after output arrives and every second while anyone watches, sent to every viewer when it
 //! changes and to each as it joins. A force quit SIGKILLs that group and what it started; a terminal ended (deleted,
 //! switched off, its server stopping) has every process of its shell's session SIGTERMed, and SIGKILLed 3 s later.
@@ -52,6 +52,8 @@ pub struct Info {
     pub title: Mutex<String>,
     /// What runs in front of the shell, as viewers were last told; none at its prompt and where it cannot be read.
     pub front: Mutex<Option<String>>,
+    // Its shell's process, where the system says.
+    shell: Option<u32>,
     pub viewers: AtomicUsize,
 }
 
@@ -163,7 +165,7 @@ impl Session {
     pub fn start(
         session: String,
         environment: String,
-        launch: Launch,
+        mut launch: Launch,
         cols: u16,
         rows: u16,
         ended: impl FnOnce(Ended) + Send + 'static,
@@ -175,6 +177,7 @@ impl Session {
             pixel_height: 0,
         };
         let pair = portable_pty::native_pty_system().openpty(size)?;
+        crate::shell::named(&mut launch.command, &session);
         let mut child = pair.slave.spawn_command(launch.command)?;
         // The program holds its own end now; ours closing is what tells a Unix reader the program is gone.
         drop(pair.slave);
@@ -209,6 +212,7 @@ impl Session {
             created_at: crate::now_ms(),
             title: Mutex::new(launch.title),
             front: Mutex::new(None),
+            shell,
             viewers: AtomicUsize::new(0),
         });
         let (commands, queue) = mpsc::unbounded_channel();
@@ -246,6 +250,12 @@ impl Session {
                 commands: self.commands.clone(),
             },
         }
+    }
+
+    /// Whether its shell runs something now, watched or not. A distro's shell on Windows says nothing here
+    /// (`consoles::busy_in` asks its distro).
+    pub fn busy(&self) -> bool {
+        self.info.shell.is_some_and(procs::busy)
     }
 
     /// Ends the program, and with it the terminal; its viewers are told `reason`.
@@ -523,7 +533,9 @@ impl Hub {
         let Some(master) = &self.master else {
             return false;
         };
-        let now = procs::foreground_group(master.as_ref(), self.shell).and_then(procs::group_name);
+        let now = procs::in_front(master.as_ref(), self.shell)
+            .map(|(_, name)| name)
+            .filter(|name| !name.is_empty());
         if now == self.front.shown {
             return false;
         }
@@ -544,13 +556,12 @@ impl Hub {
         let (Some(master), Some(shell)) = (&self.master, self.shell) else {
             return;
         };
-        let Some(group) = procs::foreground_group(master.as_ref(), Some(shell)) else {
+        let Some((group, name)) = procs::in_front(master.as_ref(), Some(shell)) else {
             return;
         };
         log::info!(
-            "terminal {}: force quit {} (group {group})",
-            self.info.session,
-            procs::group_name(group).unwrap_or_default()
+            "terminal {}: force quit {name} (group {group})",
+            self.info.session
         );
         tokio::task::spawn_blocking(move || procs::force_quit(shell, group));
         // The prompt it comes back to is output, which looks again; this looks for a program that prints none.

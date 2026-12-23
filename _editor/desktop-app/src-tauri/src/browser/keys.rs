@@ -26,6 +26,7 @@ pub struct Held {
 pub enum Chord {
     NewTab,
     NewWindow,
+    PrivateWindow,
     CloseTab,
     ReopenTab,
     Address,
@@ -43,6 +44,7 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         (Key::Char('t'), true, false, false) => Chord::NewTab,
         (Key::Char('t'), true, true, false) => Chord::ReopenTab,
         (Key::Char('n'), true, false, false) => Chord::NewWindow,
+        (Key::Char('n'), true, true, false) => Chord::PrivateWindow,
         (Key::Char('w'), true, false, false) => Chord::CloseTab,
         (Key::Char('l'), true, false, false)
         | (Key::Char('d'), false, false, true)
@@ -81,6 +83,10 @@ mod tests {
     fn the_browsers_keys_are_taken_from_the_page() {
         assert_eq!(chord(Key::Char('t'), CTRL), Some(Chord::NewTab));
         assert_eq!(chord(Key::Char('t'), CTRL_SHIFT), Some(Chord::ReopenTab));
+        assert_eq!(
+            chord(Key::Char('n'), CTRL_SHIFT),
+            Some(Chord::PrivateWindow)
+        );
         assert_eq!(chord(Key::Tab, CTRL_SHIFT), Some(Chord::Along(-1)));
         assert_eq!(chord(Key::Char('9'), CTRL), Some(Chord::Nth(9)));
         assert_eq!(chord(Key::Char('d'), ALT), Some(Chord::Address));

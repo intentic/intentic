@@ -274,7 +274,8 @@ flowchart LR
 - [src/background/agent-window.ts](src/background/agent-window.ts) — the agent's own window: opened, reused, remembered.
 - [src/background/asking.ts](src/background/asking.ts) — the person's yes, from the page or the popup.
 - [`@intentic/browser`'s in-page/](../browser/src/in-page) — what runs inside a tab in this browser and the device's own: the snapshot's walk, click, select, and `fill`'s steps (focus, type into an input or a rich editor, read back, Enter).
-- [src/page/driver.ts](src/page/driver.ts) — what only this extension runs inside a tab: a stored secret's field and the document's mark. Everything else run there is [browser](../browser)'s `in-page`.
+- [src/page/driver.ts](src/page/driver.ts) — what only this extension runs inside a tab: the document's mark. Everything else run there is [browser](../browser)'s `in-page`, which Intentic Browser runs too.
+- [src/content/intentic-browser.ts](src/content/intentic-browser.ts) — the password offer as Intentic Browser runs it, with no extension: the desktop app builds it into every page and answers it itself.
 - [src/page/waiting.ts](src/page/waiting.ts) and [src/background/tools/page-wait.ts](src/background/tools/page-wait.ts) — `wait_for`: the watch in the page, and the rounds the worker asks it in.
 - [src/page/media-driver.ts](src/page/media-driver.ts) — what runs inside a tab to move a file: a ref resolved to
   media, a fetched file read out in slices, a file put into an input.

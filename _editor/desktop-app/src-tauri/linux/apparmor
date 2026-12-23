@@ -1,0 +1,13 @@
+# Ubuntu since 23.10 lets a program make user namespaces only when a profile names it, and WebKit needs one to run each
+# page in a sandbox (src/page_sandbox.rs). This allows everything else too: it is the profile Ubuntu ships for its own
+# WebKit browser (/etc/apparmor.d/epiphany), with this app's name.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile intentic-desktop /usr/bin/intentic-desktop flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/intentic-desktop>
+}

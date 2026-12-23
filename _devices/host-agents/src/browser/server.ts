@@ -5,7 +5,7 @@ import { createMcpServer } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { HostState } from "../state.js";
 import { followedRun } from "../turns.js";
 import { appBrowser, type AskApp } from "./app.js";
-import { Consent, Refused } from "./consent.js";
+import { type AskingTurn, askedIn, Consent, Refused } from "./consent.js";
 import { BROWSER_SERVER, BROWSER_TOOLS, type Desk, failureWords } from "./tools.js";
 
 // THE DOOR A HARNESS COMES IN BY: an MCP server on the loopback port this process already serves, named to each
@@ -19,6 +19,8 @@ export interface BrowserOptions {
     readonly ask: AskApp;
     // Where this process answers `BrowserForAgents.answer`; nothing until it listens.
     readonly url: () => string | undefined;
+    // The origins of the sandboxes it is paired with (sandbox-links.ts), which no agent may work on.
+    readonly sandboxes?: (() => readonly string[]) | undefined;
 }
 
 export interface BrowserForAgents {
@@ -54,20 +56,21 @@ export const browserForAgents = (state: HostState, options: BrowserOptions): Bro
             }
             return { turn, folder: record.folder };
         };
+        const asking = (): AskingTurn => {
+            const { turn, folder } = live();
+            return {
+                run: followedRun(state, conversationId, turn),
+                stop: () => {
+                    turn.stopping = true;
+                    turn.stop.abort();
+                    state.broadcast(folder);
+                },
+            };
+        };
         return {
             browser,
-            consent: new Consent(browser, patienceMs),
-            get turn() {
-                const { turn, folder } = live();
-                return {
-                    run: followedRun(state, conversationId, turn),
-                    stop: () => {
-                        turn.stopping = true;
-                        turn.stop.abort();
-                        state.broadcast(folder);
-                    },
-                };
-            },
+            consent: askedIn(new Consent(browser, patienceMs), asking),
+            sandboxes: options.sandboxes ?? (() => []),
             get folder() {
                 return live().folder;
             },

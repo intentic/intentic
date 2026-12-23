@@ -82,6 +82,10 @@ const front = computed<LiveTab>({
 // Asked for "the live app" without naming one (the palette, the status bar's chip): the view picks the app most worth
 // seeing once it knows which apps there are, since only it reads that list.
 const wantsPreview = sandboxRef(() => false);
+// A page the reader opened here from Intentic Browser on their computer, whose sandbox is too old to take it itself (the
+// desktop app's browser/send.rs): the view opens it in their own window, and says that their sign-in stayed behind where
+// they had meant it to come.
+const sent = sandboxRef<{ readonly url: string; readonly signInLeft: boolean } | undefined>(() => undefined);
 // Drawn as the person's own browser alone (2026-12-09, the owner: the browsers agents run and the one meant for them
 // were "mixed up and presented in one view" on Intentic OS, whose bar opened the view on a live app's tab). Their own
 // window's tabs and nothing else: no live apps, no desktop, no agent's window, which are a press away on the full
@@ -92,6 +96,7 @@ export const browsersOpened = opened;
 export const browsersPinned = pinned;
 export const browsersFront = front;
 export const browsersWantPreview = wantsPreview;
+export const browsersSent = sent;
 export const browsersPersonal = personal;
 
 // What each tab is called, by key, as the view itself names them (it alone reads the apps, windows and pages): what a

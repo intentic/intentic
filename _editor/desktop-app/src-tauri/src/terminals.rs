@@ -80,7 +80,8 @@ pub struct Listed {
     name: String,
     /// What its program calls itself, or the shell's name.
     title: String,
-    /// What runs in front of the shell; absent at its prompt, and on Windows, which does not say.
+    /// What runs in front of the shell; absent at its prompt, and in a distro's shell on Windows, which only
+    /// [`running`] asks about.
     #[serde(skip_serializing_if = "Option::is_none")]
     command: Option<String>,
     opened_at: u64,
@@ -269,6 +270,10 @@ async fn opened(app: &AppHandle, key: Key, cols: u16, rows: u16) -> Result<Arc<S
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    if let Some(name) = crate::page_sandbox::own_variable() {
+        launch.command.env_remove(name);
+    }
     let (app, ended_key) = (app.clone(), key.clone());
     let session = tauri::async_runtime::spawn_blocking(move || {
         let name = ended_key.1.clone();
@@ -383,13 +388,52 @@ pub fn terminal_close(app: AppHandle, webview: Webview, state: State<'_, Termina
     }
 }
 
-/// How many terminals are running something, which a quit would end: none at their prompts, and none on Windows, whose
-/// consoles do not say what runs in them.
+/// How many terminals are running something, which a quit would end: none at their prompts.
 pub fn running(app: &AppHandle) -> usize {
-    held(&app.state::<Terminals>().open)
+    let open: Vec<Arc<Session>> = held(&app.state::<Terminals>().open)
         .values()
-        .filter(|session| held(&session.info.front).is_some())
-        .count()
+        .cloned()
+        .collect();
+    let busy = open.iter().filter(|session| session.busy()).count();
+    #[cfg(windows)]
+    let busy = busy + running_in_distros(&open);
+    busy
+}
+
+/// How long a quit waits to hear what a distro's terminals run. Its distro is up already, since the terminal is.
+#[cfg(windows)]
+const DISTRO_PATIENCE: Duration = Duration::from_secs(2);
+
+/// The terminals of `open` that run something inside a WSL distro, each distro asked once and all at the same time. One
+/// that does not answer may be busy with any of them, so all of its count: asking once too often ends nobody's work.
+#[cfg(windows)]
+fn running_in_distros(open: &[Arc<Session>]) -> usize {
+    let mut names: HashMap<String, Vec<&str>> = HashMap::new();
+    for session in open {
+        if let Some(Environment::Wsl(distro)) = Environment::parse(&session.info.environment) {
+            names.entry(distro).or_default().push(&session.info.session);
+        }
+    }
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = names
+            .iter()
+            .map(|(distro, names)| {
+                scope.spawn(
+                    move || match terminals::consoles::busy_in(distro, DISTRO_PATIENCE) {
+                        Some(busy) => names
+                            .iter()
+                            .filter(|name| busy.iter().any(|one| one == *name))
+                            .count(),
+                        None => names.len(),
+                    },
+                )
+            })
+            .collect();
+        asked
+            .into_iter()
+            .map(|one| one.join().unwrap_or_default())
+            .sum()
+    })
 }
 
 /// The app is going: every terminal ends, and what one leaves running past the patience is killed.

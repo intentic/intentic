@@ -8,6 +8,7 @@
 use super::address::{goes, Goes};
 use super::keys::{Held, Key};
 use super::{hear, opened_by_page, pressed, Place, Word};
+use std::path::PathBuf;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Url, Webview, WebviewUrl, Wry};
 
@@ -27,9 +28,40 @@ pub enum Step {
     Stop,
 }
 
-fn builder(app: &AppHandle, id: u32, url: Url, profile: std::path::PathBuf) -> WebviewBuilder<Wry> {
-    let page = WebviewBuilder::new(label(id), WebviewUrl::External(url))
-        .data_directory(profile)
+/// Where a page keeps its cookies, its storage and its cache.
+pub enum Session {
+    /// The browser's own folder.
+    Kept(PathBuf),
+    /// Nowhere: in memory, shared by the private tabs, these among them, and gone with the last of them.
+    Private(Vec<u32>),
+}
+
+/// The engine's switches. Said whole, since the ones wry says by itself turn Windows' check of dangerous sites and
+/// downloads off and let every site play sound unasked, neither of which a browser does; what is left of them hides
+/// two of Edge's own buttons over a page.
+#[cfg(windows)]
+const SWITCHES: &str = "--disable-features=msWebOOUI,msPdfOOUI";
+
+fn builder(
+    app: &AppHandle,
+    id: u32,
+    url: Url,
+    session: &Session,
+    profile: PathBuf,
+) -> WebviewBuilder<Wry> {
+    let page = WebviewBuilder::new(label(id), WebviewUrl::External(url));
+    let page = match session {
+        Session::Kept(folder) => page.data_directory(folder.clone()),
+        // WebView2 keeps one private session beside each folder, which every private page on it shares.
+        Session::Private(_) if cfg!(windows) => page.data_directory(profile).incognito(true),
+        Session::Private(others) => native::joined(app, page.incognito(true), others),
+    };
+    // The same for every page of the profile, or the engine makes none.
+    #[cfg(windows)]
+    let page = page
+        .additional_browser_args(SWITCHES)
+        .browser_extensions_enabled(true);
+    let page = page
         // A file dropped on a page is the page's, as in any browser.
         .disable_drag_drop_handler()
         .zoom_hotkeys_enabled(true)
@@ -115,11 +147,15 @@ pub fn build(
     host: &Webview,
     id: u32,
     url: Url,
-    profile: std::path::PathBuf,
+    session: &Session,
 ) -> tauri::Result<Webview> {
     let window = host.window();
+    let profile = {
+        use tauri::Manager;
+        app.state::<super::Browser>().profile.clone()
+    };
     let page = window.add_child(
-        builder(app, id, url, profile),
+        builder(app, id, url, session, profile),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(800.0, 600.0),
     )?;
@@ -127,6 +163,14 @@ pub fn build(
     native::settle(host, &page);
     native::listen(app, &page, id);
     crate::frame::borders(&window, &page);
+    let private = matches!(session, Session::Private(_));
+    if let Some(script) = super::passwords::script(app, private) {
+        native::with_passwords(app, &page, id, script);
+    }
+    if !private {
+        super::extensions::page_up(app);
+        super::passwords::page_up(app);
+    }
     Ok(page)
 }
 
@@ -134,12 +178,32 @@ pub fn draw(host: &Webview, page: &Webview, place: Place) {
     native::place(host, page, place);
 }
 
-/// How wide `host` is drawn, in the window's own pixels; 0 when it does not say.
+/// How large `host` is drawn, in the window's own pixels; 0 when it does not say.
 #[cfg(not(target_os = "linux"))]
-fn width_of(host: &Webview) -> f64 {
+pub fn size_of(host: &Webview) -> (f64, f64) {
     let scale = host.window().scale_factor().unwrap_or(1.0);
-    host.size()
-        .map_or(0.0, |size| size.to_logical::<f64>(scale).width)
+    host.size().map_or((0.0, 0.0), |size| {
+        let size = size.to_logical::<f64>(scale);
+        (size.width, size.height)
+    })
+}
+
+/// The label of an extension's panel (extensions/popup.rs): a page's too, so granted nothing either.
+#[cfg(windows)]
+pub fn panel_label(id: u32) -> String {
+    format!("{LABEL}panel-{id}")
+}
+
+/// A page on the browser's own profile that is no tab.
+#[cfg(windows)]
+pub fn panel(app: &AppHandle, label: &str, url: Url) -> WebviewBuilder<Wry> {
+    use tauri::Manager;
+    WebviewBuilder::new(label, WebviewUrl::External(url))
+        .data_directory(app.state::<super::Browser>().profile.clone())
+        .additional_browser_args(SWITCHES)
+        .browser_extensions_enabled(true)
+        .disable_drag_drop_handler()
+        .focused(false)
 }
 
 pub fn step(page: &Webview, step: Step) {
@@ -155,6 +219,17 @@ pub async fn picture(page: &Webview) -> Option<Vec<u8>> {
 }
 
 type Said = tokio::sync::oneshot::Sender<Option<Vec<u8>>>;
+
+type Cleared = tokio::sync::oneshot::Sender<Result<(), String>>;
+
+/// Forgets everything `site` keeps in the session `page` is in: its cookies, its storage and what it cached.
+pub async fn clear(page: &Webview, site: &str) -> Result<(), String> {
+    let (said, heard) = tokio::sync::oneshot::channel();
+    native::clear(page, site.to_string(), said);
+    heard
+        .await
+        .unwrap_or_else(|_| Err("The page went away before it was cleared.".into()))
+}
 
 /// The world agents' scripts run in (agent_access.rs): the page's document, and none of the page's own variables.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -179,9 +254,15 @@ fn inline_png(bytes: &[u8]) -> String {
 
 #[cfg(target_os = "linux")]
 mod native {
+    use super::super::permissions::{any_allowed, asked, Permission};
     use super::*;
+    use gtk::glib::translate::ToGlibPtr;
     use gtk::prelude::*;
-    use webkit2gtk::WebViewExt;
+    use webkit2gtk::{
+        PermissionRequest, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+        UserMediaPermissionRequestExt, WebContextExt, WebViewExt, WebsiteDataManagerExt,
+        WebsiteDataManagerExtManual,
+    };
 
     /// The window's own box stacks its children one above another, so the first page puts an overlay where the app's page
     /// was and both in it: the app's page fills it, each tab's lies over it.
@@ -342,6 +423,213 @@ mod native {
         })
     }
 
+    /// Runs the Passwords script on each page once it is read, and hears it (passwords.rs).
+    pub fn with_passwords(app: &AppHandle, page: &Webview, id: u32, script: String) {
+        use super::super::passwords::{heard, SAY, WORLD};
+        use webkit2gtk::UserContentManagerExt;
+        let (app, own) = (app.clone(), page.clone());
+        let _ = page.with_webview(move |view| {
+            let Some(manager) = view.inner().user_content_manager() else {
+                return;
+            };
+            manager.connect_script_message_received(Some(SAY), move |_, said| {
+                let Some(text) = said.js_value().map(|text| text.to_string()) else {
+                    return;
+                };
+                let page = own.clone();
+                heard(&app, id, &text, move |answer| {
+                    let _ = page.with_webview(move |view| {
+                        view.inner().call_async_javascript_function(
+                            &answer,
+                            None,
+                            Some(WORLD),
+                            None,
+                            None::<&gtk::gio::Cancellable>,
+                            |_| {},
+                        );
+                    });
+                });
+            });
+            manager.register_script_message_handler_in_world(SAY, WORLD);
+            manager.add_script(&webkit2gtk::UserScript::for_world(
+                &script,
+                webkit2gtk::UserContentInjectedFrames::TopFrame,
+                webkit2gtk::UserScriptInjectionTime::End,
+                WORLD,
+                &[],
+                &[],
+            ));
+        });
+    }
+
+    /// WebKit gives each private page a session of its own unless it is made related to one that has it.
+    pub fn joined(
+        app: &AppHandle,
+        page: WebviewBuilder<Wry>,
+        others: &[u32],
+    ) -> WebviewBuilder<Wry> {
+        use gtk::glib::thread_guard::ThreadGuard;
+        use std::sync::{Arc, Mutex, PoisonError};
+        use tauri::Manager;
+        let Some(other) = others.iter().find_map(|id| app.get_webview(&label(*id))) else {
+            return page;
+        };
+        // On the main thread already, where the closure runs before the call returns.
+        let found = Arc::new(Mutex::new(None));
+        let held = found.clone();
+        let _ = other.with_webview(move |view| {
+            *held.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(ThreadGuard::new(view.inner()));
+        });
+        let view = found
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .map(ThreadGuard::into_inner);
+        match view {
+            Some(view) => page.with_related_view(view),
+            None => page,
+        }
+    }
+
+    /// The domain WebKit files a site's data under: the last labels of its host that one owner registers. WebKit names
+    /// what it holds, so the site's is whichever of those names its host is, or is under.
+    fn files_under(host: &str, name: &str) -> bool {
+        host == name
+            || host
+                .strip_suffix(name)
+                .is_some_and(|rest| rest.ends_with('.'))
+    }
+
+    pub fn clear(page: &Webview, site: String, said: Cleared) {
+        let _ = page.with_webview(move |view| {
+            let host = Url::parse(&site)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_string))
+                .unwrap_or_default();
+            let Some(manager) = view
+                .inner()
+                .context()
+                .and_then(|context| context.website_data_manager())
+            else {
+                let _ = said.send(Err("This browser keeps nothing to clear.".into()));
+                return;
+            };
+            let kinds = webkit2gtk::WebsiteDataTypes::ALL;
+            let own = manager.clone();
+            WebsiteDataManagerExt::fetch(
+                &manager,
+                kinds,
+                None::<&gtk::gio::Cancellable>,
+                move |held| {
+                    let held = match held {
+                        Ok(held) => held,
+                        Err(error) => return drop(said.send(Err(error.to_string()))),
+                    };
+                    let of_site: Vec<_> = held
+                        .into_iter()
+                        .filter(|data| data.name().is_some_and(|name| files_under(&host, &name)))
+                        .collect();
+                    if of_site.is_empty() {
+                        return drop(said.send(Ok(())));
+                    }
+                    own.remove(
+                        kinds,
+                        &of_site.iter().collect::<Vec<_>>(),
+                        None::<&gtk::gio::Cancellable>,
+                        move |done| {
+                            let _ = said.send(done.map_err(|error| error.to_string()));
+                        },
+                    );
+                },
+            );
+        });
+    }
+
+    /// What `request` wants, in this file's words; none for what is no question for a person.
+    fn wanted(request: &PermissionRequest) -> Vec<Permission> {
+        if let Some(media) = request.downcast_ref::<UserMediaPermissionRequest>() {
+            // SAFETY: a plain getter on the request being delivered (microphone.rs, which has why).
+            let screen = unsafe {
+                webkit2gtk::ffi::webkit_user_media_permission_is_for_display_device(
+                    media.to_glib_none().0,
+                )
+            } != 0;
+            // A screen is picked in the desktop's own dialog, which is the question.
+            return [
+                (media.is_for_video_device() && !screen, Permission::Camera),
+                (media.is_for_audio_device(), Permission::Microphone),
+            ]
+            .into_iter()
+            .filter_map(|(wants, permission)| wants.then_some(permission))
+            .collect();
+        }
+        if request.is::<webkit2gtk::GeolocationPermissionRequest>() {
+            return vec![Permission::Geolocation];
+        }
+        if request.is::<webkit2gtk::NotificationPermissionRequest>() {
+            return vec![Permission::Notifications];
+        }
+        Vec::new()
+    }
+
+    /// WebKit refuses whatever nobody answers.
+    fn ask(
+        app: &AppHandle,
+        view: &webkit2gtk::WebView,
+        id: u32,
+        request: &PermissionRequest,
+    ) -> bool {
+        let page = view.uri().map(|uri| uri.to_string()).unwrap_or_default();
+        // A page may name the cameras and the microphones once it may use one.
+        if request.is::<webkit2gtk::DeviceInfoPermissionRequest>() {
+            let known = [Permission::Camera, Permission::Microphone];
+            if any_allowed(app, id, &page, &known) {
+                request.allow();
+            } else {
+                request.deny();
+            }
+            return true;
+        }
+        // A game's hold on the pointer, let go with Escape, which every browser gives to a page that was clicked.
+        if request.is::<webkit2gtk::PointerLockPermissionRequest>() {
+            request.allow();
+            return true;
+        }
+        let wants = wanted(request);
+        if wants.is_empty() {
+            return false;
+        }
+        let request = request.clone();
+        asked(
+            app,
+            id,
+            &page,
+            wants,
+            Box::new(move |yes| if yes { request.allow() } else { request.deny() }),
+        );
+        true
+    }
+
+    /// The sites that may notify, told to an engine that knows none of it: `Notification.permission` is read from this.
+    fn know_notifying(app: &AppHandle, context: &webkit2gtk::WebContext) {
+        use super::super::permissions::Setting;
+        use tauri::Manager;
+        let origins = |setting| -> Vec<webkit2gtk::SecurityOrigin> {
+            app.state::<super::super::Browser>()
+                .permissions()
+                .with(Permission::Notifications, setting)
+                .iter()
+                .map(|site| webkit2gtk::SecurityOrigin::for_uri(site))
+                .collect()
+        };
+        let (yes, no) = (origins(Setting::Allow), origins(Setting::Block));
+        context.initialize_notification_permissions(
+            &yes.iter().collect::<Vec<_>>(),
+            &no.iter().collect::<Vec<_>>(),
+        );
+    }
+
     pub fn listen(app: &AppHandle, page: &Webview, id: u32) {
         let icons = {
             use tauri::Manager;
@@ -352,11 +640,23 @@ mod native {
             let view = view.inner();
             // WebKit fetches no site icon until it is told where to keep them, once for the profile every tab shares.
             if let Some(context) = view.context() {
-                use webkit2gtk::WebContextExt;
                 if context.favicon_database_directory().is_none() {
                     context.set_favicon_database_directory(icons.to_str());
+                    // Once for a session, as its icons are.
+                    if !context.is_ephemeral() {
+                        know_notifying(&app, &context);
+                    }
                 }
             }
+            // Calls and meetings, which WebKit has and keeps from a page until it is told to.
+            if let Some(settings) = WebViewExt::settings(&view) {
+                settings.set_enable_media_stream(true);
+                settings.set_enable_webrtc(true);
+            }
+            view.connect_permission_request({
+                let app = app.clone();
+                move |view, request| ask(&app, view, id, request)
+            });
             // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
             let steps = {
                 let app = app.clone();
@@ -416,12 +716,15 @@ mod native {
 
 #[cfg(windows)]
 mod native {
+    use super::super::permissions::{asked, Permission};
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
         take_pwstr, AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler,
-        CapturePreviewCompletedHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler,
-        HistoryChangedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler,
+        CapturePreviewCompletedHandler, DOMContentLoadedEventHandler,
+        DevToolsProtocolEventReceivedEventHandler, FaviconChangedEventHandler,
+        GetFaviconCompletedHandler, HistoryChangedEventHandler, PermissionRequestedEventHandler,
+        ProcessFailedEventHandler, SourceChangedEventHandler,
     };
     use windows::core::{Interface, BOOL, HSTRING, PWSTR};
     use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
@@ -433,7 +736,7 @@ mod native {
     pub fn settle(_host: &Webview, _page: &Webview) {}
 
     pub fn place(host: &Webview, page: &Webview, place: Place) {
-        let place = place.over(super::width_of(host));
+        let place = place.over(super::size_of(host).0);
         let _ = page.set_bounds(tauri::Rect {
             position: LogicalPosition::new(place.x, place.y).into(),
             size: LogicalSize::new(place.width, place.height).into(),
@@ -517,6 +820,167 @@ mod native {
                 &handler,
             );
         }
+    }
+
+    /// Runs the Passwords script on each page once it is read, and hears it (passwords.rs). Never by turning the protocol's
+    /// `Runtime` on, which a page can tell and some refuse: the world is asked for by name, and its way out is bound to it.
+    pub fn with_passwords(app: &AppHandle, page: &Webview, id: u32, script: String) {
+        use super::super::passwords::{heard, SAY, WORLD};
+        use serde_json::json;
+        let (app, own) = (app.clone(), page.clone());
+        let _ = page.with_webview(move |view| unsafe {
+            let Ok(core) = view.controller().CoreWebView2() else {
+                return;
+            };
+            let mut token = 0i64;
+            if let Ok(bound) =
+                core.GetDevToolsProtocolEventReceiver(&HSTRING::from("Runtime.bindingCalled"))
+            {
+                let _ = bound.add_DevToolsProtocolEventReceived(
+                    &DevToolsProtocolEventReceivedEventHandler::create(Box::new(
+                        move |_, args| {
+                            let Some(args) = args else {
+                                return Ok(());
+                            };
+                            let mut said = PWSTR::null();
+                            args.ParameterObjectAsJson(&mut said)?;
+                            let said: serde_json::Value =
+                                serde_json::from_str(&take_pwstr(said)).unwrap_or_default();
+                            if said["name"] != SAY {
+                                return Ok(());
+                            }
+                            // Back into the very world that asked, which is gone with its page.
+                            let world = said["executionContextId"].clone();
+                            let text = said["payload"].as_str().unwrap_or_default();
+                            let page = own.clone();
+                            heard(&app, id, text, move |answer| {
+                                let _ = page.with_webview(move |view| {
+                                    if let Ok(core) = view.controller().CoreWebView2() {
+                                        let given =
+                                            json!({ "expression": answer, "contextId": world });
+                                        call(&core, "Runtime.evaluate", &given, |_| {});
+                                    }
+                                });
+                            });
+                            Ok(())
+                        },
+                    )),
+                    &mut token,
+                );
+            }
+            let Ok(core) = core.cast::<ICoreWebView2_2>() else {
+                return;
+            };
+            let _ = core.add_DOMContentLoaded(
+                &DOMContentLoadedEventHandler::create(Box::new(move |core, _| {
+                    let Some(core) = core else {
+                        return Ok(());
+                    };
+                    let script = script.clone();
+                    let first = core.clone();
+                    call(&first, "Page.getFrameTree", &json!({}), move |tree| {
+                        let Ok(tree) = tree else {
+                            return;
+                        };
+                        let world =
+                            json!({ "frameId": tree["frameTree"]["frame"]["id"], "worldName": WORLD });
+                        let second = core.clone();
+                        call(&second, "Page.createIsolatedWorld", &world, move |world| {
+                            let Ok(world) = world else {
+                                return;
+                            };
+                            let world = world["executionContextId"].clone();
+                            let bound = json!({ "name": SAY, "executionContextId": world });
+                            let third = core.clone();
+                            call(&third, "Runtime.addBinding", &bound, move |_| {
+                                let run = json!({ "expression": script, "contextId": world });
+                                call(&core, "Runtime.evaluate", &run, |_| {});
+                            });
+                        });
+                    });
+                    Ok(())
+                })),
+                &mut token,
+            );
+        });
+    }
+
+    /// WebView2's private pages share a session by themselves.
+    pub fn joined(
+        _app: &AppHandle,
+        page: WebviewBuilder<Wry>,
+        _others: &[u32],
+    ) -> WebviewBuilder<Wry> {
+        page
+    }
+
+    pub fn clear(page: &Webview, site: String, said: Cleared) {
+        let _ = page.with_webview(move |view| {
+            let Ok(core) = (unsafe { view.controller().CoreWebView2() }) else {
+                return;
+            };
+            let given = serde_json::json!({ "origin": site, "storageTypes": "all" });
+            call(&core, "Storage.clearDataForOrigin", &given, move |done| {
+                let _ = said.send(done.map(|_| ()));
+            });
+        });
+    }
+
+    /// The kinds the browser asks about itself; WebView2 has a question of its own for the rest.
+    fn wanted(kind: COREWEBVIEW2_PERMISSION_KIND) -> Option<Permission> {
+        Some(match kind {
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => Permission::Microphone,
+            COREWEBVIEW2_PERMISSION_KIND_CAMERA => Permission::Camera,
+            COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => Permission::Geolocation,
+            COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => Permission::Notifications,
+            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => Permission::ClipboardRead,
+            _ => return None,
+        })
+    }
+
+    /// Each ask to the person, or answered as they decided; WebView2 keeps none of it, so what is decided is in one place.
+    unsafe fn ask_first(app: &AppHandle, core: &ICoreWebView2, id: u32) {
+        let app = app.clone();
+        let mut token = 0i64;
+        let _ = core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(move |core, args| {
+                let (Some(core), Some(args)) = (core, args) else {
+                    return Ok(());
+                };
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                args.PermissionKind(&mut kind)?;
+                let Some(permission) = wanted(kind) else {
+                    return Ok(());
+                };
+                if let Ok(args) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
+                    args.SetSavesInProfile(false)?;
+                }
+                if let Ok(args) = args.cast::<ICoreWebView2PermissionRequestedEventArgs2>() {
+                    args.SetHandled(true)?;
+                }
+                let mut source = PWSTR::null();
+                core.Source(&mut source)?;
+                let page = take_pwstr(source);
+                let later = args.GetDeferral()?;
+                asked(
+                    &app,
+                    id,
+                    &page,
+                    vec![permission],
+                    Box::new(move |yes| {
+                        let state = if yes {
+                            COREWEBVIEW2_PERMISSION_STATE_ALLOW
+                        } else {
+                            COREWEBVIEW2_PERMISSION_STATE_DENY
+                        };
+                        let _ = args.SetState(state);
+                        let _ = later.Complete();
+                    }),
+                );
+                Ok(())
+            })),
+            &mut token,
+        );
     }
 
     pub fn run(page: &Webview, body: String, said: Ran) {
@@ -613,6 +1077,7 @@ mod native {
             let Ok(core) = controller.CoreWebView2() else {
                 return;
             };
+            ask_first(&app, &core, id);
             let mut token = 0i64;
             // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
             let on_source = app.clone();
@@ -719,7 +1184,7 @@ mod native {
     use super::*;
     pub fn settle(_host: &Webview, _page: &Webview) {}
     pub fn place(host: &Webview, page: &Webview, place: Place) {
-        let place = place.over(super::width_of(host));
+        let place = place.over(super::size_of(host).0);
         let _ = page.set_bounds(tauri::Rect {
             position: LogicalPosition::new(place.x, place.y).into(),
             size: LogicalSize::new(place.width, place.height).into(),
@@ -743,4 +1208,17 @@ mod native {
         ));
     }
     pub fn listen(_app: &AppHandle, _page: &Webview, _id: u32) {}
+    pub fn with_passwords(_app: &AppHandle, _page: &Webview, _id: u32, _script: String) {}
+    pub fn joined(
+        _app: &AppHandle,
+        page: WebviewBuilder<Wry>,
+        _others: &[u32],
+    ) -> WebviewBuilder<Wry> {
+        page
+    }
+    pub fn clear(_page: &Webview, _site: String, said: Cleared) {
+        let _ = said.send(Err(
+            "This computer's browser clears no site yet.".to_string()
+        ));
+    }
 }

@@ -1,9 +1,9 @@
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import type { OpenBrowserResult } from "@intentic/sandbox-contract/schemas/terminal";
 import { CHROMIUM_WINDOW_ARGS, ensureDisplay, releaseDisplay } from "../cast/display.js";
 import { armDownloads, onDownloadsChanged } from "../downloads/browser-downloads.js";
 import { windowChanged } from "../state/window-feed.js";
-import { adoptBrowserSession, browserSessionBlankPage, browserSessionNewTab, browserSessionRunning, browserWindowRecord } from "./browser-sessions.js";
+import { adoptBrowserSession, browserSessionBlankPage, browserSessionContext, browserSessionNewTab, browserSessionRunning, browserWindowRecord } from "./browser-sessions.js";
 import { browserFingerprint } from "./fingerprint.js";
 import { closingForgets, readOwnTabs, resumeOwnTabs } from "../tabs/own-tabs.js";
 import { launchOwnerBrowser } from "./owner-browser.js";
@@ -105,8 +105,14 @@ const go = (page: Page, url: string | undefined, deps: OwnBrowserDeps): void => 
 /**
  * Opens a tab in the person's own window, starting the window first if it isn't running. A start that reopened the
  * window's kept tabs answers, for no address, the one it put in front; an address still gets a tab of its own.
+ * `signIn` is the person's own for that address, brought from their computer (webext/page-open.ts): in the profile before
+ * the page asks for anything, so it comes up signed in.
  */
-export const openOwnBrowser = async (deps: OwnBrowserDeps, url: string | undefined): Promise<OpenBrowserResult> => {
+export const openOwnBrowser = async (
+    deps: OwnBrowserDeps,
+    url: string | undefined,
+    signIn: Parameters<BrowserContext["addCookies"]>[0] = [],
+): Promise<OpenBrowserResult> => {
     let started = false;
     let restored: string | undefined;
     if (!browserSessionRunning(OWN_BROWSER_SESSION)) {
@@ -120,6 +126,9 @@ export const openOwnBrowser = async (deps: OwnBrowserDeps, url: string | undefin
     }
     if (started && restored !== undefined && (url === undefined || url === "")) {
         return { name: OWN_BROWSER_SESSION, pageId: restored };
+    }
+    if (signIn.length > 0) {
+        await (await browserSessionContext(OWN_BROWSER_SESSION))?.addCookies(signIn);
     }
     // The window a start just opened already has its blank tab; the first address belongs in it, unless a restore put a
     // kept tab there.

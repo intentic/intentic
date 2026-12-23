@@ -1,5 +1,5 @@
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
-import { frequentSites, pressedOf, stripTabOf } from "./localTabs";
+import { frequentSites, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -34,6 +34,7 @@ describe(`the keys a browser answers to`, () => {
         [`Ctrl+l`, { show: `address` }],
         [`Ctrl+d`, { show: `star` }],
         [`Ctrl+n`, { show: `window` }],
+        [`Ctrl+Shift+N`, { show: `privateWindow` }],
     ])(`%s`, (chord, asked) => {
         expect(pressedOf(press(chord), THREE)).toEqual(asked as never);
     });
@@ -83,4 +84,22 @@ it(`offers each site once on a new tab, by its best page, eight at most`, () => 
     expect(sites).toHaveLength(8);
     expect(sites[0]).toEqual({ host: `github.com`, url: `https://www.github.com/intentic`, title: `intentic` });
     expect(sites[1]).toEqual({ host: `n0.example`, url: `https://n0.example/`, title: `n0.example` });
+});
+
+describe(`a pinned tab`, () => {
+    it(`is its icon alone, held where a stray press does not close it`, () => {
+        expect(stripTabOf(tab(1, { pinned: true, title: `Mail` }), `New tab`)).toMatchObject({
+            pinned: true,
+            compact: true,
+            closable: false,
+            label: `Mail`,
+        });
+        expect(stripTabOf(tab(1), `New tab`)).toMatchObject({ pinned: false, compact: false, closable: true });
+    });
+
+    it(`leads the strip, so another tab's place among its own kind starts after them`, () => {
+        const tabs = [tab(1, { pinned: true }), tab(2, { pinned: true }), tab(3), tab(4)];
+        expect(placeOnStrip(tabs, 2, 0)).toBe(0);
+        expect(placeOnStrip(tabs, 4, 0)).toBe(2);
+    });
 });

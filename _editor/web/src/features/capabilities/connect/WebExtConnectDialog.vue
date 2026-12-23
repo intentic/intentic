@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { WEBEXT_PAIR_MESSAGE, WEBEXT_PAIRED_MESSAGE, webextPairingCode } from "@intentic/sandbox-contract/protocol/doors/webext-links";
-import { Button, Code, Notice } from "@intentic/ui";
+import { Button, Code, Icon, Notice } from "@intentic/ui";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { openDesktopLink } from "../../../app/environments/desktop";
+import { desktopBrowserPairLink, desktopPairsBrowser } from "../../../app/environments/pairing/desktopPairing";
 import { usePeerConnect, WEBEXT_DOOR } from "../../../models/sandbox/devices/usePeerConnect";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
@@ -29,6 +31,17 @@ const code = computed(() => {
     // The sandbox's name rides along, so an extension paired with several lists this one by it rather than by its host.
     return url === `` || pairToken.value === undefined ? `` : webextPairingCode({ url, token: pairToken.value, name: active.value?.name });
 });
+
+// INSIDE THE DESKTOP APP, THE BROWSER THIS COMPUTER ALREADY HAS (2026-12-22): Intentic Browser takes the same code by a
+// link and asks the reader there before it uses it, so there is nothing to install or paste. The extension stays below, for
+// any other browser.
+const pairsHere = desktopPairsBrowser();
+// Pressed for this code; a fresh one (the dialog reopened) is offered again.
+const sentHere = ref<string>();
+const pairHere = (): void => {
+    sentHere.value = code.value;
+    openDesktopLink(desktopBrowserPairLink(code.value, active.value?.id));
+};
 
 // Whether an installed extension answered; undefined (not yet offered) differs from false (nothing answered).
 const extensionHere = ref<boolean | undefined>(undefined);
@@ -100,7 +113,7 @@ onBeforeUnmount(() => {
         :open="visible"
         :inline="inline"
         :header="t(`capabilities.words.connect`, { id })"
-        :description="t(`capabilities.webExtConnectDialog.installIntenticExtensionIn`)"
+        :description="pairsHere ? undefined : t(`capabilities.webExtConnectDialog.installIntenticExtensionIn`)"
         @update:open="emit(`update:visible`, $event)"
     >
         <div class="flex flex-col gap-4">
@@ -118,6 +131,12 @@ onBeforeUnmount(() => {
             </div>
 
             <template v-else>
+                <div v-if="pairsHere" class="flex flex-wrap items-center gap-2">
+                    <Button tier="accent" size="small" :label="t(`capabilities.webExtConnectDialog.intenticBrowser`)" @click="pairHere">
+                        <template #icon><Icon name="browsers" /></template>
+                    </Button>
+                    <span v-if="sentHere === code" class="text-xs text-subtle">{{ t(`capabilities.webExtConnectDialog.sayYesThere`) }}</span>
+                </div>
                 <!-- Extension in this browser already has the code: nothing to copy, so say so instead of risking a second paste. -->
                 <Notice v-if="extensionHere === true" tone="info">
                     {{ t(`capabilities.webExtConnectDialog.extensionCodeOpenToolbar`) }} <b>!</b>{{ t(`capabilities.webExtConnectDialog.press`) }}

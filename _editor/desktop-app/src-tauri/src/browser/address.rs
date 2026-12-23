@@ -30,11 +30,29 @@ pub fn web(address: &str) -> Option<Url> {
     (matches!(url.scheme(), "http" | "https") && url.has_host() && !own(&url)).then_some(url)
 }
 
+/// The scheme an extension's own pages are at (extensions.rs). The engine lets no web page go to one it was not offered.
+pub const EXTENSION: &str = "chrome-extension";
+
+/// An address a tab may be on: a web page, or one of an extension's own, its settings most often.
+pub fn page(address: &str) -> Option<Url> {
+    web(address).or_else(|| {
+        Url::parse(address)
+            .ok()
+            .filter(|url| url.scheme() == EXTENSION && url.has_host())
+    })
+}
+
+/// The site a web page is on, as its own `location.origin` says it: what a person allows things to. None for what is not a
+/// web page.
+pub fn origin(address: &str) -> Option<String> {
+    web(address).map(|url| url.origin().ascii_serialization())
+}
+
 /// Where a navigation inside a tab goes. `about`, `blob` and `data` are what pages load in themselves and their frames.
 pub fn goes(url: &Url) -> Goes {
     match url.scheme() {
         "http" | "https" if own(url) => Goes::Refused,
-        "http" | "https" | "about" | "blob" | "data" => Goes::Here,
+        "http" | "https" | "about" | "blob" | "data" | EXTENSION => Goes::Here,
         "intentic" => Goes::App,
         "mailto" | "tel" => Goes::System,
         _ => Goes::Refused,
@@ -44,6 +62,19 @@ pub fn goes(url: &Url) -> Goes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_site_is_its_origin_and_only_a_web_page_has_one() {
+        assert_eq!(
+            origin("https://meet.test/room?id=1").as_deref(),
+            Some("https://meet.test")
+        );
+        assert_eq!(
+            origin("http://localhost:5173/a").as_deref(),
+            Some("http://localhost:5173")
+        );
+        assert_eq!(origin("about:blank"), None);
+    }
 
     #[test]
     fn only_web_pages_can_be_asked_for() {

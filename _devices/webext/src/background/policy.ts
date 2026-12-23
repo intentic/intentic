@@ -1,4 +1,4 @@
-import type { WebExtGrant, WebExtScopes } from "@intentic/sandbox-contract/webext";
+import { type WebExtGrant, type WebExtScopes, type WebExtSwitch, webextSwitchedOff } from "@intentic/sandbox-contract/webext";
 
 // The enforcement point: everything about what may happen in this browser is decided here. Three gates, only one
 // Keep refusal messages as values so callers can explain the required fix.
@@ -91,17 +91,11 @@ export const decide = (options: {
         };
     }
     if (options.need === "read" && options.scopes.read !== "on") {
-        return {
-            allowed: false,
-            message: `Refused: "Read the page" is switched off for this browser. Turn it on in its capability card to allow this.`,
-        };
+        return { allowed: false, message: webextSwitchedOff("read") };
     }
     if (options.need === "act") {
         if (options.scopes.act !== "on") {
-            return {
-                allowed: false,
-                message: `Refused: "Click and type" is switched off for this browser. Turn it on in its capability card to allow this.`,
-            };
+            return { allowed: false, message: webextSwitchedOff("act") };
         }
         if (options.mode !== "act") {
             return {
@@ -120,20 +114,11 @@ export const assertRunning = (paused: boolean): void => {
     }
 };
 
-// The global switches, for tools not about one page; one message shape naming the card's own label, so the
-// person knows which control to flip.
-export const assertScope = (scopes: WebExtScopes, scope: "read" | "act" | "screenshot" | "cookies" | "scripts"): void => {
-    if (scopes[scope] === "on") {
-        return;
+// The global switches, for tools not about one page.
+export const assertScope = (scopes: WebExtScopes, scope: WebExtSwitch): void => {
+    if (scopes[scope] !== "on") {
+        throw new RefusedError(webextSwitchedOff(scope));
     }
-    const label = {
-        read: "Read the page",
-        act: "Click and type",
-        screenshot: "Take screenshots",
-        cookies: "Hand sessions to the sandbox",
-        scripts: "Run scripts it writes",
-    }[scope];
-    throw new RefusedError(`Refused: "${label}" is switched off for this browser. Turn it on in its capability card to allow this.`);
 };
 
 // Whether an action needs a human's click first: `confirm` sets the policy, `sensitive` is what the page said

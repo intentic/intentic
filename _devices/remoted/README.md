@@ -182,18 +182,20 @@ pseudo-terminal through portable-pty (wezterm's, MIT): ConPTY on Windows, openpt
   the snapshot; the cost is that a scroll region and the title are not re-sent.
 - A program's exit ends the terminal, its viewers sent `exit` with its code; output still on its way is waited for until
   the pseudo-terminal is quiet 200 ms, 2 s at most (a ConPTY reader ends only once the pseudo-console is closed).
-- **What runs in front** (Linux, [`procs.rs`](crates/terminals/src/procs.rs)): the hub reads the terminal's foreground
+- **What runs in front** ([`procs.rs`](crates/terminals/src/procs.rs)): the hub reads the terminal's foreground
   process group (`tcgetpgrp` on the pseudo-terminal) 100 ms after output arrives and every second while anyone watches,
   never with nobody attached. When it is not the shell's own group, browser-wire's `{"type":"foreground","command"}`
   names its leader (`/proc/<pgid>/comm`, or a member's once the leader has exited); at the prompt `command` is absent.
-  Sent to every viewer, watchers included, when it changes, and to each viewer as it joins, after its snapshot. Windows'
-  ConPTY has no foreground group to read, so it is never sent there and the editor knows no more than an older remoted
-  tells it; macOS, not a platform remoted ships for, not yet either.
-- **Force quit** (`{"type":"kill"}`, Linux): SIGKILL to the foreground group and to every process of the shell's
+  Sent to every viewer, watchers included, when it changes, and to each viewer as it joins, after its snapshot. Windows
+  has no foreground group, so there it is the newest child the shell started that is still on its console
+  ([`consoles.rs`](crates/terminals/src/consoles.rs), 2026-12-22): a program with a window of its own, which gives the
+  prompt back at once, is not counted. A shell inside a WSL distro is seen as `wsl.exe` alone; what it runs is asked of the
+  distro (`busy_in`), which the desktop app does before it quits. macOS, not a platform remoted ships for, not yet.
+- **Force quit** (`{"type":"kill"}`): on Linux SIGKILL to the foreground group and to every process of the shell's
   session descending from one of its members (a worker that made a group of its own), read before anything is
   signalled, since a killed parent's children are init's at once; the shell is spared. From a viewer that may type
   only: a watcher's is dropped as its typing is, and so is anyone's while typing is paused or switched off. Nothing at
-  the prompt, nothing on Windows.
+  the prompt. On Windows the program in front is ended with every process it started.
 - **A terminal ended ends what its shell started** (Linux): deleted, its switch turned off, its uplink removed or
   remoted stopping, every process of the shell's kernel session (the shell is a session leader, so its pid is the
   session's id) is sent SIGTERM alongside the shell's SIGHUP (a stopped one SIGCONT too, so it hears it), and whatever

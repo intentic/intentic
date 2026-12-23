@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { within } from "@intentic/base/async";
 import { STATE_DIR } from "@intentic/constants";
 import { createLocalOffice } from "@intentic/ext-onlyoffice/local-office";
-import { createHostAgents, type HostAgentsOptions } from "@intentic/host-agents";
+import { createHostAgents, createSandboxLinks, type HostAgentsOptions } from "@intentic/host-agents";
 import { Asks } from "./asks.js";
 import { controlChannel } from "./channel.js";
 import { controlLine, type ControlEvent } from "./control.js";
@@ -48,8 +48,8 @@ const agentsOfThisComputer = (home: string | undefined, browser: HostAgentsOptio
     return agents;
 };
 
-const serveFolders = async (argv: readonly string[]): Promise<void> => {
-    const { values } = parseArgs({
+const flagsOf = (argv: readonly string[]) =>
+    parseArgs({
         args: [...argv],
         options: {
             origin: { type: `string`, multiple: true, default: [] },
@@ -64,7 +64,10 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
             // Serve folders only: no agents on this computer at all.
             "no-agents": { type: `boolean`, default: false },
         },
-    });
+    }).values;
+
+const serveFolders = async (argv: readonly string[]): Promise<void> => {
+    const values = flagsOf(argv);
     if (values.cache === undefined || values[`office-page`] === undefined) {
         log(
             `usage: intentic-files serve --origin <app origin>... --cache <dir> --office-page <dir> [--derived-cache <dir>] [--search-tools <dir>] [--port <n>]`,
@@ -79,12 +82,16 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
     const tools = searchToolsIn(values[`search-tools`]);
     log(`search: ${tools.native ?? `no ripgrep here`}${tools.linux === undefined ? `` : `, ${tools.linux} for WSL folders`}`);
     const rg = tools.native === undefined && tools.linux === undefined ? undefined : ripgrepWith(tools);
+    // The app's own browser, asked over the channel: by the agents here, and by those of the sandboxes it is paired with.
+    const askBrowser = (body: Readonly<Record<string, unknown>>): Promise<unknown> => asks.ask({ verb: `browser`, body });
+    const sandboxes = createSandboxLinks({ ask: askBrowser, version: VERSION, log: (line) => log(`[agents] ${line}`) });
     // Where this process answers, once it listens.
     const listens: { port?: number | undefined } = {};
     const agents = values[`no-agents`]
         ? undefined
         : agentsOfThisComputer(values[`agents-home`], {
-              ask: (body) => asks.ask({ verb: `browser`, body }),
+              ask: askBrowser,
+              sandboxes: sandboxes.origins,
               url: () => (listens.port === undefined ? undefined : `http://127.0.0.1:${listens.port}${AGENTS_BROWSER_PATH}`),
           });
     const server = createLocalFilesServer({
@@ -128,6 +135,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
             server,
             office,
             asks,
+            sandboxes,
             say,
             log,
         }),
@@ -140,6 +148,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
         asks.close();
         // Every turn and every harness process ends with this one: nothing of an agent outlives the app.
         agents?.close();
+        sandboxes.close();
         // A close that fails or hangs never keeps the process alive. The timer stays ref'd: it is the ceiling on this exit.
         // allow(silent-catch): this process is exiting either way, and a close that failed has nothing left to report to.
         void within(office.close().catch(() => undefined), OFFICE_CLOSE_MS, undefined).finally(() => {

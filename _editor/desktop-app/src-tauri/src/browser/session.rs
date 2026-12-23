@@ -26,6 +26,8 @@ pub struct KeptTab {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favicon: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 /// The tabs of one place, left to right, and which was in front.
@@ -56,6 +58,7 @@ impl Kept {
                     url: tab.url.clone(),
                     title: tab.title.clone(),
                     favicon: tab.favicon.clone().filter(|icon| icon.len() <= ICON_MAX),
+                    pinned: tab.pinned,
                 })
                 .collect(),
         })
@@ -187,6 +190,7 @@ mod tests {
                     url: (*url).to_string(),
                     title: None,
                     favicon: None,
+                    pinned: false,
                 })
                 .collect(),
             active,

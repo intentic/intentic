@@ -196,6 +196,9 @@ flowchart LR
   (`save_media`, or a download its click started) under `.intentic/records/artifacts/chrome/` with a sanitized name, at
   most 50 MB; `POST /system/webext/file` hands one shelf file to the browser for `upload_file`, only for a one-time
   ticket the daemon adds to that call on its way to the browser, after checking the file's real path is on the shelf.
+- A page sent from Intentic Browser opens in the sandbox's own browser at `POST /system/webext/page` (2026-12-22,
+  `webext/page-open.ts`), on that browser's token: an address, and the site's cookies only where the person sent their
+  sign-in along. The cookies are set before the page loads and are kept in no account.
 - An extension's agent tools act within the turn calling them (`extensions/turn/tool-grants.ts`, `tool-turn-doors.ts`,
   2026-11-26): the MCP door tells each call what the turn holds and mints it a ticket, which opens the turn's own
   browser router for an account it holds, on that account's sites only (`turn-browser.ts`), the owner's browser it

@@ -82,7 +82,7 @@ const looksLikeOtp = (el: HTMLInputElement): boolean => {
     return /\botp\b|one[- ]time|verification code|2fa|mfa/.test(hint);
 };
 
-const isUsernameField = (el: HTMLInputElement): boolean => {
+export const isUsernameField = (el: HTMLInputElement): boolean => {
     if (el.type === "password" || el.type === "hidden" || el.disabled || el.readOnly) {
         return false;
     }

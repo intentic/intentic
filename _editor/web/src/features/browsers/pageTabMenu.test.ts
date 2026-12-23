@@ -60,6 +60,17 @@ describe(`a web page tab's own menu`, () => {
         expect(rows(tabMenu({ page: blank, pages: [blank], closed: [], words, act }))).toBe(`Reload | — | Close tab`);
     });
 
+    test(`offers a page of this computer's browser in each paired sandbox, and a new tab in none`, () => {
+        const act = actions();
+        const openInSandbox = [`Work`, `Home`].map((name) => ({ label: `Open in ${name}`, run: () => act.calls.push(name) }));
+        const menu = tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words, act: { ...act, openInSandbox } });
+        expect(rows(menu)).toBe(`Reload | Duplicate | Copy address | Open in Work | Open in Home | — | Close tab`);
+        run(menu, `Open in Home`);
+        expect(act.calls).toEqual([`Home`]);
+        const blank = page(`a`, { url: `about:blank` });
+        expect(rows(tabMenu({ page: blank, pages: [blank], closed: [], words, act: { ...act, openInSandbox } }))).toBe(`Reload | — | Close tab`);
+    });
+
     test(`leaves out what would do nothing: no others to close, none to the right, nothing to copy or duplicate`, () => {
         const lone = page(`a`, { url: `about:blank` });
         expect(rows(tabMenu({ page: lone, pages: [lone], closed: [], words, act: actions() }))).toBe(`Reload | — | Close tab`);
@@ -104,5 +115,19 @@ describe(`a web page tab's own menu`, () => {
             run(menu, label);
         }
         expect(act.calls).toEqual([`reload`, `duplicate`, `copy`, `close`, `closeOthers`, `closeRight`]);
+    });
+
+    test(`a tab that can be pinned says which it is, and closing the others leaves the pinned`, () => {
+        const act = actions();
+        const pinning = { ...act, pin: (held: boolean) => void act.calls.push(held ? `pin` : `unpin`) };
+        const pages = [page(`a`), page(`b`), page(`c`)];
+        const said = { ...words, pin: `Pin tab`, unpin: `Unpin tab` };
+        const other = tabMenu({ page: page(`c`), pages, pinned: new Set([`a`, `b`]), closed: [], words: said, act: pinning });
+        expect(rows(other)).toBe(`Reload | Duplicate | Pin tab | Copy address | — | Close tab`);
+        const held = tabMenu({ page: page(`a`), pages, pinned: new Set([`a`, `b`]), closed: [], words: said, act: pinning });
+        expect(rows(held)).toBe(`Reload | Duplicate | Unpin tab | Copy address | — | Close tab | Close other tabs | Close tabs to the right`);
+        run(other, `Pin tab`);
+        run(held, `Unpin tab`);
+        expect(act.calls).toEqual([`pin`, `unpin`]);
     });
 });

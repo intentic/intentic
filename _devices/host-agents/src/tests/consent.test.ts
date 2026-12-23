@@ -9,7 +9,7 @@ import { createRun } from "../run.js";
 const SITE = `https://github.com`;
 const TAB: Tab = { id: 7, url: `${SITE}/intentic`, site: SITE, title: `Intentic`, loading: false, agent: true };
 const look = (sites: Look[`sites`] = {}): Look => ({ paused: false, sites, tabs: [TAB] });
-const CLICK: Question = { site: SITE, need: `act`, title: `Click “Star” on github.com`, about: TAB.url };
+const CLICK: Question = { site: SITE, need: `act`, deed: { kind: `click`, what: `Star` }, about: TAB.url };
 
 type Answer = Omit<Extract<AgentReply, { kind: `permission` }>, `kind` | `requestId`>;
 type Card = Extract<AgentEvent, { kind: `permission` }>;
@@ -92,7 +92,7 @@ describe(`a site the person has not said yes to`, () => {
 
     it(`never lets a yes to one risky click stand for the next`, async () => {
         const { consent, turn, cards } = person([{ decision: `always` }, { decision: `once` }]);
-        const pay: Question = { ...CLICK, title: `Click “Pay” on github.com`, everyTime: true };
+        const pay: Question = { ...CLICK, deed: { kind: `click`, what: `Pay` }, everyTime: true };
         const now = turn();
         await consent.ask(now, pay);
         await consent.ask(now, pay);

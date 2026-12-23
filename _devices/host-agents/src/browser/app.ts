@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Deed } from "./consent.js";
 
 // INTENTIC BROWSER AS THE AGENTS HERE REACH IT: the desktop app's own window onto the web (`_editor/desktop-app`,
 // src/browser/agent_access.rs), asked over the channel the app started this process with. The app keeps the tabs and what the
@@ -36,8 +37,9 @@ export type AskApp = (body: Readonly<Record<string, unknown>>) => Promise<unknow
 
 export interface AppBrowser {
     readonly look: () => Promise<Look>;
-    // A new tab in the window that shows `folder`, answered once its page has loaded.
-    readonly open: (folder: string, url: string) => Promise<Tab>;
+    // A new tab in the window that shows `folder`, or where the person browses for no folder, answered once its page has
+    // loaded.
+    readonly open: (folder: string | undefined, url: string) => Promise<Tab>;
     readonly go: (tab: number, url: string) => Promise<Tab>;
     // The tab once whatever was just done to it has loaded.
     readonly settle: (tab: number) => Promise<Tab>;
@@ -65,5 +67,48 @@ export const appBrowser = (ask: AskApp): AppBrowser => {
         allow: async (site, mode) => {
             await ask({ do: `allow`, site, mode });
         },
+    };
+};
+
+// WHAT ONLY THE APP CAN DO FOR A SANDBOX'S AGENTS: ask the person, who is at this computer and not in the sandbox's chat,
+// and keep which sandboxes this browser is paired with (src/browser/sandboxes.rs, src/browser/asking.rs).
+
+// `waiting`: nobody answered in the time a call may wait. A question about a site stays up after that; one about a single
+// action is taken down with the call that asked it.
+const SiteAnswerSchema = z.object({ answer: z.enum([`read`, `act`, `no`, `waiting`]) });
+export type SiteAnswer = z.infer<typeof SiteAnswerSchema>[`answer`];
+const YesAnswerSchema = z.object({ answer: z.enum([`yes`, `no`, `waiting`]) });
+export type YesAnswer = z.infer<typeof YesAnswerSchema>[`answer`];
+const MessageSchema = z.object({ message: z.string() });
+
+export interface AppForSandboxes {
+    // Whether agents may work on `site`, asked with the agent's own reason.
+    readonly askSite: (ask: { readonly sandbox: string; readonly site: string; readonly why: string }) => Promise<SiteAnswer>;
+    // One action on a site already allowed, asked for this once.
+    readonly askDeed: (ask: { readonly sandbox: string; readonly site: string; readonly about: string; readonly deed: Deed }) => Promise<YesAnswer>;
+    // Hands the site's sign-in to an account of the sandbox, on a yes of its own. The cookies go from the app to the sandbox
+    // and are never seen here; what comes back is the sandbox's sentence.
+    readonly connectSite: (ask: { readonly sandbox: string; readonly tab: number; readonly on: string; readonly account: string }) => Promise<string>;
+    // A pairing code redeemed, for the app to keep; or why it was not.
+    readonly paired: (pairing: { readonly url: string; readonly token: string; readonly name?: string | undefined }) => Promise<void>;
+    readonly notPaired: (url: string, why: string) => Promise<void>;
+    // The sandbox no longer knows this browser.
+    readonly unpaired: (url: string) => Promise<void>;
+    // How the connection to it stands, and what its owner calls it once it has said.
+    readonly link: (link: { readonly url: string; readonly state: `open` | `connecting`; readonly name?: string | undefined }) => Promise<void>;
+}
+
+export const appForSandboxes = (ask: AskApp): AppForSandboxes => {
+    const tell = async (body: Readonly<Record<string, unknown>>): Promise<void> => {
+        await ask(body);
+    };
+    return {
+        askSite: async (asked) => SiteAnswerSchema.parse(await ask({ do: `askSite`, ...asked })).answer,
+        askDeed: async (asked) => YesAnswerSchema.parse(await ask({ do: `askDeed`, ...asked })).answer,
+        connectSite: async (asked) => MessageSchema.parse(await ask({ do: `connectSite`, ...asked })).message,
+        paired: (pairing) => tell({ do: `paired`, ...pairing }),
+        notPaired: (url, why) => tell({ do: `notPaired`, url, why }),
+        unpaired: (url) => tell({ do: `unpaired`, url }),
+        link: (link) => tell({ do: `link`, ...link }),
     };
 };

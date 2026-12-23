@@ -73,11 +73,12 @@ if [ -z "$source_root" ]; then
 fi
 
 mounts=(-v "$source_root:$ROOT")
-# In a worktree, each node_modules is an overlay of main's (/mnt/intentic-main here, /work to the daemon) that exists in
-# this namespace only, so the daemon would mount an empty directory there. The daemon builds the same overlay itself
-# for the run: this worktree's upper layer over main's, both read-only beneath a throwaway upper in a scratch volume,
-# because the build writes there (each package's dist, and what its scripts generate) and must touch neither main nor the
-# worktree's own layer. `--rm` drops the overlays with the container; the scratch volume goes after it.
+# In a worktree, each node_modules and dist is an overlay of main's (/mnt/intentic-main here, /work to the daemon) that
+# exists in this namespace only, so the daemon would mount an empty directory there. An empty dist is no clean start
+# either: the tsbuildinfo beside it says everything is built, so tsc writes nothing. The daemon builds the same overlays
+# itself for the run: this worktree's upper layer over main's, both read-only beneath a throwaway upper in a scratch
+# volume, because the build writes there (each package's dist, and what its scripts generate) and must touch neither main
+# nor the worktree's own layer. `--rm` drops the overlays with the container; the scratch volume goes after it.
 scratch=""
 if [ "$source_root" != "$ROOT" ]; then
     scratch="intentic-desktop-scratch-$$"
@@ -95,7 +96,7 @@ if [ "$source_root" != "$ROOT" ]; then
         fi
         mounts+=(--mount "type=volume,dst=$point,volume-driver=local,volume-opt=type=overlay,volume-opt=device=overlay,\"volume-opt=o=lowerdir=$lowers,upperdir=$scratch_dir/$layer/upper,workdir=$scratch_dir/$layer/work\"")
     done < <(awk -v root="$ROOT/" '
-        index($5, root) == 1 && $5 ~ /\/node_modules$/ {
+        index($5, root) == 1 && $5 ~ /\/(node_modules|dist)$/ {
             for (i = 7; $i != "-"; i++) {}
             if ($(i + 1) != "overlay") next
             n = split($(i + 3), opts, ",")

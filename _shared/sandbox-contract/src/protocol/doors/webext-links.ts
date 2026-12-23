@@ -60,6 +60,11 @@ export const webextGrantsChangedUrl = (sandboxUrl: string): string => `${sandbox
 // bearer-authenticated like the doors above.
 export const webextPresentationUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/webext/presentation`;
 
+// Where Intentic Browser sends a page its person opens in this sandbox (2026-12-22; the desktop app's browser/send.rs),
+// bearer-authenticated: the address, and their sign-in for its site where they said yes to that for this once. A door of its
+// own for the reason `session` is one. A sandbox from before it answers 404.
+export const webextPageUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/webext/page`;
+
 // The tool the daemon calls on a browser to type a secret into its focused field, taking only a ticket the daemon
 // minted for that one call. The agent's own mount of the browser never lists it (webext-peer.ts): a model holding the
 // tool would hold nothing it could use, so it is not offered.

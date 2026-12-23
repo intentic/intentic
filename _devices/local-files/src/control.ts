@@ -18,6 +18,10 @@ const OriginSchema = z.string().refine((value) => {
     }
 }, `not an origin such as https://app.intentic.dev`);
 
+// A sandbox and the token this browser says itself by there. The address is the app's to have checked; the token is never
+// written to a log (a line that does not parse is quoted only up to where it could begin).
+const PairedSchema = z.object({ url: z.url({ protocol: /^https?$/ }), token: z.string().min(1), name: z.string().optional() });
+
 export const ControlMessageSchema = z.discriminatedUnion(`op`, [
     z.object({
         op: z.literal(`grant`),
@@ -45,6 +49,13 @@ export const ControlMessageSchema = z.discriminatedUnion(`op`, [
     }),
     // Fetch the office editor now, with no document open, so the first one opens without the wait.
     z.object({ op: z.literal(`prefetch-office`) }),
+    // Every sandbox Intentic Browser is paired with, the whole list each time it changes: this process keeps a connection to
+    // each (host-agents' browser/sandbox-links.ts), and none to one that is no longer named.
+    z.object({ op: z.literal(`browser-sandboxes`), sandboxes: z.array(PairedSchema) }),
+    // A pairing code the person said yes to, to redeem.
+    z.object({ op: z.literal(`browser-pair`), ...PairedSchema.shape }),
+    // What agents may do in the browser changed: its sandboxes are told.
+    z.object({ op: z.literal(`browser-changed`) }),
 ]);
 export type ControlMessage = z.infer<typeof ControlMessageSchema>;
 export type AnswerMessage = Extract<ControlMessage, { readonly op: `answer` }>;
@@ -76,7 +87,7 @@ export const parseControlLine = (line: string): ControlMessage | { readonly inva
     try {
         value = JSON.parse(line);
     } catch {
-        return { invalid: `not JSON: ${line.slice(0, 80)}` };
+        return { invalid: `not JSON: ${line.slice(0, 40)}` };
     }
     const parsed = ControlMessageSchema.safeParse(value);
     return parsed.success ? parsed.data : { invalid: parsed.error.issues.map((issue) => `${issue.path.join(`.`)}: ${issue.message}`).join(`; `) };

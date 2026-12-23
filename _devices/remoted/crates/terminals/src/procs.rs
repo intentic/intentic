@@ -4,15 +4,16 @@
 //! a `setsid` of its own carries that id: background jobs, a dev server whose launcher exited, turbo's workers. The kernel
 //! hangs up only the foreground group when the shell goes, so those would outlive the terminal without this.
 //!
-//! Elsewhere nothing is read and nothing is signalled: on Windows closing the pseudo-console ends its console's
-//! processes, and ConPTY has no foreground group to read; macOS is not a platform remoted ships for.
+//! On Windows closing the pseudo-console ends its console's processes, and what runs in front is read from what the shell
+//! started (consoles.rs), its number standing for the group's. macOS is not a platform remoted ships for: nothing is read
+//! and nothing is signalled there.
 
 use std::time::Duration;
 
 use portable_pty::MasterPty;
 
 /// Whether this platform reads what runs in front of a terminal's shell (and so says it, and force quits it).
-pub const FOREGROUND: bool = cfg!(target_os = "linux");
+pub const FOREGROUND: bool = cfg!(any(target_os = "linux", windows));
 
 /// How long a closed terminal's processes have between SIGTERM and SIGKILL.
 pub const TERM_PATIENCE: Duration = Duration::from_secs(3);
@@ -23,7 +24,8 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 /// The terminal's foreground process group when it is not the shell's own: something runs in front. None at the prompt,
 /// where the group cannot be read, and on a platform that reads none.
-pub fn foreground_group(master: &(dyn MasterPty + Send), shell: Option<u32>) -> Option<i32> {
+#[cfg(not(windows))]
+fn foreground_group(master: &(dyn MasterPty + Send), shell: Option<u32>) -> Option<i32> {
     #[cfg(target_os = "linux")]
     {
         let shell = i32::try_from(shell?).ok()?;
@@ -38,9 +40,56 @@ pub fn foreground_group(master: &(dyn MasterPty + Send), shell: Option<u32>) -> 
     }
 }
 
+/// What runs in front of the terminal's shell, and what it is called.
+pub fn in_front(master: &(dyn MasterPty + Send), shell: Option<u32>) -> Option<(i32, String)> {
+    #[cfg(windows)]
+    {
+        let _ = master;
+        let (front, name) = crate::consoles::front(shell?)?;
+        Some((i32::try_from(front).ok()?, name))
+    }
+    #[cfg(not(windows))]
+    {
+        let group = foreground_group(master, shell)?;
+        Some((group, group_name(group).unwrap_or_default()))
+    }
+}
+
+/// Whether the shell runs something now, asked of the system rather than of what a viewer was last told: a terminal
+/// nobody watches is looked at by nobody.
+pub fn busy(shell: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string(format!("/proc/{shell}/stat"))
+            .is_ok_and(|stat| something_in_front(&stat))
+    }
+    #[cfg(windows)]
+    {
+        crate::consoles::front(shell).is_some()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = shell;
+        false
+    }
+}
+
+// A shell's own line in /proc: its terminal belongs to a group other than its own (tpgid beside pgrp).
+#[cfg(target_os = "linux")]
+fn something_in_front(stat: &str) -> bool {
+    let Some((_, after)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = after.split_ascii_whitespace().skip(2);
+    let own = fields.next().and_then(|own| own.parse::<i32>().ok());
+    let front = fields.nth(2).and_then(|front| front.parse::<i32>().ok());
+    front.is_some_and(|front| front > 1) && front != own
+}
+
 /// What a foreground group is called: its leader's name, or a member's once the leader has gone (the first of a
 /// pipeline that finished before the rest).
-pub fn group_name(group: i32) -> Option<String> {
+#[cfg(not(windows))]
+fn group_name(group: i32) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
         match std::fs::read_to_string(format!("/proc/{group}/comm")) {
@@ -82,7 +131,14 @@ pub fn force_quit(shell: u32, group: i32) -> usize {
         }
         targets.len()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        match u32::try_from(group) {
+            Ok(front) if front != shell => crate::consoles::end(front),
+            _ => 0,
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (shell, group);
         0
@@ -366,6 +422,20 @@ mod tests {
         assert_eq!(parse_stat("12 (cut"), None);
         assert_eq!(parse_stat("12 (x) S 1 2"), None);
         assert_eq!(parse_stat("x (y) S 1 2 3"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_shell_runs_something_while_its_terminal_belongs_to_another_group() {
+        assert!(something_in_front(
+            "70 (ba) sh) S 1 70 70 34817 77 4228108 0"
+        ));
+        assert!(!something_in_front(
+            "70 (bash) S 1 70 70 34817 70 4228108 0"
+        ));
+        // No terminal at all, and a line cut short.
+        assert!(!something_in_front("70 (bash) S 1 70 70 0 -1 4228108 0"));
+        assert!(!something_in_front("70 (bash) S 1 70"));
     }
 
     // A terminal's session 100: the shell (100), `make` in front (200) running a compiler (201) and a worker that made a

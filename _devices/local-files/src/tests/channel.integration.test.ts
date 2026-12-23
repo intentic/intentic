@@ -16,6 +16,8 @@ let logged: string[];
 let answered: AnswerMessage[];
 let forgotten: Grant[];
 let prefetched: OfficePrefetch;
+// What the sandboxes the app's browser is paired with were told, in order.
+let linked: unknown[];
 let grants: Grants;
 // How far the grants' own clock, which a request's check for an end reads, runs ahead of the real one.
 let ahead: number;
@@ -27,6 +29,7 @@ beforeEach(() => {
     answered = [];
     forgotten = [];
     prefetched = { state: `ready` };
+    linked = [];
     ahead = 0;
     grants = new Grants(() => Date.now() + ahead);
     const channel: Channel = {
@@ -41,6 +44,17 @@ beforeEach(() => {
             answer: (message) => {
                 answered.push(message);
                 return true;
+            },
+        },
+        sandboxes: {
+            follow: (sandboxes) => {
+                linked.push([`follow`, sandboxes]);
+            },
+            pair: async (offer) => {
+                linked.push([`pair`, offer.url, offer.token, offer.name]);
+            },
+            changed: () => {
+                linked.push([`changed`]);
             },
         },
         say: (event) => said.push(event),
@@ -77,6 +91,26 @@ describe(`the control channel`, () => {
         prefetched = { state: `failed`, error: `The editor could not be downloaded: offline.` };
         write(`{"op":"prefetch-office"}`);
         expect(await saidWhen(1)).toEqual([{ event: `office`, state: `failed`, error: `The editor could not be downloaded: offline.` }]);
+    });
+
+    it(`hands the browser's pairings on: the whole list, a code to redeem, and that something changed`, () => {
+        write(`{"op":"browser-sandboxes","sandboxes":[{"url":"https://s1.example.dev","token":"ixb1_a","name":"Work"}]}`);
+        write(`{"op":"browser-pair","url":"https://s2.example.dev","token":"code"}`);
+        write(`{"op":"browser-changed"}`);
+        expect(linked).toEqual([
+            [`follow`, [{ url: `https://s1.example.dev`, token: `ixb1_a`, name: `Work` }]],
+            [`pair`, `https://s2.example.dev`, `code`, undefined],
+            [`changed`],
+        ]);
+    });
+
+    // A log is read by more people than the file the token is kept in.
+    it(`never logs the token of a pairing it could not read`, () => {
+        write(`{"op":"browser-pair","url":"nowhere","token":"ixb1_secret"}`);
+        write(`{"op":"browser-sandboxes","sandboxes":[{"url":"https://s1.example.dev","token":"ixb1_secret"`);
+        expect(logged).toHaveLength(2);
+        expect(logged.join(`\n`)).not.toContain(`ixb1_secret`);
+        expect(linked).toEqual([]);
     });
 
     it(`serves a grant until it is revoked, and refuses a path that is not there`, async () => {

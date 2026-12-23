@@ -511,8 +511,15 @@ export type { LocalAgentsHost } from "./localHost/localAgentsHost";
 export type {
     LocalBrowserAct,
     LocalBrowserAgents,
+    LocalBrowserAsk,
+    LocalBrowserDeed,
+    LocalBrowserAsking,
+    LocalBrowserExtension,
+    LocalBrowserExtensionReach,
+    LocalBrowserExtensionStore,
     LocalBrowserHost,
     LocalBrowserPlace,
+    LocalBrowserSandbox,
     LocalBrowserState,
     LocalBrowserTab,
 } from "./localHost/localBrowserHost";

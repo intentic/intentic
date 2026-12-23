@@ -57,6 +57,10 @@ sha2 = "0.11.1"
 # are told rather than looked again (windows/chrome.rs: a page saying its screen is drawn, frame.rs: a face added).
 # `macros` for `select!` over a terminal's output and its page (terminals.rs).
 tokio = { version = "1.53.3", features = ["macros", "time", "sync"] }
+# An extension as a store sends it (src/browser/extensions/package.rs): its maker's signature, and the zip it signs.
+# Both already in the graph at these versions, through rustls and the updater.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
+flate2 = "1.1.10"
 # The one HTTP call this app makes for a page: a local window's account menu and Settings, sent with the session the
 # workspace signed in with (src/account.rs), since that page cannot hold it. The updater's client, at the updater's
 # features (rustls with no provider of its own), so this names what is already compiled into the graph rather than
@@ -129,6 +133,9 @@ futures-util = "0.3.34"
 # request, on the webview Tauri hands over (`with_webview`), which is this crate's own type. Pinned to the version wry
 # pins and at the features Tauri asks for, so this names what is already compiled rather than adding a download.
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
+# The cookies WebKitGTK answers with, for a sign-in the person sends to a sandbox (src/browser/cookies.rs): libsoup's own
+# type, at the version webkit2gtk already builds against.
+soup3 = "=0.5.0"
 # The resize borders of the app's frameless window, on the faces' webviews (src/frame.rs), which Tauri attaches only to
 # a window's own content webview. The version webkit2gtk and tao already build against.
 gtk = "=0.18.2"

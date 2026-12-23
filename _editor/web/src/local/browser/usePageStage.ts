@@ -11,7 +11,8 @@ import { useCovered } from "./coverOf";
 // Past this the menu matters more than what is behind it.
 const PICTURE_MS = 300;
 
-const placeOf = (element: HTMLElement): LocalBrowserPlace => {
+/** Where `element` is drawn on this page, as the app lays a webview over it. */
+export const placeOf = (element: HTMLElement): LocalBrowserPlace => {
     const { x, y, width, height } = element.getBoundingClientRect();
     return { x, y, width, height, viewport: window.innerWidth };
 };

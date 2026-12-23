@@ -38,6 +38,8 @@ mod onboarding;
 mod os;
 mod os_settings;
 mod page_process;
+#[cfg(target_os = "linux")]
+mod page_sandbox;
 mod picker;
 mod prefetch;
 mod presence;
@@ -113,6 +115,9 @@ pub fn run() {
     // renders in software (rendering.rs), an environment variable read once WebKit starts.
     #[cfg(target_os = "linux")]
     rendering::choose();
+    // The same way, WebKit told to sandbox each page's process where this computer can (page_sandbox.rs).
+    #[cfg(target_os = "linux")]
+    page_sandbox::choose();
     // Before anything else: a stuck copy is cleared before the single-instance plugin would wait on it, and this
     // launch writes down how far it gets (launch.rs).
     launch::begin();
@@ -192,9 +197,25 @@ pub fn run() {
             browser::browser_keep_bookmarks,
             browser::browser_suggest,
             browser::browser_window,
+            browser::browser_permissions,
+            browser::browser_permit,
+            browser::browser_answer,
+            browser::browser_clear_site,
+            browser::browser_extensions,
+            browser::browser_extension_offer,
+            browser::browser_extension_add,
+            browser::browser_extension_turn,
+            browser::browser_extension_remove,
+            browser::browser_extension_open,
+            browser::browser_passwords,
             browser::browser_agents,
             browser::browser_allow_agents,
             browser::browser_pause_agents,
+            browser::asking::browser_watch_agents,
+            browser::asking::browser_answer_agents,
+            browser::sandboxes::browser_disconnect_sandbox,
+            browser::sandboxes::browser_connect_sandbox,
+            browser::send::browser_send,
             browser::browser_default,
             browser::browser_make_default,
             terminals::terminals_list,
@@ -379,6 +400,8 @@ pub fn run() {
             app.manage(found::FoundCache::default());
             app.manage(sidecar::Sidecar::default());
             app.manage(browser::Browser::load(app.handle())?);
+            app.manage(browser::sandboxes::Sandboxes::load(app.handle())?);
+            app.manage(browser::asking::Asking::default());
             app.manage(terminals::Terminals::default());
             app.manage(badge::Badge::default());
             app.manage(notice::Notices::default());
@@ -520,8 +543,10 @@ pub fn run() {
                 resume::settle(&sweeping);
             });
             // The file server a few seconds in, when a local window is likely: an install that has opened any is likely
-            // to again.
-            if !app.state::<state::AppState>().recents().is_empty() {
+            // to again. And where the browser is paired with a sandbox, whose agents reach it through that server.
+            if !app.state::<state::AppState>().recents().is_empty()
+                || browser::sandboxes::any(app.handle())
+            {
                 sidecar::start_early(app.handle());
             }
             Ok(())

@@ -17,9 +17,10 @@ export const stripTabOf = (tab: LocalBrowserTab, newTab: string): StripTab => ({
     favicon: tab.favicon,
     spin: tab.loading,
     agent: tab.agent,
-    closable: true,
+    closable: tab.pinned !== true,
     movable: true,
-    pinned: false,
+    pinned: tab.pinned === true,
+    compact: tab.pinned === true,
 });
 
 export const pageOf = (tab: LocalBrowserTab, active: number | null): BrowserPage => ({
@@ -42,7 +43,8 @@ export const closedOf = (tab: LocalBrowserTab): BrowserClosedTab => ({
 });
 
 /** What a key asks: something of the app's tabs, or something this page draws itself. */
-export type Pressed = { readonly act: LocalBrowserAct } | { readonly show: `address` | `history` | `star` | `bookmarksBar` | `window` };
+export type Pressed =
+    { readonly act: LocalBrowserAct } | { readonly show: `address` | `history` | `star` | `bookmarksBar` | `window` | `privateWindow` };
 
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
@@ -80,6 +82,7 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`mod+pagedown`, along(1)],
     [`mod+pageup`, along(-1)],
     [`mod+shift+t`, () => ({ act: { do: `reopen` } })],
+    [`mod+shift+n`, show(`privateWindow`)],
     [`mod+shift+tab`, along(-1)],
     [`mod+shift+b`, show(`bookmarksBar`)],
     [`mod+9`, ({ tabs }) => front(tabs.at(-1))],
@@ -92,6 +95,10 @@ export const pressedOf = (event: KeyPress, state: LocalBrowserState): Pressed | 
     const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, mod && event.shiftKey ? `shift+` : ``].join(``);
     return CHORDS.get(`${held}${event.key.toLowerCase()}`)?.(state);
 };
+
+/** Where a tab dragged to `to` among its own kind goes on the whole strip: the pinned ones come first. */
+export const placeOnStrip = (tabs: readonly LocalBrowserTab[], id: number, to: number): number =>
+    tabs.some((tab) => tab.id === id && tab.pinned === true) ? to : to + tabs.filter((tab) => tab.pinned === true).length;
 
 const FREQUENT = 8;
 

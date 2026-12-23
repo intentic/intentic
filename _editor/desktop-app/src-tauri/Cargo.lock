@@ -1966,7 +1966,9 @@ version = "0.0.0"
 name = "intentic-desktop"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.23.1",
+ "flate2",
  "futures-util",
  "gdkwayland-sys",
  "glib",
@@ -1988,6 +1990,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "socket2",
+ "soup3",
  "tar",
  "tauri",
  "tauri-build",
@@ -2039,6 +2042,7 @@ dependencies = [
  "portable-pty",
  "tokio",
  "vt100",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

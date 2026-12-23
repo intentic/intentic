@@ -1,4 +1,5 @@
 import { within } from "@intentic/base/async";
+import { oneLine } from "@intentic/base/one-line";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Run } from "../run.js";
@@ -27,16 +28,68 @@ export const shownSite = (site: string): string => site.replace(/^https:\/\//, `
 // Whether two addresses are the same page: what follows # moves about within one.
 const samePage = (a: string, b: string): boolean => a.split(`#`)[0] === b.split(`#`)[0];
 
+// What an agent wants to do on a site, in parts, so whoever asks the person can say it in their own words: a card in a chat
+// as its title, the browser itself in the language it is in.
+export interface Deed {
+    readonly kind: `open` | `read` | `click` | `type` | `choose` | `press` | `secret`;
+    // The element it is done to, or the option or the key.
+    readonly what?: string;
+    // What is typed.
+    readonly text?: string;
+    // Enter is pressed after it.
+    readonly submit?: true;
+}
+
+// Quoted for a card's title, which is one line.
+export const quoted = (text: string): string => `“${oneLine(text, 60)}”`;
+
+const wordsOf = ({ kind, what = ``, text = ``, submit }: Deed): string => {
+    switch (kind) {
+        case `open`:
+            return `Open`;
+        case `read`:
+            return `Read`;
+        case `click`:
+            return `Click ${quoted(what)} on`;
+        case `type`:
+            return `Type ${quoted(text)} into ${quoted(what)}${submit === true ? ` and press Enter` : ``} on`;
+        case `choose`:
+            return `Choose ${quoted(what)} on`;
+        case `press`:
+            return `Press ${what} on`;
+        case `secret`:
+            return `Type a stored secret on`;
+    }
+};
+
+/** A deed as one line for the person: `Click “Star” on github.com`. */
+export const titleOf = (deed: Deed, site: string): string =>
+    `${wordsOf(deed)} ${shownSite(site)}${deed.kind === `open` || deed.kind === `read` ? ` in your browser` : ``}`;
+
 // Something to ask the person.
 export interface Question {
     readonly site: string;
     readonly need: Need;
-    // The whole question, as the card's title.
-    readonly title: string;
+    readonly deed: Deed;
     // More about it, where the title does not say it all: an address.
     readonly about?: string;
     // Asked every time: a yes to it is for this once, and none given before answers it.
     readonly everyTime?: true;
+}
+
+// What stands between an agent and a page, as the tools ask it: a conversation's own cards (`Consent`, below), or what a
+// sandbox's agent was let do in the browser (sandbox-consent.ts).
+export interface Leave {
+    /** Whether `site` may be read, or acted on, without asking. */
+    readonly covers: (look: Look, site: string, need: Need) => boolean;
+    /** Whether the page a tab stands on may be read without asking. */
+    readonly readable: (look: Look, tab: Tab) => boolean;
+    /** The page a yes just led to is the person's to have shown. */
+    readonly showed: (tab: Tab) => void;
+    /** The site of a tab that may be read; throws what to tell the agent where it may not. */
+    readonly read: (look: Look, tab: Tab) => Promise<string>;
+    /** Comes back once the person said yes; throws what to tell the agent where they did not. */
+    readonly ask: (look: Look, question: Question) => Promise<void>;
 }
 
 interface Card {
@@ -90,7 +143,7 @@ export class Consent {
             throw new Refused(NOT_A_PAGE);
         }
         if (!this.readable(look, tab)) {
-            await this.ask(turn, { site: tab.site, need: `read`, title: `Read ${shownSite(tab.site)} in your browser`, about: tab.url });
+            await this.ask(turn, { site: tab.site, need: `read`, deed: { kind: `read` }, about: tab.url });
             this.showed(tab);
         }
         return tab.site;
@@ -98,13 +151,14 @@ export class Consent {
 
     /** Asks the person and answers once they said yes; throws what to tell the agent where they did not. */
     async ask(turn: AskingTurn, question: Question): Promise<void> {
-        const key = JSON.stringify([question.site, question.need, question.title, question.about, question.everyTime]);
+        const title = titleOf(question.deed, question.site);
+        const key = JSON.stringify([question.site, question.need, title, question.about, question.everyTime]);
         const refusal = `${turn.run.id} ${key}`;
         if (this.#refused.has(refusal)) {
-            throw new Refused(`The person already said no to this: ${question.title}. Go on without it.`);
+            throw new Refused(`The person already said no to this: ${title}. Go on without it.`);
         }
         const held = this.#cards.get(key);
-        const card = held?.run === turn.run.id ? held : this.#raise(turn, key, question);
+        const card = held?.run === turn.run.id ? held : this.#raise(turn, key, title, question);
         const reply = await within(card.reply, this.patienceMs(), `waiting` as const, { unref: true });
         if (reply === `waiting`) {
             throw new Refused(STILL_ASKING);
@@ -122,7 +176,7 @@ export class Consent {
             if (reply.feedback === undefined) {
                 turn.stop();
             }
-            throw new Refused(`The person said no: ${question.title}. Do not try another way round it; go on without it.`);
+            throw new Refused(`The person said no: ${title}. Do not try another way round it; go on without it.`);
         }
         if (reply.decision !== `always` || question.everyTime === true) {
             return;
@@ -133,7 +187,7 @@ export class Consent {
         }
     }
 
-    #raise(turn: AskingTurn, key: string, question: Question): Card {
+    #raise(turn: AskingTurn, key: string, title: string, question: Question): Card {
         this.#asked += 1;
         const requestId = `${turn.run.id}-browser-${this.#asked}`;
         const site = shownSite(question.site);
@@ -141,7 +195,7 @@ export class Consent {
             kind: `permission`,
             requestId,
             toolName: `Intentic Browser`,
-            title: question.title,
+            title,
         };
         if (question.about !== undefined) {
             event.description = question.about;
@@ -164,3 +218,12 @@ export class Consent {
         return card;
     }
 }
+
+/** A conversation's consent, asked in whichever of its turns runs when a call comes. */
+export const askedIn = (consent: Consent, turn: () => AskingTurn): Leave => ({
+    covers: (look, site, need) => consent.covers(look, site, need),
+    readable: (look, tab) => consent.readable(look, tab),
+    showed: (tab) => consent.showed(tab),
+    read: (look, tab) => consent.read(turn(), look, tab),
+    ask: (_look, question) => consent.ask(turn(), question),
+});

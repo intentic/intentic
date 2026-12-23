@@ -1,17 +1,20 @@
 import type { LocalOffice } from "@intentic/ext-onlyoffice/local-office";
+import type { SandboxLinks } from "@intentic/host-agents";
 import type { Asks } from "./asks.js";
 import { type ControlEvent, type ControlMessage, parseControlLine } from "./control.js";
 import { type Grant, grantFor, type Grants } from "./grants.js";
 import type { LocalFilesServer } from "./server.js";
 
 // What each line the app writes does once the server is up: a grant served or refused, a revoke, an answer to an ask
-// this process made, an early office download. Every line that says something back says it through `say`.
+// this process made, an early office download, the sandboxes the app's browser is paired with. Every line that says
+// something back says it through `say`.
 
 export interface Channel {
     readonly grants: Grants;
     readonly server: Pick<LocalFilesServer, `forget`>;
     readonly office: Pick<LocalOffice, `prefetch`>;
     readonly asks: Pick<Asks, `answer`>;
+    readonly sandboxes: Pick<SandboxLinks, `follow` | `pair` | `changed`>;
     readonly say: (event: ControlEvent) => void;
     readonly log: (line: string) => void;
 }
@@ -55,6 +58,15 @@ const act = (channel: Channel, message: ControlMessage): void => {
             return;
         case `prefetch-office`:
             void channel.office.prefetch().then((outcome) => channel.say({ event: `office`, ...outcome }));
+            return;
+        case `browser-sandboxes`:
+            channel.sandboxes.follow(message.sandboxes);
+            return;
+        case `browser-pair`:
+            void channel.sandboxes.pair(message);
+            return;
+        case `browser-changed`:
+            channel.sandboxes.changed();
             return;
         default:
             void grantFor(message).then((grant) => {

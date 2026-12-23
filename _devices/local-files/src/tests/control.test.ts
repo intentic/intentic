@@ -52,6 +52,18 @@ describe(`parseControlLine`, () => {
         expect(parseControlLine(`{"op":"prefetch-office"}`)).toEqual({ op: `prefetch-office` });
     });
 
+    it(`reads the browser's pairings, and refuses an address that is not the web's`, () => {
+        const paired = { url: `https://s1.example.dev`, token: `ixb1_a`, name: `Work` };
+        expect(parseControlLine(JSON.stringify({ op: `browser-sandboxes`, sandboxes: [paired] }))).toEqual({
+            op: `browser-sandboxes`,
+            sandboxes: [paired],
+        });
+        expect(parseControlLine(JSON.stringify({ op: `browser-pair`, ...paired }))).toEqual({ op: `browser-pair`, ...paired });
+        expect(parseControlLine(`{"op":"browser-changed"}`)).toEqual({ op: `browser-changed` });
+        expect(parseControlLine(JSON.stringify({ op: `browser-pair`, ...paired, url: `file:///etc` }))).toHaveProperty(`invalid`);
+        expect(parseControlLine(JSON.stringify({ op: `browser-sandboxes`, sandboxes: [{ ...paired, token: `` }] }))).toHaveProperty(`invalid`);
+    });
+
     // A short token is one a page could guess; the app mints 64 hex characters (local.rs `token`).
     it(`refuses a token too short to be secret, and anything it does not know`, () => {
         expect(parseControlLine(JSON.stringify({ op: `revoke`, token: `short` }))).toHaveProperty(`invalid`);

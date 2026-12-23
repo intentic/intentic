@@ -20,6 +20,8 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// installId is a non-secret analytics id; update seeds pages loaded after the download event. frameless requests page-drawn controls.
 /// Gate projectSync and sandboxWakes links on build support to avoid unsafe older behavior; notices enables native notifications/badges.
 /// devicePair says this build connects this computer to a sandbox as a device from a card's button (device_pair.rs).
+/// browserPair says this build lets a sandbox's agents into Intentic Browser by a link (`intentic://browser-pair`,
+/// browser/sandboxes.rs), asking the person there: a build from before drops it.
 /// processes says this build keeps one list of its processes for both faces and takes answers to them from the page
 /// (processes.rs): the page listens for it and answers a run where it is drawn, never sending the reader to This computer.
 /// internal says the team marked this install as its own (launch.rs `telemetry_internal`), so the page's analytics tag
@@ -56,7 +58,7 @@ pub(super) fn workspace_init_script(
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, osSettings: true, presence: true, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, browserPair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, osSettings: true, presence: true, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
@@ -290,6 +292,14 @@ mod tests {
     fn the_page_is_told_this_build_pairs_a_device_itself() {
         let script = workspace_init_script("install-1", None, false, false);
         assert!(script.contains("devicePair: true"), "{script}");
+    }
+
+    /// A browser's card offers Intentic Browser only where the app hears `intentic://browser-pair`: an older one would drop
+    /// the link and the press would do nothing.
+    #[test]
+    fn the_page_is_told_this_build_pairs_its_browser() {
+        let script = workspace_init_script("install-1", None, false, false);
+        assert!(script.contains("browserPair: true"), "{script}");
     }
 
     /// The page follows and answers the app's processes only where the app says it keeps them (processes.rs): an older

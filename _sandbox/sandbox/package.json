@@ -103,6 +103,7 @@
     },
     "devDependencies": {
         "@intentic/fake-model": "workspace:*",
+        "@intentic/host-agents": "workspace:*",
         "@intentic/localhost-https": "workspace:*",
         "@intentic/testing": "workspace:*",
         "@intentic/tsconfig": "workspace:*",

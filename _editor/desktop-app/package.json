@@ -5,7 +5,7 @@
     "type": "module",
     "scripts": {
         "dev": "pnpm stage:scripts && pnpm stage:local && pnpm stage:ic && vite",
-        "build": "pnpm stage:scripts && vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.local.json && vite build && vite build --config vite.local.config.ts",
+        "build": "pnpm stage:scripts && vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.local.json && vite build && vite build --config vite.local.config.ts && vite build --config vite.page.config.ts",
         "build:copy": "vite build --config vite.copy.config.ts",
         "tauri": "tauri",
         "tauri:dev": "tauri dev",

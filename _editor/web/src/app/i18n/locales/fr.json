@@ -1524,7 +1524,8 @@
             "waitingFor": "En attente de {host}…",
             "startCaption": "Votre navigateur tourne dans ce sandbox : les pages passent par son réseau, et vos connexions y restent ouvertes.",
             "replyFailed": "Impossible de transmettre votre réponse à l'agent. Réessayez.",
-            "agentTab": "Ouvert par un agent"
+            "agentTab": "Ouvert par un agent",
+            "signInLeft": "Mettez à jour ce sandbox pour emporter votre connexion à {site}."
         },
         "area": {
             "inOwnWindow": "Navigateurs est dans sa propre fenêtre",
@@ -1605,7 +1606,9 @@
                 "geolocation": "Connaître votre position",
                 "clipboard": "Voir ce que vous copiez",
                 "camera": "caméra",
-                "microphone": "micro"
+                "microphone": "micro",
+                "useCamera": "Utiliser votre caméra",
+                "useMicrophone": "Utiliser votre micro"
             },
             "siteWants": "{site} veut",
             "noDevice": "{site} a demandé votre {device}. Le navigateur du bac à sable n'a ni caméra ni micro, la page a donc appris qu'il n'y en a pas.",
@@ -2245,7 +2248,9 @@
             "installIntenticExtensionIn": "Installez l'extension Intentic dans le navigateur que vous voulez connecter, puis donnez-lui le code ci-dessous. L'extension garde une connexion sortante ouverte vers ce sandbox tant que ce navigateur tourne. Rien n'est ouvert sur votre réseau, et rien n'est copié hors de votre navigateur.",
             "onlyOnSitesAllow": ", et seulement sur les sites que vous autorisez un par un dans l'extension — cette partie-là, c'est votre navigateur qui l'applique, pas ce sandbox. Mettez-la en pause depuis l'extension, ou révoquez ici, et cela s'arrête immédiatement.",
             "pasteIntoExtensionsPopup": "Collez-le dans la fenêtre de l'extension. Le code fonctionne une fois et expire dans une dizaine de minutes. Cette fenêtre se met à jour toute seule quand le navigateur se connecte.",
-            "press": ") et appuyez sur"
+            "press": ") et appuyez sur",
+            "intenticBrowser": "Connecter Intentic Browser",
+            "sayYesThere": "Acceptez dans Intentic Browser."
         },
         "phoneConnectDialog": {
             "stepScan": "Scannez avec l'appareil photo du téléphone",
@@ -6972,7 +6977,66 @@
             "agentsPaused": "En pause",
             "agentsOff": "Non",
             "agentsRead": "Lire",
-            "agentsAct": "Lire et agir"
+            "agentsAct": "Lire et agir",
+            "private": "Privée",
+            "newPrivateWindow": "Nouvelle fenêtre privée",
+            "privateTitle": "Fenêtre privée",
+            "privateNote": "Aucun historique, aucune connexion conservée, aucun agent.",
+            "pinTab": "Épingler l’onglet",
+            "unpinTab": "Détacher l’onglet",
+            "allowOnce": "Cette fois",
+            "extensions": "Extensions",
+            "passwords": "Mots de passe",
+            "importPasswords": "Importer des mots de passe",
+            "extensionHere": "Cette extension fonctionne dans Intentic Browser",
+            "extensionAdd": "Ajouter au navigateur",
+            "extensionUpdate": "Voir la mise à jour",
+            "extensionSettings": "Réglages de {name}",
+            "extensionRemove": "Retirer {name}",
+            "reach": {
+                "everySite": "Lit et modifie tous les sites",
+                "sites": "Lit et modifie {sites}",
+                "bookmarks": "Favoris",
+                "clipboard": "Ce que vous copiez",
+                "debugger": "Contrôle total des pages",
+                "downloads": "Téléchargements",
+                "location": "Votre position",
+                "history": "Votre historique de navigation",
+                "management": "Vos autres extensions",
+                "programs": "Programmes de cet ordinateur",
+                "proxy": "Le chemin de votre trafic",
+                "tabs": "Les pages que vous ouvrez"
+            },
+            "asks": {
+                "site": "{name} demande à utiliser {site}",
+                "click": "{name} demande à cliquer sur « {what} »",
+                "type": "{name} demande à saisir « {text} » dans « {what} »",
+                "typeEnter": "{name} demande à saisir « {text} » dans « {what} » puis à appuyer sur Entrée",
+                "choose": "{name} demande à choisir « {what} »",
+                "press": "{name} demande à appuyer sur {what}",
+                "secret": "{name} demande à saisir un secret enregistré",
+                "other": "{name} demande à continuer",
+                "allow": "Autoriser",
+                "signIn": "{name} demande votre connexion à {site}",
+                "signInMeans": "Il pourra ensuite utiliser {site} en votre nom, sans ce navigateur.",
+                "handOver": "La transmettre",
+                "pair": "Laisser entrer les agents de {name} ({host}) ?",
+                "pairMeans": "Ils vous demanderont site par site.",
+                "letIn": "Les laisser entrer"
+            },
+            "sandboxes": {
+                "connect": "Connecter un sandbox",
+                "open": "Connecté",
+                "connecting": "Connexion…",
+                "expired": "Le code a expiré",
+                "unreachable": "Injoignable",
+                "failed": "Non connecté"
+            },
+            "send": {
+                "openIn": "Ouvrir dans {name}",
+                "signIn": "Emporter ma connexion à {site}",
+                "means": "{name} sera connecté à {site} en votre nom."
+            }
         }
     },
     "needs": {

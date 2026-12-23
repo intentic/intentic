@@ -1,7 +1,7 @@
 import { retry, withDeadline } from "@intentic/base/async";
 
 // Redeeming a pairing code's one-time token, as every peer that takes one does it (the machine agent's
-// `postWhileWarming`, the webext's `redeemPairing`): a sandbox still warming up answers 5xx through its tunnel, or
+// `postWhileWarming`, a browser's `redeemPairing`): a sandbox still warming up answers 5xx through its tunnel, or
 // nothing at all, and is asked again. Any other answer, a 401 above all (the code has expired), is the caller's to read
 // at once: asking again would only delay the fresh code the person has to fetch.
 

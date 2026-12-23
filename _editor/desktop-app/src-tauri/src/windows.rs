@@ -25,6 +25,8 @@ pub(crate) mod prefs;
 pub(crate) mod present;
 pub(crate) mod quit;
 pub(crate) mod quit_card;
+#[cfg(windows)]
+pub(crate) mod rebuild;
 pub(crate) mod scripts;
 pub(crate) mod setup;
 pub(crate) mod system_settings;
@@ -128,7 +130,8 @@ pub(crate) fn focused_page(app: &AppHandle) -> Option<String> {
     if crate::frame::frame(app).is_some_and(|frame| frame.is_focused().unwrap_or(false)) {
         return crate::frame::shown().map(str::to_string);
     }
-    app.webview_windows()
+    // Not `webview_windows`, here and below: one with a web page in it (browser.rs) is none of those.
+    app.windows()
         .into_iter()
         .find(|(_, window)| window.is_focused().unwrap_or(false))
         .map(|(label, _)| label)
@@ -173,10 +176,8 @@ fn is_folder_window(label: &str) -> bool {
 
 /// Whether a folder or document window other than `except` is where the reader can see it. A spare is never on screen.
 fn folder_window_on_screen(app: &AppHandle, except: Option<&str>) -> bool {
-    app.webview_windows().into_iter().any(|(label, window)| {
-        is_folder_window(&label)
-            && Some(label.as_str()) != except
-            && window_on_screen(&window.as_ref().window())
+    app.windows().into_iter().any(|(label, window)| {
+        is_folder_window(&label) && Some(label.as_str()) != except && window_on_screen(&window)
     })
 }
 

@@ -7,11 +7,19 @@
 //! conversation is the file server's to remember, which is why every script names the site it was allowed on: a page that
 //! has moved to another one since runs nothing.
 //!
+//! The agents of a sandbox this browser is paired with (sandboxes.rs) come in by the same door, for the file server holds
+//! their connection. Their conversation is not on this computer, so they are asked about here, in the browser (asking.rs),
+//! and every yes of theirs is one of these, kept for good.
+//!
 //! An agent opens tabs of its own and leaves the person's where they are: it may work in one of theirs on a site they
 //! allowed, and never sends it elsewhere or closes it. Nothing it does takes the keyboard or changes the tab in front.
+//! A private window is not there for it at all.
 
+use super::address::origin;
+use super::asking::{self, Question};
+use super::sandboxes::{self, Paired};
 use super::tabs::Tab;
-use super::{address, changed, do_act, draw, history, pages, Act, Browser};
+use super::{address, changed, do_act, draw, history, pages, send, Act, Browser};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -31,9 +39,12 @@ const STARTS: Duration = Duration::from_millis(400);
 const RUNS: Duration = Duration::from_secs(45);
 
 const GONE: &str = "That tab is closed. List the tabs again.";
-const PAUSED: &str =
+pub const PAUSED: &str =
     "Its owner paused agents in this browser. Nothing works there until they resume them.";
 const OWN: &str = "Intentic's own pages are never a page to work on here.";
+
+/// Said where neither This computer nor a browser window is there to hold a tab.
+const SHUT: &str = "Intentic Browser is not open on the person's computer. Ask them to open it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,6 +71,10 @@ impl Allowed {
             .unwrap_or_default()
     }
 
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
     fn set(&mut self, site: &str, mode: Option<Mode>) -> Result<(), String> {
         let site = origin(site).ok_or("That is not a web page.")?;
         match mode {
@@ -71,11 +86,6 @@ impl Allowed {
     }
 }
 
-/// The site an address is on, as a page's own `location.origin` says it. Pure.
-fn origin(address: &str) -> Option<String> {
-    address::web(address).map(|url| url.origin().ascii_serialization())
-}
-
 /// Whether a site is Intentic's own: a workspace is worked in by its own agents, and a page signed in to one could
 /// answer for the person what its agents ask them. Pure.
 fn own(site: &str) -> bool {
@@ -83,6 +93,11 @@ fn own(site: &str) -> bool {
         .ok()
         .and_then(|url| url.host_str().map(str::to_string))
         .is_some_and(|host| host == "intentic.dev" || host.ends_with(".intentic.dev"))
+}
+
+/// The same, of any page of Intentic's this browser knows: its own, and those of the sandboxes it is paired with.
+fn never(app: &AppHandle, site: &str) -> bool {
+    own(site) || sandboxes::origins(app).iter().any(|theirs| theirs == site)
 }
 
 fn file_of(browser: &Browser) -> PathBuf {
@@ -93,7 +108,33 @@ pub fn allowed(app: &AppHandle) -> Allowed {
     app.state::<Browser>().agents().clone()
 }
 
-/// Changes what is allowed, on disk before it is told to the pages that show it.
+/// All the Agents card shows: what is allowed, the sandboxes, and what their agents ask now.
+#[derive(Debug, Clone, Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    allowed: Allowed,
+    sandboxes: Vec<sandboxes::Shown>,
+    asks: Vec<asking::Ask>,
+}
+
+pub fn shown(app: &AppHandle) -> Shown {
+    Shown {
+        allowed: allowed(app),
+        sandboxes: sandboxes::shown(app),
+        asks: asking::shown(app),
+    }
+}
+
+/// The card as it stands now, to every page that draws the browser.
+pub fn tell(app: &AppHandle) {
+    let now = shown(app);
+    let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
+    for label in labels {
+        let _ = app.emit_to(EventTarget::webview(label), EVENT, &now);
+    }
+}
+
+/// Changes what is allowed, on disk before it is told to the pages that show it, and to the sandboxes.
 pub fn change(
     app: &AppHandle,
     make: impl FnOnce(&mut Allowed) -> Result<(), String>,
@@ -109,14 +150,19 @@ pub fn change(
         *held = next.clone();
         next
     };
-    let labels: Vec<String> = browser.hosts().keys().cloned().collect();
-    for label in labels {
-        let _ = app.emit_to(EventTarget::webview(label), EVENT, &now);
+    if now.paused {
+        asking::paused(app);
     }
+    asking::allowed_now(app, &now.sites);
+    tell(app);
+    sandboxes::tell_changed(app);
     Ok(())
 }
 
 pub fn set(app: &AppHandle, site: &str, mode: Option<Mode>) -> Result<(), String> {
+    if mode.is_some() && origin(site).is_some_and(|site| never(app, &site)) {
+        return Err(OWN.to_string());
+    }
     change(app, |allowed| allowed.set(site, mode))
 }
 
@@ -127,15 +173,15 @@ pub fn pause(app: &AppHandle, paused: bool) -> Result<(), String> {
     })
 }
 
-/// What the file server asks (`_devices/local-files/src/browser-door.ts`).
+/// What the file server asks (`_devices/host-agents`, browser/app.ts).
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "camelCase")]
 enum Asked {
     /// What is open, and what is allowed.
     Look,
-    /// A tab of the agent's own, in the window that shows `folder`.
+    /// A tab of the agent's own, in the window that shows `folder`. A sandbox's agent works in no folder of this computer.
     Open {
-        folder: String,
+        folder: Option<String>,
         url: String,
     },
     /// Another page in a tab an agent opened.
@@ -165,27 +211,91 @@ enum Asked {
         site: String,
         mode: Mode,
     },
+    /// May the agents of `sandbox` work on `site`? Asked of the person, here.
+    AskSite {
+        sandbox: String,
+        site: String,
+        why: String,
+    },
+    /// One action of theirs on a site already allowed, asked for this once. `about` is the page's address.
+    AskDeed {
+        sandbox: String,
+        site: String,
+        about: String,
+        deed: asking::Deed,
+    },
+    /// The site's sign-in handed to an account of `sandbox`, on a yes of its own.
+    ConnectSite {
+        sandbox: String,
+        tab: u32,
+        on: String,
+        account: String,
+    },
+    /// A sandbox's code was redeemed, or was not.
+    Paired(Paired),
+    NotPaired {
+        url: String,
+        why: String,
+    },
+    /// The sandbox let go of this browser.
+    Unpaired {
+        url: String,
+    },
+    /// How the connection to it stands, and its name once it has said it.
+    Link {
+        url: String,
+        state: LinkState,
+        name: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LinkState {
+    Open,
+    Connecting,
+}
+
+impl Asked {
+    /// Whether an agent's work asks it, which Pause stops: the rest is what is so, and what the connections report.
+    fn works(&self) -> bool {
+        !matches!(
+            self,
+            Asked::Look
+                | Asked::Paired(_)
+                | Asked::NotPaired { .. }
+                | Asked::Unpaired { .. }
+                | Asked::Link { .. }
+        )
+    }
 }
 
 /// Answers one ask, on a thread that may wait.
 pub fn answer(app: &AppHandle, body: Value) -> Result<Value, String> {
     let asked: Asked = serde_json::from_value(body)
         .map_err(|error| format!("Intentic Browser can't do that: {error}"))?;
-    if allowed(app).paused && asked != Asked::Look {
+    let works = asked.works();
+    let stopped = || works && allowed(app).paused;
+    if stopped() {
         return Err(PAUSED.to_string());
     }
-    tauri::async_runtime::block_on(carry_out(app, asked))
+    let answer = tauri::async_runtime::block_on(carry_out(app, asked));
+    // Paused while it ran: what it read stays here.
+    if stopped() {
+        return Err(PAUSED.to_string());
+    }
+    answer
 }
 
 async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
     match asked {
         Asked::Look => Ok(look(app)),
         Asked::Open { folder, url } => {
-            let tab = open(app, Path::new(&folder), &page_at(&url)?)?;
-            settled(app, tab).await.map(|tab| said(&tab))
+            let tab = open(app, folder.as_deref().map(Path::new), &page_at(app, &url)?)?;
+            settled(app, tab).await.map(|tab| said(app, &tab))
         }
         Asked::Go { tab, url } => {
-            let url = page_at(&url)?;
+            let url = page_at(app, &url)?;
             let (label, held) = tab_of(app, tab)?;
             if !held.agent {
                 return Err("That tab is the person's own, and stays on its page: open the address in a tab of your own.".into());
@@ -201,11 +311,11 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             // The person typed nothing.
             app.state::<Browser>()
                 .with_host_of(tab, |_, host| host.typed.remove(&tab));
-            settled(app, tab).await.map(|tab| said(&tab))
+            settled(app, tab).await.map(|tab| said(app, &tab))
         }
         Asked::Settle { tab } => {
             started(app, tab).await?;
-            settled(app, tab).await.map(|tab| said(&tab))
+            settled(app, tab).await.map(|tab| said(app, &tab))
         }
         Asked::Run { tab, on, script } => run(app, tab, &on, &script).await,
         Asked::Picture { tab, on } => picture(app, tab, &on).await,
@@ -218,24 +328,59 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             Ok(Value::Null)
         }
         Asked::Allow { site, mode } => set(app, &site, Some(mode)).map(|()| Value::Null),
+        Asked::AskSite { sandbox, site, why } => {
+            let sandbox = sandboxes::find(app, &sandbox)?;
+            let site = page_at(app, &site)?.origin().ascii_serialization();
+            let answer = asking::site(app, &sandbox, site, why).await?;
+            Ok(json!({ "answer": answer }))
+        }
+        Asked::AskDeed {
+            sandbox,
+            site,
+            about,
+            deed,
+        } => {
+            let sandbox = sandboxes::find(app, &sandbox)?;
+            let answer = asking::once(app, &sandbox, Question::Deed { site, about, deed }).await?;
+            Ok(json!({ "answer": answer }))
+        }
+        Asked::ConnectSite {
+            sandbox,
+            tab,
+            on,
+            account,
+        } => {
+            let sandbox = sandboxes::find(app, &sandbox)?;
+            let message = send::hand_over(app, &sandbox, tab, on, account).await?;
+            Ok(json!({ "message": message }))
+        }
+        Asked::Paired(enrolled) => sandboxes::paired(app, enrolled).map(|()| Value::Null),
+        Asked::NotPaired { url, why } => {
+            sandboxes::not_paired(app, &url, &why);
+            Ok(Value::Null)
+        }
+        Asked::Unpaired { url } => sandboxes::forget(app, &url).map(|()| Value::Null),
+        Asked::Link { url, state, name } => {
+            sandboxes::link(app, &url, state == LinkState::Open, name).map(|()| Value::Null)
+        }
     }
 }
 
-fn page_at(address: &str) -> Result<Url, String> {
+fn page_at(app: &AppHandle, address: &str) -> Result<Url, String> {
     let url = address::web(address)
         .ok_or_else(|| format!("“{address}” is not the address of a web page."))?;
-    if own(url.as_str()) {
+    if never(app, &url.origin().ascii_serialization()) {
         return Err(OWN.to_string());
     }
     Ok(url)
 }
 
-fn said(tab: &Tab) -> Value {
+fn said(app: &AppHandle, tab: &Tab) -> Value {
     json!({
         "id": tab.id,
         "url": tab.url,
         // None for a page no agent may work on.
-        "site": origin(&tab.url).filter(|site| !own(site)),
+        "site": origin(&tab.url).filter(|site| !never(app, site)),
         "title": tab.title,
         "loading": tab.loading,
         "crashed": tab.crashed,
@@ -251,6 +396,7 @@ fn look(app: &AppHandle) -> Value {
         hosts.sort_by_key(|(label, _)| (label.len(), label.as_str()));
         hosts
             .iter()
+            .filter(|(_, host)| host.private.is_none())
             .flat_map(|(_, host)| {
                 let front = host.tabs.active();
                 host.tabs
@@ -258,7 +404,7 @@ fn look(app: &AppHandle) -> Value {
                     .iter()
                     .filter(|tab| !tab.url.is_empty())
                     .map(move |tab| {
-                        let mut tab_said = said(tab);
+                        let mut tab_said = said(app, tab);
                         tab_said["front"] = json!(front == Some(tab.id));
                         tab_said
                     })
@@ -269,36 +415,41 @@ fn look(app: &AppHandle) -> Value {
     json!({ "paused": allowed.paused, "sites": allowed.sites, "tabs": tabs })
 }
 
-fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String> {
+pub(super) fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String> {
     app.state::<Browser>()
         .with_host_of(tab, |label, host| {
-            host.tabs
-                .get(tab)
-                .map(|tab| (label.to_string(), tab.clone()))
+            // A private window's are nobody's but the person's.
+            let tab = host.tabs.get(tab).filter(|_| host.private.is_none())?;
+            Some((label.to_string(), tab.clone()))
         })
         .flatten()
         .ok_or_else(|| GONE.to_string())
 }
 
-/// The window an agent working in `folder` opens its tabs in: the one that shows it, or This computer's own.
-fn window_for(app: &AppHandle, folder: &Path) -> Option<Webview> {
+/// The window an agent opens its tabs in: the one that shows the `folder` it works in, This computer's own, or the
+/// browser's newest.
+fn window_for(app: &AppHandle, folder: Option<&Path>) -> Option<Webview> {
     let pages = app.webviews();
     let mut on_folder: Vec<&String> = pages
         .keys()
         .filter(|label| crate::windows::is_local_window(label))
-        .filter(|label| crate::local::folder_of(app, label).is_some_and(|held| held == folder))
+        .filter(|label| {
+            folder.is_some_and(|folder| {
+                crate::local::folder_of(app, label).is_some_and(|held| held == folder)
+            })
+        })
         .collect();
     on_folder.sort_by_key(|label| (label.len(), label.as_str()));
     on_folder
         .first()
         .and_then(|label| pages.get(*label))
         .or_else(|| pages.get(crate::windows::HOME))
+        .or_else(|| pages.get(&asking::newest_window(app)?))
         .cloned()
 }
 
-fn open(app: &AppHandle, folder: &Path, url: &Url) -> Result<u32, String> {
-    let window = window_for(app, folder)
-        .ok_or("No window of this folder is open on this computer to show the page in.")?;
+fn open(app: &AppHandle, folder: Option<&Path>, url: &Url) -> Result<u32, String> {
+    let window = window_for(app, folder).ok_or(SHUT)?;
     super::hold(app, &window);
     let browser = app.state::<Browser>();
     let tab = Tab {
@@ -346,7 +497,7 @@ async fn started(app: &AppHandle, tab: u32) -> Result<(), String> {
 }
 
 /// The page of a tab standing on the site `on`, made where the tab was brought back and never looked at.
-async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<Webview, String> {
+pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<Webview, String> {
     let (label, held) = tab_of(app, tab)?;
     if held.crashed {
         return Err("That page crashed. Open its address again.".into());
@@ -362,7 +513,7 @@ async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<Webview, String>
     }
     let (_, held) = tab_of(app, tab)?;
     match origin(&held.url) {
-        Some(site) if own(&site) => Err(OWN.to_string()),
+        Some(site) if never(app, &site) => Err(OWN.to_string()),
         Some(site) if site == on => app
             .get_webview(&pages::label(tab))
             .ok_or_else(|| "That page is not open yet. Try again in a moment.".to_string()),
@@ -525,6 +676,45 @@ mod tests {
                 mode: Mode::Act
             }
         );
+        // A sandbox's agent names no folder of this computer.
+        assert_eq!(
+            asked(json!({ "do": "open", "url": "https://a.test/" })).unwrap(),
+            Asked::Open {
+                folder: None,
+                url: "https://a.test/".into()
+            }
+        );
+        // No verb answers with a site's cookies: they go from the app to the sandbox, on a yes of their own (send.rs).
         assert!(asked(json!({ "do": "cookies" })).is_err());
+    }
+
+    #[test]
+    fn reads_what_a_sandboxs_connection_asks_and_says() {
+        let asked = |body: Value| serde_json::from_value::<Asked>(body).unwrap();
+        let deed = asked(json!({
+            "do": "askDeed", "sandbox": "https://a.sbx", "site": "https://a.test", "about": "https://a.test/cart",
+            "deed": { "kind": "click", "what": "Pay" }
+        }));
+        assert!(deed.works());
+        let paired =
+            asked(json!({ "do": "paired", "url": "https://a.sbx", "token": "t", "name": "Mine" }));
+        assert!(!paired.works());
+        assert_eq!(
+            paired,
+            Asked::Paired(Paired {
+                url: "https://a.sbx".into(),
+                token: "t".into(),
+                name: Some("Mine".into()),
+                id: None
+            })
+        );
+        // A connection keeps reporting how it stands while agents are paused.
+        for told in [
+            json!({ "do": "link", "url": "https://a.sbx", "state": "connecting" }),
+            json!({ "do": "notPaired", "url": "https://a.sbx", "why": "expired" }),
+            json!({ "do": "unpaired", "url": "https://a.sbx" }),
+        ] {
+            assert!(!asked(told).works());
+        }
     }
 }

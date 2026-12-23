@@ -1,6 +1,6 @@
-import { redeemPairing } from "./enroll.js";
+import { redeemPairing } from "./webext-enroll.js";
 
-// The enroll door against scripted answers, one per attempt: what the popup is told depends on which refusal the
+// The enroll door against scripted answers, one per attempt: what the person is told depends on which refusal the
 // sandbox gave, and a 5xx is a sandbox still starting, never an expired code.
 
 const PAIRING = { url: "https://sandbox-abc.example.dev/", token: "pair-1" };
@@ -18,7 +18,8 @@ const scripted = (answers: readonly (Response | "offline")[]) => {
     return { calls, options: { fetch: send, delayMs: 0, attempts: 3 } };
 };
 
-const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const json = (status: number, body: unknown): Response =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 test("a redeemed code answers the durable token, posting the pairing token to the enroll door", async () => {
     const { calls, options } = scripted([json(200, { id: "brave", token: "durable" })]);

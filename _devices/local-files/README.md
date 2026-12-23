@@ -123,6 +123,7 @@ flowchart LR
 
 - **One route is not a window's.** `/agents/browser` (2026-12-22) is where the harnesses this process runs call the
   browser's tools ([host-agents](../host-agents)), on a bearer no page holds; a request with an `Origin` is refused there.
+  A sandbox's agent never calls in: this process dials each sandbox the person let into the browser.
 
 ## The control channel
 
@@ -134,6 +135,9 @@ One JSON object per line (`control.ts`). The app writes:
 | `revoke` | `token` | Stops serving it and closes its office editor, answered `revoked`. |
 | `answer` | `id`, `ok`, `error` when `ok` is false, `body` where the verb answers with something | Ends the `ask` with that id: done, or why not. |
 | `prefetch-office` | | Downloads the office editor now, answered `office` when the download ends; once it is on disk, its largest files are read once in the background so the first document's open does not wait on them ([onlyoffice](../../_extensions/onlyoffice)). |
+| `browser-sandboxes` | `sandboxes`: every one Intentic Browser is paired with, each `url`, `token` and maybe `name` | Keeps a connection to each and drops the rest; the whole list, at the start and whenever it changes ([host-agents](../host-agents)). |
+| `browser-pair` | `url`, `token` (the one-time code), `name` | Redeems a code the person said yes to; the outcome goes back as an `ask`. |
+| `browser-changed` | | What agents may do in the browser changed: its sandboxes are told. |
 
 This process writes:
 
@@ -144,7 +148,7 @@ This process writes:
 | `refused` | `token`, `error` | A grant's path cannot be served. |
 | `revoked` | `token` | A grant was revoked, or ended at its `expiresInMs`, noticed by its timer or a request. |
 | `ask` | `id`, `verb` `trash`, `path` (absolute, no link in it) | It needs the app to move an entry to the system's trash. |
-| `ask` | `id`, `verb` `browser`, `body` (what to do, and in which tab) | An agent works in Intentic Browser, which the app keeps ([browser.md](../../docs/architecture/browser.md)). |
+| `ask` | `id`, `verb` `browser`, `body` (what to do, and in which tab) | An agent, here or in a paired sandbox, works in Intentic Browser, which the app keeps ([browser.md](../../docs/architecture/browser.md)). |
 | `office` | `state` (`ready` or `failed`), `error` when failed | A `prefetch-office` download ended. |
 | `agents` | `running` | How many agents' turns run on this computer now, each time that changes: they end with this process, so the app asks before it quits. |
 

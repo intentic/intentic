@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { errorMessage } from "@intentic/base/errors";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import type { WebExtSessionImport } from "@intentic/sandbox-contract/schemas/webext";
+import type { WebExtCookie, WebExtSessionImport } from "@intentic/sandbox-contract/schemas/webext";
 import { acquireProfileLock, isProfileOpen, launchSessionDir, markConnected, profileOwner, releaseProfileLock } from "../browser/sessions/session-store.js";
 
 // Where a session crosses from the person's browser into the sandbox's: the extension POSTs cookies straight to this
@@ -15,7 +15,7 @@ import { acquireProfileLock, isProfileOpen, launchSessionDir, markConnected, pro
 
 // Playwright's own cookie shape, declared rather than imported, so this module doesn't pull in a package it loads
 // dynamically (and may be absent on a core image).
-interface ChromiumCookie {
+export interface ChromiumCookie {
     name: string;
     value: string;
     domain: string;
@@ -34,6 +34,19 @@ export interface SessionImportResult {
 
 // A no-expiry cookie dies when the agent's browser next restarts; worth knowing, not worth failing over.
 const SESSION_COOKIE = -1;
+
+/** A site's cookies as the wire carries them, in the shape Chromium takes them. */
+export const chromiumCookies = (cookies: readonly WebExtCookie[]): ChromiumCookie[] =>
+    cookies.map((cookie) => ({
+        name: cookie.name,
+        value: cookie.value,
+        domain: cookie.domain,
+        path: cookie.path,
+        expires: cookie.expires ?? SESSION_COOKIE,
+        httpOnly: cookie.httpOnly,
+        secure: cookie.secure,
+        sameSite: cookie.sameSite,
+    }));
 
 export const importBrowserSession = async (
     payload: WebExtSessionImport,
@@ -64,16 +77,7 @@ export const importBrowserSession = async (
         }
         const dir = await launchSessionDir(context.workspaceRoot, owner);
         await mkdir(dir, { recursive: true });
-        const cookies: ChromiumCookie[] = payload.cookies.map((cookie) => ({
-            name: cookie.name,
-            value: cookie.value,
-            domain: cookie.domain,
-            path: cookie.path,
-            expires: cookie.expires ?? SESSION_COOKIE,
-            httpOnly: cookie.httpOnly,
-            secure: cookie.secure,
-            sameSite: cookie.sameSite,
-        }));
+        const cookies = chromiumCookies(payload.cookies);
         const browser = await chromium.launchPersistentContext(dir, { headless: true, executablePath: chromium.executablePath() });
         try {
             await browser.addCookies(cookies);

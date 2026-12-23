@@ -35,6 +35,8 @@ export interface StripTab {
     readonly movable?: boolean | undefined;
     // Pins sit before the web pages, set off by a hairline; the strip draws the seam where the group changes.
     readonly pinned: boolean;
+    // Drawn as its icon alone, as a browser draws the tabs a person pinned.
+    readonly compact?: boolean | undefined;
     // The window a web page lives in, when the strip names whose tabs are whose: its tabs run together behind one label.
     readonly group?: StripGroup | undefined;
     // What the strip knows the tab by across renders, when not its id: a tab that arrives in the place of the one drawn
@@ -106,10 +108,10 @@ export const pageTabLook = (page: BrowserPage): Pick<StripTab, `note` | `icon` |
 };
 
 // Where a tab dragged along its run lands: the run's tab ids with the dragged one taken out and put back at `to`.
-// Only tabs of the same run (one window's pages, never a pin) trade places; anything else stays as it is.
+// Only tabs of the same run (one window's pages, its pinned ones apart) trade places; anything else stays as it is.
 export const runOf = (tabs: readonly StripTab[], id: string): StripTab[] => {
     const tab = tabs.find((candidate) => candidate.id === id);
     return tab === undefined || tab.movable !== true
         ? []
-        : tabs.filter((candidate) => candidate.movable === true && !candidate.pinned && candidate.group?.id === tab.group?.id);
+        : tabs.filter((candidate) => candidate.movable === true && candidate.pinned === tab.pinned && candidate.group?.id === tab.group?.id);
 };

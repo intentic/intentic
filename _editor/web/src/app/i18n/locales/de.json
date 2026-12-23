@@ -1524,7 +1524,8 @@
             "waitingFor": "Warte auf {host}…",
             "startCaption": "Dein Browser läuft in dieser Sandbox: Seiten laden über ihr Netz, und wo du dich anmeldest, bleibst du angemeldet.",
             "replyFailed": "Ihre Antwort hat den Agenten nicht erreicht. Versuchen Sie es erneut.",
-            "agentTab": "Von einem Agenten geöffnet"
+            "agentTab": "Von einem Agenten geöffnet",
+            "signInLeft": "Aktualisieren Sie diese Sandbox, um Ihre Anmeldung bei {site} mitzunehmen."
         },
         "area": {
             "inOwnWindow": "Browser ist in einem eigenen Fenster",
@@ -1605,7 +1606,9 @@
                 "geolocation": "Deinen Standort kennen",
                 "clipboard": "Sehen, was du kopierst",
                 "camera": "Kamera",
-                "microphone": "Mikrofon"
+                "microphone": "Mikrofon",
+                "useCamera": "Deine Kamera verwenden",
+                "useMicrophone": "Dein Mikrofon verwenden"
             },
             "siteWants": "{site} möchte",
             "noDevice": "{site} wollte Zugriff auf: {device}. Der Browser der Sandbox hat weder Kamera noch Mikrofon, deshalb wurde der Seite gesagt, dass keins da ist.",
@@ -2245,7 +2248,9 @@
             "installIntenticExtensionIn": "Installieren Sie die Intentic-Erweiterung in dem Browser, den Sie verbinden wollen, und geben Sie ihr dann den Code unten. Die Erweiterung hält eine ausgehende Verbindung zu dieser Sandbox offen, solange dieser Browser läuft. In Ihrem Netzwerk wird nichts geöffnet, und aus Ihrem Browser wird nichts herauskopiert.",
             "onlyOnSitesAllow": ", und nur auf den Websites, die Sie in der Erweiterung einzeln erlauben — diesen Teil setzt Ihr Browser durch, nicht diese Sandbox. Pausieren Sie sie in der Erweiterung, oder entziehen Sie hier, und es hört sofort auf.",
             "pasteIntoExtensionsPopup": "Fügen Sie ihn in das Popup der Erweiterung ein. Der Code funktioniert einmal und läuft in etwa zehn Minuten ab. Dieses Fenster aktualisiert sich von selbst, wenn der Browser verbunden ist.",
-            "press": ") und drücken Sie"
+            "press": ") und drücken Sie",
+            "intenticBrowser": "Intentic Browser verbinden",
+            "sayYesThere": "Stimmen Sie in Intentic Browser zu."
         },
         "phoneConnectDialog": {
             "stepScan": "Mit der Kamera des Telefons scannen",
@@ -6972,7 +6977,66 @@
             "agentsPaused": "Pausiert",
             "agentsOff": "Aus",
             "agentsRead": "Lesen",
-            "agentsAct": "Lesen und handeln"
+            "agentsAct": "Lesen und handeln",
+            "private": "Privat",
+            "newPrivateWindow": "Neues privates Fenster",
+            "privateTitle": "Privates Fenster",
+            "privateNote": "Kein Verlauf, keine gespeicherten Anmeldungen, keine Agenten.",
+            "pinTab": "Tab anheften",
+            "unpinTab": "Tab lösen",
+            "allowOnce": "Dieses Mal",
+            "extensions": "Erweiterungen",
+            "passwords": "Passwörter",
+            "importPasswords": "Passwörter importieren",
+            "extensionHere": "Diese Erweiterung läuft in Intentic Browser",
+            "extensionAdd": "Hinzufügen",
+            "extensionUpdate": "Update prüfen",
+            "extensionSettings": "Einstellungen von {name}",
+            "extensionRemove": "{name} entfernen",
+            "reach": {
+                "everySite": "Liest und ändert jede Website",
+                "sites": "Liest und ändert {sites}",
+                "bookmarks": "Lesezeichen",
+                "clipboard": "Was du kopierst",
+                "debugger": "Volle Kontrolle über Seiten",
+                "downloads": "Downloads",
+                "location": "Dein Standort",
+                "history": "Dein Browserverlauf",
+                "management": "Deine anderen Erweiterungen",
+                "programs": "Programme auf diesem Computer",
+                "proxy": "Wohin dein Datenverkehr geht",
+                "tabs": "Die Seiten, die du öffnest"
+            },
+            "asks": {
+                "site": "{name} möchte {site} nutzen",
+                "click": "{name} möchte auf „{what}“ klicken",
+                "type": "{name} möchte „{text}“ in „{what}“ eingeben",
+                "typeEnter": "{name} möchte „{text}“ in „{what}“ eingeben und Enter drücken",
+                "choose": "{name} möchte „{what}“ auswählen",
+                "press": "{name} möchte {what} drücken",
+                "secret": "{name} möchte ein gespeichertes Geheimnis eingeben",
+                "other": "{name} möchte weitermachen",
+                "allow": "Erlauben",
+                "signIn": "{name} bittet um Ihre Anmeldung bei {site}",
+                "signInMeans": "Danach kann diese Sandbox {site} in Ihrem Namen nutzen, ohne diesen Browser.",
+                "handOver": "Übergeben",
+                "pair": "Agenten von {name} ({host}) hereinlassen?",
+                "pairMeans": "Sie fragen für jede Website einzeln.",
+                "letIn": "Hereinlassen"
+            },
+            "sandboxes": {
+                "connect": "Sandbox verbinden",
+                "open": "Verbunden",
+                "connecting": "Verbindet…",
+                "expired": "Der Code ist abgelaufen",
+                "unreachable": "Nicht erreichbar",
+                "failed": "Nicht verbunden"
+            },
+            "send": {
+                "openIn": "In {name} öffnen",
+                "signIn": "Meine Anmeldung bei {site} mitnehmen",
+                "means": "{name} ist dann bei {site} in Ihrem Namen angemeldet."
+            }
         }
     },
     "needs": {

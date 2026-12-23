@@ -44,3 +44,20 @@ test("no browser run here is unavailable, and says why", () => {
     const state = browserSource({ on: true, desktop: true, hosts: { browsers: [], ready: [] }, statuses: [] });
     expect(state).toMatchObject({ ready: false, available: false, why: "No Chrome, Chromium, Brave or Edge has been run here." });
 });
+
+test("Intentic Browser alone is a place it remembers from, with no other browser on the computer", () => {
+    const state = browserSource({
+        on: true,
+        desktop: true,
+        hosts: { browsers: [], ready: [] },
+        statuses: [{ name: "Intentic Browser", extension: "capturing", seenAt: 1 }],
+    });
+    expect(state).toEqual({
+        source: "browser",
+        on: true,
+        ready: true,
+        available: true,
+        detail: "Intentic Browser",
+        browsers: [{ name: "Intentic Browser", extension: "capturing", seenAt: 1 }],
+    });
+});

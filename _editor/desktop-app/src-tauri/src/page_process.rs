@@ -2,6 +2,8 @@
 //! memory, a graphics driver's fault) leaves its last picture standing, answering nothing. A page of the app's own is
 //! loaded again by itself, but not twice within [`APART`]: one that dies as it is drawn would only die again. A web page
 //! in the browser says so in its tab instead, where reloading it is the person's choice (browser.rs `Word::Crashed`).
+//! On Windows the engine's own process can end too, and takes the app's windows with it: they are built again
+//! (windows/rebuild.rs).
 //!
 //! What a page would die of here for certain is taken from every page as it is made: WebGL, on a Linux computer where
 //! OpenGL does not start (rendering.rs [`crate::rendering::webgl`]).
@@ -61,8 +63,13 @@ mod native {
 mod native {
     use super::*;
     use std::cell::Cell;
+    use std::sync::{Mutex, PoisonError};
+    use tauri::Manager;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::ProcessFailedEventHandler;
+
+    /// When the windows were last built again.
+    static ENGINE: Mutex<Option<Instant>> = Mutex::new(None);
 
     pub fn follow(webview: &Webview, own: bool) {
         if !own {
@@ -70,6 +77,7 @@ mod native {
         }
         // SAFETY: calls on the controller this webview owns, on the thread that created it, which is where `with_webview`
         // runs its closure and where WebView2 raises its events.
+        let app = webview.app_handle().clone();
         let _ = webview.with_webview(move |view| unsafe {
             let Ok(core) = view.controller().CoreWebView2() else {
                 return;
@@ -83,7 +91,17 @@ mod native {
                     };
                     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     args.ProcessFailedKind(&mut kind)?;
-                    // The others are the engine's to bring back by itself, or take every page with them.
+                    // The engine itself, and every page of the app's own with it. Each of them says so; one is enough.
+                    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                        let now = Instant::now();
+                        let mut last = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
+                        if again(*last, now) {
+                            *last = Some(now);
+                            eprintln!("intentic: the engine ended; the windows are built again");
+                            crate::windows::rebuild::all(&app);
+                        }
+                    }
+                    // The others are the engine's to bring back by itself.
                     if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
                         let now = Instant::now();
                         let again = again(last.get(), now);

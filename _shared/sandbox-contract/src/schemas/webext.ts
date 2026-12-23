@@ -28,6 +28,18 @@ export const WebExtScopesSchema = object({
     confirm: zEnum(["sensitive", "always", "never"]).default("sensitive"),
 });
 export type WebExtScopes = z.infer<typeof WebExtScopesSchema>;
+// What a tool behind a switch that is off answers, in one shape for every browser: it names the control as the card does,
+// so the person knows which to turn on.
+const SWITCHES = {
+    read: "Read the page",
+    act: "Click and type",
+    screenshot: "Take screenshots",
+    cookies: "Hand sessions to the sandbox",
+    scripts: "Run scripts it writes",
+} as const;
+export type WebExtSwitch = keyof typeof SWITCHES;
+export const webextSwitchedOff = (scope: WebExtSwitch): string =>
+    `Refused: "${SWITCHES[scope]}" is switched off for this browser. Turn it on in its capability card to allow this.`;
 // An open slug (chrome, firefox), like a host's `platform`: a new browser family needs no daemon release.
 export const WebExtConfigSchema = WebExtScopesSchema.extend({ platform: string().min(1) });
 export type WebExtConfig = z.infer<typeof WebExtConfigSchema>;
@@ -94,6 +106,21 @@ export const WebExtSessionImportSchema = object({
     cookies: array(WebExtCookieSchema).min(1).max(300),
 });
 export type WebExtSessionImport = z.infer<typeof WebExtSessionImportSchema>;
+
+// A page the person opened in this sandbox from Intentic Browser (webextPageUrl): it comes up in their own window of the
+// sandbox's browser. `cookies` is their sign-in for that page's site, there only where they said so; the sandbox takes none
+// the page's own host would not be sent.
+export const WebExtPageSchema = object({
+    url: string().min(1).max(8192),
+    cookies: array(WebExtCookieSchema).max(300).optional(),
+});
+export type WebExtPage = z.infer<typeof WebExtPageSchema>;
+export const WebExtPageAnswerSchema = object({
+    ok: boolean(),
+    // Why it did not open, for the person; never a cookie's name or value.
+    message: string().optional(),
+});
+export type WebExtPageAnswer = z.infer<typeof WebExtPageAnswerSchema>;
 
 // Lends a sandbox session to the person's own browser for passkeys, hardware 2FA, or device-checked SSO that remote
 // driving cannot satisfy; same HTTPS-not-socket rule as the import above.

@@ -7,6 +7,8 @@ import {
     type WebExtFileRefusal,
     WebExtFileRequestSchema,
     type WebExtMediaAnswer,
+    type WebExtPageAnswer,
+    WebExtPageSchema,
     type WebExtPresentation,
     type WebExtSecretAnswer,
     WebExtSecretRequestSchema,
@@ -14,12 +16,14 @@ import {
     WebExtSessionImportSchema,
 } from "@intentic/sandbox-contract/schemas/webext";
 import type { Context } from "hono";
+import { openOwnBrowser } from "../browser/sessions/own-browser.js";
 import type { Services } from "../composition.js";
 import { bearerPeer } from "../peers/peer-store.js";
 import { DESCRIBE_TIMEOUT_MS } from "./webext-peer.js";
 import { ticketTag } from "./secret-tickets.js";
 import { exportBrowserSession } from "./session-export.js";
 import { readShelfFile, storeMedia } from "../browser/cast/media-shelf.js";
+import { openSentPage } from "./page-open.js";
 import { importBrowserSession } from "./session-import.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { readBoundedBytes } from "../http/bounded-body.js";
@@ -74,6 +78,38 @@ const createWebExtLendRoute =
             "webext: session lent to the owner's browser",
         );
         return c.json(result, result.ok ? 200 : 409);
+    };
+
+// A page the person opens here from Intentic Browser on their computer (page-open.ts). The log line says whether a sign-in
+// came with it and for which host, never the address's rest or the jar.
+export const createWebExtPageRoute =
+    (services: Pick<Services, "webexts" | "workspace" | "logger">, open: typeof openOwnBrowser = openOwnBrowser) =>
+    async (c: Context): Promise<Response> => {
+        const id = await bearerPeer(services.webexts, c);
+        if (id instanceof Response) {
+            return id;
+        }
+        // allow(silent-catch): a body that is not JSON is refused just below as a request this door cannot read
+        const parsed = WebExtPageSchema.safeParse(await c.req.json().catch(() => undefined));
+        if (!parsed.success) {
+            return c.json({ ok: false, message: "That request is not one this sandbox can read." } satisfies WebExtPageAnswer, 400);
+        }
+        const deps = {
+            root: services.workspace.root,
+            warn: (fields: Record<string, unknown>, message: string) => services.logger.warn(fields, message),
+            info: (fields: Record<string, unknown>, message: string) => services.logger.info(fields, message),
+        };
+        const { status, answer } = await openSentPage(parsed.data, (url, signIn) => open(deps, url, signIn));
+        services.logger.info(
+            {
+                browser: id,
+                host: URL.canParse(parsed.data.url) ? new URL(parsed.data.url).host : undefined,
+                signedIn: (parsed.data.cookies?.length ?? 0) > 0,
+                ok: answer.ok,
+            },
+            "webext: a page sent from the owner's browser",
+        );
+        return c.json(answer, status);
     };
 
 // The value crosses here and nowhere else: on this answer, to the browser the ticket was minted for, once the caller's
@@ -220,12 +256,13 @@ export const createWebExtPresentationRoute =
     };
 
 // A browser's credential doors: `session` moves a site sign-in in, `lend` moves one back out, `secret` hands it one stored
-// secret to type for a ticket the daemon gave it (secret-tickets.ts); `media` stores what it saved from a page and `file`
+// secret to type for a ticket the daemon gave it (secret-tickets.ts); `page` opens one the person sent here; `media` stores what it saved from a page and `file`
 // hands it one shelf file for a ticket (file-tickets.ts); `grants-changed`, its allowed sites moving; and `presentation`,
 // the sandbox's name and logo for its popup.
 export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets" | "presentation">) => ({
     "POST /system/webext/session": createWebExtSessionRoute(services),
     "POST /system/webext/lend": createWebExtLendRoute(services),
+    "POST /system/webext/page": createWebExtPageRoute(services),
     "POST /system/webext/secret": createWebExtSecretRoute(services),
     "POST /system/webext/grants-changed": createWebExtGrantsChangedRoute(services),
     "POST /system/webext/media": createWebExtMediaRoute(services),

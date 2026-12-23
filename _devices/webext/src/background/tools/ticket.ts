@@ -1,5 +1,5 @@
+import { pinFocusedField, typeSecretInto } from "@intentic/browser/in-page";
 import { WEBEXT_TICKET_TTL_MS, WebExtSecretAnswerSchema, webextSecretUrl } from "@intentic/sandbox-contract/webext";
-import { pinFocusedField, typeSecretInto } from "../../page/driver.js";
 import { askPerson } from "../asking.js";
 import { needsConfirm, RefusedError } from "../policy.js";
 import { type SandboxKey, store } from "../store.js";

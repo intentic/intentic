@@ -20,6 +20,20 @@ export const permissionWords = (permission: BrowserPermission): string => {
     }
 };
 
+// The same as what a site may do, where the browser has a camera and a microphone to give (this computer's own).
+export const permissionDoes = (permission: BrowserPermission): string => {
+    switch (permission) {
+        case `camera`:
+            return t(`browsers.tools.permission.useCamera`);
+        case `microphone`:
+            return t(`browsers.tools.permission.useMicrophone`);
+        case `notifications`:
+        case `geolocation`:
+        case `clipboard-read`:
+            return permissionWords(permission);
+    }
+};
+
 export const PERMISSION_ICONS = {
     notifications: `comments`,
     geolocation: `pin`,

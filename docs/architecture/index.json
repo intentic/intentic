@@ -1701,6 +1701,11 @@
       "to": "_devices/desktop-automation"
     },
     {
+      "dev": true,
+      "from": "_sandbox/sandbox",
+      "to": "_devices/host-agents"
+    },
+    {
       "dev": false,
       "from": "_sandbox/sandbox",
       "to": "_editor/share-view"
@@ -2715,7 +2720,7 @@
         },
         {
           "path": "_devices/browser/src/in-page",
-          "what": "what runs inside the page, here, in the extension and in Intentic Browser: numbering the elements, click, select, fill, and what an element is called."
+          "what": "what runs inside the page, here, in the extension and in Intentic Browser: numbering the elements, click, select, fill, typing a stored secret into the field in focus, and what an element is called."
         },
         {
           "path": "_devices/browser/src/page.ts",
@@ -2733,14 +2738,14 @@
       "behind": 0,
       "component": "devices",
       "dir": "_devices/browser",
-      "files": 28,
+      "files": 30,
       "hasTests": true,
-      "loc": 4415,
+      "loc": 4597,
       "name": "@intentic/browser",
       "oneLiner": "Drives a Chromium-family browser from Node over the DevTools protocol: opens pages, lists what can be clicked as numbered refs, clicks, types, hovers, selects and uploads by ref, answers dialogs,…",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -2821,7 +2826,19 @@
         },
         {
           "path": "_devices/host-agents/src/turn.ts",
-          "what": "one turn over a harness's connection: session, mode, model, prompt, permission and question cards."
+          "what": "one turn over a harness's connection: session, mode, model, prompt, and what reaches it while it runs."
+        },
+        {
+          "path": "_devices/host-agents/src/asks.ts",
+          "what": "what a turn asks the reader: a call, a plan, the agent's own questions."
+        },
+        {
+          "path": "_devices/host-agents/src/posture.ts",
+          "what": "which of an agent's own modes each of the reader's three answers means."
+        },
+        {
+          "path": "_devices/host-agents/src/progress.ts",
+          "what": "a turn's frames as its card says them."
         },
         {
           "path": "_devices/host-agents/src/turns.ts",
@@ -2840,6 +2857,14 @@
           "what": "the browser tools themselves, over the scripts of browser."
         },
         {
+          "path": "_devices/host-agents/src/browser/sandbox-links.ts",
+          "what": "the sandboxes this browser is paired with: a code redeemed, a connection each, a pairing forgotten."
+        },
+        {
+          "path": "_devices/host-agents/src/browser/sandbox-tools.ts",
+          "what": "what a sandbox's agent may call here, and its card's switches."
+        },
+        {
           "path": "_devices/host-agents/src/engines.ts",
           "what": "how a harness is found in a place, and fetching its adapter."
         },
@@ -2855,14 +2880,14 @@
       "behind": 0,
       "component": "devices",
       "dir": "_devices/host-agents",
-      "files": 32,
+      "files": 41,
       "hasTests": true,
-      "loc": 5103,
+      "loc": 6614,
       "name": "@intentic/host-agents",
       "oneLiner": "Coding agents run on the user's own computer, outside every sandbox: each harness is driven over the Agent Client Protocol and served to the editor's chat as the sandbox contract's own turns.",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "a3659a75a02e0ae304ba1a5331176b0b54439ea1",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797975245000
     },
     {
       "anchors": [],
@@ -2962,12 +2987,12 @@
       "dir": "_devices/local-files",
       "files": 44,
       "hasTests": true,
-      "loc": 6523,
+      "loc": 6601,
       "name": "@intentic/local-files",
       "oneLiner": "intentic-files, the desktop app's sidecar: it serves the folders and documents the app opens from the user's own disk to the editor's file views, over loopback, one grant per window.",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -3065,7 +3090,7 @@
       "dir": "_devices/machine",
       "files": 535,
       "hasTests": true,
-      "loc": 97139,
+      "loc": 97157,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on a user's own computer: it lets a paired sandbox work on the device under scopes enforced locally, and mirrors a sandbox's folder and ports onto it.",
       "readmeRev": "cd87945fcbbb66d6697e3d262f8bcdbc13e95cb7",
@@ -3150,9 +3175,9 @@
       "hasTests": true,
       "loc": 29494,
       "oneLiner": "intentic-remoted, the daemon on one of the owner's computers that serves people's terminals and screens to the editor, and the computer's sound and cameras to the sandbox itself, over an uplink it…",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -3171,13 +3196,13 @@
       ],
       "behind": 0,
       "dir": "_devices/remoted/crates/terminals",
-      "files": 7,
-      "hasTests": false,
-      "loc": 2095,
+      "files": 9,
+      "hasTests": true,
+      "loc": 2669,
       "oneLiner": "A person's own shells on a pseudo-terminal, each with a hub that any number of viewers can join and leave, as one Rust crate with no network in it.",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -3215,7 +3240,11 @@
         },
         {
           "path": "_devices/webext/src/page/driver.ts",
-          "what": "what only this extension runs inside a tab: a stored secret's field and the document's mark. Everything else run there is browser's in-page."
+          "what": "what only this extension runs inside a tab: the document's mark. Everything else run there is browser's in-page, which Intentic Browser runs too."
+        },
+        {
+          "path": "_devices/webext/src/content/intentic-browser.ts",
+          "what": "the password offer as Intentic Browser runs it, with no extension: the desktop app builds it into every page and answers it itself."
         },
         {
           "path": "_devices/webext/src/page/waiting.ts",
@@ -3331,12 +3360,12 @@
       "dir": "_devices/webext",
       "files": 117,
       "hasTests": true,
-      "loc": 17453,
+      "loc": 17245,
       "name": "@intentic/webext",
       "oneLiner": "The Chrome extension that lets an intentic sandbox work in the user's own signed-in browser, on the sites they allow, over one outbound WebSocket.",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -3487,17 +3516,18 @@
           "what": "and src/link/LinkCard.vue — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "editor",
       "dir": "_editor/desktop-app",
-      "files": 219,
+      "files": 220,
       "hasTests": true,
-      "loc": 27111,
+      "loc": 27302,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
-      "stale": false,
-      "updatedAt": 1797967545000
+      "readmeRev": "a3659a75a02e0ae304ba1a5331176b0b54439ea1",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797975245000
     },
     {
       "anchors": [],
@@ -3539,15 +3569,16 @@
           "what": "what a local window may call, why its documents cannot, and why the workspace gets nothing."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 112,
+      "files": 126,
       "hasTests": true,
-      "loc": 73983,
+      "loc": 80084,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
-      "stale": false,
-      "updatedAt": 1797967545000
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -3619,17 +3650,16 @@
           "what": ", counts.rs,"
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "editor",
       "dir": "_editor/mobile-core",
       "files": 95,
       "hasTests": true,
-      "loc": 31996,
+      "loc": 31986,
       "oneLiner": "The native mobile client's Rust core: everything the app does that is not drawing or the platform's own APIs, so the Kotlin above it (and a Swift app later) stays a thin layer of views.",
-      "readmeRev": "80baaee87e20a53bbd5b2385694f9fc249f851cd",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797957379000
+      "readmeRev": "7737e1e1ad0d1e01e94987346f5900306d6b2c02",
+      "stale": false,
+      "updatedAt": 1797974594000
     },
     {
       "anchors": [
@@ -3662,16 +3692,16 @@
           "what": "the blank app config both share pages build with."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "editor",
       "dir": "_editor/share-view",
       "files": 14,
       "hasTests": true,
-      "loc": 662,
+      "loc": 663,
       "name": "@intentic/share-view",
       "oneLiner": "The read-only page a shared conversation is published as, built from the editor's own chat components and served to anyone who has the link.",
       "readmeRev": "90a0931a9ce4a26d76be1b008891785b33a3742b",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797242625000
     },
@@ -3710,16 +3740,16 @@
           "what": "and vite.frame.config.ts — the two builds into dist/."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "editor",
       "dir": "_editor/share-viewer",
       "files": 50,
       "hasTests": true,
-      "loc": 3674,
+      "loc": 3675,
       "name": "@intentic/share-viewer",
       "oneLiner": "The page a shared link opens on the share host: it takes the key from the link's #fragment, decrypts the copy in the recipient's browser, and shows it.",
       "readmeRev": "90a0931a9ce4a26d76be1b008891785b33a3742b",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797242625000
     },
@@ -3758,18 +3788,18 @@
           "what": "the <Button> tiers and how each maps onto PrimeVue."
         }
       ],
-      "behind": 2,
+      "behind": 1,
       "component": "editor",
       "dir": "_editor/ui",
-      "files": 260,
+      "files": 269,
       "hasTests": false,
-      "loc": 34147,
+      "loc": 35417,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
-      "readmeRev": "d152e2c9f7223f008f62674a998222e9e7d5f4f4",
-      "reason": "2 commits have touched this package since its README was written",
+      "readmeRev": "fcd8f0b3a7d570f80659916e5ba529a1965374ae",
+      "reason": "1 commit has touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797950895000
+      "updatedAt": 1797974347000
     },
     {
       "anchors": [
@@ -3798,16 +3828,16 @@
           "what": "the persistent shell, split by form factor."
         }
       ],
-      "behind": 0,
+      "behind": 3,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4687,
+      "files": 4718,
       "hasTests": true,
       "inside": {
         "imports": [
           ["features/sandbox", "client", 391],
           ["features/sandbox", "models/sandbox", 384],
-          ["features/chat", "models/conversations", 272],
+          ["features/chat", "models/conversations", 273],
           ["features/sandbox", "lib", 167],
           ["features/workspace", "models/workspace", 141],
           ["features/chat", "models/fleet", 135],
@@ -3823,11 +3853,11 @@
           ["shell", "lib", 68],
           ["features/sandbox", "parts/sandbox", 66],
           ["features/workspace", "app", 65],
+          ["features/sandbox", "models/providers", 59],
           ["models/conversations", "models/providers", 59],
-          ["features/sandbox", "models/providers", 58],
-          ["models/sandbox", "lib", 55],
+          ["models/sandbox", "lib", 56],
+          ["features/chat", "lib", 54],
           ["shell", "features/sandbox", 54],
-          ["features/chat", "lib", 52],
           ["features/chat", "models/agent-status", 52],
           ["features/sandbox", "app", 50],
           ["models/conversations", "client", 50],
@@ -3842,20 +3872,19 @@
           ["features/sandbox", "models/capabilities", 43],
           ["features/sandbox", "models/messages", 42],
           ["features/workspace", "client", 42],
+          ["shell", "app", 42],
+          ["models/fleet", "models/conversations", 40],
           ["shell", "features/browsers", 40],
           ["shell", "workbench/commands", 40],
           ["features/chat", "models/sandbox", 39],
-          ["models/fleet", "models/conversations", 39],
-          ["shell", "app", 39],
           ["features/agents", "client", 37],
           ["features/agents", "models/conversations", 37],
+          ["features/workspace", "models/changes", 35],
           ["shell", "workbench/window", 35],
+          ["models/conversations", "app", 33],
           ["models/fleet", "client", 33],
           ["features/needs", "components", 32],
-          ["features/workspace", "lib", 31],
-          ["models/conversations", "app", 31],
           ["shell", "workbench/views", 31],
-          ["features/workspace", "models/changes", 30],
           ["features/phones", "models/phone-rules", 29],
           ["features/sandbox", "models/conversations", 29],
           ["lib", "app", 29],
@@ -3863,6 +3892,7 @@
           ["models/workspace", "app", 28],
           ["features/agents", "lib", 27],
           ["features/sandbox", "models/fleet", 27],
+          ["features/workspace", "lib", 27],
           ["local", "app", 27],
           ["router", "lib", 27],
           ["features/setup", "app", 26],
@@ -3871,8 +3901,8 @@
           ["features/capabilities", "models/sandbox", 25],
           ["features/home", "models/sandbox", 24],
           ["shell", "models/home", 24],
+          ["shell", "workbench/browsers", 24],
           ["features/terminal", "models/terminal", 23],
-          ["shell", "workbench/browsers", 23],
           ["features/chat", "models/workspace", 22],
           ["features/workspace", "workbench/window", 22],
           ["features/auth", "client", 21],
@@ -3882,6 +3912,7 @@
           ["features/home", "client", 20],
           ["features/settings", "client", 20],
           ["models/conversations", "lib", 20],
+          ["local", "features/browsers", 19],
           ["shell", "components", 19],
           ["shell", "models/fleet", 19],
           ["(surface)", "app", 18],
@@ -3892,14 +3923,14 @@
           ["models/changes", "client", 17],
           ["router", "app", 17],
           ["shell", "models/conversations", 17],
-          ["local", "features/browsers", 16],
+          ["features/capabilities", "lib", 16],
           ["models/capabilities", "client", 16],
           ["models/changes", "lib", 16],
           ["models/home", "client", 16],
           ["models/messages", "client", 16],
           ["models/sandbox", "app", 16],
+          ["features/capabilities", "app", 15],
           ["features/capabilities", "components", 15],
-          ["features/capabilities", "lib", 15],
           ["features/chat", "workbench/window", 15],
           ["features/home", "lib", 15],
           ["features/sandbox", "models/workspace", 15],
@@ -3928,7 +3959,6 @@
           ["features/settings", "app", 13],
           ["models/workspace", "lib", 13],
           ["features/agents", "app", 12],
-          ["features/capabilities", "app", 12],
           ["features/home", "models/home", 12],
           ["features/sandbox", "features/extensions", 12],
           ["features/setup", "lib", 12],
@@ -3968,6 +3998,7 @@
           ["features/sandbox", "workbench/autosave", 9],
           ["features/settings", "workbench/commands", 9],
           ["features/workspace", "workbench/commands", 9],
+          ["models/changes", "app", 9],
           ["models/conversations", "models/agent-status", 9],
           ["shell", "features/chat", 9],
           ["features/chat", "models/changes", 8],
@@ -3976,7 +4007,6 @@
           ["features/sandbox", "workbench/window", 8],
           ["features/terminal", "client", 8],
           ["features/workspace", "workbench/notifications", 8],
-          ["models/changes", "app", 8],
           ["models/home", "lib", 8],
           ["models/terminal", "client", 8],
           ["models/voice", "client", 8],
@@ -4117,6 +4147,7 @@
           ["local", "lib", 4],
           ["local", "models/fleet", 4],
           ["local", "models/home", 4],
+          ["models/agent-status", "lib", 4],
           ["models/alerts", "client", 4],
           ["models/changes", "workbench/operations", 4],
           ["models/fleet", "workbench/operations", 4],
@@ -4223,7 +4254,6 @@
           ["extension-host", "workbench/notifications", 2],
           ["extension-host", "workbench/side", 2],
           ["features/agents", "models/starters", 2],
-          ["features/agents", "parts/sandbox", 2],
           ["features/agents", "skins", 2],
           ["features/asks", "components", 2],
           ["features/asks", "features/needs", 2],
@@ -4296,7 +4326,6 @@
           ["local", "models/workspace", 2],
           ["local", "parts/processes", 2],
           ["local", "workbench/views", 2],
-          ["models/agent-status", "lib", 2],
           ["models/agent-status", "models/extensions", 2],
           ["models/agent-status", "models/jobs", 2],
           ["models/alerts", "lib", 2],
@@ -4319,6 +4348,7 @@
           ["models/workspace", "workbench/side", 2],
           ["parts/capabilities", "models/agent-status", 2],
           ["parts/fleet", "app", 2],
+          ["parts/fleet", "client", 2],
           ["parts/fleet", "lib", 2],
           ["parts/fleet", "models/jobs", 2],
           ["parts/fleet", "workbench/views", 2],
@@ -4380,6 +4410,7 @@
           ["extension-host", "workbench/operations", 1],
           ["features/agents", "models/changes", 1],
           ["features/agents", "parts/capabilities", 1],
+          ["features/agents", "parts/sandbox", 1],
           ["features/agents", "workbench/hub", 1],
           ["features/asks", "models/capabilities", 1],
           ["features/asks", "models/conversations", 1],
@@ -4516,6 +4547,7 @@
           ["models/hub", "models/capabilities", 1],
           ["models/hub", "models/conversations", 1],
           ["models/hub", "workbench/operations", 1],
+          ["models/jobs", "lib", 1],
           ["models/messages", "app", 1],
           ["models/messages", "models/workspace", 1],
           ["models/messages", "workbench/window", 1],
@@ -4554,7 +4586,6 @@
           ["models/workspace", "workbench/notifications", 1],
           ["models/workspace", "workbench/operations", 1],
           ["parts/capabilities", "app", 1],
-          ["parts/fleet", "client", 1],
           ["parts/fleet", "models/conversations", 1],
           ["parts/fleet", "models/fixes", 1],
           ["parts/fleet", "parts/providers", 1],
@@ -4643,25 +4674,25 @@
         "packages": [
           ["features/sandbox", "_editor/ui", 1039],
           ["features/chat", "_editor/ui", 461],
-          ["features/workspace", "_editor/ui", 281],
-          ["features/sandbox", "_shared/sandbox-contract", 187],
+          ["features/workspace", "_editor/ui", 283],
+          ["features/sandbox", "_shared/sandbox-contract", 186],
           ["features/agents", "_editor/ui", 154],
-          ["shell", "_editor/ui", 149],
+          ["shell", "_editor/ui", 152],
           ["features/capabilities", "_editor/ui", 144],
           ["features/chat", "_shared/sandbox-contract", 96],
           ["features/messages", "_editor/ui", 93],
           ["features/settings", "_editor/ui", 89],
-          ["models/conversations", "_shared/sandbox-contract", 77],
+          ["models/conversations", "_shared/sandbox-contract", 78],
+          ["local", "_editor/ui", 74],
           ["features/setup", "_editor/ui", 68],
           ["models/sandbox", "_editor/ui", 68],
-          ["components", "_editor/ui", 66],
-          ["local", "_editor/ui", 61],
+          ["components", "_editor/ui", 67],
           ["features/browsers", "_editor/ui", 54],
           ["models/sandbox", "_shared/sandbox-contract", 52],
           ["features/needs", "_editor/ui", 51],
           ["models/conversations", "_editor/ui", 49],
           ["features/phones", "_editor/ui", 43],
-          ["parts/fleet", "_editor/ui", 41],
+          ["parts/fleet", "_editor/ui", 42],
           ["models/providers", "_shared/sandbox-contract", 39],
           ["features/run", "_editor/ui", 34],
           ["features/home", "_editor/ui", 32],
@@ -4675,28 +4706,29 @@
           ["app", "_editor/ui", 25],
           ["features/auth", "_editor/ui", 25],
           ["features/sandbox", "_shared/extension-api", 24],
+          ["features/workspace", "_shared/extension-api", 23],
           ["parts/sandbox", "_editor/ui", 23],
           ["client", "_editor/ui", 22],
-          ["features/workspace", "_shared/extension-api", 22],
           ["features/sandbox", "_tools/base", 21],
           ["features/organisations", "_editor/ui", 19],
           ["workbench/hub", "_editor/ui", 18],
           ["models/workspace", "_shared/extension-api", 17],
-          ["features/agents", "_shared/sandbox-contract", 15],
           ["features/preview", "_editor/ui", 15],
           ["features/sandbox", "_tools/constants", 15],
+          ["features/share-links", "_editor/ui", 15],
+          ["local", "_tools/base", 15],
           ["models/agent-status", "_editor/ui", 15],
           ["models/fleet", "_shared/sandbox-contract", 15],
           ["models/providers", "_editor/ui", 15],
+          ["shell", "_shared/sandbox-contract", 15],
           ["client", "_tools/base", 14],
+          ["features/agents", "_shared/sandbox-contract", 14],
           ["features/asks", "_editor/ui", 14],
-          ["features/share-links", "_editor/ui", 14],
           ["local", "_shared/sandbox-contract", 14],
           ["models/capabilities", "_editor/ui", 14],
           ["models/workspace", "_shared/sandbox-contract", 14],
           ["parts/capabilities", "_editor/ui", 14],
           ["parts/workspace", "_editor/ui", 14],
-          ["shell", "_shared/sandbox-contract", 14],
           ["workbench/commands", "_editor/ui", 14],
           ["features/sandbox", "_shared/extension-manifest", 13],
           ["lib", "_shared/sandbox-contract", 13],
@@ -4715,14 +4747,13 @@
           ["features/messages", "_shared/sandbox-contract", 10],
           ["models/capabilities", "_shared/sandbox-contract", 10],
           ["models/conversations", "_tools/base", 10],
-          ["local", "_tools/base", 9],
           ["models/changes", "_editor/ui", 9],
+          ["models/changes", "_shared/extension-api", 9],
           ["models/phone-rules", "_editor/ui", 9],
           ["parts/messages", "_editor/ui", 9],
           ["features/chat", "_shared/extension-api", 8],
           ["features/extensions", "_editor/ui", 8],
           ["features/sandbox", "_shared/sandbox-run", 8],
-          ["models/changes", "_shared/extension-api", 8],
           ["models/fleet", "_shared/extension-api", 8],
           ["testing", "_shared/sandbox-contract", 8],
           ["workbench/window", "_editor/ui", 8],
@@ -4730,6 +4761,7 @@
           ["features/browsers", "_shared/sandbox-contract", 7],
           ["features/setup", "_tools/constants", 7],
           ["models/home", "_editor/ui", 7],
+          ["models/providers", "_shared/extension-api", 7],
           ["models/terminal", "_shared/extension-api", 7],
           ["models/workspace", "_tools/base", 7],
           ["workbench/views", "_editor/ui", 7],
@@ -4741,7 +4773,6 @@
           ["features/workspace", "_tools/code-read", 6],
           ["models/browsers", "_editor/ui", 6],
           ["models/changes", "_shared/sandbox-contract", 6],
-          ["models/providers", "_shared/extension-api", 6],
           ["models/sandbox", "_shared/extension-api", 6],
           ["models/sandbox", "_shared/sandbox-run", 6],
           ["models/sandbox", "_tools/base", 6],
@@ -4831,6 +4862,7 @@
           ["workbench/autosave", "_shared/extension-api", 2],
           ["workbench/side", "_editor/ui", 2],
           ["workbench/side", "_shared/extension-api", 2],
+          ["workbench/window", "_shared/sandbox-contract", 2],
           ["(surface)", "_tools/base", 1],
           ["app", "_shared/api-contract", 1],
           ["components", "_shared/extension-api", 1],
@@ -4923,8 +4955,7 @@
           ["workbench/operations", "_tools/base", 1],
           ["workbench/presence", "_shared/extension-api", 1],
           ["workbench/side", "_tools/base", 1],
-          ["workbench/window", "_shared/extension-api", 1],
-          ["workbench/window", "_shared/sandbox-contract", 1]
+          ["workbench/window", "_shared/extension-api", 1]
         ],
         "units": [
           {
@@ -4949,7 +4980,7 @@
             "files": 668,
             "id": "features/sandbox",
             "layer": "features",
-            "loc": 81119
+            "loc": 81041
           },
           {
             "entries": [
@@ -4973,7 +5004,7 @@
             "files": 368,
             "id": "features/chat",
             "layer": "features",
-            "loc": 44391
+            "loc": 44550
           },
           {
             "entries": [
@@ -4994,10 +5025,10 @@
                 "file": "src/features/workspace/tabs/useCloseGuard.ts"
               }
             ],
-            "files": 207,
+            "files": 209,
             "id": "features/workspace",
             "layer": "features",
-            "loc": 27807
+            "loc": 28066
           },
           {
             "entries": [
@@ -5018,15 +5049,15 @@
                 "file": "src/shell/browser-tab/desktopSignal.ts"
               }
             ],
-            "files": 120,
+            "files": 122,
             "id": "shell",
             "layer": "composition",
-            "loc": 17718
+            "loc": 17837
           },
           {
             "entries": [
               {
-                "count": 56,
+                "count": 57,
                 "file": "src/models/conversations/panel/useChat-view.ts"
               },
               {
@@ -5042,10 +5073,10 @@
                 "file": "src/models/conversations/tools/chatToolSurface.ts"
               }
             ],
-            "files": 96,
+            "files": 97,
             "id": "models/conversations",
             "layer": "models",
-            "loc": 17651
+            "loc": 17772
           },
           {
             "entries": [
@@ -5066,10 +5097,10 @@
                 "file": "src/features/agents/metrics/boardMetricsAsk.ts"
               }
             ],
-            "files": 123,
+            "files": 124,
             "id": "features/agents",
             "layer": "features",
-            "loc": 15790
+            "loc": 15778
           },
           {
             "entries": [
@@ -5093,7 +5124,7 @@
             "files": 99,
             "id": "features/capabilities",
             "layer": "features",
-            "loc": 12526
+            "loc": 12552
           },
           {
             "entries": [
@@ -5117,7 +5148,7 @@
             "files": 98,
             "id": "models/sandbox",
             "layer": "models",
-            "loc": 11585
+            "loc": 11592
           },
           {
             "entries": [
@@ -5141,7 +5172,19 @@
             "files": 83,
             "id": "client",
             "layer": "client",
-            "loc": 10212
+            "loc": 10219
+          },
+          {
+            "entries": [
+              {
+                "count": 1,
+                "file": "src/local/LocalRuntime.vue"
+              }
+            ],
+            "files": 68,
+            "id": "local",
+            "layer": "composition",
+            "loc": 8482
           },
           {
             "entries": [
@@ -5165,19 +5208,7 @@
             "files": 52,
             "id": "features/settings",
             "layer": "features",
-            "loc": 7723
-          },
-          {
-            "entries": [
-              {
-                "count": 1,
-                "file": "src/local/LocalRuntime.vue"
-              }
-            ],
-            "files": 59,
-            "id": "local",
-            "layer": "composition",
-            "loc": 7680
+            "loc": 7719
           },
           {
             "entries": [
@@ -5225,31 +5256,31 @@
             "files": 66,
             "id": "features/browsers",
             "layer": "features",
-            "loc": 7180
+            "loc": 7226
           },
           {
             "entries": [
               {
-                "count": 86,
+                "count": 87,
                 "file": "src/app/workspaceScope.ts"
               },
               {
                 "count": 60,
-                "file": "src/app/storage/activeSandbox.ts"
-              },
-              {
-                "count": 59,
                 "file": "src/app/environments/desktop.ts"
               },
               {
-                "count": 56,
+                "count": 60,
                 "file": "src/app/environments/local.ts"
+              },
+              {
+                "count": 60,
+                "file": "src/app/storage/activeSandbox.ts"
               }
             ],
-            "files": 60,
+            "files": 61,
             "id": "app",
             "layer": "foundation",
-            "loc": 6906
+            "loc": 7040
           },
           {
             "entries": [
@@ -5258,7 +5289,7 @@
                 "file": "src/models/fleet/useAgents.ts"
               },
               {
-                "count": 46,
+                "count": 45,
                 "file": "src/models/fleet/agentActions.ts"
               },
               {
@@ -5270,10 +5301,10 @@
                 "file": "src/models/fleet/useAgents-registry.ts"
               }
             ],
-            "files": 52,
+            "files": 54,
             "id": "models/fleet",
             "layer": "models",
-            "loc": 6801
+            "loc": 6878
           },
           {
             "entries": [
@@ -5318,10 +5349,10 @@
                 "file": "src/lib/useApi.ts"
               }
             ],
-            "files": 59,
+            "files": 58,
             "id": "lib",
             "layer": "foundation",
-            "loc": 5964
+            "loc": 5795
           },
           {
             "entries": [
@@ -5352,7 +5383,7 @@
             "files": 47,
             "id": "features/messages",
             "layer": "features",
-            "loc": 5083
+            "loc": 5081
           },
           {
             "entries": [
@@ -5400,7 +5431,7 @@
             "files": 59,
             "id": "components",
             "layer": "components",
-            "loc": 4065
+            "loc": 4072
           },
           {
             "entries": [
@@ -5453,22 +5484,6 @@
           {
             "entries": [
               {
-                "count": 1,
-                "file": "src/features/run/runBadge.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/features/run/useRunLanes.ts"
-              }
-            ],
-            "files": 24,
-            "id": "features/run",
-            "layer": "features",
-            "loc": 3327
-          },
-          {
-            "entries": [
-              {
                 "count": 63,
                 "file": "src/models/providers/providerCatalog.ts"
               },
@@ -5481,14 +5496,30 @@
                 "file": "src/models/providers/usage/usageStatus.ts"
               },
               {
-                "count": 24,
+                "count": 23,
                 "file": "src/models/providers/providerAccounts.ts"
               }
             ],
-            "files": 27,
+            "files": 28,
             "id": "models/providers",
             "layer": "models",
-            "loc": 3313
+            "loc": 3408
+          },
+          {
+            "entries": [
+              {
+                "count": 1,
+                "file": "src/features/run/runBadge.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/features/run/useRunLanes.ts"
+              }
+            ],
+            "files": 24,
+            "id": "features/run",
+            "layer": "features",
+            "loc": 3327
           },
           {
             "entries": [
@@ -5512,7 +5543,7 @@
             "files": 22,
             "id": "models/capabilities",
             "layer": "models",
-            "loc": 2906
+            "loc": 2915
           },
           {
             "entries": [
@@ -5552,7 +5583,7 @@
             "files": 32,
             "id": "features/needs",
             "layer": "features",
-            "loc": 2709
+            "loc": 2708
           },
           {
             "entries": [
@@ -5576,7 +5607,7 @@
             "files": 25,
             "id": "models/messages",
             "layer": "models",
-            "loc": 2603
+            "loc": 2612
           },
           {
             "entries": [
@@ -5600,7 +5631,31 @@
             "files": 15,
             "id": "workbench/window",
             "layer": "workbench",
-            "loc": 2558
+            "loc": 2557
+          },
+          {
+            "entries": [
+              {
+                "count": 14,
+                "file": "src/models/changes/useChanges.ts"
+              },
+              {
+                "count": 7,
+                "file": "src/models/changes/backup/backupWords.ts"
+              },
+              {
+                "count": 7,
+                "file": "src/models/changes/landedDraft.ts"
+              },
+              {
+                "count": 6,
+                "file": "src/models/changes/usePushFlow.ts"
+              }
+            ],
+            "files": 18,
+            "id": "models/changes",
+            "layer": "models",
+            "loc": 2550
           },
           {
             "entries": [
@@ -5629,30 +5684,6 @@
           {
             "entries": [
               {
-                "count": 14,
-                "file": "src/models/changes/useChanges.ts"
-              },
-              {
-                "count": 7,
-                "file": "src/models/changes/backup/backupWords.ts"
-              },
-              {
-                "count": 7,
-                "file": "src/models/changes/landedDraft.ts"
-              },
-              {
-                "count": 6,
-                "file": "src/models/changes/usePushFlow.ts"
-              }
-            ],
-            "files": 17,
-            "id": "models/changes",
-            "layer": "models",
-            "loc": 2473
-          },
-          {
-            "entries": [
-              {
                 "count": 51,
                 "file": "src/models/agent-status/agentStatus-standing.ts"
               },
@@ -5672,7 +5703,7 @@
             "files": 18,
             "id": "models/agent-status",
             "layer": "models",
-            "loc": 2196
+            "loc": 2198
           },
           {
             "entries": [
@@ -5716,7 +5747,7 @@
             "files": 24,
             "id": "parts/fleet",
             "layer": "parts",
-            "loc": 2001
+            "loc": 2014
           },
           {
             "entries": [
@@ -5860,7 +5891,7 @@
             "files": 16,
             "id": "workbench/hub",
             "layer": "workbench",
-            "loc": 1396
+            "loc": 1400
           },
           {
             "entries": [
@@ -5876,7 +5907,7 @@
             "files": 17,
             "id": "features/phones",
             "layer": "features",
-            "loc": 1351
+            "loc": 1348
           },
           {
             "entries": [
@@ -5900,7 +5931,7 @@
             "files": 15,
             "id": "models/home",
             "layer": "models",
-            "loc": 1197
+            "loc": 1198
           },
           {
             "entries": [
@@ -5912,7 +5943,7 @@
             "files": 8,
             "id": "features/share-links",
             "layer": "features",
-            "loc": 1178
+            "loc": 1177
           },
           {
             "entries": [
@@ -5963,7 +5994,7 @@
             "files": 11,
             "id": "features/organisations",
             "layer": "features",
-            "loc": 1060
+            "loc": 1057
           },
           {
             "entries": [
@@ -6008,10 +6039,10 @@
                 "file": "src/parts/sandbox/FolderPicker.vue"
               }
             ],
-            "files": 15,
+            "files": 14,
             "id": "parts/sandbox",
             "layer": "parts",
-            "loc": 941
+            "loc": 915
           },
           {
             "entries": [
@@ -6027,7 +6058,7 @@
             "files": 8,
             "id": "features/asks",
             "layer": "features",
-            "loc": 903
+            "loc": 914
           },
           {
             "entries": [
@@ -6095,7 +6126,7 @@
             "files": 8,
             "id": "workbench/views",
             "layer": "workbench",
-            "loc": 838
+            "loc": 843
           },
           {
             "entries": [
@@ -6119,7 +6150,7 @@
             "files": 7,
             "id": "parts/capabilities",
             "layer": "parts",
-            "loc": 805
+            "loc": 804
           },
           {
             "entries": [
@@ -6279,7 +6310,7 @@
             "files": 3,
             "id": "parts/phone-rules",
             "layer": "parts",
-            "loc": 404
+            "loc": 403
           },
           {
             "entries": [
@@ -6424,7 +6455,7 @@
           {
             "entries": [
               {
-                "count": 15,
+                "count": 16,
                 "file": "src/workbench/browsers/browsersSurface.ts"
               },
               {
@@ -6439,7 +6470,7 @@
             "files": 3,
             "id": "workbench/browsers",
             "layer": "workbench",
-            "loc": 300
+            "loc": 305
           },
           {
             "entries": [
@@ -6532,6 +6563,26 @@
           {
             "entries": [
               {
+                "count": 3,
+                "file": "src/models/alerts/useAlertDesk.ts"
+              },
+              {
+                "count": 2,
+                "file": "src/models/alerts/alertDesk.ts"
+              },
+              {
+                "count": 2,
+                "file": "src/models/alerts/alertDrafts.ts"
+              }
+            ],
+            "files": 4,
+            "id": "models/alerts",
+            "layer": "models",
+            "loc": 208
+          },
+          {
+            "entries": [
+              {
                 "count": 4,
                 "file": "src/parts/messages/Fingerprint.vue"
               },
@@ -6551,26 +6602,6 @@
             "files": 5,
             "id": "parts/messages",
             "layer": "parts",
-            "loc": 209
-          },
-          {
-            "entries": [
-              {
-                "count": 3,
-                "file": "src/models/alerts/useAlertDesk.ts"
-              },
-              {
-                "count": 2,
-                "file": "src/models/alerts/alertDesk.ts"
-              },
-              {
-                "count": 2,
-                "file": "src/models/alerts/alertDrafts.ts"
-              }
-            ],
-            "files": 4,
-            "id": "models/alerts",
-            "layer": "models",
             "loc": 208
           },
           {
@@ -6647,7 +6678,7 @@
             "files": 4,
             "id": "models/jobs",
             "layer": "models",
-            "loc": 158
+            "loc": 159
           },
           {
             "entries": [
@@ -6811,12 +6842,13 @@
           }
         ]
       },
-      "loc": 633222,
+      "loc": 636694,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
-      "stale": false,
-      "updatedAt": 1797967545000
+      "readmeRev": "930cd71eabffecf816f267078faf8a79ef1200d7",
+      "reason": "3 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797976373000
     },
     {
       "anchors": [
@@ -6876,16 +6908,16 @@
           "what": "the routes it may read and the files that invalidate it."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "extensions",
       "dir": "_extensions/activity",
       "files": 13,
       "hasTests": true,
-      "loc": 1129,
+      "loc": 1135,
       "name": "@intentic/ext-activity",
       "oneLiner": "The turns in the Sandbox hub's Activity section, under Records beside the audit log: a read-only record of what woke the agent, which provider calls it made and how each turn went.",
       "readmeRev": "6c0fea706d85b661821a95b1c71ff12ac5f5b1b4",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796378725000
     },
@@ -6908,6 +6940,10 @@
           "what": "the queue: sections by what is owed, countdown strip, bulk approve."
         },
         {
+          "path": "_extensions/approvals/src/rows/BlockedRows.vue",
+          "what": "the first of those sections: what waits on the reader to clear something, one row per thing in the way."
+        },
+        {
           "path": "_extensions/approvals/src/useApprovals.ts",
           "what": "the queue query, upsert-by-id and reject."
         },
@@ -6921,21 +6957,20 @@
         },
         {
           "path": "_extensions/approvals/src/writes/bulkRun.ts",
-          "what": "Approve all and Hold back all, one run that goes on after the page closes."
+          "what": "Approve all, Hold back all and Continue, each one run that goes on after the page closes."
         }
       ],
-      "behind": 2,
+      "behind": 0,
       "component": "extensions",
       "dir": "_extensions/approvals",
-      "files": 35,
+      "files": 38,
       "hasTests": true,
-      "loc": 3676,
+      "loc": 3882,
       "name": "@intentic/ext-approvals",
       "oneLiner": "The Posts & actions board: everything the agent prepared but may not do unasked, from posts and actions to held automation wakes and workspace hooks, edited, scheduled and looked back on here.",
-      "readmeRev": "ec6de4c24d5c7b7b676336326842ff88330e5acc",
-      "reason": "2 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797717944000
+      "readmeRev": "8a38b8e2edf18bc9d754a2b96607ab957c80378f",
+      "stale": false,
+      "updatedAt": 1797973737000
     },
     {
       "anchors": [
@@ -6988,16 +7023,16 @@
           "what": "the week grid, its lane and its agenda; src/calendar/CalendarPeek.vue is the card a slot opens."
         }
       ],
-      "behind": 1,
+      "behind": 3,
       "component": "extensions",
       "dir": "_extensions/automations",
       "files": 91,
       "hasTests": true,
-      "loc": 10558,
+      "loc": 10607,
       "name": "@intentic/ext-automations",
       "oneLiner": "The Automations rail view, where the owner creates, edits and watches every automation in the sandbox: the saved ones it fires, and the condition watches and loops a conversation armed on itself,…",
       "readmeRev": "4d279168c10ea772171691b89ec28a6ae9d88209",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797956488000
     },
@@ -7227,7 +7262,7 @@
           "what": ": the board, a group per repository and sections in the order they owe a decision."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "extensions",
       "dir": "_extensions/forge-inbox",
       "files": 43,
@@ -7236,7 +7271,8 @@
       "name": "@intentic/ext-forge-inbox",
       "oneLiner": "The Issues & PRs board: the open issues, pull requests (merge requests on GitLab) and GitHub security alerts of every workspace repository mapped to GitHub or GitLab, in the order they owe you a…",
       "readmeRev": "65cc946d5ce88f5d6ed16ba0ba48101f71b7d1fd",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797938316000
     },
     {
@@ -7469,18 +7505,17 @@
           "what": ": the intentic-network/4 protocol; its README is the"
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "extensions",
       "dir": "_extensions/network",
       "files": 158,
       "hasTests": true,
-      "loc": 21691,
+      "loc": 21687,
       "name": "@intentic/ext-network",
       "oneLiner": "Installs as intentic.network from the registry (Extensions → Browse), and is baked into no sandbox: one is itself without it, so it arrives only where someone reaches for it (how it is delivered).",
-      "readmeRev": "82d1dd8e45621dfa36c2c911ece24665f03b6e85",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797928427000
+      "readmeRev": "2ca7ae0cc49cc8c11078ee4c858aa7490fb8506b",
+      "stale": false,
+      "updatedAt": 1797980870000
     },
     {
       "anchors": [
@@ -7549,15 +7584,16 @@
           "what": ": the entry the desktop app imports."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "dir": "_extensions/passwords",
       "files": 39,
       "hasTests": true,
-      "loc": 5680,
+      "loc": 5682,
       "name": "@intentic/ext-passwords",
       "oneLiner": "Passwords is the owner's password manager.",
       "readmeRev": "38984cd8749bf3f81b0d2753dd22aca0f0cf9e23",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797880524000
     },
     {
@@ -7658,16 +7694,16 @@
           "what": "a view's call to the backend, or to an older daemon's own route, and back to the backend when that route is gone."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "extensions",
       "dir": "_extensions/pipelines",
       "files": 103,
       "hasTests": true,
-      "loc": 17631,
+      "loc": 17632,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "The Pipelines rail view and the fix agents it starts by itself: CI runs from the workspace repositories' GitHub and GitLab remotes on one board, a failing main line with the one fix agent this…",
       "readmeRev": "9677cde6a18d7c73d47af3644aad71238feb7cee",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797947735000
     },
@@ -7765,7 +7801,7 @@
           "what": ": the board, in the order its sections owe a decision."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "extensions",
       "dir": "_extensions/product-health",
       "files": 38,
@@ -7774,7 +7810,8 @@
       "name": "@intentic/ext-product-health",
       "oneLiner": "The Product health board: what PostHog finds wrong in your product (errors, firing alerts, health checks, Inbox reports), each with the press that puts an agent on it.",
       "readmeRev": "82d1dd8e45621dfa36c2c911ece24665f03b6e85",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797928427000
     },
     {
@@ -7896,9 +7933,9 @@
       "loc": 0,
       "name": "@intentic/ext-social",
       "oneLiner": "A data-only extension that adds Reddit, X, YouTube, Facebook, Instagram and TikTok as browser capabilities, so the agent can act on each site as the owner through a signed-in browser.",
-      "readmeRev": "1a2e7688586db8bc03ef782a68e0653e9d445648",
+      "readmeRev": "8a38b8e2edf18bc9d754a2b96607ab957c80378f",
       "stale": false,
-      "updatedAt": 1795682625000
+      "updatedAt": 1797973737000
     },
     {
       "anchors": [
@@ -8475,16 +8512,16 @@
           "what": "the hostname and signed grant each sandbox gets."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "platform",
       "dir": "_platform/api",
       "files": 316,
       "hasTests": true,
-      "loc": 63612,
+      "loc": 63628,
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted Fly machines, the hosted plan, the agent wallet and the encrypted copies behind shared links.",
       "readmeRev": "91fb3552b8c14630095bb4c4d1382661655d2311",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797924367000
     },
@@ -8567,6 +8604,10 @@
           "what": "one session/update to at most one AgentEvent."
         },
         {
+          "path": "_sandbox/acp-events/src/prose.ts",
+          "what": "where one paragraph of the agent's ends and the next begins."
+        },
+        {
           "path": "_sandbox/acp-events/src/tool-cards.ts",
           "what": "the tool card every runtime builds, its bounded input, diffs, and pathUnder."
         },
@@ -8599,18 +8640,17 @@
           "what": "recorded traffic replayed through a dialect; where each fixture comes from."
         }
       ],
-      "behind": 3,
+      "behind": 0,
       "component": "sandbox",
       "dir": "_sandbox/acp-events",
-      "files": 27,
+      "files": 28,
       "hasTests": true,
-      "loc": 2311,
+      "loc": 2495,
       "name": "@intentic/acp-events",
       "oneLiner": "Reads what an Agent Client Protocol agent says into the frames a chat draws, once, for the sandbox daemon's ACP runtime and the agents the desktop app runs on a user's own computer.",
-      "readmeRev": "e986562b1acf1c24f0a44b1cc5665ddcc8549a57",
-      "reason": "3 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1795566225000
+      "readmeRev": "a3659a75a02e0ae304ba1a5331176b0b54439ea1",
+      "stale": false,
+      "updatedAt": 1797975245000
     },
     {
       "anchors": [
@@ -9019,7 +9059,7 @@
           "what": "the real binary on real ports: routing, preview relay, TLS, upgrades."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "sandbox",
       "dir": "_sandbox/netd",
       "files": 0,
@@ -9027,7 +9067,7 @@
       "loc": 0,
       "oneLiner": "The sandbox's network daemon, named the Unix way (like sshd): a Rust binary that owns every port and the ingress tunnel, relays each request to the Node daemon or a preview, and keeps the daemon…",
       "readmeRev": "8cea3d7466742b8f21edbd861089448ac3214293",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797606430000
     },
@@ -9104,14 +9144,14 @@
           "what": "the real binary on real ports: routing, preview relay, TLS, upgrades."
         }
       ],
-      "behind": 7,
+      "behind": 8,
       "dir": "_sandbox/netd/crates/netd",
       "files": 46,
       "hasTests": true,
-      "loc": 23571,
+      "loc": 23580,
       "oneLiner": "The binary of the sandbox's network daemon: it owns every port and the ingress tunnel, relays each request to the Node daemon or a preview, and runs Node as its child across restarts.",
       "readmeRev": "e986562b1acf1c24f0a44b1cc5665ddcc8549a57",
-      "reason": "7 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1795566225000
     },
@@ -9356,15 +9396,15 @@
           "what": "provider and harness adapter selection."
         }
       ],
-      "behind": 1,
+      "behind": 4,
       "component": "sandbox",
       "dir": "_sandbox/sandbox",
-      "files": 4923,
+      "files": 4944,
       "hasTests": true,
       "inside": {
         "imports": [
           ["agent", "conversations", 219],
-          ["agent", "(surface)", 132],
+          ["agent", "(surface)", 131],
           ["conversations", "git", 100],
           ["bootstrap", "system", 75],
           ["conversations", "(surface)", 73],
@@ -9372,16 +9412,16 @@
           ["agent", "sessions", 50],
           ["hosts", "(surface)", 50],
           ["agent", "seams", 47],
-          ["bootstrap", "agent", 44],
+          ["bootstrap", "agent", 45],
           ["bootstrap", "conversations", 44],
+          ["agent", "engines", 42],
+          ["agent", "usage", 42],
           ["conversations", "auth", 42],
-          ["agent", "engines", 41],
           ["git", "workspace", 41],
           ["system", "store", 41],
           ["agent", "store", 40],
-          ["agent", "usage", 40],
           ["(surface)", "system", 35],
-          ["s2s", "(surface)", 33],
+          ["s2s", "(surface)", 34],
           ["(surface)", "agent", 32],
           ["conversations", "store", 32],
           ["agent", "workload", 31],
@@ -9392,8 +9432,8 @@
           ["browser", "(surface)", 30],
           ["capabilities", "(surface)", 30],
           ["secrets", "store", 29],
+          ["agent", "system", 28],
           ["git", "store", 28],
-          ["agent", "system", 27],
           ["bootstrap", "hosts", 27],
           ["capabilities", "store", 27],
           ["runners", "(surface)", 27],
@@ -9412,9 +9452,9 @@
           ["bootstrap", "extensions", 21],
           ["bootstrap", "s2s", 21],
           ["conversations", "workspace", 21],
+          ["runtimes/codex", "agent", 21],
           ["agent", "runners", 20],
           ["runtimes/claude", "agent", 20],
-          ["runtimes/codex", "agent", 20],
           ["runtimes/cursor", "agent", 20],
           ["(surface)", "hosts", 19],
           ["usage", "store", 19],
@@ -9439,6 +9479,7 @@
           ["automations", "extensions", 15],
           ["bootstrap", "secrets", 15],
           ["settings", "store", 15],
+          ["account-routing", "s2s", 14],
           ["agent", "endpoints", 14],
           ["extensions", "store", 14],
           ["needs", "(surface)", 14],
@@ -9468,6 +9509,7 @@
           ["bootstrap", "(surface)", 11],
           ["conversations", "agent", 11],
           ["desktop", "browser", 11],
+          ["links", "s2s", 11],
           ["privacy", "store", 11],
           ["runners", "agent", 11],
           ["runners", "workspace", 11],
@@ -9476,7 +9518,6 @@
           ["secrets", "auth", 11],
           ["vpn", "tunnel", 11],
           ["(surface)", "capabilities", 10],
-          ["account-routing", "s2s", 10],
           ["automations", "auth", 10],
           ["bootstrap", "browser", 10],
           ["bootstrap", "settings", 10],
@@ -9488,6 +9529,7 @@
           ["needs", "account-routing", 10],
           ["needs", "seams", 10],
           ["privacy", "(surface)", 10],
+          ["runtimes/codex", "(surface)", 10],
           ["runtimes/muse", "agent", 10],
           ["usage", "(surface)", 10],
           ["workspace", "store", 10],
@@ -9499,12 +9541,10 @@
           ["exit", "tunnel", 9],
           ["git", "seams", 9],
           ["hosts", "guard", 9],
-          ["links", "s2s", 9],
           ["phones", "(surface)", 9],
           ["phones", "store", 9],
           ["processes", "terminal", 9],
           ["runners", "peers", 9],
-          ["runtimes/codex", "(surface)", 9],
           ["runtimes/codex", "runtimes/decorators", 9],
           ["runtimes/decorators", "agent", 9],
           ["settings", "(surface)", 9],
@@ -9516,6 +9556,7 @@
           ["needs", "environment", 8],
           ["runners", "seams", 8],
           ["runtimes/devin", "agent", 8],
+          ["runtimes/minted", "agent", 8],
           ["runtimes/opencode", "runtimes/decorators", 8],
           ["sessions", "store", 8],
           ["wallet", "guard", 8],
@@ -9536,16 +9577,15 @@
           ["portability", "workspace", 7],
           ["roles", "(surface)", 7],
           ["runtimes/acp", "agent", 7],
-          ["runtimes/minted", "agent", 7],
           ["runtimes/pi", "(surface)", 7],
           ["sandboxes", "http", 7],
           ["secrets", "guard", 7],
           ["sessions", "(surface)", 7],
+          ["webext", "browser", 7],
           ["(surface)", "http", 6],
           ["(surface)", "push", 6],
           ["(surface)", "secrets", 6],
           ["(surface)", "workload", 6],
-          ["account-routing", "(surface)", 6],
           ["agent", "extensions", 6],
           ["agent", "logs", 6],
           ["agent", "safety", 6],
@@ -9583,12 +9623,12 @@
           ["s2s", "seams", 6],
           ["secrets", "audit", 6],
           ["terminal", "seams", 6],
-          ["webext", "browser", 6],
           ["workflows", "store", 6],
           ["(surface)", "environment", 5],
           ["(surface)", "git", 5],
           ["(surface)", "seams", 5],
           ["(surface)", "usage", 5],
+          ["account-routing", "(surface)", 5],
           ["account-routing", "store", 5],
           ["agent", "terminal", 5],
           ["approvals", "(surface)", 5],
@@ -9681,6 +9721,7 @@
           ["runners", "browser", 4],
           ["runners", "conversations", 4],
           ["runners", "store", 4],
+          ["runtimes/codex", "runtimes/daemon-tools", 4],
           ["runtimes/codex", "sessions", 4],
           ["runtimes/codex", "workload", 4],
           ["runtimes/cursor", "engines", 4],
@@ -9803,7 +9844,6 @@
           ["runtimes/acp", "workload", 3],
           ["runtimes/claude", "engines", 3],
           ["runtimes/codex", "browser", 3],
-          ["runtimes/codex", "runtimes/daemon-tools", 3],
           ["runtimes/codex", "seams", 3],
           ["runtimes/cursor", "seams", 3],
           ["runtimes/cursor", "store", 3],
@@ -10468,13 +10508,13 @@
           }
         ],
         "packages": [
-          ["agent", "_shared/sandbox-contract", 323],
+          ["agent", "_shared/sandbox-contract", 324],
           ["conversations", "_tools/base", 135],
-          ["agent", "_tools/base", 133],
+          ["agent", "_tools/base", 134],
           ["hosts", "_shared/sandbox-contract", 126],
           ["conversations", "_shared/sandbox-contract", 107],
+          ["s2s", "_shared/sandbox-contract", 95],
           ["git", "_tools/base", 94],
-          ["s2s", "_shared/sandbox-contract", 94],
           ["system", "_tools/base", 62],
           ["hosts", "_tools/base", 60],
           ["browser", "_tools/base", 56],
@@ -10484,8 +10524,8 @@
           ["store", "_tools/base", 52],
           ["capabilities", "_tools/base", 51],
           ["extensions", "_shared/sandbox-contract", 51],
-          ["system", "_shared/sandbox-contract", 46],
-          ["s2s", "_tools/base", 37],
+          ["system", "_shared/sandbox-contract", 47],
+          ["s2s", "_tools/base", 38],
           ["automations", "_shared/sandbox-contract", 36],
           ["sessions", "_shared/sandbox-contract", 36],
           ["browser", "_shared/sandbox-contract", 35],
@@ -10505,11 +10545,11 @@
           ["roles", "_shared/sandbox-contract", 19],
           ["runners", "_tools/base", 19],
           ["terminal", "_tools/base", 19],
+          ["settings", "_shared/sandbox-contract", 18],
           ["compliance", "_shared/sandbox-contract", 17],
           ["environment", "_shared/sandbox-contract", 17],
           ["environment", "_tools/base", 17],
           ["native-apps", "_shared/sandbox-contract", 17],
-          ["settings", "_shared/sandbox-contract", 17],
           ["guard", "_shared/sandbox-contract", 15],
           ["links", "_shared/sandbox-contract", 15],
           ["native-apps", "_tools/base", 15],
@@ -10534,25 +10574,25 @@
           ["hub", "_shared/sandbox-contract", 11],
           ["loops", "_shared/sandbox-contract", 11],
           ["portability", "_tools/base", 11],
+          ["runtimes/cursor", "_tools/base", 11],
           ["workspace", "_shared/workspace-ignore", 11],
           ["derived", "_tools/base", 10],
           ["desktop", "_tools/base", 10],
           ["endpoints", "_tools/base", 10],
           ["hosts", "_shared/sandbox-run", 10],
-          ["runtimes/cursor", "_tools/base", 10],
           ["runtimes/opencode", "_tools/base", 10],
           ["sandboxes", "_shared/sandbox-contract", 10],
           ["terminal", "_shared/sandbox-contract", 10],
           ["account-routing", "_tools/base", 9],
+          ["approvals", "_shared/sandbox-contract", 9],
           ["areas", "_shared/sandbox-contract", 9],
           ["engines", "_shared/sandbox-contract", 9],
           ["migrations", "_shared/sandbox-contract", 9],
+          ["runtimes/codex", "_tools/base", 9],
           ["runtimes/opencode", "_shared/sandbox-contract", 9],
           ["secrets", "_tools/base", 9],
-          ["approvals", "_shared/sandbox-contract", 8],
           ["ci", "_tools/base", 8],
           ["portability", "_shared/sandbox-contract", 8],
-          ["runtimes/codex", "_tools/base", 8],
           ["runtimes/muse", "_tools/base", 8],
           ["runtimes/pi", "_shared/sandbox-contract", 8],
           ["share", "_shared/sandbox-contract", 8],
@@ -10623,6 +10663,7 @@
           ["runtimes/opencode", "_sandbox/agent-context", 4],
           ["safety", "_shared/sandbox-contract", 4],
           ["system", "_shared/sandbox-run", 4],
+          ["webext", "_tools/base", 4],
           ["workflows", "_tools/base", 4],
           ["workload", "_shared/sandbox-run", 4],
           ["workspace", "_tools/constants", 4],
@@ -10654,7 +10695,6 @@
           ["terminal", "_shared/sandbox-run", 3],
           ["undertakings", "_shared/sandbox-contract", 3],
           ["wallet", "_shared/api-contract", 3],
-          ["webext", "_tools/base", 3],
           ["(surface)", "_sandbox/speech", 2],
           ["account-routing", "_shared/api-contract", 2],
           ["activity", "_shared/sandbox-contract", 2],
@@ -10701,6 +10741,7 @@
           ["activity", "_tools/base", 1],
           ["agent", "_agent-tools/lsp", 1],
           ["agent", "_agent-tools/text-search", 1],
+          ["agent", "_sandbox/acp-events", 1],
           ["agent", "_shared/api-contract", 1],
           ["app-state", "_shared/sandbox-contract", 1],
           ["approvals", "_shared/extension-manifest", 1],
@@ -10712,6 +10753,7 @@
           ["bootstrap", "_shared/sandbox-run", 1],
           ["bootstrap", "_shared/workspace-ignore", 1],
           ["bootstrap", "_tools/constants", 1],
+          ["browser", "_sandbox/output-cleaners", 1],
           ["capabilities", "_shared/extension-api", 1],
           ["capabilities", "_shared/registry", 1],
           ["ci", "_sandbox/output-cleaners", 1],
@@ -10810,10 +10852,10 @@
                 "file": "src/agent/models/model-catalog.ts"
               }
             ],
-            "files": 387,
+            "files": 393,
             "id": "agent",
             "layer": "agent",
-            "loc": 69152
+            "loc": 69517
           },
           {
             "entries": [
@@ -10837,7 +10879,7 @@
             "files": 194,
             "id": "conversations",
             "layer": "agent",
-            "loc": 33086
+            "loc": 33085
           },
           {
             "entries": [
@@ -10861,7 +10903,7 @@
             "files": 131,
             "id": "browser",
             "layer": "connections",
-            "loc": 20637
+            "loc": 20675
           },
           {
             "entries": [
@@ -10899,17 +10941,17 @@
               },
               {
                 "count": 9,
-                "file": "src/system/restart-resume.ts"
+                "file": "src/system/presence.ts"
               },
               {
-                "count": 8,
-                "file": "src/system/presence.ts"
+                "count": 9,
+                "file": "src/system/restart-resume.ts"
               }
             ],
             "files": 118,
             "id": "system",
             "layer": "host",
-            "loc": 18419
+            "loc": 18438
           },
           {
             "entries": [
@@ -10962,6 +11004,30 @@
           {
             "entries": [
               {
+                "count": 8,
+                "file": "src/s2s/contacts/contacts-store.ts"
+              },
+              {
+                "count": 4,
+                "file": "src/s2s/contacts/contact-mounts.ts"
+              },
+              {
+                "count": 4,
+                "file": "src/s2s/s2s-wiring.ts"
+              },
+              {
+                "count": 4,
+                "file": "src/s2s/store/s2s-db.ts"
+              }
+            ],
+            "files": 77,
+            "id": "s2s",
+            "layer": "connections",
+            "loc": 11641
+          },
+          {
+            "entries": [
+              {
                 "count": 41,
                 "file": "src/workspace/layout/repo-discovery.ts"
               },
@@ -10982,30 +11048,6 @@
             "id": "workspace",
             "layer": "host",
             "loc": 11330
-          },
-          {
-            "entries": [
-              {
-                "count": 4,
-                "file": "src/s2s/contacts/contact-mounts.ts"
-              },
-              {
-                "count": 4,
-                "file": "src/s2s/contacts/contacts-store.ts"
-              },
-              {
-                "count": 4,
-                "file": "src/s2s/s2s-wiring.ts"
-              },
-              {
-                "count": 4,
-                "file": "src/s2s/store/s2s-db.ts"
-              }
-            ],
-            "files": 75,
-            "id": "s2s",
-            "layer": "connections",
-            "loc": 11152
           },
           {
             "entries": [
@@ -11053,7 +11095,7 @@
             "files": 62,
             "id": "runners",
             "layer": "connections",
-            "loc": 9149
+            "loc": 9161
           },
           {
             "entries": [
@@ -11149,7 +11191,7 @@
             "files": 41,
             "id": "automations",
             "layer": "orchestration",
-            "loc": 6073
+            "loc": 6076
           },
           {
             "entries": [
@@ -11197,7 +11239,23 @@
             "files": 36,
             "id": "sessions",
             "layer": "agent",
-            "loc": 5830
+            "loc": 5849
+          },
+          {
+            "entries": [
+              {
+                "count": 2,
+                "file": "src/runtimes/codex/codex-provider.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/runtimes/codex/codex-sessions.ts"
+              }
+            ],
+            "files": 27,
+            "id": "runtimes/codex",
+            "layer": "agent",
+            "loc": 5574
           },
           {
             "entries": [
@@ -11221,23 +11279,7 @@
             "files": 24,
             "id": "runtimes/opencode",
             "layer": "agent",
-            "loc": 5506
-          },
-          {
-            "entries": [
-              {
-                "count": 2,
-                "file": "src/runtimes/codex/codex-provider.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/runtimes/codex/codex-sessions.ts"
-              }
-            ],
-            "files": 23,
-            "id": "runtimes/codex",
-            "layer": "agent",
-            "loc": 5272
+            "loc": 5511
           },
           {
             "entries": [
@@ -11257,7 +11299,7 @@
             "files": 28,
             "id": "runtimes/cursor",
             "layer": "agent",
-            "loc": 5029
+            "loc": 5061
           },
           {
             "entries": [
@@ -11319,17 +11361,17 @@
               },
               {
                 "count": 5,
-                "file": "src/usage/run-outs.ts"
+                "file": "src/usage/reset-sentences.ts"
               },
               {
-                "count": 4,
-                "file": "src/usage/reset-sentences.ts"
+                "count": 5,
+                "file": "src/usage/run-outs.ts"
               }
             ],
             "files": 29,
             "id": "usage",
             "layer": "host",
-            "loc": 4684
+            "loc": 4693
           },
           {
             "entries": [
@@ -11353,7 +11395,7 @@
             "files": 29,
             "id": "bootstrap",
             "layer": "composition",
-            "loc": 4368
+            "loc": 4382
           },
           {
             "entries": [
@@ -11513,7 +11555,7 @@
             "files": 21,
             "id": "links",
             "layer": "orchestration",
-            "loc": 3165
+            "loc": 3167
           },
           {
             "entries": [
@@ -11682,7 +11724,7 @@
                 "file": "src/engines/claude-sdk.ts"
               },
               {
-                "count": 22,
+                "count": 23,
                 "file": "src/engines/failure-sentences.ts"
               },
               {
@@ -11697,7 +11739,7 @@
             "files": 14,
             "id": "engines",
             "layer": "host",
-            "loc": 2455
+            "loc": 2469
           },
           {
             "entries": [
@@ -11861,7 +11903,7 @@
             "files": 18,
             "id": "account-routing",
             "layer": "connections",
-            "loc": 1956
+            "loc": 1968
           },
           {
             "entries": [
@@ -11901,7 +11943,7 @@
             "files": 8,
             "id": "runtimes/muse",
             "layer": "agent",
-            "loc": 1775
+            "loc": 1806
           },
           {
             "entries": [
@@ -11978,6 +12020,18 @@
           {
             "entries": [
               {
+                "count": 2,
+                "file": "src/runtimes/minted/minted-provider.ts"
+              }
+            ],
+            "files": 8,
+            "id": "runtimes/minted",
+            "layer": "agent",
+            "loc": 1447
+          },
+          {
+            "entries": [
+              {
                 "count": 1,
                 "file": "src/share-links/share-links-slice.ts"
               },
@@ -11994,18 +12048,6 @@
             "id": "share-links",
             "layer": "connections",
             "loc": 1424
-          },
-          {
-            "entries": [
-              {
-                "count": 2,
-                "file": "src/runtimes/minted/minted-provider.ts"
-              }
-            ],
-            "files": 8,
-            "id": "runtimes/minted",
-            "layer": "agent",
-            "loc": 1407
           },
           {
             "entries": [
@@ -12070,7 +12112,7 @@
                 "file": "src/runtimes/daemon-tools/hook-socket.ts"
               },
               {
-                "count": 2,
+                "count": 3,
                 "file": "src/runtimes/daemon-tools/policy-gate-server.ts"
               }
             ],
@@ -12201,7 +12243,7 @@
             "files": 8,
             "id": "approvals",
             "layer": "orchestration",
-            "loc": 1210
+            "loc": 1227
           },
           {
             "entries": [
@@ -12265,7 +12307,31 @@
             "files": 15,
             "id": "settings",
             "layer": "orchestration",
-            "loc": 1169
+            "loc": 1180
+          },
+          {
+            "entries": [
+              {
+                "count": 2,
+                "file": "src/webext/webext-peer.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/webext/invariant.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/webext/webext-slice.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/webext/webext.routes.ts"
+              }
+            ],
+            "files": 9,
+            "id": "webext",
+            "layer": "connections",
+            "loc": 1170
           },
           {
             "entries": [
@@ -12290,30 +12356,6 @@
             "id": "workflows",
             "layer": "orchestration",
             "loc": 1141
-          },
-          {
-            "entries": [
-              {
-                "count": 2,
-                "file": "src/webext/webext-peer.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/webext/invariant.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/webext/webext-slice.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/webext/webext.routes.ts"
-              }
-            ],
-            "files": 8,
-            "id": "webext",
-            "layer": "connections",
-            "loc": 1080
           },
           {
             "entries": [
@@ -13031,13 +13073,13 @@
           }
         ]
       },
-      "loc": 799294,
+      "loc": 802695,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
-      "readmeRev": "ac0d15e66d8e9639cfc39c151b8db2c212903b41",
-      "reason": "1 commit has touched this package since its README was written",
+      "readmeRev": "7737e1e1ad0d1e01e94987346f5900306d6b2c02",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797966976000
+      "updatedAt": 1797974594000
     },
     {
       "anchors": [
@@ -13134,16 +13176,16 @@
           "what": "the single typed client the editor uses."
         }
       ],
-      "behind": 7,
+      "behind": 8,
       "component": "shared",
       "dir": "_shared/api-contract",
       "files": 30,
       "hasTests": true,
-      "loc": 4359,
+      "loc": 4361,
       "name": "@intentic/api-contract",
       "oneLiner": "The contracts the platform api is written against: the editor's oRPC contract, and the table of plain routes machines call on it.",
       "readmeRev": "08236c0641bd5f2b44778eb8eaf72102a18fae02",
-      "reason": "7 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797377918000
     },
@@ -13253,9 +13295,9 @@
       "loc": 461,
       "name": "@intentic/contract-serve",
       "oneLiner": "Answers sandbox-contract requests from a table of typed handlers, as a fetch handler, for whatever stands in for a sandbox's daemon: the interactive demo's in-page fixture and the desktop app's…",
-      "readmeRev": "a597c820a675bc5a22de6984b1376566eadc0122",
+      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
       "stale": false,
-      "updatedAt": 1797967545000
+      "updatedAt": 1797967710000
     },
     {
       "anchors": [
@@ -13418,7 +13460,7 @@
           "what": "where the shell publishes its instances to extension bundles."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "shared",
       "dir": "_shared/extension-ui",
       "files": 12,
@@ -13427,7 +13469,8 @@
       "name": "@intentic/extension-ui",
       "oneLiner": "The UI kit extensions render with: a curated slice of the editor's design system that the host supplies at runtime, so extension views use the shell's own component instances.",
       "readmeRev": "82d1dd8e45621dfa36c2c911ece24665f03b6e85",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797928427000
     },
     {
@@ -13599,16 +13642,16 @@
           "what": "a narrow entry point, one of several that keep small bundles off the barrel."
         }
       ],
-      "behind": 4,
+      "behind": 12,
       "component": "shared",
       "dir": "_shared/sandbox-contract",
-      "files": 769,
+      "files": 773,
       "hasTests": true,
-      "loc": 110460,
+      "loc": 110820,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its schemas and its access policy, as one oRPC contract both ends compile against.",
       "readmeRev": "80baaee87e20a53bbd5b2385694f9fc249f851cd",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "12 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797957379000
     },
@@ -13635,16 +13678,17 @@
           "what": "coverage, grouping and determinism, checked by walking the contract."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "shared",
       "dir": "_shared/sandbox-openapi",
       "files": 8,
       "hasTests": true,
-      "loc": 1143,
+      "loc": 1151,
       "name": "@intentic/sandbox-openapi",
       "oneLiner": "Generates the sandbox daemon's wire contract as one OpenAPI 3.1 document, which the site renders as its API reference and serves as openapi.json.",
       "readmeRev": "82d1dd8e45621dfa36c2c911ece24665f03b6e85",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797928427000
     },
     {
@@ -13816,18 +13860,17 @@
           "what": "the account's sandboxes as live state, written by the platform and the machines alike."
         }
       ],
-      "behind": 5,
+      "behind": 0,
       "component": "site",
       "dir": "_site/demo",
-      "files": 378,
+      "files": 379,
       "hasTests": false,
-      "loc": 46254,
+      "loc": 46447,
       "name": "@intentic/demo",
       "oneLiner": "The interactive demo at intentic.dev/demo/: the real editor built from @intentic/web source, with its network replaced by an in-browser world of the platform, the sandbox daemons and the services…",
-      "readmeRev": "4d279168c10ea772171691b89ec28a6ae9d88209",
-      "reason": "5 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797956488000
+      "readmeRev": "930cd71eabffecf816f267078faf8a79ef1200d7",
+      "stale": false,
+      "updatedAt": 1797976373000
     },
     {
       "anchors": [
@@ -13860,7 +13903,7 @@
           "what": "the schema, limits and link allowlist for the live document."
         }
       ],
-      "behind": 5,
+      "behind": 9,
       "component": "site",
       "dir": "_site/site",
       "files": 105,
@@ -13869,7 +13912,7 @@
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev, prerendered to static pages and served by a Cloudflare Worker that adds redirects, versionless downloads and a live notice.",
       "readmeRev": "6daf5ca730ccc6fe535ffb7115295c5b632f34ab",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "9 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797936468000
     },
@@ -13916,16 +13959,16 @@
           "what": "the home page's \"Who reaches what\" band: its words and the sample sandbox it draws, held to the daemon's access rules by site/site/src/lib/access-map/access-lighting.test.ts."
         }
       ],
-      "behind": 5,
+      "behind": 6,
       "component": "site",
       "dir": "_site/site-content",
       "files": 34,
       "hasTests": false,
-      "loc": 8661,
+      "loc": 8660,
       "name": "@intentic/site-content",
       "oneLiner": "The words, documentation trees and page metadata of intentic.dev as typed TypeScript data, kept apart from the Astro markup that lays them out.",
       "readmeRev": "83f22a9345b84a0256851c5f3e1f29c65e72e229",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797933206000
     },
@@ -14241,7 +14284,7 @@
           "what": "shared WCAG 2.1 A/AA axe scan and per-rule summaries."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "tools",
       "dir": "_tools/e2e",
       "files": 47,
@@ -14250,7 +14293,8 @@
       "name": "@intentic/e2e",
       "oneLiner": "Playwright harnesses that drive the real web app in Chromium: the sign-in gate, the N-1 check against the released sandbox, the local-stack browser tier, the post-deploy sign-in smoke, the mobile…",
       "readmeRev": "d152e2c9f7223f008f62674a998222e9e7d5f4f4",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797950895000
     },
     {
@@ -14302,16 +14346,16 @@
           "what": "the script machine and readers, by example."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "tools",
       "dir": "_tools/fake-model",
       "files": 4,
       "hasTests": true,
-      "loc": 1055,
+      "loc": 1060,
       "name": "@intentic/fake-model",
       "oneLiner": "A local model endpoint that answers from a test's script, so a provider's real CLI runs end to end with no token, network or vendor.",
       "readmeRev": "49d5a938067a37f202816eaee896b6815de5625b",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796379269000
     },
@@ -14522,7 +14566,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1797967568857,
+  "generatedAt": 1797981384473,
   "orphans": [],
   "repo": "intentic",
   "topics": [
@@ -14654,18 +14698,22 @@
       "packages": [
         {
           "dir": "_editor/desktop-app/src-tauri",
-          "mentions": 3
+          "mentions": 12
+        },
+        {
+          "dir": "_devices/host-agents",
+          "mentions": 2
+        },
+        {
+          "dir": "_devices/webext",
+          "mentions": 2
         },
         {
           "dir": "_devices/browser",
           "mentions": 1
         },
         {
-          "dir": "_devices/host-agents",
-          "mentions": 1
-        },
-        {
-          "dir": "_devices/webext",
+          "dir": "_devices/keyring",
           "mentions": 1
         },
         {
@@ -14903,7 +14951,7 @@
       "packages": [
         {
           "dir": "_sandbox/sandbox",
-          "mentions": 10
+          "mentions": 12
         },
         {
           "dir": "_shared/sandbox-contract",

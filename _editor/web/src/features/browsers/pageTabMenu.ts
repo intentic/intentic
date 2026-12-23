@@ -10,11 +10,15 @@ import type { MenuItem } from "primevue/menuitem";
 export interface TabMenuActions {
     readonly reload: () => void;
     readonly duplicate: () => void;
+    // Present where a tab can be pinned (this computer's own browser).
+    readonly pin?: ((pinned: boolean) => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
     readonly mute?: ((muted: boolean) => void) | undefined;
     readonly copyAddress: () => void;
     // Present on a tab of another computer's browser: its address, never its sign-ins, in the reader's own.
     readonly openInYours?: (() => void) | undefined;
+    // Present on a tab of this computer's browser: the sandboxes its page can be opened in, by name.
+    readonly openInSandbox?: readonly { readonly label: string; readonly run: () => void }[] | undefined;
     readonly close: () => void;
     readonly closeOthers: () => void;
     readonly closeRight: () => void;
@@ -25,6 +29,8 @@ export interface TabMenuActions {
 export interface TabMenuWords {
     readonly reload: string;
     readonly duplicate: string;
+    readonly pin?: string | undefined;
+    readonly unpin?: string | undefined;
     readonly mute: string;
     readonly unmute: string;
     readonly copyAddress: string;
@@ -37,6 +43,7 @@ export interface TabMenuWords {
 }
 
 const BLANK = `about:blank`;
+const NONE_PINNED: ReadonlySet<string> = new Set();
 
 // A closed tab's row: its title, else its site.
 const closedLabel = (tab: BrowserClosedTab): string => {
@@ -46,41 +53,77 @@ const closedLabel = (tab: BrowserClosedTab): string => {
     return URL.canParse(tab.url) ? new URL(tab.url).host : tab.url;
 };
 
-export const tabMenu = (input: {
+export interface TabMenuInput {
     readonly page: BrowserPage;
     // The window's open tabs, in strip order.
     readonly pages: readonly BrowserPage[];
+    // The pinned ones among them, which closing the others leaves.
+    readonly pinned?: ReadonlySet<string> | undefined;
     readonly closed: readonly BrowserClosedTab[];
     readonly words: TabMenuWords;
     readonly act: TabMenuActions;
-}): MenuItem[] => {
-    const { page, pages, closed, words, act } = input;
-    const at = pages.findIndex((listed) => listed.id === page.id);
-    const hasAddress = page.url !== `` && page.url !== BLANK;
-    const canMute = act.mute !== undefined && (page.audible !== undefined || page.muted !== undefined);
-    const muted = page.muted === true;
-    const items: MenuItem[] = [
-        { label: words.reload, icon: `refresh`, command: act.reload },
-        ...(hasAddress ? [{ label: words.duplicate, icon: `clone`, command: act.duplicate }] : []),
-        ...(canMute ? [{ label: muted ? words.unmute : words.mute, icon: muted ? `volume-up` : `volume-off`, command: () => act.mute?.(!muted) }] : []),
-        ...(hasAddress ? [{ label: words.copyAddress, icon: `copy`, command: act.copyAddress }] : []),
-        ...(hasAddress && act.openInYours !== undefined ? [{ label: words.openInYours, icon: `external-link`, command: act.openInYours }] : []),
-        { separator: true },
-        { label: words.close, icon: `times`, command: act.close },
-        ...(pages.length > 1 ? [{ label: words.closeOthers, command: act.closeOthers }] : []),
-        ...(at >= 0 && at < pages.length - 1 ? [{ label: words.closeRight, command: act.closeRight }] : []),
-    ];
-    if (closed.length === 0) {
-        return items;
+}
+
+const muteRows = ({ page, words, act }: TabMenuInput): MenuItem[] => {
+    const { mute } = act;
+    if (mute === undefined || (page.audible === undefined && page.muted === undefined)) {
+        return [];
+    }
+    return page.muted === true
+        ? [{ label: words.unmute, icon: `volume-up`, command: () => mute(false) }]
+        : [{ label: words.mute, icon: `volume-off`, command: () => mute(true) }];
+};
+
+const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): MenuItem[] => {
+    const { pin } = act;
+    const held = pinned.has(page.id);
+    return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
+};
+
+// Where else its page can be opened: the reader's own browser, or a sandbox's.
+const elsewhereRows = ({ words, act }: TabMenuInput): MenuItem[] => [
+    ...(act.openInYours === undefined ? [] : [{ label: words.openInYours, icon: `external-link`, command: act.openInYours }]),
+    ...(act.openInSandbox ?? []).map(({ label, run }) => ({ label, icon: `box`, command: run })),
+];
+
+// What the page in the tab can have done to it; a new tab has no address to copy, pin or open again.
+const pageRows = (input: TabMenuInput): MenuItem[] => {
+    const { page, words, act } = input;
+    const reload: MenuItem = { label: words.reload, icon: `refresh`, command: act.reload };
+    if (page.url === `` || page.url === BLANK) {
+        return [reload, ...muteRows(input)];
     }
     return [
-        ...items,
-        { separator: true },
-        { label: words.reopen, icon: `undo`, command: () => act.reopen() },
-        {
-            label: words.recentlyClosed,
-            icon: `history`,
-            items: closed.map((tab) => ({ label: closedLabel(tab), hint: tab.url, command: () => act.reopen(tab.id) })),
-        },
+        reload,
+        { label: words.duplicate, icon: `clone`, command: act.duplicate },
+        ...pinRows(input),
+        ...muteRows(input),
+        { label: words.copyAddress, icon: `copy`, command: act.copyAddress },
+        ...elsewhereRows(input),
     ];
 };
+
+const closeRows = ({ page, pages, pinned = NONE_PINNED, words, act }: TabMenuInput): MenuItem[] => {
+    const at = pages.findIndex((listed) => listed.id === page.id);
+    const goes = (listed: BrowserPage): boolean => listed.id !== page.id && !pinned.has(listed.id);
+    return [
+        { label: words.close, icon: `times`, command: act.close },
+        ...(pages.some(goes) ? [{ label: words.closeOthers, command: act.closeOthers }] : []),
+        ...(at >= 0 && pages.slice(at + 1).some(goes) ? [{ label: words.closeRight, command: act.closeRight }] : []),
+    ];
+};
+
+const reopenRows = ({ closed, words, act }: TabMenuInput): MenuItem[] =>
+    closed.length === 0
+        ? []
+        : [
+              { separator: true },
+              { label: words.reopen, icon: `undo`, command: () => act.reopen() },
+              {
+                  label: words.recentlyClosed,
+                  icon: `history`,
+                  items: closed.map((tab) => ({ label: closedLabel(tab), hint: tab.url, command: () => act.reopen(tab.id) })),
+              },
+          ];
+
+export const tabMenu = (input: TabMenuInput): MenuItem[] => [...pageRows(input), { separator: true }, ...closeRows(input), ...reopenRows(input)];

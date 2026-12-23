@@ -20,9 +20,12 @@ const installed = playwright !== undefined && existsSync(playwright.chromium.exe
 
 let server: Server;
 let origin: string;
+// The cookies each address was asked with.
+const askedWith = new Map<string, string>();
 
 beforeAll(async () => {
     server = createServer((request, response) => {
+        askedWith.set(request.url ?? "", request.headers.cookie ?? "");
         response.setHeader("content-type", "text/html");
         response.end(`<html><head><title>page ${request.url ?? ""}</title></head><body>ok</body></html>`);
     });
@@ -63,6 +66,13 @@ test.skipIf(!installed)(
         expect(second.pageId).not.toBe(first.pageId);
         await until(() => own()?.pages.some((page) => page.url === `${origin}/two`) === true);
         expect(own()?.pages.map((page) => page.id)).toEqual([first.pageId ?? "", second.pageId ?? ""]);
+
+        // One brought here with the person's sign-in asks for its page with it from the first request.
+        await openOwnBrowser(deps, `${origin}/three`, [
+            { name: "sid", value: "theirs", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" },
+        ]);
+        await until(() => askedWith.has("/three"));
+        expect([askedWith.get("/two"), askedWith.get("/three")]).toEqual(["", "sid=theirs"]);
 
         await closeBrowserSession(OWN_BROWSER_SESSION);
         expect(own()?.running).toBe(false);

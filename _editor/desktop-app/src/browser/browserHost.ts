@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { LocalBrowserAgents, LocalBrowserHost, LocalBrowserState } from "@intentic/web/local-host";
+import type { BrowserPermission } from "@intentic/sandbox-contract/schemas/browser-tools";
+import type { LocalBrowserAgents, LocalBrowserExtension, LocalBrowserHost, LocalBrowserState } from "@intentic/web/local-host";
 
 // The browser on this computer, answered by the app (src-tauri/src/browser.rs): each verb is one of its commands, and what
 // it says comes to this webview alone.
@@ -30,8 +31,29 @@ export const browserHost = (): LocalBrowserHost => ({
     onAgents: (listener) => heard(`browser://agents`, listener),
     allowAgents: (site, mode) => invoke(`browser_allow_agents`, { site, mode: mode ?? null }),
     pauseAgents: (paused) => invoke(`browser_pause_agents`, { paused }),
+    watchAgents: (on) => invoke(`browser_watch_agents`, { on }),
+    onAgentsAsk: (listener) => heard(`browser://agents-ask`, listener),
+    answerAgents: (id, answer) => invoke(`browser_answer_agents`, { id, answer }),
+    disconnectSandbox: (url) => invoke(`browser_disconnect_sandbox`, { url }),
+    connectSandbox: () => invoke(`browser_connect_sandbox`),
+    sendTab: (id, sandbox, signIn) => invoke(`browser_send`, { id, sandbox, signIn }),
+    extensions: async () => (await invoke<readonly LocalBrowserExtension[] | null>(`browser_extensions`)) ?? undefined,
+    onExtensions: (listener) => heard<readonly LocalBrowserExtension[] | null>(`browser://extensions`, (list) => listener(list ?? undefined)),
+    offerExtension: (store, id) => invoke<LocalBrowserExtension>(`browser_extension_offer`, { store, id }),
+    addExtension: (store, id, version) => invoke(`browser_extension_add`, { store, id, version }),
+    turnExtension: (id, on) => invoke(`browser_extension_turn`, { id, on }),
+    removeExtension: (id) => invoke(`browser_extension_remove`, { id }),
+    openExtension: (id, at) => invoke(`browser_extension_open`, { id, settings: at === `settings`, at: at === `settings` ? null : at }),
+    openPasswords: (at) => invoke(`browser_passwords`, { bringIn: at === `import` }),
     suggest: (url) => invoke<string>(`browser_suggest`, { url }),
-    newWindow: () => invoke(`browser_window`, { url: null }),
+    newWindow: (options) => invoke(`browser_window`, { url: null, private: options?.private === true }),
+    answer: (id, reply) => invoke(`browser_answer`, { id, reply }),
+    permissions: async () => {
+        const decided = await invoke<readonly { permission: BrowserPermission; setting: `allow` | `block` | null }[]>(`browser_permissions`);
+        return decided.map(({ permission, setting }) => ({ permission, setting: setting ?? `ask` }));
+    },
+    permit: (permission, setting) => invoke(`browser_permit`, { permission, setting: setting === `ask` ? null : setting }),
+    clearSite: () => invoke(`browser_clear_site`),
     isDefault: () => invoke<boolean>(`browser_default`),
     makeDefault: () => invoke(`browser_make_default`),
 });

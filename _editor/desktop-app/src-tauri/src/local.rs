@@ -1340,6 +1340,32 @@ fn retire_spare_later(app: &AppHandle) {
     });
 }
 
+/// Whether `label` is a folder's or a document's window, or the spare.
+#[cfg(windows)]
+pub fn is_window(label: &str) -> bool {
+    label.starts_with(FILES)
+}
+
+/// Every folder and document window closed and opened again, and the spare gone (windows/rebuild.rs).
+#[cfg(windows)]
+pub fn rebuild(app: &AppHandle) {
+    let mut paths = Vec::new();
+    for (label, window) in app.windows() {
+        if !is_window(&label) {
+            continue;
+        }
+        paths.extend(grant_of(app, &label).map(|grant| grant.asked));
+        // Before its window goes, or opening its folder would only bring it to the front.
+        window_closed(app, &label);
+        let _ = window.destroy();
+    }
+    for path in paths {
+        if let Err(error) = open(app, &path) {
+            eprintln!("intentic: {} did not open again: {error}", path.display());
+        }
+    }
+}
+
 /// The window is gone, and so is what it could read.
 pub fn window_closed(app: &AppHandle, label: &str) {
     let files = app.state::<LocalFiles>();

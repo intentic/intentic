@@ -211,6 +211,10 @@ pub const FOLDER: &str = "intentic-app:folder:";
 /// in the face the reader last used, with the process's id after the prefix. The app's own, as [`THIS_DEVICE`] is.
 pub const PROCESS: &str = "intentic-app:process:";
 
+/// Where a press on a notification about what an agent asks in Intentic Browser goes (browser/asking.rs): the browser, its
+/// Agents card open on it. The app's own, as [`THIS_DEVICE`] is.
+pub const BROWSER: &str = "intentic-app:browser";
+
 /// A press on one of the app's notifications: the workspace, at the route it was about, This device for one about
 /// this computer, or a process's own page. A token this run did not issue, or one already pressed, is the workspace as
 /// it stands. The press is the reader's: it is what brings a face forward (windows/present.rs).
@@ -228,6 +232,7 @@ pub fn open(app: &AppHandle, token: &str) {
     }
     match posted.and_then(|posted| posted.path) {
         Some(path) if path == THIS_DEVICE => crate::windows::show_device(app, press),
+        Some(path) if path == BROWSER => crate::browser::asking::bring(app),
         Some(path) if path.starts_with(FOLDER) => {
             crate::local::open_later(app, std::path::PathBuf::from(&path[FOLDER.len()..]));
         }

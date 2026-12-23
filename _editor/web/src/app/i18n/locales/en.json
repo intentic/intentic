@@ -1524,7 +1524,8 @@
             "waitingFor": "Waiting for {host}…",
             "startCaption": "Your browser runs in this sandbox: pages load over its network, and what you sign into stays signed in.",
             "replyFailed": "Couldn't reach the agent with your answer. Try again.",
-            "agentTab": "Opened by an agent"
+            "agentTab": "Opened by an agent",
+            "signInLeft": "Update this sandbox to bring your {site} sign-in along."
         },
         "area": {
             "inOwnWindow": "Browsers is in its own window",
@@ -1605,7 +1606,9 @@
                 "geolocation": "Know your location",
                 "clipboard": "See what you copy",
                 "camera": "camera",
-                "microphone": "microphone"
+                "microphone": "microphone",
+                "useCamera": "Use your camera",
+                "useMicrophone": "Use your microphone"
             },
             "siteWants": "{site} wants to",
             "noDevice": "{site} asked for your {device}. The sandbox's browser has neither a camera nor a microphone, so the page was told there is none.",
@@ -2245,7 +2248,9 @@
             "installIntenticExtensionIn": "Install the Intentic extension in the browser you want to connect, then give it the code below. The extension keeps one outbound connection open to this sandbox while that browser is running. Nothing is opened on your network, and nothing is copied out of your browser.",
             "onlyOnSitesAllow": ", and only on the sites you allow one at a time in the extension — your browser enforces that part, not this sandbox. Pause it from the extension, or Revoke here, and it stops immediately.",
             "pasteIntoExtensionsPopup": "Paste it into the extension's popup. The code works once and expires in about ten minutes. This window updates by itself when the browser connects.",
-            "press": ") and press"
+            "press": ") and press",
+            "intenticBrowser": "Connect Intentic Browser",
+            "sayYesThere": "Say yes in Intentic Browser."
         },
         "phoneConnectDialog": {
             "stepScan": "Scan with the phone's camera",
@@ -6972,7 +6977,66 @@
             "agentsPaused": "Paused",
             "agentsOff": "Off",
             "agentsRead": "Read",
-            "agentsAct": "Read and act"
+            "agentsAct": "Read and act",
+            "private": "Private",
+            "newPrivateWindow": "New private window",
+            "privateTitle": "Private window",
+            "privateNote": "No history, no sign-ins kept, no agents.",
+            "pinTab": "Pin tab",
+            "unpinTab": "Unpin tab",
+            "allowOnce": "This time",
+            "extensions": "Extensions",
+            "passwords": "Passwords",
+            "importPasswords": "Import passwords",
+            "extensionHere": "This extension works in Intentic Browser",
+            "extensionAdd": "Add to browser",
+            "extensionUpdate": "Review update",
+            "extensionSettings": "{name} settings",
+            "extensionRemove": "Remove {name}",
+            "reach": {
+                "everySite": "Reads and changes every site",
+                "sites": "Reads and changes {sites}",
+                "bookmarks": "Bookmarks",
+                "clipboard": "What you copy",
+                "debugger": "Full control of pages",
+                "downloads": "Downloads",
+                "location": "Your location",
+                "history": "Your browsing history",
+                "management": "Your other extensions",
+                "programs": "Programs on this computer",
+                "proxy": "Where your traffic goes",
+                "tabs": "The pages you open"
+            },
+            "asks": {
+                "site": "{name} asks to use {site}",
+                "click": "{name} asks to click “{what}”",
+                "type": "{name} asks to type “{text}” into “{what}”",
+                "typeEnter": "{name} asks to type “{text}” into “{what}” and press Enter",
+                "choose": "{name} asks to choose “{what}”",
+                "press": "{name} asks to press {what}",
+                "secret": "{name} asks to type a stored secret",
+                "other": "{name} asks to go on",
+                "allow": "Allow",
+                "signIn": "{name} asks for your {site} sign-in",
+                "signInMeans": "It can then use {site} as you, without this browser.",
+                "handOver": "Hand it over",
+                "pair": "Let agents of {name} ({host}) in?",
+                "pairMeans": "They ask you site by site.",
+                "letIn": "Let them in"
+            },
+            "sandboxes": {
+                "connect": "Connect a sandbox",
+                "open": "Connected",
+                "connecting": "Connecting…",
+                "expired": "The code expired",
+                "unreachable": "Could not be reached",
+                "failed": "Did not connect"
+            },
+            "send": {
+                "openIn": "Open in {name}",
+                "signIn": "Take my {site} sign-in along",
+                "means": "{name} will be signed in to {site} as you."
+            }
         }
     },
     "needs": {

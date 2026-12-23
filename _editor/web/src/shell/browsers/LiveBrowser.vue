@@ -34,6 +34,8 @@ import { useStageInput } from "../../features/browsers/stageInput";
 import LiveStageInput from "./LiveStageInput.vue";
 import LivePicture from "./LivePicture.vue";
 import LiveSound from "./LiveSound.vue";
+import SentPage from "./SentPage.vue";
+import StageNotice from "./StageNotice.vue";
 import StreamStats from "./StreamStats.vue";
 import StreamStatsItem from "./StreamStatsItem.vue";
 import { streamStatsShown } from "../../models/browsers/media/streamStats";
@@ -122,7 +124,7 @@ const seen = computed(() => !parked);
 
 // ===== The web windows =====
 
-const { sessions } = useBrowsersQuery();
+const { sessions, listed: windowsRead } = useBrowsersQuery();
 
 // Only what is open: a closed window has nothing left to show or do. The person's own browser sees their window alone.
 const openWindows = computed(() => sessions.value.filter((session) => session.running));
@@ -1540,23 +1542,15 @@ const { floats } = useBrowsersFloating();
                 <LiveStartPage v-if="current && newTabPage" quiet :groups="startGroups" class="z-[1] bg-card" @launch="launch" />
 
                 <!-- Your own window starting from another one: it comes up behind this. A tab added to it once it runs says so on the strip instead. -->
-                <div
-                    v-if="current && ((opening && ownWindow === undefined) || openError)"
-                    class="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3"
-                >
-                    <div class="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs shadow-lg">
-                        <template v-if="opening">
-                            <Icon name="spinner" spin class="text-2xs text-muted" />
-                            <span class="text-content">{{ t(`browsers.browsers.starting`) }}</span>
-                        </template>
-                        <template v-else>
-                            <span class="text-danger">{{ openError }}</span>
-                            <button type="button" :class="ui.iconButton()" :aria-label="t(`ui.action.dismiss`)" @click="opener.dismiss()">
-                                <Icon name="times" class="text-3xs" />
-                            </button>
-                        </template>
-                    </div>
-                </div>
+                <StageNotice v-if="current && ((opening && ownWindow === undefined) || openError)" :lasts="opening" @dismiss="opener.dismiss()">
+                    <template v-if="opening">
+                        <Icon name="spinner" spin class="text-2xs text-muted" />
+                        <span class="text-content">{{ t(`browsers.browsers.starting`) }}</span>
+                    </template>
+                    <span v-else class="text-danger">{{ openError }}</span>
+                </StageNotice>
+
+                <SentPage :ready="windowsRead && !opening" @open="openOwn" />
 
                 <!-- What the page asks of the person: a dialog, a permission, files; and the padlock's site info. -->
                 <PageAsks v-if="current" :tools="tools" :dialog="current.dialog" @dialog="view.answerDialog" />

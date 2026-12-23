@@ -12,6 +12,7 @@ flowchart LR
     reading["acp-events<br/>the daemon's own reading"] --> host
     harness -->|"MCP on loopback<br/>a bearer per conversation"| host
     host -->|"ask: open, run a script, …"| browser["Intentic Browser<br/>in the desktop app"]
+    host -->|"dials, serves the same tools"| sandbox["A sandbox let into<br/>this browser"]
 ```
 
 - **What it is for.** A reader whose sandbox is broken, whose machine cannot run one, or who wants their own harness
@@ -55,6 +56,14 @@ flowchart LR
   (Codex) or five: the agent is told to try again, and finds the answer waiting. A request that carries an `Origin` is a
   web page's and is turned away. An agent inside a WSL distro has no browser: the distro's loopback is not this
   computer's.
+- **A sandbox's agents in the same browser** (2026-12-22, `sandbox-links.ts`, `sandbox-tools.ts`,
+  `sandbox-consent.ts`). For each sandbox the person paired, this process keeps one connection it dialled itself and
+  serves the sandbox contract's `webextContract` on it, as the extension does from Chrome: the same tools plus
+  `ask_access`, `connect_site` and `type_ticket` (which the agent's own list never shows). The app holds the tokens and
+  hands them over on stdin; this process keeps them in memory and logs none. The switches the sandbox's card pushes
+  (read, act, pictures, sign-ins) are held here. A question goes to the app, which asks in the browser: a chat card
+  would be in the sandbox. Opening a site nobody allowed is refused, where an agent here is asked about it at once, and
+  a tab the person has on such a site is never named to it. A socket closed as revoked makes the app forget the pairing.
 - **A plan is approved on the plan card.** Claude Code asks for leave to end planning as it asks about any call, with the
   plan in the call rather than in the ask; it is read out of either and raised as the contract's `plan`. A yes goes on in
   the conversation's own posture, and words written with it are said into the turn. A no keeps the agent planning, and
@@ -116,6 +125,8 @@ flowchart LR
 - [src/place.ts](src/place.ts) — the two sides of a computer, and the login environment a harness is started with.
 - [src/browser/consent.ts](src/browser/consent.ts) — what an agent may do in the person's browser, and how it is asked.
 - [src/browser/tools.ts](src/browser/tools.ts) — the browser tools themselves, over the scripts of [browser](../browser).
+- [src/browser/sandbox-links.ts](src/browser/sandbox-links.ts) — the sandboxes this browser is paired with: a code redeemed, a connection each, a pairing forgotten.
+- [src/browser/sandbox-tools.ts](src/browser/sandbox-tools.ts) — what a sandbox's agent may call here, and its card's switches.
 - [src/engines.ts](src/engines.ts) — how a harness is found in a place, and fetching its adapter.
 - [src/bun.ts](src/bun.ts) — the Bun that fetches an adapter on this computer's own side, and its pins.
 - [src/sign-in.ts](src/sign-in.ts) — the harness's own sign-in, run for a card that only waits.

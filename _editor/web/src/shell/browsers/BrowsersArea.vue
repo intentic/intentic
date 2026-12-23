@@ -9,7 +9,15 @@ import { useT } from "@intentic/ui/i18n";
 import { onUnmounted, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { isPage } from "../../lib/routes/links";
-import { browsersFront, browsersPersonal, markBrowsersOpened, requestDefaultPreview, showTab } from "../../workbench/browsers/browsersSurface";
+import { desktopPairsBrowser } from "../../app/environments/pairing/desktopPairing";
+import {
+    browsersFront,
+    browsersPersonal,
+    browsersSent,
+    markBrowsersOpened,
+    requestDefaultPreview,
+    showTab,
+} from "../../workbench/browsers/browsersSurface";
 import { browsersPath, parseTabKey, tabKey, WEB_FRONT, YOUR_BROWSER_KEY } from "../../workbench/browsers/browsersPaths";
 import { useBrowsersFloating } from "../../workbench/browsers/browsersFloating";
 import LiveBrowser from "./LiveBrowser.vue";
@@ -36,10 +44,21 @@ const routeKey = (): string => {
 
 // Arriving: a named tab comes to front; a bare /browsers keeps whatever was in front and says so in the URL; `?preview`
 // (the old /preview address, the palette) asks the view for the app most worth seeing; `/browsers/yours` (Intentic OS's
-// bar) draws the person's own browser alone, on their own window, whatever tab the full view had in front.
+// bar) draws the person's own browser alone, on their own window, whatever tab the full view had in front. `?open=<address>`
+// is a page sent from Intentic Browser, taken inside the desktop app alone: a link anywhere else opens nothing by itself.
+const sentHere = (): string | undefined => {
+    const asked = route.query[`open`];
+    return typeof asked === `string` && desktopPairsBrowser() && /^https?:\/\//.test(asked) && URL.canParse(asked) ? asked : undefined;
+};
 watch(
-    () => [routeKey(), route.query[`preview`] !== undefined] as const,
-    ([key, wantsPreview]) => {
+    () => [routeKey(), route.query[`preview`] !== undefined, sentHere()] as const,
+    ([key, wantsPreview, sent]) => {
+        if (sent !== undefined) {
+            browsersSent.value = { url: sent, signInLeft: route.query[`signin`] === `left` };
+            showTab(WEB_FRONT);
+            void router.replace(browsersPath(WEB_FRONT));
+            return;
+        }
         browsersPersonal.value = key === YOUR_BROWSER_KEY && !wantsPreview;
         if (browsersPersonal.value) {
             showTab(WEB_FRONT);

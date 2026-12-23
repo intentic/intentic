@@ -34,8 +34,10 @@
                 "depends": ["libc6 (>= 2.39)", "curl"],
                 "recommends": ["gstreamer1.0-pipewire", "gstreamer1.0-pulseaudio", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"],
                 "desktopTemplate": "main.desktop",
+                "postInstallScript": "linux/after-install.sh",
                 "postRemoveScript": "linux/after-remove.sh",
                 "files": {
+                    "/etc/apparmor.d/intentic-desktop": "linux/apparmor",
                     "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy",
                     "/usr/share/applications/intentic-browser.desktop": "linux/intentic-browser.desktop",
                     "/usr/share/icons/hicolor/256x256/apps/intentic-browser.png": "icons/browser.png"

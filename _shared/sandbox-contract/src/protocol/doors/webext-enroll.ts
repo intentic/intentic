@@ -1,10 +1,12 @@
-import { redeemWhileWarming } from "@intentic/sandbox-contract/pairing-redeem";
-import { PeerEnrollmentAnswerSchema, webextEnrollUrl } from "@intentic/sandbox-contract/webext";
+import { PeerEnrollmentAnswerSchema } from "../../schemas/peer-enrollment.js";
+import { redeemWhileWarming } from "../pairing-redeem.js";
+import { webextEnrollUrl } from "./webext-links.js";
 
-// Redeems a pairing code's one-time token for the durable one, with the machine agent's semantics
+// Redeems a browser's pairing code's one-time token for the durable one, with the machine agent's semantics
 // (_devices/machine/src/daemon-base.ts postWhileWarming): a sandbox still warming up answers 5xx through its tunnel, or
 // nothing at all, and is asked again; only a 401 means the code has expired. Reading every refusal as "expired" sent
-// people for a fresh code that would have met the same cold sandbox.
+// people for a fresh code that would have met the same cold sandbox. The extension's own until 2026-12-22, and here since
+// because Intentic Browser pairs with the same code (_devices/host-agents).
 
 export type EnrollOutcome =
     | { readonly kind: "enrolled"; readonly token: string }
@@ -24,7 +26,7 @@ export interface EnrollOptions {
     readonly fetch?: typeof fetch;
 }
 
-// Five tries two seconds apart: the popup is waiting on this answer, so it gives up long before the machine agent does.
+// Five tries two seconds apart: a person is waiting on this answer, so it gives up long before the machine agent does.
 const ATTEMPTS = 5;
 const DELAY_MS = 2_000;
 const ATTEMPT_TIMEOUT_MS = 15_000;
@@ -37,7 +39,7 @@ export const redeemPairing = async (
     const outcome = await redeemWhileWarming(
         (_attempt, signal) =>
             send(webextEnrollUrl(pairing.url), { method: "POST", headers: { "x-intentic-pair": pairing.token }, signal: signal ?? null }),
-        // A try that hangs counts as unreachable and is asked again, rather than leaving the popup waiting for good.
+        // A try that hangs counts as unreachable and is asked again, rather than leaving the person waiting for good.
         { attempts, delayMs, timeoutMs: ATTEMPT_TIMEOUT_MS },
     );
     if (outcome.kind === "unreachable") {

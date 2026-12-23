@@ -124,4 +124,10 @@ describe(`a tab's run, the tabs it can be dragged among`, () => {
         expect(runOf(tabs, `app`)).toEqual([]);
         expect(runOf(tabs, `nobody`)).toEqual([]);
     });
+
+    test(`pinned tabs trade places among themselves alone`, () => {
+        const tabs = [tab(`p1`, { pinned: true, movable: true }), tab(`p2`, { pinned: true, movable: true }), tab(`a`, { movable: true })];
+        expect(runOf(tabs, `p2`).map((entry) => entry.id)).toEqual([`p1`, `p2`]);
+        expect(runOf(tabs, `a`).map((entry) => entry.id)).toEqual([`a`]);
+    });
 });

@@ -1,4 +1,4 @@
-import { agentSites, shownSite, siteOf } from "./agentSites";
+import { agentSites, shownAddress, shownSite, siteOf } from "./agentSites";
 
 describe(`the sites agents may work on`, () => {
     it(`lists the page in front first, allowed or not, and the rest by name`, () => {
@@ -10,7 +10,7 @@ describe(`the sites agents may work on`, () => {
             { site: `http://localhost:5173`, mode: `act` },
         ]);
         expect(agentSites(agents, `https://b.test`)[0]).toEqual({ site: `https://b.test`, mode: `act` });
-        expect(agentSites({ paused: true, sites: {} }, undefined)).toEqual([]);
+        expect(agentSites({ sites: {} }, undefined)).toEqual([]);
     });
 
     it(`takes an address by its origin, and none of Intentic's own pages`, () => {
@@ -28,5 +28,10 @@ describe(`the sites agents may work on`, () => {
 
     it(`says a scheme only where it is not the usual one`, () => {
         expect([shownSite(`https://github.com`), shownSite(`http://localhost:5173`)]).toEqual([`github.com`, `http://localhost:5173`]);
+        expect([`https://github.com/`, `http://localhost:5173/`, `https://github.com/intentic/`].map(shownAddress)).toEqual([
+            `github.com`,
+            `http://localhost:5173`,
+            `github.com/intentic/`,
+        ]);
     });
 });

@@ -262,6 +262,19 @@ pub fn on_link(app: &tauri::AppHandle, entry: Option<&str>, requests: bool) {
     );
 }
 
+/// Intentic Browser's own way to Passwords, or to its bringing in of another browser's (PasswordsPage.vue reads `filter`).
+pub fn show(app: &tauri::AppHandle, bring_in: bool) {
+    crate::windows::show_home_route(
+        app,
+        crate::windows::present::Press::by(crate::windows::present::Asked::Page),
+        if bring_in {
+            "/passwords?filter=bring-in"
+        } else {
+            "/passwords"
+        },
+    );
+}
+
 /// What one run printed, and how it ended.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fed {

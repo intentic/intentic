@@ -240,7 +240,7 @@ fn taskbar_icon_now(_window: &Window, _logo: Option<Image<'static>>) {}
 /// The frame's `ICON_BIG`, made and owned here: Windows keeps the handle, not a copy, so the one put up last lives
 /// until the next replaces it.
 #[cfg(windows)]
-mod big_icon {
+pub(crate) mod big_icon {
     use std::sync::atomic::{AtomicIsize, Ordering};
 
     use tauri::image::Image;
@@ -274,15 +274,32 @@ mod big_icon {
         }
     }
 
+    /// Every window of the browser's own wears one, made at the first and never freed: a window may outlive any of them.
+    pub fn put_shared(window: &Window, image: &Image<'_>) {
+        static SHARED: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+        let raw = *SHARED.get_or_init(|| icon_of(image).map_or(0, |icon| icon.0 as isize));
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        // SAFETY: the browser's own window, given a handle that stays good for the life of the program.
+        unsafe {
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(raw)),
+            );
+        }
+    }
+
     /// An icon of the image's RGBA, its alpha kept: a 32-bit colour plane in BGRA order, and an AND mask of nothing,
     /// one bit a pixel in rows padded to 16 bits, which Windows ignores where the colour has alpha.
     fn icon_of(image: &Image<'_>) -> Option<HICON> {
         let (width, height) = (image.width(), image.height());
-        let bgra: Vec<u8> = image
-            .rgba()
-            .chunks_exact(4)
-            .flat_map(|pixel| [pixel[2], pixel[1], pixel[0], pixel[3]])
-            .collect();
+        let mut bgra = image.rgba().to_vec();
+        for pixel in bgra.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
         let mask = vec![0u8; (width as usize).div_ceil(16) * 2 * height as usize];
         // SAFETY: both planes are sized for width × height as CreateIcon reads them, and outlive the call.
         unsafe {

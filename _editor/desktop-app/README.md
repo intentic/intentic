@@ -449,12 +449,20 @@ flowchart LR
   desktop entry on Linux, a Start menu shortcut with its own taskbar id on Windows (`installer-hooks.nsh`), and an icon of
   its own drawn by `scripts/icons.mjs`. The app is registered as the default browser only when the person presses "Make
   this my default browser" (`browser/default_app.rs`), since on Linux an entry that merely lists `http` may be made the
-  default unasked. Agents on this computer work in it by the person's leave, site by site (`browser/agent_access.rs`).
+  default unasked. Sites ask before they use the camera, the microphone, the place or notifications
+  (`browser/permissions.rs`), and a private window keeps nothing (`browser/tabs.rs`). Passwords fill and save through
+  Intentic Passwords, over a link a page cannot reach (`browser/passwords.rs`). Extensions come from the Chrome and Edge
+  stores and work on Windows alone, where the engine takes them (`browser/extensions.rs`). When an engine's process ends
+  on Windows, the tab says so, and windows the app's own pages were in are built again (`windows/rebuild.rs`). Agents on
+  this computer work in it by the person's leave, site by site (`browser/agent_access.rs`),
+  and so do those of the sandboxes let in here: the pairings (`browser/sandboxes.rs`), what they ask, drawn on the
+  Agents card (`browser/asking.rs`), and a tab sent to one, with its sign-in only on a yes given that time
+  (`browser/send.rs`, `browser/cookies.rs`).
 - **A Terminal on This computer** (2026-12-22, [src-tauri/src/terminals.rs](src-tauri/src/terminals.rs)). The person's
   own shells in the editor's own terminal panel, started in the window's folder, or in the WSL distro that holds it. The
   shells are `intentic-remoted`'s, from a crate both build ([terminals](../../_devices/remoted/crates/terminals)), and a
   page reaches them over Tauri commands, so no port is open. They live until their program ends, their tab is closed or
-  the app quits; a Quit asks first while one is running something, where the system says so (Linux).
+  the app quits; a Quit asks first while one is running something, on Linux and Windows.
 - **Fixing a sandbox the workspace cannot reach.** The workspace's recovery panel sends `intentic://fix?slug=…`; the
   app brings Devices forward in the main window, and it runs `ic sandbox fix <slug> [--code <code>] --source app
   --json` with the installed `ic`, looked for where Devices' listing looks, with no console window, one run at a
@@ -477,6 +485,10 @@ flowchart LR
   their shape, for the reason `sync` is. A build that hears it says `devicePair: true` on `__INTENTIC_DESKTOP__`.
   _(2026-11-20) A reader in the app on her own Windows PC pressed Reconnect on its card six times in one evening and
   met only a PowerShell line to copy each time._
+- **Connecting Intentic Browser to a sandbox, from its card.** The workspace's Connect dialog for a browser
+  (`WebExtConnectDialog.vue`) offers "Connect Intentic Browser" on a build that says `browserPair: true`, and sends
+  `intentic://browser-pair?code=…`. Unlike `device-pair` it is heard from anywhere, since the code is one a page may
+  carry: the browser comes forward and asks who is let in, by name and address, and only that yes redeems the code.
 - **Waking a sandbox asleep on this computer at once.** A page that finds its sandbox asleep asks the platform to
   wake it, and the machine agent here collects such requests on its own poll, every fifteen seconds while anything
   sleeps. The workspace page then sends `intentic://sandbox-wakes`, and the app runs `ic sandbox wakes --json
@@ -1196,6 +1208,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 | Link | Accepted from | Does |
 | --- | --- | --- |
 | `setup?code=…[&sandbox=…][&name=…][&syncDir=…][&stay=1]` | anywhere; outside asks first | The app runs that sandbox's setup here, out of sight (`handed_setup.rs`), after one already running: the run is `sandbox-setup:<id>` on both faces' rails, answered there, and a card on Devices. `cfToken`, `platform` and `project` count only from the app. `stay=1` is read and changes nothing since 2026-10-26: every setup stays out of sight. A run parked behind this PC's own setup tells the page `consent` while that setup waits on the reader's press, and `pcSetup` only while it runs by itself (`handed_setup/rules.rs` `parked_waiting_for`). |
+| `browser-pair?code=ixb1_…[&sandbox=<id>]` | anywhere; always asks first | Lets a sandbox's agents into Intentic Browser: the browser comes forward with who asks, and a yes there redeems the code (`browser/asking.rs` `offered`). `sandbox`, the id its workspace page opens under, counts only from the app. A code that does not read as one drops the link. |
 | `signin[?switch=1]` | anywhere | Opens platform sign-in in the default browser; `switch` asks for the account chooser. |
 | `auth?handoff=…&state=…[&profile=…]` | anywhere | Completes a sign-in this app started: the workspace's page is told `/desktop-auth/complete` where it stands, in place when it is up, built out of sight when it is not, and nothing is put in front of the reader (`windows.rs` `tell_workspace`). A sign-in pressed in a local window carries `back=agent` on that path, and the page sends `launcher?to=agent` once it is redeemed. While it waits in the browser it is `sign-in:app` on both faces' rails. |
 | `sync?url=…&pair=…[&name=…][&takeover=1][&mirror=1]` | app windows | Enrolls this device in desktop sync: the folder is picked in the picker (`picker.rs`) over the window the reader pressed in, and the run is `sync:enrollment` on both faces' rails. |
@@ -1346,6 +1359,7 @@ reloaded onto their new address and token.
 | `{"op":"revoke","token"}` | in | The window closed. |
 | `{"op":"answer","id","ok"[,"error"][,"body"]}` | in | The answer to an `ask`. |
 | `{"op":"prefetch-office"}` | in | Fetch the office editor now: once per run, after the first local window opens (the main one at launch included), never with `INTENTIC_DISABLE_UPDATE_CHECK` set. |
+| `{"op":"browser-sandboxes","sandboxes":[…]}`, `browser-pair`, `browser-changed` | in | The sandboxes the browser is paired with, a code to redeem, and that what agents may do there changed. They carry tokens and are never logged. |
 | `{"event":"ready","port"}`, `granted`, `refused`, `revoked` | out | Where it listens, and what it made of each grant. |
 | `{"event":"ask","id","verb":"trash","path"}` | out | Move this entry to the Recycle Bin or Trash. |
 | `{"event":"ask","id","verb":"browser","body"}` | out | An agent works in the browser (`browser/agent_access.rs`). |

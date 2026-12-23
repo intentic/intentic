@@ -61,7 +61,7 @@ flowchart LR
 
 - [src/index.ts](src/index.ts) — `browser()`: every page action, over the one tab and session of [src/tab.ts](src/tab.ts).
 - [src/launch.ts](src/launch.ts) — which binary to start, its flags, its profile directory and how its endpoint is recognised.
-- [src/in-page/](src/in-page) — what runs inside the page, here, in the extension and in Intentic Browser: numbering the elements, click, select, fill, and what an element is called.
+- [src/in-page/](src/in-page) — what runs inside the page, here, in the extension and in Intentic Browser: numbering the elements, click, select, fill, typing a stored secret into the field in focus, and what an element is called.
 - [src/page.ts](src/page.ts) — `PageState`, `renderPage` and ref parsing, shared with the extension.
 - [src/cdp.ts](src/cdp.ts) — the DevTools protocol subset: find tabs, attach, send, hear events.
 - [src/measure.ts](src/measure.ts) — screenshots from the GPU's surface, scripts with deadlines, frame timing.

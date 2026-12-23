@@ -9,7 +9,14 @@ import { writeClipboard } from "@intentic/ui/clipboard";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
-import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserState } from "../../app/environments/localHost";
+import type {
+    LocalBrowserAct,
+    LocalBrowserExtension,
+    LocalBrowserHost,
+    LocalBrowserSandbox,
+    LocalBrowserState,
+    LocalBrowserTab,
+} from "../../app/environments/localHost";
 import BookmarksBar from "../../features/browsers/bookmarks/BookmarksBar.vue";
 import { bookmarksBarShown, toggleBookmarksBar } from "../../features/browsers/bookmarks/bookmarksBar";
 import BookmarkStar from "../../features/browsers/bookmarks/BookmarkStar.vue";
@@ -20,29 +27,44 @@ import { useHistoryOverlay } from "../../features/browsers/history/historyOverla
 import LiveTabStrip from "../../features/browsers/LiveTabStrip.vue";
 import Omnibox from "../../features/browsers/Omnibox.vue";
 import { tabMenu } from "../../features/browsers/pageTabMenu";
+import SiteInfo from "../../features/browsers/siteInfo/SiteInfo.vue";
 import type { StripTab } from "../../features/browsers/stripTab";
 import BrowserAgents from "./BrowserAgents.vue";
+import BrowserExtensions from "./BrowserExtensions.vue";
+import ExtensionOffer from "./ExtensionOffer.vue";
+import { extensionAt, type StoreExtension } from "./extensionStores";
 import LocalNewTab from "./LocalNewTab.vue";
 import { provideLocalBrowsing } from "./localBrowsing";
-import { closedOf, pageOf, pressedOf, stripTabOf } from "./localTabs";
+import { closedOf, pageOf, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
+import PageAsking from "./PageAsking.vue";
+import { usePageSite } from "./usePageSite";
+import SendToSandbox from "./SendToSandbox.vue";
 import { usePageStage } from "./usePageStage";
 
 const { host } = defineProps<{ host: LocalBrowserHost }>();
 
 const t = useT();
-const { engine, bookmarks } = provideLocalBrowsing(host);
-
 const state = shallowRef<LocalBrowserState>();
+const isPrivate = computed(() => state.value?.private === true);
+const { engine, bookmarks } = provideLocalBrowsing(host, () => isPrivate.value);
+
 const tabs = computed(() => state.value?.tabs ?? []);
 const active = computed(() => tabs.value.find((tab) => tab.id === state.value?.active));
 const pages = computed(() => tabs.value.map((tab) => pageOf(tab, state.value?.active ?? null)));
 const page = computed(() => pages.value.find((listed) => listed.active && listed.url !== ``));
 const marks = computed(() => pageMarks(bookmarks.nodes.value, pages.value));
+const pinned = computed(() => new Set(tabs.value.filter((tab) => tab.pinned === true).map((tab) => String(tab.id))));
+const pageSite = usePageSite(
+    host,
+    computed(() => page.value?.url),
+);
+const sitePermissions = computed(() => pageSite.site.value?.permissions.map(({ permission }) => permission) ?? []);
 
 const act = (asked: LocalBrowserAct): void => void host.act(asked).catch((error: unknown) => console.warn(`browser: ${asked.do} failed`, error));
 
 const omnibox = useTemplateRef<{ focus: () => void }>(`omnibox`);
-const agents = useTemplateRef<{ open: () => void }>(`agents`);
+const agents = useTemplateRef<{ open: () => void; sandboxes: readonly LocalBrowserSandbox[] }>(`agents`);
+const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
 const star = useTemplateRef<{ toggle: () => Promise<void> }>(`star`);
 const stage = useTemplateRef<HTMLElement>(`stage`);
 
@@ -96,6 +118,8 @@ watch(
 
 const strip = computed(() => tabs.value.map((tab) => stripTabOf(tab, t(`browsers.browsers.newTab`))));
 const idOf = (tab: StripTab): number => Number(tab.id);
+// A tab on its way to a sandbox, while the reader is asked what goes with it.
+const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: { readonly id: number; readonly url: string } }>();
 const menuOf = (tab: StripTab): MenuItem[] => {
     const listed = pages.value.find((candidate) => candidate.id === tab.id);
     const id = idOf(tab);
@@ -103,14 +127,18 @@ const menuOf = (tab: StripTab): MenuItem[] => {
     if (listed === undefined) {
         return [];
     }
-    const closeAll = (gone: readonly { readonly id: number }[]): void => gone.forEach((other) => act({ do: `close`, id: other.id }));
+    const closeAll = (gone: readonly LocalBrowserTab[]): void =>
+        gone.filter((other) => other.id !== id && other.pinned !== true).forEach((other) => act({ do: `close`, id: other.id }));
     return tabMenu({
         page: listed,
         pages: pages.value,
+        pinned: pinned.value,
         closed: (state.value?.closed ?? []).map(closedOf),
         words: {
             reload: t(`browsers.browsers.reloadTab`),
             duplicate: t(`browsers.browsers.duplicateTab`),
+            pin: t(`local.browser.pinTab`),
+            unpin: t(`local.browser.unpinTab`),
             mute: t(`browsers.browsers.muteTab`),
             unmute: t(`browsers.browsers.unmuteTab`),
             copyAddress: t(`browsers.browsers.copyTabAddress`),
@@ -124,9 +152,14 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         act: {
             reload: () => act({ do: `reload`, id }),
             duplicate: () => act({ do: `open`, url: listed.url }),
+            pin: (held) => act({ do: `pin`, id, pinned: held }),
             copyAddress: () => void writeClipboard(listed.url),
+            openInSandbox: (agents.value?.sandboxes ?? []).map((sandbox) => ({
+                label: t(`local.browser.send.openIn`, { name: sandbox.name }),
+                run: () => (sending.value = { sandbox, tab: { id, url: listed.url } }),
+            })),
             close: () => act({ do: `close`, id }),
-            closeOthers: () => closeAll(tabs.value.filter((other) => other.id !== id)),
+            closeOthers: () => closeAll(tabs.value),
             closeRight: () => closeAll(tabs.value.slice(at + 1)),
             reopen: (closed) => act(closed === undefined ? { do: `reopen` } : { do: `reopen`, id: Number(closed) }),
         },
@@ -137,6 +170,14 @@ const switchable = computed(() =>
         .filter((other) => !other.active && other.url !== ``)
         .map((other) => ({ session: ``, pageId: other.id, url: other.url, title: other.title, favicon: other.favicon })),
 );
+
+// None where the engine runs none, and in a private window, which has none in it.
+const extensions = shallowRef<readonly LocalBrowserExtension[]>();
+const reviewing = shallowRef<StoreExtension>();
+const offered = computed(() => {
+    const here = extensions.value === undefined || isPrivate.value ? undefined : extensionAt(page.value?.url);
+    return reviewing.value ?? (extensions.value?.some((one) => one.id === here?.id) === true ? undefined : here);
+});
 
 const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
     if (active.value !== undefined) {
@@ -151,6 +192,7 @@ const SHOWS = {
     star: () => void star.value?.toggle(),
     bookmarksBar: toggleBookmarksBar,
     window: () => void host.newWindow(),
+    privateWindow: () => void host.newWindow({ private: true }),
 } as const;
 const root = useTemplateRef<HTMLElement>(`root`);
 const onKey = (event: KeyboardEvent): void => {
@@ -201,9 +243,10 @@ const MENU_ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 
 
 let stops: readonly (() => void)[] = [];
 onMounted(async () => {
-    stops = [host.onState(hear), host.onAddress(() => omnibox.value?.focus())];
+    stops = [host.onState(hear), host.onAddress(() => omnibox.value?.focus()), host.onExtensions((list) => (extensions.value = list))];
     window.addEventListener(`keydown`, onKey, true);
     hear(await host.state());
+    extensions.value = await host.extensions();
 });
 onBeforeUnmount(() => {
     window.removeEventListener(`keydown`, onKey, true);
@@ -224,7 +267,7 @@ onBeforeUnmount(() => {
                 @pick="(tab) => act({ do: `select`, id: idOf(tab) })"
                 @close="(tab) => act({ do: `close`, id: idOf(tab) })"
                 @quick-open="act({ do: `open` })"
-                @move="(tab, to) => act({ do: `move`, id: idOf(tab), to })"
+                @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOnStrip(tabs, idOf(tab), to) })"
             />
         </div>
 
@@ -271,17 +314,33 @@ onBeforeUnmount(() => {
                 :tabs="switchable"
                 :marks="marks"
                 :offering="false"
+                :site-label="t(`browsers.tools.siteInfo`)"
                 class="mx-1.5 flex-1"
                 @submit="(url) => go(url, false)"
                 @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
                 @cancel="host.focusPage()"
+                @site="pageSite.show"
             >
                 <template #end>
-                    <BrowserAgents ref="agents" :host="host" :url="page?.url" :menu="menuTrigger ?? undefined" />
+                    <BrowserAgents v-if="!isPrivate" ref="agents" :host="host" :url="page?.url" :menu="menuTrigger ?? undefined" />
                     <BookmarkStar ref="star" :page="page" />
                 </template>
             </Omnibox>
+            <SiteInfo :tools="pageSite" :secure="page?.url.startsWith(`https:`) === true" :decided="sitePermissions" />
 
+            <BrowserExtensions
+                v-if="extensions !== undefined && !isPrivate"
+                ref="extensionList"
+                :host="host"
+                :list="extensions"
+                :menu="menuTrigger ?? undefined"
+                @go="(url) => go(url, page !== undefined)"
+                @review="(extension) => (reviewing = extension)"
+            />
+            <span v-if="isPrivate" class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content">
+                <Icon name="eye-slash" class="text-2xs" />
+                {{ t(`local.browser.private`) }}
+            </span>
             <button
                 ref="menuTrigger"
                 type="button"
@@ -304,10 +363,31 @@ onBeforeUnmount(() => {
                         <Icon name="browsers" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.newWindow`) }}</span>
                     </button>
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow({ private: true }))">
+                        <Icon name="eye-slash" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.newPrivateWindow`) }}</span>
+                    </button>
                     <LibraryMenuItems :library="library" @done="menuOpen = false" />
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`kept`))">
+                        <Icon name="key" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
+                    </button>
+                    <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`import`))">
+                        <Icon name="download" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
+                    </button>
+                    <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
                         <Icon name="robot" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
+                    </button>
+                    <button
+                        v-if="extensions !== undefined && !isPrivate"
+                        type="button"
+                        :class="MENU_ROW"
+                        @click="fromMenu(() => extensionList?.open())"
+                    >
+                        <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
                     </button>
                     <button v-if="!isDefault" type="button" :class="MENU_ROW" @click="makeDefault">
                         <Icon name="globe" class="shrink-0 text-2xs text-muted" />
@@ -318,9 +398,18 @@ onBeforeUnmount(() => {
             </AnchoredOverlay>
         </div>
         <BookmarksBar v-if="bookmarksBarShown" @open="go" />
+        <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
+        <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="reviewing !== undefined" @done="reviewing = undefined" />
 
         <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas">
             <BrowserLibrary v-if="library.shown.value" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />
+            <EmptyState
+                v-else-if="isPrivate && page === undefined"
+                class="absolute inset-0"
+                icon="eye-slash"
+                :title="t(`local.browser.privateTitle`)"
+                :description="t(`local.browser.privateNote`)"
+            />
             <LocalNewTab v-else-if="state !== undefined && page === undefined" @open="go" />
             <EmptyState v-else-if="active?.crashed" class="absolute inset-0" :title="t(`local.browser.crashed`)">
                 <template #actions>
@@ -329,5 +418,6 @@ onBeforeUnmount(() => {
             </EmptyState>
             <img v-if="still" :src="still" alt="" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
         </div>
+        <SendToSandbox v-if="sending" :host="host" :sandbox="sending.sandbox" :tab="sending.tab" @done="sending = undefined" />
     </div>
 </template>

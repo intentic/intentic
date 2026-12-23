@@ -118,6 +118,7 @@ export const UNSERVED = {
     "POST /system/webext/grants-changed": NOT_THE_EDITORS,
     "POST /system/webext/lend": NOT_THE_EDITORS,
     "POST /system/webext/media": NOT_THE_EDITORS,
+    "POST /system/webext/page": NOT_THE_EDITORS,
     "POST /system/webext/secret": NOT_THE_EDITORS,
     "POST /system/webext/session": NOT_THE_EDITORS,
     "POST /wallet/fetch": NOT_THE_EDITORS,

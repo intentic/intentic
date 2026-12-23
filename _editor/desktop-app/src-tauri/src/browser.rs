@@ -9,17 +9,25 @@
 
 mod address;
 pub mod agent_access;
+pub mod asking;
+mod cookies;
 mod default_app;
+mod extensions;
 mod history;
 pub mod identity;
 mod keys;
 mod pages;
+mod passwords;
+mod permissions;
+pub mod sandboxes;
+pub mod send;
 mod session;
 mod tabs;
 
 use history::{Answer, Forget, History};
 use keys::{chord, Chord, Held, Key};
 use pages::Step;
+use permissions::{Asking, Asks, Permission, Permissions, Reply, Setting};
 use serde::{Deserialize, Serialize};
 use session::{Kept, Session};
 use std::collections::{HashMap, HashSet};
@@ -82,6 +90,9 @@ struct Host {
     typed: HashSet<u32>,
     /// What its tabs are kept under past its window (session.rs); none for a window of the browser's own.
     key: Option<String>,
+    /// A PRIVATE WINDOW, with what sites were allowed in it: its pages share a session apart from every other's, which
+    /// ends with the last of them, and nothing of it is kept, remembered or shown to an agent.
+    private: Option<Permissions>,
 }
 
 /// What a page said of itself.
@@ -107,6 +118,13 @@ pub struct Browser {
     session: Mutex<Session>,
     /// Which sites agents may work on (agent_access.rs).
     agents: Mutex<agent_access::Allowed>,
+    /// What each site may use of this computer (permissions.rs), and what pages ask for now.
+    permissions: Mutex<Permissions>,
+    asks: Mutex<Asks>,
+    extensions: Mutex<extensions::Extensions>,
+    #[cfg(windows)]
+    panel: Mutex<extensions::popup::Panel>,
+    passwords: passwords::Passwords,
     /// Said each time a page says something of itself, for an agent that waits on one.
     heard: tokio::sync::watch::Sender<()>,
     next: AtomicU32,
@@ -131,6 +149,12 @@ impl Browser {
             history: Mutex::new(History::load(folder.join("history.json"))),
             session: Mutex::new(Session::load(folder.join("session.json"))),
             agents: Mutex::new(agent_access::Allowed::load(&folder.join("agents.json"))),
+            permissions: Mutex::new(Permissions::load(folder.join("permissions.json"))),
+            asks: Mutex::default(),
+            extensions: Mutex::new(extensions::Extensions::load(folder.join("extensions"))),
+            #[cfg(windows)]
+            panel: Mutex::default(),
+            passwords: passwords::Passwords::default(),
             heard: tokio::sync::watch::Sender::new(()),
             next: AtomicU32::new(1),
             saving: AtomicBool::new(false),
@@ -154,6 +178,22 @@ impl Browser {
         self.agents.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn permissions(&self) -> MutexGuard<'_, Permissions> {
+        self.permissions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn asks(&self) -> MutexGuard<'_, Asks> {
+        self.asks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn extensions(&self) -> MutexGuard<'_, extensions::Extensions> {
+        self.extensions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn id(&self) -> u32 {
         self.next.fetch_add(1, Ordering::Relaxed)
     }
@@ -167,11 +207,14 @@ impl Browser {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
     tabs: Vec<Tab>,
     active: Option<u32>,
     closed: Vec<Tab>,
+    private: bool,
+    /// What the page in front asks to use, until it is answered.
+    asking: Option<Asking>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -213,19 +256,18 @@ fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathB
 
 fn state_of(app: &AppHandle, label: &str) -> State {
     let browser = app.state::<Browser>();
-    let hosts = browser.hosts();
-    hosts.get(label).map_or(
-        State {
-            tabs: Vec::new(),
-            active: None,
-            closed: Vec::new(),
-        },
-        |host| State {
+    let state = browser
+        .hosts()
+        .get(label)
+        .map_or_else(State::default, |host| State {
             tabs: host.tabs.list().to_vec(),
             active: host.tabs.active(),
             closed: host.tabs.closed(),
-        },
-    )
+            private: host.private.is_some(),
+            asking: None,
+        });
+    let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
+    State { asking, ..state }
 }
 
 fn tell(app: &AppHandle, label: &str) {
@@ -237,6 +279,11 @@ fn tell(app: &AppHandle, label: &str) {
             .and_then(|id| state.tabs.iter().find(|tab| tab.id == id))
             .and_then(|tab| tab.title.as_deref())
             .map_or_else(|| NAME.to_string(), |title| format!("{title} - {NAME}"));
+        let title = if state.private {
+            format!("{title} (private)")
+        } else {
+            title
+        };
         let _ = window.set_title(&title);
     }
     let _ = app.emit_to(EventTarget::webview(label), STATE_EVENT, state);
@@ -251,20 +298,37 @@ fn draw(app: &AppHandle, label: &str) {
             return;
         };
         let browser = handle.state::<Browser>();
-        let (tabs, active, place) = {
+        let (tabs, active, place, session) = {
             let hosts = browser.hosts();
             let Some(held) = hosts.get(&label) else {
                 return;
             };
-            (held.tabs.list().to_vec(), held.tabs.active(), held.place)
+            let session = if held.private.is_some() {
+                // The pages that hold the private session now, which another joins.
+                pages::Session::Private(
+                    hosts
+                        .values()
+                        .filter(|host| host.private.is_some())
+                        .flat_map(|host| host.tabs.list().iter().map(|tab| tab.id))
+                        .collect(),
+                )
+            } else {
+                pages::Session::Kept(browser.profile.clone())
+            };
+            (
+                held.tabs.list().to_vec(),
+                held.tabs.active(),
+                held.place,
+                session,
+            )
         };
         // A face the frame is not showing keeps its tabs, out of sight with it.
         let place = place.filter(|_| crate::frame::drawn(&host));
         for tab in tabs.iter().filter(|tab| !tab.url.is_empty()) {
             let page = handle.get_webview(&pages::label(tab.id)).or_else(|| {
                 let awake = !tab.crashed && (!tab.asleep || active == Some(tab.id));
-                let url = address::web(&tab.url).filter(|_| awake)?;
-                pages::build(&handle, &host, tab.id, url, browser.profile.clone())
+                let url = address::page(&tab.url).filter(|_| awake)?;
+                pages::build(&handle, &host, tab.id, url, &session)
                     .map_err(|error| eprintln!("intentic: a page could not be opened: {error}"))
                     .ok()
             });
@@ -305,11 +369,11 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     // The visit this word completes: a page that finished loading, or one that moved without loading.
     let mut visit = None;
     let mut titled = None;
+    let mut stands = None;
     let told = browser.with_host_of(id, |label, host| {
         let typed = host.typed.contains(&id);
-        let Some(tab) = host.tabs.get_mut(id) else {
-            return None;
-        };
+        let private = host.private.is_some();
+        let tab = host.tabs.get_mut(id)?;
         let before = tab.clone();
         match word {
             // Blank is what an engine says before its first page and between two.
@@ -344,6 +408,10 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         }
         titled = tab.title.clone().map(|title| (tab.url.clone(), title));
         let moved = *tab != before;
+        stands = (tab.url != before.url).then(|| tab.url.clone());
+        if private {
+            (visit, titled) = (None, None);
+        }
         if visit.is_some() {
             host.typed.remove(&id);
         }
@@ -357,6 +425,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         if let Some((url, title)) = titled {
             history.titled(&url, &title);
         }
+    }
+    if let Some(page) = stands {
+        permissions::moved(app, id, Some(&page));
     }
     save_soon(app);
     if let Some(label) = told.flatten() {
@@ -385,7 +456,7 @@ fn save(app: &AppHandle) {
         let hosts = browser.hosts();
         let mut session = browser.session();
         let mut windows: Vec<(&String, Kept)> = Vec::new();
-        for (label, host) in hosts.iter() {
+        for (label, host) in hosts.iter().filter(|(_, host)| host.private.is_none()) {
             match &host.key {
                 Some(key) => session.keep(key, host.tabs.kept()),
                 None => windows.extend(host.tabs.kept().map(|kept| (label, kept))),
@@ -479,6 +550,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
         .and_then(|host| host.tabs.active());
     let act = match (chord, active) {
         (Chord::NewWindow, _) => return open_new_window(app, None),
+        (Chord::PrivateWindow, _) => return open_window(app, None, true),
         (Chord::NewTab, _) => Act::Open { url: None },
         (Chord::ReopenTab, _) => Act::Reopen { id: None },
         (Chord::Address, _) => return ask_address(app, label),
@@ -554,6 +626,10 @@ pub enum Act {
         id: u32,
         to: usize,
     },
+    Pin {
+        id: u32,
+        pinned: bool,
+    },
     /// A closed tab by the id it had, or the one closed last.
     Reopen {
         id: Option<u32>,
@@ -587,6 +663,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         Box::new(move |page| pages::step(page, step))
     };
     let mut emptied = false;
+    let mut closed = None;
     let mut window_back = None;
     {
         let mut hosts = browser.hosts();
@@ -595,14 +672,14 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         let own = |host: &Host, id: u32| host.tabs.get(id).is_some();
         match act {
             Act::Open { url } => {
-                let url = url.as_deref().and_then(address::web);
+                let url = url.as_deref().and_then(address::page);
                 host.tabs.open(Tab::new(
                     browser.id(),
                     url.as_ref().map_or("", |url| url.as_str()),
                 ));
             }
             Act::Reopen { id } => {
-                if !host.tabs.reopen(id, browser.id()) && id.is_none() {
+                if !host.tabs.reopen(id, browser.id()) && id.is_none() && host.private.is_none() {
                     // No tab of its own to bring back: the window closed last, as in any browser.
                     window_back = browser.session().reopen_window();
                 }
@@ -611,9 +688,11 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 host.tabs.select(id);
             }
             Act::Move { id, to } => host.tabs.move_to(id, to),
+            Act::Pin { id, pinned } => host.tabs.pin(id, pinned),
             Act::Close { id } => {
                 if host.tabs.close(id).is_some() {
                     host.typed.remove(&id);
+                    closed = Some(id);
                     to(
                         id,
                         Box::new(|page| {
@@ -624,7 +703,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 }
             }
             Act::Navigate { id, url } => {
-                let Some(url) = address::web(&url).filter(|_| own(host, id)) else {
+                let Some(url) = address::page(&url).filter(|_| own(host, id)) else {
                     return;
                 };
                 host.typed.insert(id);
@@ -655,6 +734,10 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 return
             }
         }
+    }
+    if let Some(id) = closed {
+        permissions::moved(app, id, None);
+        browser.passwords.forget(id);
     }
     for work in then {
         let _ = app.run_on_main_thread(work);
@@ -708,7 +791,12 @@ fn follow(app: &AppHandle, host: &Webview) {
         let Some(gone) = browser.hosts().remove(&label) else {
             return;
         };
+        for tab in gone.tabs.list() {
+            permissions::moved(&handle, tab.id, None);
+            browser.passwords.forget(tab.id);
+        }
         match (gone.key, gone.tabs.kept()) {
+            _ if gone.private.is_some() => {}
             (Some(key), kept) => browser.session().keep(&key, kept),
             (None, Some(kept)) => browser.session().closed_window(kept),
             (None, None) => {}
@@ -927,19 +1015,156 @@ const SUGGESTERS: [&str; 5] = [
     "kagi.com",
 ];
 
-/// A window of the browser's own, from its menu or Ctrl+N.
+/// A window of the browser's own, from its menu or Ctrl+N; a private one, or Ctrl+Shift+N.
 #[tauri::command]
-pub async fn browser_window(webview: Webview, url: Option<String>) -> Result<(), String> {
+pub async fn browser_window(
+    webview: Webview,
+    url: Option<String>,
+    private: bool,
+) -> Result<(), String> {
     refused(&webview)?;
-    open_new_window(webview.app_handle(), url.as_deref().and_then(address::web));
+    let (app, url) = (webview.app_handle(), url.as_deref().and_then(address::web));
+    if private {
+        // Alone: the windows the last run left are not what somebody opening a private one asked to see.
+        open_window(app, url, true);
+    } else {
+        open_new_window(app, url);
+    }
     Ok(())
 }
 
-/// Which sites agents may work on, and whether they are paused.
+/// What the site in front may use of this computer, as it was decided.
 #[tauri::command]
-pub async fn browser_agents(webview: Webview) -> Result<agent_access::Allowed, String> {
+pub async fn browser_permissions(webview: Webview) -> Result<Vec<permissions::Decided>, String> {
     refused(&webview)?;
-    Ok(agent_access::allowed(webview.app_handle()))
+    let app = webview.app_handle();
+    let page = address_in_front(app, webview.label()).unwrap_or_default();
+    Ok(permissions::of(app, webview.label(), &page))
+}
+
+/// Decides one of them; with no setting, the site asks again.
+#[tauri::command]
+pub async fn browser_permit(
+    webview: Webview,
+    permission: Permission,
+    setting: Option<Setting>,
+) -> Result<(), String> {
+    refused(&webview)?;
+    let app = webview.app_handle();
+    let page = address_in_front(app, webview.label()).ok_or("There is no page in front.")?;
+    permissions::set(app, webview.label(), &page, permission, setting)
+}
+
+/// The person's answer to what a page asked (`State::asking`).
+#[tauri::command]
+pub async fn browser_answer(webview: Webview, id: u32, reply: Reply) -> Result<(), String> {
+    refused(&webview)?;
+    permissions::reply(webview.app_handle(), webview.label(), id, reply)
+}
+
+/// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again.
+#[tauri::command]
+pub async fn browser_clear_site(webview: Webview) -> Result<(), String> {
+    refused(&webview)?;
+    let app = webview.app_handle();
+    let gone = || "There is no page in front.".to_string();
+    let page = page_in_front(&webview).ok_or_else(gone)?;
+    let site = address_in_front(app, webview.label())
+        .and_then(|page| address::origin(&page))
+        .ok_or_else(gone)?;
+    permissions::clear(app, webview.label(), &site)?;
+    pages::clear(&page, &site).await?;
+    let _ = app.run_on_main_thread(move || pages::step(&page, Step::Reload));
+    Ok(())
+}
+
+/// The extensions added here; none at all where this system's engine runs none.
+#[tauri::command]
+pub async fn browser_extensions(
+    webview: Webview,
+) -> Result<Option<Vec<extensions::Shown>>, String> {
+    refused(&webview)?;
+    Ok(extensions::list(webview.app_handle()))
+}
+
+/// What a store's extension is and what it reaches, for the person to agree to.
+#[tauri::command]
+pub async fn browser_extension_offer(
+    webview: Webview,
+    store: extensions::Store,
+    id: String,
+) -> Result<extensions::Shown, String> {
+    refused(&webview)?;
+    extensions::offer(webview.app_handle(), store, &id).await
+}
+
+#[tauri::command]
+pub async fn browser_extension_add(
+    webview: Webview,
+    store: extensions::Store,
+    id: String,
+    version: String,
+) -> Result<(), String> {
+    refused(&webview)?;
+    extensions::add(webview.app_handle(), store, &id, &version).await
+}
+
+#[tauri::command]
+pub async fn browser_extension_turn(webview: Webview, id: String, on: bool) -> Result<(), String> {
+    refused(&webview)?;
+    extensions::turn(webview.app_handle(), &id, on).await
+}
+
+#[tauri::command]
+pub async fn browser_extension_remove(webview: Webview, id: String) -> Result<(), String> {
+    refused(&webview)?;
+    extensions::remove(webview.app_handle(), &id).await
+}
+
+/// An extension's settings in a tab of their own, or the page its button opens in a panel under that button, `at` this
+/// place in the host.
+#[tauri::command]
+pub async fn browser_extension_open(
+    webview: Webview,
+    id: String,
+    settings: bool,
+    at: Option<Place>,
+) -> Result<(), String> {
+    refused(&webview)?;
+    let app = webview.app_handle();
+    let url = extensions::page_of(app, &id, settings).ok_or("That extension has no such page.")?;
+    #[cfg(windows)]
+    if let (false, Some(at), Some(url)) = (settings, at, address::page(&url)) {
+        extensions::popup::open(app, &webview, id, url, at);
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    let _ = at;
+    act_on(app, webview.label(), Act::Open { url: Some(url) });
+    Ok(())
+}
+
+/// Passwords, which keeps what is signed in with here, in the app's own window: on what it holds, or on bringing in what
+/// another browser does.
+#[tauri::command]
+pub async fn browser_passwords(webview: Webview, bring_in: bool) -> Result<(), String> {
+    refused(&webview)?;
+    crate::keyring::show(webview.app_handle(), bring_in);
+    Ok(())
+}
+
+fn address_in_front(app: &AppHandle, label: &str) -> Option<String> {
+    let browser = app.state::<Browser>();
+    let hosts = browser.hosts();
+    let tabs = &hosts.get(label)?.tabs;
+    tabs.get(tabs.active()?).map(|tab| tab.url.clone())
+}
+
+/// Which sites agents may work on, whether they are paused, the sandboxes theirs come from, and what they ask now.
+#[tauri::command]
+pub async fn browser_agents(webview: Webview) -> Result<agent_access::Shown, String> {
+    refused(&webview)?;
+    Ok(agent_access::shown(webview.app_handle()))
 }
 
 /// What agents may do on `site`'s pages; nothing, with no mode.
@@ -980,16 +1205,18 @@ fn open_link(app: &AppHandle, url: tauri::Url) {
     let window = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
+        // Never a private one: another program's link would show who opened it what is in there.
         let mut windows: Vec<&String> = hosts
-            .keys()
-            .filter(|label| label.starts_with(WINDOW))
+            .iter()
+            .filter(|(label, host)| label.starts_with(WINDOW) && host.private.is_none())
+            .map(|(label, _)| label)
             .collect();
         // The newest: labels count up.
         windows.sort_by_key(|label| (label.len(), label.as_str().to_string()));
         windows.last().map(|label| (*label).clone())
     };
     let Some(label) = window else {
-        return open_window(app, Some(url));
+        return open_window(app, Some(url), false);
     };
     act_on(
         app,
@@ -1005,19 +1232,26 @@ fn open_link(app: &AppHandle, url: tauri::Url) {
     }
 }
 
-fn open_window(app: &AppHandle, url: Option<tauri::Url>) {
+fn open_window(app: &AppHandle, url: Option<tauri::Url>, private: bool) {
     let mut tabs = Tabs::default();
     tabs.open(Tab::new(
         app.state::<Browser>().id(),
         url.as_ref().map_or("", |url| url.as_str()),
     ));
-    open_tabs(app, tabs);
+    open_host(
+        app,
+        Host {
+            tabs,
+            private: private.then(Permissions::default),
+            ..Host::default()
+        },
+    );
 }
 
 /// A window asked for in the app: the first of a run comes with the windows the last one left.
 fn open_new_window(app: &AppHandle, url: Option<tauri::Url>) {
     bring_back(app);
-    open_window(app, url);
+    open_window(app, url, false);
 }
 
 /// Whether the windows the last run left were brought back, each as it was.
@@ -1032,18 +1266,95 @@ fn bring_back(app: &AppHandle) -> bool {
 }
 
 fn open_tabs(app: &AppHandle, tabs: Tabs) {
+    open_host(
+        app,
+        Host {
+            tabs,
+            ..Host::default()
+        },
+    );
+}
+
+fn open_host(app: &AppHandle, host: Host) {
+    open_host_and(app, host, |_| ());
+}
+
+/// Whether `label` is a window of the browser's own.
+#[cfg(windows)]
+pub fn is_window(label: &str) -> bool {
+    label.starts_with(WINDOW)
+}
+
+/// Each of the browser's windows built again with its tabs, where it stood, and every page left behind closed: a page is
+/// loaded when it is looked at (windows/rebuild.rs).
+#[cfg(windows)]
+pub fn rebuild(app: &AppHandle) {
+    let browser = app.state::<Browser>();
+    let own: Vec<(String, Host)> = {
+        let mut hosts = browser.hosts();
+        let labels: Vec<String> = hosts
+            .keys()
+            .filter(|label| is_window(label))
+            .cloned()
+            .collect();
+        labels
+            .into_iter()
+            .filter_map(|label| hosts.remove(&label).map(|host| (label, host)))
+            .collect()
+    };
+    // The faces keep their tabs, and a new page of the app's own would be drawn over the ones these left.
+    let left: Vec<u32> = browser
+        .hosts()
+        .values()
+        .flat_map(|host| host.tabs.list().iter().map(|tab| tab.id))
+        .collect();
+    for id in left {
+        if let Some(page) = app.get_webview(&pages::label(id)) {
+            let _ = page.close();
+        }
+    }
+    for (label, gone) in own {
+        for tab in gone.tabs.list() {
+            permissions::moved(app, tab.id, None);
+            browser.passwords.forget(tab.id);
+        }
+        let Some(old) = app.get_window(&label) else {
+            continue;
+        };
+        let mut tabs = gone
+            .tabs
+            .kept()
+            .map_or_else(Tabs::default, |kept| Tabs::restored(kept, || browser.id()));
+        if tabs.list().is_empty() {
+            tabs.open(Tab::new(browser.id(), ""));
+        }
+        let host = Host {
+            tabs,
+            private: gone.private,
+            ..Host::default()
+        };
+        open_host_and(app, host, move |window| {
+            crate::windows::rebuild::in_place_of(window, &old)
+        });
+    }
+}
+
+fn open_host_and(
+    app: &AppHandle,
+    host: Host,
+    then: impl FnOnce(&tauri::WebviewWindow) + Send + 'static,
+) {
     let browser = app.state::<Browser>();
     let label = format!("{WINDOW}{}", browser.id());
-    let host = Host {
-        tabs,
-        ..Host::default()
-    };
     browser.hosts().insert(label.clone(), host);
     // Off the caller's thread: a window built inside a webview's own event waits on itself on Windows.
     let handle = app.clone();
     std::thread::spawn(move || {
         match crate::windows::local_pages::show_browser_window(&handle, &label) {
-            Ok(window) => follow(&handle, window.as_ref()),
+            Ok(window) => {
+                follow(&handle, window.as_ref());
+                then(&window);
+            }
             Err(error) => {
                 eprintln!("intentic: {error}");
                 handle.state::<Browser>().hosts().remove(&label);
@@ -1067,7 +1378,7 @@ pub fn open_args<I: IntoIterator<Item = String>>(app: &AppHandle, args: I) -> bo
         None => false,
         Some(None) => {
             if !back {
-                open_window(app, None);
+                open_window(app, None, false);
             }
             true
         }

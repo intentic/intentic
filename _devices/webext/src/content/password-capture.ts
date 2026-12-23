@@ -5,6 +5,7 @@ import {
     hostFromLocation,
     isContinueLike,
     isIncognitoContext,
+    isUsernameField,
     pageTitleForCapture,
 } from "./password-heuristics.js";
 
@@ -92,6 +93,8 @@ const captureFromPage = async (): Promise<void> => {
     if (password.trim() === "") {
         return;
     }
+    // Said now, so the page's leaving has nothing more to say of it.
+    hadPasswordFilled = false;
     const own = form.username?.value.trim();
     // None on the page: the first step's, if this page took one; else the worker fills it in from the one it kept.
     const username = own === undefined || own === "" ? stepUsername(host) : own;
@@ -105,7 +108,6 @@ const captureFromPage = async (): Promise<void> => {
         title,
         failed: failed ? true : undefined,
     });
-    form.capturePassword.value = "";
     if (response.ok && (response.outcome === "saved" || response.outcome === "updated")) {
         lastCapture = { host, username: username ?? "", at: Date.now() };
         showToast(host, username, response);
@@ -244,14 +246,20 @@ document.addEventListener(
     true,
 );
 
-window.addEventListener("pagehide", () => {
+// The first of the two to come: what is said as late as `pagehide` may be said to nobody, its page already replaced.
+const leaving = (): void => {
     if (hadPasswordFilled) {
         hadPasswordFilled = false;
         void captureFromPage();
     }
-});
+};
+window.addEventListener("beforeunload", leaving);
+window.addEventListener("pagehide", leaving);
 
 let fillRoot: HTMLElement | undefined;
+
+// The field typed in since it was focused: whoever types has no use for the offer, which lies over the form's button.
+let typedIn: EventTarget | undefined;
 
 const closeFillUi = (): void => {
     fillRoot?.remove();
@@ -328,16 +336,38 @@ document.addEventListener(
         if (!(t instanceof HTMLInputElement)) {
             return;
         }
-        if (t.type !== "password" && t.type !== "email" && t.type !== "text") {
+        // A sign-in's own fields: a search box on a site with a password kept is none.
+        if (t.type !== "password" && !isUsernameField(t) && t !== detectPasswordForm(document)?.username) {
             return;
         }
+        typedIn = undefined;
         void (async () => {
             const response = await send<BgCandidates>({ channel: "passwords", type: "candidates" });
-            if (!response.ok || response.items.length === 0) {
+            // Left, or typed in, while the keyring was asked: the person is past the offer.
+            if (!response.ok || response.items.length === 0 || document.activeElement !== t || typedIn === t) {
                 return;
             }
             openFillUi(t, response.items);
         })();
+    },
+    true,
+);
+
+document.addEventListener(
+    "input",
+    (event) => {
+        typedIn = event.target ?? undefined;
+        closeFillUi();
+    },
+    true,
+);
+
+document.addEventListener(
+    "keydown",
+    (event) => {
+        if (event.key === "Escape") {
+            closeFillUi();
+        }
     },
     true,
 );
