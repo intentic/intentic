@@ -90,3 +90,23 @@ test("a branch that left main is joined to it where it left", () => {
     fetchBase(clone, git(origin, "rev-parse", "main"));
     assert.equal(git(clone, "merge-base", git(origin, "rev-parse", "main"), "HEAD"), left);
 });
+
+test("a pull request is measured from the main it was merged into, not from where its branch was cut", () => {
+    const cut = git(origin, "rev-parse", "main~20");
+    const main = git(origin, "rev-parse", "main");
+    const tip = git(origin, "commit-tree", `${cut}^{tree}`, "-p", cut, "-m", "bump");
+    const merge = git(origin, "commit-tree", "main^{tree}", "-p", main, "-p", tip, "-m", "Merge the bump into main");
+    git(origin, "update-ref", "refs/pull/80/merge", merge);
+    // As the runner has it: the merge at depth 1, and an origin/main an earlier job left behind.
+    const clone = checkout();
+    git(clone, "fetch", "--quiet", "--depth=1", "origin", merge, cut);
+    git(clone, "checkout", "--quiet", "--detach", merge);
+    git(clone, "update-ref", "refs/remotes/origin/main", cut);
+
+    for (const said of [/fetched 50 commits back/, /already here/]) {
+        assert.match(fetchBase(clone, "--merged-into"), said);
+        assert.equal(git(clone, "rev-parse", "HEAD^1"), main);
+        assert.equal(git(clone, "merge-base", "origin/main", "HEAD"), main);
+        assert.equal(git(clone, "rev-list", "HEAD^1..HEAD").split("\n").length, 2);
+    }
+});
