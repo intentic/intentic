@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-// AGENTS IN THE OWNER'S OWN BROWSER (2026-12-08): the sites the owner lets this sandbox's agents use in the browser it
-// shows on their screen (bin/on-screen, `_on-screen-<browser>` profiles), which holds whatever they sign into there:
+// AGENTS IN THE SANDBOX'S BROWSER ON THE OWNER'S SCREEN (2026-12-08): the sites the owner lets this sandbox's agents use
+// in the browser it shows there (bin/on-screen, `_on-screen-<browser>` profiles), which holds whatever they sign into there:
 // their bank, their mail. Off until the owner names a site. The daemon enforces it on the agent's tool path: its
 // `browser_connect` reaches that browser only through a site-filtering DevTools proxy (the daemon's
 // browser/tools/apps/site-filter-proxy.ts). A consent gate on the agent's tools, not a containment boundary: agents run
@@ -54,6 +54,15 @@ export const ScreenBrowserAccessSchema = z.object({
 export type ScreenBrowserAccess = z.infer<typeof ScreenBrowserAccessSchema>;
 
 export const NO_SCREEN_BROWSER_ACCESS: ScreenBrowserAccess = { paused: false, sites: [] };
+
+// What the owner's page reads: the stored choice, and whether there is a browser it is about.
+export const ScreenBrowserAnswerSchema = ScreenBrowserAccessSchema.extend({
+    // (2026-12-23) Whether this sandbox ever opened a browser on the owner's screen. Until it has, no agent can meet the
+    // list, and the page says nothing about it: "agents cannot use your browser" read as the owner's Chrome, or the
+    // agents' own. Absent from a daemon before this field, which cannot say.
+    opened: z.boolean().optional(),
+});
+export type ScreenBrowserAnswer = z.infer<typeof ScreenBrowserAnswerSchema>;
 
 // The owner's whole choice: the sites as they want them now (each spelled however they typed it, read through
 // screenBrowserSite) and whether agents are paused. The daemon keeps each kept site's addedAt.

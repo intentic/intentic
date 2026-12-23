@@ -382,13 +382,14 @@ The sandbox browser requires a site grant for agent access. `browser_connect` te
 site filter the daemon runs in front of its DevTools port
 ([screen-browser-gate.ts](../../_sandbox/sandbox/src/browser/tools/apps/screen-browser-gate.ts),
 [site-filter-proxy.ts](../../_sandbox/sandbox/src/browser/tools/apps/site-filter-proxy.ts)): the agent sees only the
-tabs on sites the owner listed in Sandbox ▸ Access ▸ Allowed, "Agents in your browser", and the blank tabs it opens; any
+tabs on sites the owner listed in Sandbox ▸ Access ▸ Allowed, "Sandbox browser on your screen", and the blank tabs it opens; any
 other site is refused with a sentence saying where the owner allows it; a tab that leaves the list is taken out of its
 reach; browser-wide reads (all cookies, storage, downloads, permissions) are refused; and each page it holds wears a
 marker the owner sees. The list is the owner's alone to write (no agent, panel or extension token reaches its route),
-and a pause takes everything at once. It is a consent gate on the agent's tools, not a wall: agents run as root in the
-same container as the profile, so one set on getting around it could read the profile from disk or dial the port
-itself. A wall would be keeping agents with a shell out of the sandbox the owner browses in, which a role can do today.
+and a pause takes everything at once. The page shows that list only once the sandbox has opened such a browser (a
+`_on-screen-` profile exists) or a choice about it stands (2026-12-23). It is a consent gate on the agent's tools, not a
+wall: agents run as root in the same container as the profile, so one set on getting around it could read the profile
+from disk or dial the port itself. A wall would be keeping agents with a shell out of the sandbox the owner browses in, which a role can do today.
 
 With no internet the app shows its own copy of the editor and reaches each sandbox on its loopback port with a session
 the machine mints through `docker exec`. The daemon accepts that because whoever holds the machine is root over the
@@ -551,8 +552,7 @@ flags and the service.
   Chromium under Playwright: auto-attach, popups, out-of-process frames and the marker drawing are unchecked. Known
   holes, by design of a proxy: a cross-origin frame Chromium keeps in the page's own process is reachable through the
   page's session, a navigation the owner starts can be read for a moment before the filter cuts the tab, and a site is a
-  host and its subdomains with no public-suffix list (`github.io` covers every Pages site). The "Agents in your browser"
-  card has not been looked at in a browser.
+  host and its subdomains with no public-suffix list (`github.io` covers every Pages site).
 - The bar's panels were looked at only in a browser, with the app's IPC answered from a fixture. What puts one under
   its sign is unverified on a screen: sway showing it from its scratchpad and moving it in one command, a floating
   window keeping its top-left as the page resizes it, and the focus loss that puts it away.

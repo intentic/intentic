@@ -1469,7 +1469,9 @@ flowchart LR
   `.intentic/local/browser/`, `apps/screen-browser-gate.ts`) and refuses it while the owner's list is empty or paused.
   The list is `{ paused, sites: [{ site, addedAt }] }` on the auth root (`screen-browser-sites.json`, mode 0600), read and
   written only by the owner (`GET`/`PUT /system/screen/browser-access`, owner floor, no agent, panel, extension or
-  control token) from the editor's Access ▸ Allowed, "Agents in your browser". A site is a host and its subdomains
+  control token) from the editor's Access ▸ Allowed, "Sandbox browser on your screen". The answer's
+  `opened` (2026-12-23) says whether an `_on-screen-` profile exists, and the editor draws the list only then, or while
+  a site or a pause stands. A site is a host and its subdomains
   (`www.` dropped; no public-suffix list is a dependency here, so `github.io` would cover every Pages site under it).
   With a site allowed, the agent's backend connects not to the browser but to a CDP proxy the daemon runs on loopback
   for the life of the attachment (`apps/site-filter-proxy.ts`, rules in `cdp-site-rules.ts` and

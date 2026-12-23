@@ -1,6 +1,6 @@
 import { refuse } from "@intentic/contract-serve";
 import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
-import { type ScreenBrowserAccess, screenBrowserSite } from "@intentic/sandbox-contract/schemas/screen-browser";
+import { type ScreenBrowserAnswer, screenBrowserSite } from "@intentic/sandbox-contract/schemas/screen-browser";
 import type { Info } from "@intentic/sandbox-contract/schemas/system";
 import { closeOwnBrowser, closeOwnTab, OWN_SESSION, openOwnBrowser, ownSession } from "../../browser";
 import { DESK_SANDBOX_NAME } from "../../fixture/desk";
@@ -34,19 +34,20 @@ const info: Omit<Info, `running`> = {
     updateAvailable: false,
 };
 
-// The sites the visitor, as the owner, lets agents use in the browser shown on their screen (Access ▸ Allowed, "Agents in
-// your browser"): two allowed a while ago, so the list and its pause are seen; a write lasts the visit.
-let screenBrowserAccess: ScreenBrowserAccess = {
+// The sites the visitor, as the owner, lets agents use in the browser shown on their screen (Access ▸ Allowed, "Sandbox
+// browser on your screen"): two allowed a while ago, so the list and its pause are seen; a write lasts the visit.
+let screenBrowserAccess: ScreenBrowserAnswer = {
+    opened: true,
     paused: false,
     sites: [
         { site: `github.com`, addedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() },
         { site: `docs.stripe.com`, addedAt: new Date(Date.now() - 26 * 3_600_000).toISOString() },
     ],
 };
-const writeScreenBrowserAccess = (paused: boolean, typed: readonly string[]): ScreenBrowserAccess => {
+const writeScreenBrowserAccess = (paused: boolean, typed: readonly string[]): ScreenBrowserAnswer => {
     const added = new Map(screenBrowserAccess.sites.map((entry) => [entry.site, entry.addedAt]));
     const sites = [...new Set(typed.map(screenBrowserSite).filter((site): site is string => site !== undefined))];
-    screenBrowserAccess = { paused, sites: sites.map((site) => ({ site, addedAt: added.get(site) ?? new Date().toISOString() })) };
+    screenBrowserAccess = { opened: true, paused, sites: sites.map((site) => ({ site, addedAt: added.get(site) ?? new Date().toISOString() })) };
     return screenBrowserAccess;
 };
 

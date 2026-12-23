@@ -231,7 +231,7 @@ describe("an attached app", () => {
     });
 });
 
-// The owner's own browser on their screen: bin/on-screen starts it with a `_on-screen-<browser>` profile under the
+// The sandbox's browser on the owner's screen: bin/on-screen starts it with a `_on-screen-<browser>` profile under the
 // sandbox's browser profiles, and it holds whatever they sign into, so it is attached only through the site filter
 // (site-filter-proxy.ts, tested on its own against a fake browser) and only once the owner allowed a site.
 const PROFILES = `${WORKSPACE_ROOT}/.intentic/local/browser`;
@@ -273,7 +273,7 @@ const screenGate = (access: ScreenBrowserAccess, failing?: string) => {
 };
 const allowing = (...sites: string[]): ScreenBrowserAccess => ({ paused: false, sites: sites.map((site) => ({ site, addedAt: "2026-12-08T10:00:00.000Z" })) });
 
-describe("the owner's own browser", () => {
+describe("the sandbox's browser on the owner's screen", () => {
     it("is told apart by an on-screen profile under the sandbox's browser profiles, and nothing else", () => {
         expect(onScreenBrowserOf(ON_SCREEN, PROFILES)).toBe("chromium");
         expect(onScreenBrowserOf([`chrome --user-data-dir ${PROFILES}/_on-screen-chrome/ --remote-debugging-port=0`], PROFILES)).toBe("chrome");
@@ -308,12 +308,12 @@ describe("the owner's own browser", () => {
         const answer = await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: empty.gate }).handle(connect, router);
         expect(ResultSchema.parse(answer?.result).isError).toBe(true);
         expect(said(answer)).toContain("they have not let agents use any site in it yet");
-        expect(said(answer)).toContain('Sandbox ▸ Access ▸ Allowed ("Agents in your browser")');
+        expect(said(answer)).toContain('Sandbox ▸ Access ▸ Allowed ("Sandbox browser on your screen")');
         expect(said(answer)).toContain("Only the owner can allow sites");
         expect(empty.started).toEqual([]);
 
         const paused = screenGate({ ...allowing("github.com"), paused: true });
-        expect(said(await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: paused.gate }).handle(connect, router))).toContain("The owner has paused agents in their own browser");
+        expect(said(await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: paused.gate }).handle(connect, router))).toContain("The owner has paused agents in this sandbox's browser on their screen");
         expect(paused.started).toEqual([]);
 
         const broken = screenGate(allowing("github.com"), "socket hang up");
@@ -336,7 +336,7 @@ describe("the owner's own browser", () => {
         const router = fakeRouter();
 
         const connected = said(await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), router));
-        expect(connected).toMatch(/^### Connected\nThe browser_\* calls on this server that name no `account` now drive the owner's own browser \(Electron 45\.5\.0\)/);
+        expect(connected).toMatch(/^### Connected\nThe browser_\* calls on this server that name no `account` now drive this sandbox's browser on the owner's screen \(Electron 45\.5\.0\)/);
         expect(connected).toContain("for the sites they let agents use: github.com, docs.rs");
         expect(connected).toContain("the owner sees a marker on each page you hold");
         await attachment.prepare(key);

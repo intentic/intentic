@@ -6,6 +6,7 @@ import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import "@intentic/testing/dom";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { OwnerGrant, OwnerGrantKind, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
+import type { ScreenBrowserAnswer } from "@intentic/sandbox-contract/schemas/screen-browser";
 import { type OrgPolicyState, OrgPolicyStateSchema, type OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
@@ -65,6 +66,9 @@ const removeService = jest.fn(async (_id: unknown) => {
 });
 // Personal unless a test binds it to an organisation that holds Areas, which keeps a folders answer to the areas it handed out.
 const orgPolicy = ref<OrgPolicyState>({ bound: false });
+// No browser of the sandbox's was ever opened on the owner's screen, unless a test says so.
+const NO_SCREEN_BROWSER: ScreenBrowserAnswer = { opened: false, paused: false, sites: [] };
+let screenBrowser = NO_SCREEN_BROWSER;
 const held = (mode: OrgSectionMode): OrgPolicyState =>
     OrgPolicyStateSchema.parse({
         bound: true,
@@ -116,7 +120,7 @@ jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
         automations: { list: () => doorReads.automations() },
         workflows: { list: () => doorReads.workflows() },
         ci: { runs: () => doorReads.ci() },
-        system: { devices: () => doorReads.devices() },
+        system: { devices: () => doorReads.devices(), screenBrowserAccess: async () => screenBrowser },
         capabilities: { list: () => connected.capabilities() },
         secrets: { inventory: () => connected.inventory() },
         extensions: { list: async () => ({ extensions: [], invalid: [], pending: [], updateDefaults: { updates: `notify`, advisories: `auto-disable` } }) },
@@ -342,6 +346,7 @@ afterEach(() => {
     }
     role.value = `owner`;
     orgPolicy.value = { bound: false };
+    screenBrowser = NO_SCREEN_BROWSER;
     // Nothing advertised reads as every route answered: today's daemon.
     setDaemonRoutes(undefined);
     create.mockReset();
@@ -907,6 +912,23 @@ it(`lists what conversations were allowed, each with Revoke`, async () => {
     expect(shown()).toContain(`Conversation permissions`);
     expect(shown()).toContain(`May send GITHUB_TOKEN to any host, not only its own`);
     expect(buttonLabelled(`Revoke`)?.disabled).toBe(false);
+});
+
+// The sites agents may use in the browser this sandbox shows on the owner's screen: said only once it opened one there.
+// Before, "agents can't use it" read as the owner's own browser or the agents' (2026-12-23).
+it(`says nothing about a sandbox browser on the owner's screen until one was opened there`, async () => {
+    mount();
+    await openPart(`Allowed`);
+    expect(shown()).toContain(`Nothing is allowed past the rules`);
+    expect(document.body.querySelector(`[data-screen-browser]`)).toBeNull();
+    app?.unmount();
+    document.body.innerHTML = ``;
+    queryClient.clear();
+
+    screenBrowser = { opened: true, paused: false, sites: [] };
+    mount();
+    await openPart(`Allowed`);
+    expect(document.body.querySelector(`[data-screen-browser]`)?.textContent).toContain(`Sandbox browser on your screen`);
 });
 
 // The yeses that name no conversation sit above the conversations, in a group of their own: a policy line allowed with

@@ -86,7 +86,7 @@ export interface RouterDeps {
     // The backend attached to an app's DevTools browser socket (browser-tools.ts prepareAttachedApp); absent offers no
     // browser_connect.
     readonly attach?: (socket: string) => Promise<Prepared>;
-    // The owner's own browser's site gate (apps/screen-browser-gate.ts); absent, browser_connect refuses that browser.
+    // The site gate of the browser on the owner's screen (apps/screen-browser-gate.ts); absent, browser_connect refuses that browser.
     readonly screenBrowser?: ScreenBrowserGate;
 }
 

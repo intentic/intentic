@@ -40,7 +40,7 @@ export const prepareKnownOwner = async (services: Pick<Services, "capabilities" 
 type RouterServices = Pick<Services, "capabilities" | "workspace"> &
     Partial<Pick<Services, "logger" | "sandboxSettings" | "config" | "info">> & { readonly turnNotice?: (conversationId: string, text: string) => void };
 
-// The owner's own browser on their screen, as browser_connect reaches it (apps/screen-browser-gate.ts): bin/on-screen's
+// The sandbox's browser on the owner's screen, as browser_connect reaches it (apps/screen-browser-gate.ts): bin/on-screen's
 // profiles beside the accounts', the owner's list of sites on the auth root, and the marker naming this sandbox.
 const screenBrowserGate = (services: () => RouterServices): ScreenBrowserGate => {
     const { workspace, config, info, logger } = services();

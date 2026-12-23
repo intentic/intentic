@@ -1,7 +1,8 @@
-<!-- AGENTS IN YOUR BROWSER: the sites the owner lets this sandbox's agents use in the browser it shows on their own screen
+<!-- SANDBOX BROWSER ON YOUR SCREEN: the sites the owner lets this sandbox's agents use in the browser it shows there
      (`on-screen`), which keeps whatever they sign into there. Nothing until a site is added; then an agent's browser_connect
      sees only the owner's tabs on those sites and the blank tabs it opens, and each page it holds wears a marker. One
-     switch pauses all of it and keeps the list. The owner's alone, so drawn for the owner only (AccessAllowed.vue). -->
+     switch pauses all of it and keeps the list. The owner's alone, so drawn for the owner only, and only
+     once there is such a browser (AccessAllowed.vue). Never called "your browser": that is the owner's Chrome. -->
 <script setup lang="ts">
 import { Button, Notice, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";

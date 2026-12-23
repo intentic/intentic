@@ -1,4 +1,4 @@
-import { NO_SCREEN_BROWSER_ACCESS, type ScreenBrowserAccess, screenBrowserSite } from "@intentic/sandbox-contract/schemas/screen-browser";
+import { NO_SCREEN_BROWSER_ACCESS, type ScreenBrowserAccess, type ScreenBrowserAnswer, screenBrowserSite } from "@intentic/sandbox-contract/schemas/screen-browser";
 import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, type MaybeRefOrGetter, ref, shallowRef, toValue } from "vue";
@@ -38,9 +38,16 @@ export const writeOf = (current: ScreenBrowserAccess, change: ScreenBrowserChang
     return { paused: current.paused, sites: change.kind === `add` ? [change.site, ...sites] : sites.filter((site) => site !== change.site) };
 };
 
+/** Whether the page has a browser to talk about: one was opened on the owner's screen, or a choice about it stands. Before
+ * that no agent can meet the list, and "agents can't use this browser" would read as the owner's own or the agents'. A
+ * daemon from before `opened` cannot say, and its refusals send the owner here, so there the list is shown. */
+export const hasScreenBrowser = (access: ScreenBrowserAnswer | undefined): boolean =>
+    // allow(compat-untagged): `opened` ships after v1.468.0, in a release not yet tagged to name here
+    access !== undefined && (access.opened !== false || access.paused || access.sites.length > 0);
+
 export function useScreenBrowserAccess(enabled: MaybeRefOrGetter<boolean>) {
     const { query, error } = useSandboxQuery({ ...rpcQuery(`system.screenBrowserAccess`), enabled: computed(() => toValue(enabled)) });
-    const access = computed<ScreenBrowserAccess | undefined>(() => query.data.value);
+    const access = computed<ScreenBrowserAnswer | undefined>(() => query.data.value);
     const busy = ref(false);
     const notice = shallowRef<NoticeModel>();
     // One write at a time, its refusal said under the list; true once the daemon stored it.

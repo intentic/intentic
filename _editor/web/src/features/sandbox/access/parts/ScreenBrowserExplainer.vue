@@ -4,12 +4,13 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { ARROW, BOX, BOX_FADED, LANE } from "../../../../components/explainerAtoms";
 
-// The (i) beside "Agents in your browser": the owner's own browser drawn as a window with one allowed site. Its tab strip
+// The (i) beside "Sandbox browser on your screen": that browser drawn as a window with one allowed site. Its tab strip
 // is the rule: a tab on the site and one on its subdomain are the agent's, so is a blank tab the agent opened, and a tab
 // on any other site is refused (cdp-site-rules.ts standingOf: allowed, neutral, refused). The page an agent holds wears
 // the marker (page-marker.ts); a tab that leaves the site is taken back (site-filter-proxy.ts). Then the two facts the
 // window can't draw: it keeps the owner's sign-ins, so nothing is the agents' until a site is added, and it asks agents'
-// tools rather than walls them off. Sample sites, and the caption says so.
+// tools rather than walls them off. Sample sites, and the caption says so. Under the window, the browsers this list is
+// not about, which the owner took it for (2026-12-23): the agents' own, and the owner's, whose sites its extension holds.
 
 const t = useT();
 
@@ -24,6 +25,14 @@ const TABS = computed(
             { key: `sub`, label: `api.github.com`, held: true, active: false, gives: true },
             { key: `blank`, label: t(`sandbox.screenBrowser.explainer.blank`), held: true, active: false, gives: false },
             { key: `other`, label: `gmail.com`, held: false, active: false, gives: false },
+        ] as const,
+);
+
+const OTHERS = computed(
+    () =>
+        [
+            { icon: `robot`, whose: t(`sandbox.screenBrowser.explainer.agentsOwn`), rule: t(`sandbox.screenBrowser.explainer.anySite`) },
+            { icon: `globe`, whose: t(`sandbox.screenBrowser.explainer.yourOwn`), rule: t(`sandbox.screenBrowser.explainer.inExtension`) },
         ] as const,
 );
 
@@ -91,6 +100,16 @@ const MARKER = toneTint(`primary`, `soft`, `flex items-center gap-1 rounded-sm b
                 </div>
                 <figcaption class="text-2xs text-subtle">{{ t(`sandbox.screenBrowser.explainer.sample`) }}</figcaption>
             </figure>
+
+            <!-- The browsers this list says nothing about, each with what does. -->
+            <div class="flex min-w-0 flex-col items-start gap-1.5">
+                <span :class="LANE">{{ t(`sandbox.screenBrowser.explainer.elsewhere`) }}</span>
+                <span v-for="other in OTHERS" :key="other.icon" class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span :class="BOX"><Icon :name="other.icon" class="text-subtle" />{{ other.whose }}</span>
+                    <Icon name="arrow-right" :class="ARROW" />
+                    <span class="text-2xs text-muted">{{ other.rule }}</span>
+                </span>
+            </div>
 
             <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5">
                 <dt><Icon name="key" class="text-subtle" /></dt>

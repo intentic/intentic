@@ -22,7 +22,7 @@ import { DEFAULT_SCREEN_PROFILES, type GatedBrowser, onScreenBrowserOf, openScre
 // Chromium listens on loopback too, and the credential-free server attached to it would act as an account no grant gave
 // this turn. That is a rule about what may be named, not a network boundary: whatever the agent forwards to a loopback
 // port is its own doing.
-// (2026-12-08) The owner's own browser, the one bin/on-screen shows on their screen with a `_on-screen-` profile, is
+// (2026-12-08) The sandbox's browser on the owner's screen, which bin/on-screen starts with a `_on-screen-` profile, is
 // attached only through the site filter (screen-browser-gate.ts): off until the owner allows a site, then those sites'
 // pages and the blank pages the agent opens, with a marker on each page it holds. A consent gate on these tools, not a
 // containment boundary: the agent runs as root beside that profile.
@@ -48,12 +48,12 @@ const CONNECT_SCHEMA: McpToolSchema = {
     title: "Connect to an app",
     description:
         "Point this server's calls that name no `account` at a Chromium-based app running in this sandbox, through its " +
-        "DevTools port: an Electron app you build or run on the sandbox's desktop, a Chromium you started, or the owner's " +
-        "own browser shown on their screen (`on-screen --devtools` prints its port). browser_snapshot, browser_click and " +
+        "DevTools port: an Electron app you build or run on the sandbox's desktop, a Chromium you started, or this " +
+        "sandbox's browser shown on the owner's screen (`on-screen --devtools` prints its port). browser_snapshot, browser_click and " +
         "the rest then act on its windows by ref, and browser_tabs lists them, until browser_disconnect or the end of the " +
         "turn; detaching never closes the app. Start the app with `--remote-debugging-port=<port>` (one already running " +
         "must be started again with it; as root Electron also needs `--no-sandbox`). Only this sandbox's loopback is " +
-        "accepted. Answers with a snapshot of the app's current window. The owner's own browser is off until they allow " +
+        "accepted. Answers with a snapshot of the app's current window. That browser on their screen is off until they allow " +
         "sites for agents (Sandbox ▸ Access ▸ Allowed): you then reach only its tabs on those sites and the blank tabs you " +
         "open, and the owner sees a marker on each page you hold.",
     inputSchema: {
@@ -249,7 +249,7 @@ export interface AttachRouter {
 export interface AttachDeps {
     // The backend for one attached app's browser socket (browser-tools.ts prepareAttachedApp).
     readonly attach: (socket: string) => Promise<Prepared>;
-    // The owner's own browser's gate (screen-browser-gate.ts); absent, that browser is refused.
+    // The gate of the browser on the owner's screen (screen-browser-gate.ts); absent, that browser is refused.
     readonly screenBrowser?: ScreenBrowserGate | undefined;
     // Whatever listens on a port, then its ancestors' command lines (listenerCommands); tests stand one in.
     readonly commandsOf?: (port: number) => Promise<readonly string[]>;
@@ -313,13 +313,13 @@ interface Attached {
     readonly endpoint: AppEndpoint;
     readonly socket: string;
     readonly product: string;
-    // The owner's own browser, behind its site filter; undefined for any other app.
+    // The browser on the owner's screen, behind its site filter; undefined for any other app.
     readonly gated: GatedBrowser | undefined;
 }
 
 const where = (endpoint: AppEndpoint): string => `${endpoint.host}:${String(endpoint.port)}`;
 
-// Whether the port may be connected, and whether it is the owner's own browser on their screen (`onScreen`), or why it is
+// Whether the port may be connected, and whether it is the sandbox's browser on the owner's screen (`onScreen`), or why it is
 // not an app's (one of the sandbox's own browsers). A scan that fails refuses rather than letting an unvetted port
 // through; a port it cannot attribute to a process here is none of the sandbox's own, which all run in this PID namespace.
 const ownerVetted = async (
@@ -365,7 +365,7 @@ const connectedNote = (probed: ProbedApp, endpoint: AppEndpoint, gated: GatedBro
           `(${probed.windows === 1 ? "1 window" : `${String(probed.windows)} windows`}), not this server's own browser, until ` +
           `browser_disconnect or the end of the turn; neither closes the app. browser_tabs lists and selects its windows. Its ` +
           `current window:`
-        : `### Connected\nThe browser_* calls on this server that name no \`account\` now drive the owner's own browser (${probed.product}) at ` +
+        : `### Connected\nThe browser_* calls on this server that name no \`account\` now drive this sandbox's browser on the owner's screen (${probed.product}) at ` +
           `${where(endpoint)}, for the sites they let agents use: ${gated.sites.join(", ")}. You see only its tabs on those ` +
           `sites and the blank tabs you open; any other site is refused, a tab that leaves those sites is taken out of your ` +
           `reach, and the owner sees a marker on each page you hold. It keeps their sign-ins: act there only for what they ` +

@@ -20,7 +20,7 @@ if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "A Chromium-family browser (on-screen chromium, google-chrome, brave, microsoft-edge) gets a profile of its own and a"
     echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
     echo "that window, the one the owner sees, on the sites the owner allows agents in Intentic (Sandbox > Access > Allowed,"
-    echo "\"Agents in your browser\"): nothing until they add one. Nothing else on the owner's screen can be seen or driven."
+    echo "\"Sandbox browser on your screen\"): nothing until they add one. Nothing else on the owner's screen can be seen or driven."
     echo "That browser saves downloads to the workspace's Downloads folder without asking, and its file chooser opens on"
     echo "the workspace. A web link the owner opens on Intentic OS comes to it as a new tab when this sandbox is the one"
     echo "their links open in."
