@@ -16,7 +16,7 @@ import DeviceApplyStep from "../../capabilities/connect/hosts/DeviceApplyStep.vu
 import { useLiveApply } from "../../capabilities/connect/hosts/useLiveApply";
 import { useRebuildRoute } from "../../../models/sandbox/environment/useRebuildRoute";
 import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
-import { turnedOffAt } from "./environmentItem";
+import { settingHash } from "../../../workbench/hub/hubSearch";
 import { environmentVisual, runtimeInstallVisual } from "./environmentVisual";
 import EnvironmentContents from "./EnvironmentContents.vue";
 import NixMigrationOffer from "./NixMigrationOffer.vue";
@@ -113,14 +113,17 @@ const proposalSummary = computed(() =>
         : t(`sandbox.environmentCard.proposalChanges`),
 );
 
-// What a rebuild with nothing left to approve would bring, named above its button with where each is turned off: a
-// capability's block (the privacy shield's readers above all) arrives with no proposal, so there is nothing to reject,
-// and the card once offered only the rebuild, as if building it were the one way on.
+// What a rebuild with nothing left to approve would bring, named above its step. Names alone: where a capability's block
+// is turned off is said on its chip's card below, and a link beside the name read as a second thing to do here.
 const arriving = computed(() =>
-    groups.value
-        .flatMap((group) => group.items)
-        .filter((item) => item.state === `after-rebuild`)
-        .map((item) => ({ item, offAt: canOperate.value ? turnedOffAt(item) : undefined })),
+    pending.value === undefined || proposal.value !== undefined
+        ? ``
+        : formatList(
+              groups.value
+                  .flatMap((group) => group.items)
+                  .filter((item) => item.state === `after-rebuild`)
+                  .map((item) => item.name),
+          ),
 );
 
 // Each item's state (awaiting approval, arrives after rebuild) derives from the recipe, so a decision made here, or a
@@ -334,17 +337,22 @@ watch(
                 <!-- Both waiting: deciding first folds the proposal into the one rebuild, so the order is said, and the
                      rebuild below drops a tier. -->
                 <p v-if="proposal && pending" class="text-2xs text-subtle">{{ t(`sandbox.environmentCard.decideFirst`) }}</p>
-                <!-- What the rebuild brings, and for a capability's block the place that takes it back out, so not building
-                     it is a choice the card offers too; an agent's block has its Remove on its chip below. -->
-                <p v-else-if="pending && arriving.length > 0" class="text-xs text-content" data-environment-arriving>
-                    {{ liveStep ? t(`sandbox.environmentCard.arrivesWhenApplied`) : t(`sandbox.environmentCard.arrivesWithRebuild`) }}
-                    <template v-for="({ item, offAt }, index) in arriving" :key="item.id">
-                        <span class="font-medium">{{ item.name }}</span>
-                        <template v-if="offAt">
-                            ·
-                            <RouterLink :to="offAt.to" class="text-link hover:underline">{{ t(`sandbox.environmentContents.${offAt.link}`) }}</RouterLink>
-                        </template>
-                        <template v-if="index < arriving.length - 1">, </template>
+                <!-- ONE LINE: what the rebuild brings and, for a checkout, the way to it, since that rebuild is the Sandbox
+                     tab's. The link names the block's mark, not the tab: landing on a mark opens Advanced, and a Simple
+                     overview does not draw the block at all. -->
+                <p v-if="arriving || route === `checkout`" class="text-xs text-content">
+                    <span v-if="arriving" data-environment-arriving>
+                        {{ liveStep ? t(`sandbox.environmentCard.arrivesWhenApplied`) : t(`sandbox.environmentCard.arrivesWithRebuild`) }}
+                        <span class="font-medium">{{ arriving }}</span>
+                    </span>
+                    <template v-if="route === `checkout`">
+                        <template v-if="arriving"> · </template>
+                        <RouterLink
+                            :to="here(page.sandboxSettings(undefined, { hash: settingHash(`overview-rebuild`) }))"
+                            class="font-medium text-link hover:underline"
+                            data-executor="checkout"
+                            >{{ t(`sandbox.environmentCard.goToRebuild`) }}</RouterLink
+                        >
                     </template>
                 </p>
                 <!-- The platform builds it, for the sandbox's owner alone (sandbox.routes.ts `hostedRebuild`): a maintainer, who
@@ -364,11 +372,6 @@ watch(
                     :content="pending.content"
                     :credentials-file="state?.composeCredentials"
                 />
-                <!-- The checkout rebuild itself is on the Sandbox tab; this only points there. -->
-                <p v-else-if="route === `checkout`" data-executor="checkout" class="text-2xs text-subtle">
-                    {{ t(`sandbox.environmentCard.buildsWithCheckoutRebuild`) }}
-                    <RouterLink :to="here(page.sandboxSettings())" class="font-medium text-link hover:underline">{{ t(`sandbox.environmentCard.sandboxTab`) }}</RouterLink>
-                </p>
                 <!-- Applied live where it can be, with the rebuild a quiet alternative in the same row; the rebuild alone
                      anywhere else (DeviceApplyStep.vue, drawn alike on the need's card in the chat). -->
                 <DeviceApplyStep v-else-if="route === `device` && pending && slug" :slug="slug" :hash="pending.hash" :deferred="proposal !== undefined" />

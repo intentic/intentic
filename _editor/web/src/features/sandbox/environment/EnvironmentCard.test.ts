@@ -223,7 +223,9 @@ it(`points a checkout-built sandbox's waiting recipe to the Sandbox tab instead 
     localImage.value = { base: `intentic-sandbox:dev`, root: `/home/ada/intentic` };
     const el = mount();
     expect(el.querySelector(`[data-executor="host"]`)).toBeNull();
-    expect(el.querySelector(`[data-executor="checkout"] a`)?.getAttribute(`href`)).toBe(insidePath(BOX, page.sandboxSettings()));
+    expect(el.querySelector(`a[data-executor="checkout"]`)?.getAttribute(`href`)).toBe(
+        insidePath(BOX, page.sandboxSettings(undefined, { hash: `#setting-overview-rebuild` })),
+    );
     expect(el.querySelector(`button`)?.textContent ?? ``).not.toContain(`Rebuild from checkout`);
 });
 
@@ -321,9 +323,9 @@ it(`says why there is no rebuild here for a container nobody here started`, () =
     expect(el.querySelector(`#sandbox-rebuild`)?.textContent).toContain(`can't be rebuilt from here`);
 });
 
-// The privacy shield's readers arrive with no proposal, so the card had nothing to reject and offered only the build: a
-// rebuild nobody wanted read as the one way on. It names what arrives, and where a capability's block is turned off.
-it(`names what a waiting rebuild brings, and sends a capability's block to where it is turned off`, () => {
+// A capability's block arrives with no proposal, so the step names it; where it is turned off is its chip's card's to say
+// (EnvironmentContents.test.ts), not a second link on this line.
+it(`names what a waiting rebuild brings, with nothing to press beside the names`, () => {
     pending.value = { content: OVERLAY, hash: `pending` };
     slug.value = undefined;
     contentsGroups.value = [
@@ -341,7 +343,18 @@ it(`names what a waiting rebuild brings, and sends a capability's block to where
     expect(arriving?.textContent).toContain(`privacy`);
     // Only what the rebuild brings: a block already built is not news.
     expect(arriving?.textContent).not.toContain(`docker`);
-    expect(arriving?.querySelector(`a`)?.getAttribute(`href`)).toBe(insidePath(BOX, page.sandboxSettings(`privacy-shield`)));
+    expect(arriving?.querySelector(`a`)).toBeNull();
+});
+
+it(`says what arrives and where to build it on one line for a checkout-built sandbox`, () => {
+    pending.value = { content: OVERLAY, hash: `pending` };
+    localImage.value = { base: `intentic-sandbox:dev`, root: `/home/ada/intentic` };
+    contentsGroups.value = [
+        { origin: `capability`, label: `From your capabilities`, items: [{ id: `capability:grok`, name: `Grok build`, origin: `capability`, state: `after-rebuild`, tools: [] }] },
+    ];
+    const step = mount().querySelector(`#sandbox-rebuild`);
+    expect(step?.querySelectorAll(`p`)).toHaveLength(1);
+    expect(step?.querySelector(`p`)?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Arrives with the rebuild: Grok build · Go to rebuild ›`);
 });
 
 // A Komodo-run sandbox was handed the `ic` one-liner, which had nowhere to run and would have taken the container from

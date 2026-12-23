@@ -575,7 +575,7 @@ const finePrint = computed(
                     </p>
                     <Notice v-if="skipNotice" :of="skipNotice" />
 
-                    <div v-if="slug && (localImage || planRefused)" :id="UPDATE_ACTION_ANCHOR" class="flex flex-col gap-2">
+                    <div v-if="slug && (localImage || planRefused)" :id="UPDATE_ACTION_ANCHOR" data-setting="overview-rebuild" class="flex flex-col gap-2">
                         <!-- A sandbox on a checkout-built base is not updated from the registry: a pull would REPLACE its image with a published build, not refresh it. -->
                         <template v-if="localImage">
                             <!-- "Having trouble?" rides with the rebuild: beside its button, then on the progress's action row
