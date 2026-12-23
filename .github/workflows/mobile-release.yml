@@ -70,8 +70,8 @@ jobs:
             exit 1
           fi
       # The dispatched marketing version, and the run number plus one as versionCode (Play refuses a repeat or a
-      # decrease). Play's API cannot upload to an app that has never had a build, so the first bundle (versionCode 1)
-      # went up by hand in Play Console; the offset keeps this workflow's first run above it. The injected properties
+      # decrease). Play's API cannot upload to an app that has never had a build: run 1's bundle (versionCode 2) goes up by
+      # hand from its artifact. Re-running a run repeats its code, so dispatch a new one instead. The injected properties
       # win over the build's own debug signing, so no key path is ever committed.
       - name: Build and sign the bundle
         env:

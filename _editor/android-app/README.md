@@ -375,8 +375,10 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   the secret, so it opens signed out instead of failing.
 - **Signing.** A local release build signs with the debug key. `mobile-release.yml` injects the upload key with
   `-Pandroid.injected.signing.*` and stamps the version code with its run number plus one. Play's API cannot upload to
-  an app that has never had a build, so the first bundle (versionCode 1) went up by hand in Play Console, and the
-  offset keeps the workflow's first run above it. That is the `play` flavor. The `direct` one is built with every release
+  an app that has never had a build, so the first run's upload step fails: its bundle (versionCode 2), kept with the run
+  as `android-release-<version>`, goes up by hand in Play Console. After that, start a new run rather than re-running
+  one, since a re-run repeats its version code and Play refuses it. The listing and Play's declarations are written out in
+  [STORE-LISTING.md](STORE-LISTING.md). That is the `play` flavor. The `direct` one is built with every release
   (`.github/workflows/chat-android.yml`) as `intentic-<version>.apk` with `intentic.json` beside it, signed with
   [Intentic Device's key](../../_devices/android/README.md). Android takes no update under another key, so the two flavors
   never replace each other: a phone with the Play one uninstalls it first, or adds Intentic Device beside it.
