@@ -139,6 +139,17 @@ describe("official admission", () => {
         expect(securityAuditTargets(attested, attested)).toEqual([]);
     });
 
+    test("a field this version does not know stays on every row it attests or leaves alone", () => {
+        const base = file([extension("one", sha("a")), extension("other", sha("b"), { nickname: "Other" })]);
+        const candidate = file([extension("one", sha("c"), { nickname: "One" }), extension("other", sha("b"), { nickname: "Other" })]);
+        const targets = securityAuditTargets(base, candidate);
+        const attested = RegistryFileSchema.parse(attestSecurityAudit(candidate, targets, "run-42", "workflow-17", REVIEWED_AT));
+
+        expect(targets.map((target) => target.name)).toEqual(["one"]);
+        expect(attested.plugins.map((entry) => entry["nickname"])).toEqual(["One", "Other"]);
+        expect(attested.plugins[1]).toEqual(candidate.plugins[1]!);
+    });
+
     test("an outside source still needs the gate's run id", () => {
         const candidate = file([extension("one", sha("a"))]);
         const targets = securityAuditTargets(file([]), candidate);

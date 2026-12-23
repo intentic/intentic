@@ -56,8 +56,10 @@ export type RegistrySecurityReview = z.infer<typeof RegistrySecurityReviewSchema
 export const RegistryTrustSchema = z.enum(["verified", "listed", "blocked"]);
 export type RegistryTrust = z.infer<typeof RegistryTrustSchema>;
 
+// Loose, as the file around it is: the scan and the admission write back what they read, and a published scanner older than
+// a field here deleted that field from every pull request it attested, which held all of them (2026-12-23, `title`).
 const RegistryFileEntrySchema = z
-    .object({
+    .looseObject({
         name: z.string(),
         // (2026-12-23) What a person calls it, where the name in words is not it: "e-Urząd" for `intentic.e-urzad`.
         title: z.string().optional(),
@@ -103,7 +105,7 @@ const RegistryFileEntrySchema = z
     });
 
 export const RegistryFileSchema = z
-    .object({
+    .looseObject({
         name: z.string(),
         metadata: z.object({ pluginRoot: z.string().optional() }).optional(),
         plugins: z.array(RegistryFileEntrySchema),
