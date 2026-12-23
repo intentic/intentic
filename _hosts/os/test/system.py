@@ -18,6 +18,8 @@ work.mkdir(parents=True, exist_ok=True)
 numbers = {}
 if "WPA_CLI" in os.environ:
     (images / "tools").mkdir(exist_ok=True)
+    # make-images.sh left one here already, read-only as the Nix store has it, which only root could write over.
+    (images / "tools" / "wpa_cli").unlink(missing_ok=True)
     shutil.copy(os.environ["WPA_CLI"], images / "tools" / "wpa_cli")
 
 
