@@ -1,9 +1,9 @@
 {
     "codex": {
-        "version": "0.179.0",
+        "version": "0.180.0",
         "hash": {
-            "x86_64-linux": "sha512-4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA==",
-            "aarch64-linux": "sha512-lC8ru79BqsM45MgS5GD7oRYKucRp7KrKrSPkk9WMecOZPJ2M9HQc/RAHn7kujvevS5UDQG1d+eBAExAvL9jTzg=="
+            "x86_64-linux": "sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg==",
+            "aarch64-linux": "sha512-8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlcd039vizJ3gOfr/3z/0sUaI+9Rx8GVEtS+fsQ5sA=="
         }
     },
     "devin": {
@@ -25,10 +25,10 @@
         "hash": "sha512-OWtJT5dMPNSmQCFxNQhnKPExOuODQ+onWb1o8WVbELK8rNCh/RhIotyr3EiFTVc065seulUAlpCoXqxviQ6PpA=="
     },
     "muse": {
-        "version": "1.5.1-R11278.1",
+        "version": "1.5.4-R11531.1",
         "hash": {
-            "x86_64-linux": "2b1058e2aff3ed9e5d80c07a9e293ba90f27409efae0b1d9dff728c32197fbec",
-            "aarch64-linux": "132420aa4fc4fc53adfea24443274bc62fe5648a44987854096803fc47e9f0de"
+            "x86_64-linux": "1c0648c6ebae998b31b94e5ff9f5d6779332ec4cd6b61b0e68b273905bb7f8c8",
+            "aarch64-linux": "517597153eda8db27efa99b318e663b6e8efb7ea88f0c4131626a77ceda6c018"
         }
     },
     "opencode": {
