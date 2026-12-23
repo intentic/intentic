@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use super::{bootc, Paths};
 use crate::sandbox::listing::{self, Seen};
 use crate::sandbox::{intent, now_ms, resume};
-use crate::util::{bail, Fail, Result};
+use crate::util::{Fail, Result};
 
 /* A REBOOT, OR A SHUTDOWN, THE SANDBOXES ARE TOLD ABOUT. Restarting the machine restarts every sandbox on it, and from inside one that
 reads like a crash: the agent turns it cuts wait in Attention for a person. So before ic reboots the machine it does what
@@ -115,7 +115,7 @@ pub fn orderly() -> Result<()> {
 pub fn shutdown() -> Result<()> {
     #[cfg(target_os = "linux")]
     if super::screen::from_an_agent() {
-        bail!("Only the owner can shut this machine down: nothing but its power button starts it again. This command came from an agent, so nothing was changed; `ic os reboot` restarts it.");
+        crate::util::bail!("Only the owner can shut this machine down: nothing but its power button starts it again. This command came from an agent, so nothing was changed; `ic os reboot` restarts it.");
     }
     go_down(Down::Off)
 }

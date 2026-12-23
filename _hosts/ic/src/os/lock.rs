@@ -287,6 +287,7 @@ pub fn check() -> Result<()> {
 /// same files, so with no desktop session there is nothing to do now. The session is looked for rather than read off
 /// SWAYSOCK: the machine agent that may call this starts before sway and has none.
 fn apply(enabled: bool) -> Result<()> {
+    #[cfg(target_os = "linux")]
     if super::base::here() {
         return apply_on_base(enabled);
     }
@@ -311,6 +312,7 @@ fn apply(enabled: bool) -> Result<()> {
 
 /// On Intentic OS's own system no service manager holds the idle lock: the one that runs is ended, and sway starts it
 /// again as its own (`_hosts/os/image/desktop`).
+#[cfg(target_os = "linux")]
 fn apply_on_base(enabled: bool) -> Result<()> {
     let Some(sway) = super::sway::socket() else {
         return Ok(());
