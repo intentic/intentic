@@ -10,7 +10,7 @@ import {
     type StreamingMarkdown,
 } from "@intentic/ui/markdown";
 import { agentScope, type ViewScope } from "../../app/workspaceScope";
-import type { NamedArtifact } from "@intentic/sandbox-contract/events/transcript";
+import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
 import { artifactsByName, linkifyFileRefs } from "./markdownFileLinks";
 import { type DrawPicture, resolvePictures, resolveProsePictures, type ScopedPicture } from "./markdownImages";
 

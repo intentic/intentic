@@ -25,7 +25,7 @@ export const conversationRun = (
     services: Services,
     sent: ConversationTurn,
     { continues, continuing = false }: Pick<RunOptions, "continues"> & Pick<DetachedRunOptions, "continuing"> = {},
-): Pick<RunOptions, "before" | "route" | "opening" | "continues" | "log" | "named" | "transcript"> => ({
+): Pick<RunOptions, "before" | "route" | "opening" | "continues" | "log" | "artifacts" | "transcript"> => ({
     // The record is copied now; the pump waits for it before invoking the provider.
     before: openTurnTranscript(services, sent),
     // Named by its role or run role, since a pin fills only what the turn left unnamed; then off an API key its
@@ -43,7 +43,10 @@ export const conversationRun = (
     opening: (startedAt) => openingRows(sent, services.workspace.root, startedAt),
     ...opt("continues", continues),
     log: runLogFor(services, sent.conversationId),
-    named: (rows) => services.namedArtifacts.inTurn(sent.conversationId, rows),
+    artifacts: {
+        named: (rows) => services.namedArtifacts.inTurn(sent.conversationId, rows),
+        made: (rows) => services.namedArtifacts.madeIn(sent.conversationId, rows),
+    },
     // Whatever an earlier run of this conversation could not write goes first, so the record keeps turns in order.
     transcript: async (rows, steerRows) =>
         (await recordUnrecordedRuns(services, sent.conversationId)) && recordTurnTranscript(services, sent, rows, steerRows),

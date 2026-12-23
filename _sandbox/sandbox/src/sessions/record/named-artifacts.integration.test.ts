@@ -109,8 +109,9 @@ describe("over the conversations' records", () => {
         await put("plan/a.md");
         await put("plan/b.md");
         await put("child/c.md");
-        // One the turn already looked up, one from before the sandbox did, one only a subagent said.
-        await record.append("fox-aaaa", [{ ...said("Done: `a.md`."), artifacts: [{ name: "a.md", path: `${FOLDER}/plan/a.md` }] }]);
+        await put("plan/talk.mp4");
+        // One the turn already looked up and one it left unsaid, one from before the sandbox did, one only a subagent said.
+        await record.append("fox-aaaa", [{ ...said("Done: `a.md`."), artifacts: [{ name: "a.md", path: `${FOLDER}/plan/a.md` }], made: [`${FOLDER}/plan/talk.mp4`] }]);
         await record.append("owl-bbbb", [said(`Wrote ${FOLDER}/plan/b.md`)]);
         await record.append("sub-fox-cccc", [said(`Wrote ${FOLDER}/child/c.md`)]);
         const reads: string[] = [];
@@ -129,12 +130,12 @@ describe("over the conversations' records", () => {
                 logger: pino({ enabled: false }),
             });
         const artifacts = open();
-        expect([...(await artifacts.all())].toSorted()).toEqual([`${FOLDER}/plan/a.md`, `${FOLDER}/plan/b.md`]);
+        expect([...(await artifacts.all())].toSorted()).toEqual([`${FOLDER}/plan/a.md`, `${FOLDER}/plan/b.md`, `${FOLDER}/plan/talk.mp4`]);
         expect(reads).toEqual(["fox-aaaa", "owl-bbbb"]);
 
         // Kept across a restart, and only the grown record is read.
         await record.append("owl-bbbb", [said(`And ${FOLDER}/child/c.md`)]);
-        expect([...(await open().all())].toSorted()).toEqual([`${FOLDER}/child/c.md`, `${FOLDER}/plan/a.md`, `${FOLDER}/plan/b.md`]);
+        expect([...(await open().all())].toSorted()).toEqual([`${FOLDER}/child/c.md`, `${FOLDER}/plan/a.md`, `${FOLDER}/plan/b.md`, `${FOLDER}/plan/talk.mp4`]);
         expect(reads).toEqual(["fox-aaaa", "owl-bbbb", "owl-bbbb"]);
 
         // A purged conversation holds nothing any more.

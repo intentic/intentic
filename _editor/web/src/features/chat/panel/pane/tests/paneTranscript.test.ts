@@ -126,6 +126,15 @@ describe(`a turn's pictures`, () => {
         expect(pane.stripOf(first!)).toBeUndefined();
     });
 
+    it(`strip only what no card draws while the cards are unfolded: a picture left in the artifacts folder`, () => {
+        const made = [`${STATE_DIR}/records/artifacts/design/option-a.png`];
+        const { state, pane } = paneOf([ROWS[0]!, { ...ROWS[1]!, made }]);
+        const paths = (): string[] | undefined => pane.stripOf(pane.turns.value[0]!)?.map((each) => each.path);
+        expect(paths()).toEqual([`${STATE_DIR}/shots/home.png`, ...made]);
+        state.showToolCalls.value = true;
+        expect(paths()).toEqual(made);
+    });
+
     it(`show while the turn is still writing, so the reader can steer by them`, () => {
         const { state, pane } = paneOf(ROWS.slice(0, 2));
         state.streaming.value = true;

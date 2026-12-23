@@ -4670,7 +4670,7 @@
             "open": "{name} öffnen, {kind}",
             "page": "Webseite",
             "pdf": "PDF",
-            "region": "Dokumente aus diesem Zug",
+            "region": "Dateien aus diesem Zug",
             "sheet": "Tabelle",
             "slides": "Präsentation",
             "word": "Word-Dokument",
@@ -4678,7 +4678,14 @@
             "ods": "Tabelle (ODS)",
             "odp": "Präsentation (ODP)",
             "rtf": "Textdokument (RTF)",
-            "beingWritten": "{kind} · wird geschrieben"
+            "beingWritten": "{kind} · wird geschrieben",
+            "markdown": "Markdown",
+            "table": "Tabelle",
+            "video": "Video",
+            "audio": "Audio",
+            "archive": "Archiv",
+            "program": "Programm",
+            "more": "+{count} weitere"
         },
         "chatTurnNotes": {
             "note": "Notiz",

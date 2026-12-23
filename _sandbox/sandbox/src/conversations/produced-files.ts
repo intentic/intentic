@@ -4,6 +4,7 @@ import { lstat, open, type FileHandle } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { producedDocumentPaths } from "@intentic/sandbox-contract/text/documents";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { defaultGit } from "@intentic/base/git";
 import type { Context } from "hono";
 import type { AppEnv } from "../app-env.js";
@@ -77,13 +78,17 @@ const succeeds = (dir: string, args: readonly string[]): Promise<boolean> => def
 // reads that checkout alone until a land into the main tree carried this file (its landed tip holds it; a land into a
 // parent's checkout is not one): the main tree then holds the accepted copy, read first while the checkout's own is
 // unchanged since, and the only one left once the checkout is gone. A file the checkout lacks is never looked up in
-// the main tree before that, where a same-named file may be anyone's.
+// the main tree before that, where a same-named file may be anyone's. The artifacts folder is the exception: a turn
+// whose checkout is laid over the workspace writes there into the main tree's own, the one folder every copy is given.
 const placesOf = async (services: Pick<Services, "workspaceScope">, entry: PersistedAgent, path: string): Promise<string[]> => {
     const { main } = services.workspaceScope;
     if (entry.placement.kind !== "worktree") {
         return [main];
     }
     const checkout = services.workspaceScope.worktreeDir(entry.id);
+    if (path.startsWith(ARTIFACTS_DIR)) {
+        return [checkout, main];
+    }
     const composed = repoHolding(entry.placement.repos, path);
     if (composed?.landedTip === undefined || entry.placement.landedInto !== undefined || branchOf(entry.placement, composed.repo) !== undefined) {
         return [checkout];

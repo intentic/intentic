@@ -1,4 +1,4 @@
-import type { NamedArtifact } from "@intentic/sandbox-contract/events/transcript";
+import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from "vue";
 import { fileRefTree } from "../files/fileRefs";
 import { agentScope } from "../../app/workspaceScope";

@@ -90,6 +90,8 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     // A turn whose pictures didn't change keeps its array (shotsByTurn), so a settled strip isn't redrawn per paint.
     const attached = computed<ReadonlySet<string>>((previous) => attachedPathsOf(turns.value, previous));
     const turnShots = computed<ReadonlyMap<number, readonly ChatShot[]>>((previous) => shotsByTurn(turns.value, attached.value, previous));
+    // What a strip draws while the cards are unfolded, which draw every picture a call showed: the ones no call did.
+    const leftShots = computed(() => new Map([...turnShots.value].map(([turnId, shots]) => [turnId, shots.filter((shot) => shot.left === true)])));
     // Same reuse for each turn's documents (deliverablesByTurn).
     const turnDeliverables = computed<ReadonlyMap<number, readonly ChatDeliverable[]>>((previous) => deliverablesByTurn(turns.value, previous));
     // The turn still being written, if any; a card it parked on is the reader's move, so its documents read as settled.
@@ -129,12 +131,12 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
                 (!awaitingDecision.value || ending.value !== undefined) &&
                 (liveBubble.value === undefined || statusBelow.value),
         ),
-        // A turn's strip, only while runs are folded (unfolded cards draw every picture), from its first picture: a turn
-        // still writing shows what it has looked at so far, which is what a reader steers it by, the way its documents
-        // show from the first write (deliverablesOf).
+        // A turn's strip, of what its cards do not draw while runs are unfolded, from its first picture: a turn still
+        // writing shows what it has looked at so far, which is what a reader steers it by, the way its documents show from
+        // the first write (deliverablesOf).
         stripOf: (turn: ChatTurn): readonly ChatShot[] | undefined => {
-            const shots = turnShots.value.get(turn.id);
-            return pane.showToolCalls.value || shots === undefined || shots.length === 0 ? undefined : shots;
+            const shots = (pane.showToolCalls.value ? leftShots : turnShots).value.get(turn.id);
+            return shots === undefined || shots.length === 0 ? undefined : shots;
         },
         // A turn's documents, from the first one it writes: a document still being written opens in the conversation's
         // copy and follows each write as it lands (FileViewer's live refresh), which is how a reader watches an agent

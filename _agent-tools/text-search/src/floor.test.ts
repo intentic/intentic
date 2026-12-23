@@ -1,4 +1,5 @@
-import { isStateDenied } from "./floor.js";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { deniedGlobs, isStateDenied } from "./floor.js";
 
 test("the floor denies the agent plane by default, at any depth", () => {
     expect(isStateDenied(".intentic/local/cache/derived/docs/terms.pdf.md")).toBe(true);
@@ -34,4 +35,15 @@ test("the floor leaves git metadata to the liftable ignore layer", () => {
     expect(isStateDenied(".git")).toBe(false);
     expect(isStateDenied("intentic/.git")).toBe(false);
     expect(isStateDenied(".gitignore")).toBe(false);
+});
+
+test("told to, it lets through the workspace's own artifacts folder and nothing else of the state", () => {
+    const report = `${ARTIFACTS_DIR}audit/report.md`;
+    expect(isStateDenied(report)).toBe(true);
+    expect(isStateDenied(report, true)).toBe(false);
+    // A nested workspace's own, and the records beside it.
+    expect(isStateDenied(`refs/nested-workspace/${report}`, true)).toBe(true);
+    expect(isStateDenied(".intentic/records/loops.json", true)).toBe(true);
+    const lifted = deniedGlobs(false).filter((glob) => !deniedGlobs(true).includes(glob));
+    expect(lifted).toEqual([`!**/${ARTIFACTS_DIR.slice(0, -1)}`, `!**/${ARTIFACTS_DIR}attachments`]);
 });

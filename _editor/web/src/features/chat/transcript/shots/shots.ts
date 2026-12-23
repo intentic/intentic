@@ -1,9 +1,11 @@
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import { leftKindOf } from "@intentic/sandbox-contract/text/documents";
 import type { ShotLook } from "./shotLook";
 import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
 
-// The pictures a turn's tools showed the agent (a screenshot it took, an image it read back), for the strip at the
-// turn's end and the conversation's one viewer. Pure over the rows, so a live chat and a reopened one agree.
+// The pictures a turn's tools showed the agent (a screenshot it took, an image it read back), then the ones it left in the
+// artifacts folder without looking at them (TranscriptRow.made: a script's own captures), for the strip at the turn's end
+// and the conversation's one viewer. Pure over the rows, so a live chat and a reopened one agree.
 
 export interface ChatShot {
     // One per call and file, unique within the conversation.
@@ -12,6 +14,8 @@ export interface ChatShot {
     readonly toolId: string;
     // The turn it belongs to (ChatTurn.id), which the strip, the filmstrip's groups and the caption are keyed by.
     readonly turnId: number;
+    // Left in the artifacts folder and shown by no call, so no tool card draws it.
+    readonly left?: true;
 }
 
 interface RowShot {
@@ -80,7 +84,11 @@ export const shotsOfTurn = (turn: ChatTurn, attached: ReadonlySet<string>): read
             last.set(shot.path, shot);
         }
     }
-    return [...last.values()].map((shot) => ({ key: shotKey(shot.toolId, shot.path), path: shot.path, toolId: shot.toolId, turnId: turn.id }));
+    const shown = [...last.values()].map((shot): ChatShot => ({ key: shotKey(shot.toolId, shot.path), path: shot.path, toolId: shot.toolId, turnId: turn.id }));
+    // Named for the turn, since the next one may take the same file again.
+    const toolId = `left:${turn.id}`;
+    const left = new Set(turn.messages.flatMap((message) => message.made ?? []).filter((path) => leftKindOf(path) === `picture` && !last.has(path) && !attached.has(path)));
+    return [...shown, ...[...left].map((path): ChatShot => ({ key: shotKey(toolId, path), path, toolId, turnId: turn.id, left: true }))];
 };
 
 // The array a turn had before when its shots are unchanged, so a settled turn's strip gets the same prop every paint.

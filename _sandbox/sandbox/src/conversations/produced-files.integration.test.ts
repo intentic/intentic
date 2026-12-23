@@ -6,6 +6,7 @@ import { unstubbed } from "@intentic/testing";
 import { defaultGit } from "@intentic/base/git";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import { isolatedAgent } from "./registry/agents-store.testing.js";
@@ -103,6 +104,20 @@ test("a listed symlink is refused", async () => {
 test("before its work is accepted, a result the checkout lacks is not read from the main tree", async () => {
     await rm(join(copy, "report.odt"));
     expect((await app().request(url("report.odt"))).status).toBe(404);
+});
+
+test("a result written into the artifacts folder is read from the workspace's own, the one folder every copy is given", async () => {
+    const path = `${ARTIFACTS_DIR}audit/letter.odt`;
+    await mkdir(join(main, ARTIFACTS_DIR, "audit"), { recursive: true });
+    await writeFile(join(main, path), "left for the reader");
+    rows.push({ role: "assistant", text: "", tools: [{ id: "left", name: "Write", category: "edit", status: "completed", locations: [{ path }] }] });
+    try {
+        const response = await app().request(url(path));
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("left for the reader");
+    } finally {
+        rows.pop();
+    }
 });
 
 test("after a land carried it, the accepted file stays downloadable once the checkout is removed", async () => {

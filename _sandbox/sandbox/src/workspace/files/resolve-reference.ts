@@ -1,4 +1,4 @@
-import { ARTIFACTS_DIR, artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { ARTIFACTS_DIR, artifactPathOf, pathInArtifacts } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { MAX_REF_CANDIDATES, rankRefCandidates, referenceTails } from "@intentic/sandbox-contract/text/path-refs";
 import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 
@@ -128,10 +128,6 @@ const nearbyAnswer = (nearby: readonly string[]): WorkspaceResolve =>
 
 // The workspace paths of what the artifacts view answers by paths of its own.
 const fromArtifacts = (found: string): string => `${ARTIFACTS_DIR}${found}`;
-
-// What a reference names as a path from the artifacts folder, as an agent that has been working there writes it, however
-// much of the way there it says.
-const pathInArtifacts = (reference: string): string => reference.replace(/^\.\//, ``).replace(/^(?:records\/)?artifacts\//, ``).replace(/\/+$/, ``);
 
 const inArtifacts = async (path: string, artifacts: ReferenceView): Promise<WorkspaceResolve | undefined> => {
     const found = await literallyIn(path, artifacts);

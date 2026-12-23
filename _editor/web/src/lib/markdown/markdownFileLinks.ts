@@ -1,5 +1,5 @@
 import { agentScope, branchScope, scopeFields, type ViewScope } from "../../app/workspaceScope";
-import type { NamedArtifact } from "@intentic/sandbox-contract/events/transcript";
+import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
 import { artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { FILE_REF, fileOfHref, isExternalHref, mentionKey, namesFile, parseRef } from "@intentic/sandbox-contract/text/files/file-mentions";
 import { resolveInTree, toWorkspacePath } from "../files/fileRefs";

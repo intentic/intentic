@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { DeliverableKind } from "@intentic/sandbox-contract/text/documents";
 import type { IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -8,13 +7,14 @@ import { saveResult } from "../../../../models/workspace/viewers/resultFiles";
 import { setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { askShareLink } from "../../../../models/share-links/shareLinkAsk";
-import { type ChatDeliverable, deliverableName } from "./deliverables";
+import { type ChatDeliverable, deliverableName, headliners } from "./deliverables";
 
 // The documents a finished turn made or changed, under its answer where it is read: one chip each, the file's name over
 // what kind of document it is, a press opening it in the editor's viewer for that kind. A web page opens rendered, since
 // a person opening it from here wants the page rather than its source (htmlPreviewed.ts). Where the chat can reach the
 // conversation's recorded results, each chip also downloads its document and prints it, and a reader with no Files to
-// open it in (a guest) gets the document over the chat instead (ResultPreview).
+// open it in (a guest) gets the document over the chat instead (ResultPreview). A file that only lies in the artifacts
+// folder (ChatDeliverable.left) opens in the editor's viewer, which has the rest, so a guest is not shown it.
 
 const t = useT();
 
@@ -62,17 +62,31 @@ const LOOK = {
     ods: { icon: `th-large`, tint: `text-file-data`, kind: () => t(`chat.chatTurnDeliverables.ods`) },
     pdf: { icon: `file-pdf`, tint: `text-danger`, kind: () => t(`chat.chatTurnDeliverables.pdf`) },
     html: { icon: `globe`, tint: `text-file-doc`, kind: () => t(`chat.chatTurnDeliverables.page`) },
-} satisfies Record<DeliverableKind, { readonly icon: IconName; readonly tint: string; readonly kind: () => string }>;
-
-const chips = computed(() =>
-    props.deliverables.map((deliverable) => {
-        const look = LOOK[deliverable.kind];
-        return { deliverable, name: deliverableName(deliverable.path), kind: look.kind(), icon: look.icon, tint: look.tint };
-    }),
-);
+    markdown: { icon: `file-edit`, tint: `text-file-doc`, kind: () => t(`chat.chatTurnDeliverables.markdown`) },
+    table: { icon: `th-large`, tint: `text-file-data`, kind: () => t(`chat.chatTurnDeliverables.table`) },
+    video: { icon: `play`, tint: `text-file-image`, kind: () => t(`chat.chatTurnDeliverables.video`) },
+    audio: { icon: `waveform`, tint: `text-file-audio`, kind: () => t(`chat.chatTurnDeliverables.audio`) },
+    archive: { icon: `box`, tint: `text-file-archive`, kind: () => t(`chat.chatTurnDeliverables.archive`) },
+    program: { icon: `desktop`, tint: `text-muted`, kind: () => t(`chat.chatTurnDeliverables.program`) },
+} satisfies Record<ChatDeliverable["kind"], { readonly icon: IconName; readonly tint: string; readonly kind: () => string }>;
 
 // Over the chat for a reader with no Files, or where nothing else can open it; in the viewer for everyone else.
 const inPlace = computed(() => conversationId.value !== undefined && (surface.resultsInPlace?.() === true || openFile === undefined));
+
+// What a chat at its usual width takes in at a glance; a turn that left more says how many, and a press shows them.
+const SHOWN = 6;
+const all = ref(false);
+const offered = computed(() => props.deliverables.filter((deliverable) => deliverable.left !== true || !inPlace.value));
+const listed = computed(() => (all.value ? offered.value : headliners(offered.value, SHOWN)));
+const more = computed(() => offered.value.length - listed.value.length);
+
+const chips = computed(() =>
+    listed.value.map((deliverable) => {
+        const look = LOOK[deliverable.kind];
+        const served = deliverable.left !== true;
+        return { deliverable, name: deliverableName(deliverable.path), kind: look.kind(), icon: look.icon, tint: look.tint, served };
+    }),
+);
 const openable = computed(() => inPlace.value || openFile !== undefined);
 // A link that opens while the sandbox is off, for whoever the document was made for: offered to a reader with Files, since
 // a guest reading the results over the chat has no workspace to share from.
@@ -99,7 +113,7 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
 
 <template>
     <!-- Inset like the answer's own prose, as the turn's pictures are (ChatTurnShots). -->
-    <section class="flex flex-wrap gap-1.5 px-3.5" :aria-label="label ?? t(`chat.chatTurnDeliverables.region`)">
+    <section v-if="chips.length > 0" class="flex flex-wrap gap-1.5 px-3.5" :aria-label="label ?? t(`chat.chatTurnDeliverables.region`)">
         <div
             v-for="chip in chips"
             :key="chip.deliverable.path"
@@ -124,7 +138,7 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
             </button>
             <!-- What a person does with a result besides reading it, beside it in words, not behind a menu. -->
             <button
-                v-if="shareable"
+                v-if="shareable && chip.served"
                 type="button"
                 :class="[ACTION, `border-l border-line`]"
                 :aria-label="t(`workspace.results.shareNamed`, { name: chip.name })"
@@ -133,7 +147,7 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
                 <Icon name="send" />
                 <span>{{ t(`workspace.results.share`) }}</span>
             </button>
-            <template v-if="conversationId !== undefined">
+            <template v-if="conversationId !== undefined && chip.served">
                 <button
                     type="button"
                     :class="[ACTION, shareable ? `` : `border-l border-line`]"
@@ -154,6 +168,14 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
                 </button>
             </template>
         </div>
+        <button
+            v-if="more > 0"
+            type="button"
+            class="touch-target cursor-pointer self-center px-1.5 text-xs text-muted transition-colors hover:text-content"
+            @click="all = true"
+        >
+            {{ t(`chat.chatTurnDeliverables.more`, { count: more }) }}
+        </button>
         <p v-if="actionError" role="alert" class="w-full text-xs text-danger">{{ actionError }}</p>
         <!-- Inside the one root, so a caller's class reaches the row; the dialog itself is drawn over the page. -->
         <ResultPreview

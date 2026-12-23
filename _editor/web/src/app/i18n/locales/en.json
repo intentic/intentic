@@ -4670,7 +4670,7 @@
             "open": "Open {name}, {kind}",
             "page": "Web page",
             "pdf": "PDF",
-            "region": "Documents from this turn",
+            "region": "Files from this turn",
             "sheet": "Spreadsheet",
             "slides": "Slide deck",
             "word": "Word document",
@@ -4678,7 +4678,14 @@
             "ods": "Spreadsheet (ODS)",
             "odp": "Presentation (ODP)",
             "rtf": "Text document (RTF)",
-            "beingWritten": "{kind} · being written"
+            "beingWritten": "{kind} · being written",
+            "markdown": "Markdown",
+            "table": "Table",
+            "video": "Video",
+            "audio": "Audio",
+            "archive": "Archive",
+            "program": "Program",
+            "more": "+{count} more"
         },
         "chatTurnNotes": {
             "note": "Note",

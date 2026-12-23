@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { WorkspaceSearchFrame } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { createApp } from "../app.js";
 import { clientFor, errorCode } from "../harness/route-client.testing.js";
 import { tempWorkspace } from "../harness/route-fakes.testing.js";
@@ -133,4 +134,29 @@ test("a file-name search ranks paths as quick-open does, globs match as patterns
     expect(wide.groups.map((group) => group.path)).toEqual(["node_modules/pkg/index.js"]);
     const capped = await client.workspace.search({ query: "ts", mode: "files", limit: 1 });
     expect(capped).toMatchObject({ shown: 1, truncated: true });
+});
+
+test("the artifacts folder is searched when it is the folder named, or with everything else ignored, and by its files' own names", async () => {
+    const artifacts = {
+        [`${ARTIFACTS_DIR}audit/needle-report.md`]: "what the needle did\n",
+        [`${ARTIFACTS_DIR}browser/page-needle.yml`]: "needle on a page\n",
+    };
+    const client = clientFor(createApp(services({ workspace: await workspaceWith({ ...FILES, ...artifacts }) })));
+    const paths = async (input: Parameters<typeof client.workspace.search>[0]): Promise<string[]> => (await client.workspace.search(input)).groups.map((group) => group.path);
+    const [report, page] = Object.keys(artifacts);
+    expect(await paths({ query: "needle", mode: "files" })).toEqual([]);
+    // What an agent left there first, whatever the sandbox filed beside it scores.
+    expect(await paths({ query: "needle", mode: "files", dir: ARTIFACTS_DIR })).toEqual([report!, page!]);
+    expect(await paths({ query: "records", mode: "files", dir: ARTIFACTS_DIR })).toEqual([]);
+    expect(await paths({ query: "needle", mode: "files", dir: `${ARTIFACTS_DIR}browser` })).toEqual([page!]);
+    expect(await paths({ query: "needle", mode: "find", dir: ARTIFACTS_DIR })).toEqual([report!, page!]);
+    expect(await paths({ query: "needle", mode: "find" })).toEqual(["a/one.ts", "b/two.ts", "c/three.md"]);
+    expect(await paths({ query: "needle", mode: "find", includeIgnored: "true" })).toContain(report!);
+});
+
+test("a workspace nobody has left an artifact in answers a search of the folder with nothing", async () => {
+    const client = clientFor(createApp(services({ workspace: await workspaceWith(FILES) })));
+    for (const mode of ["files", "find"] as const) {
+        expect(await client.workspace.search({ query: "needle", mode, dir: ARTIFACTS_DIR })).toMatchObject({ files: 0, groups: [] });
+    }
 });

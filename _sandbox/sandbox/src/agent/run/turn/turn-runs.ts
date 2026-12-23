@@ -1,7 +1,7 @@
 import { type AgentEvent, isTurnFact, type TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { isParkKind, type ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
-import type { NamedArtifact, TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { withClippedTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
@@ -18,7 +18,7 @@ import { opt } from "../../../opt.js";
 import { commandListOf, recordCommands } from "../../providers/agent-commands.js";
 import { Mailbox } from "../../../seams/frame-backlog.js";
 import { turnPulseOf } from "./turn-pulse.js";
-import { notedNames, type RecordPorts, settleRecord } from "./settle/settle-record.js";
+import { notedArtifacts, type RecordPorts, settleRecord, type TurnArtifacts } from "./settle/settle-record.js";
 import { settledOf } from "./settle/turn-closing.js";
 import { StandingFacts } from "./attach/standing-facts.js";
 import { planAnswerRows } from "./plan-answer.js";
@@ -151,9 +151,9 @@ export class TurnRun implements LiveRun {
         this.wake();
     }
 
-    // Which artifacts each row names, by position, told to its followers as any change to a row is.
-    nameArtifacts(named: readonly (readonly NamedArtifact[])[]): void {
-        this.publish(notedNames(this.fold.rows, named));
+    // The artifacts its rows name and the ones it left, told to its followers as any change to a row is.
+    noteArtifacts(found: TurnArtifacts): void {
+        this.publish(notedArtifacts(this.fold.rows, found));
     }
 
     // Resolves once the run has finished: its last frame is folded and it no longer holds the conversation. Stop uses this
@@ -387,7 +387,7 @@ export function startTurnRun(
     deps: RunDeps,
     turnFn: TurnStarter["stream"],
     sent: ConversationTurn,
-    { observer, journalled = false, opening, continues, transcript, named, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
+    { observer, journalled = false, opening, continues, transcript, artifacts, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
@@ -557,7 +557,7 @@ export function startTurnRun(
             // Durable transcript, written once the turn is whole, including a settled failure or an abort. Journal deletion
             // is the commit point, so the record goes first and a crash can't lose both. The log then goes, or is kept for
             // whoever writes the record next.
-            const recorded = await settleRecord(run, { transcript, named });
+            const recorded = await settleRecord(run, { transcript, artifacts });
             await runLog?.close(recorded);
             try {
                 endJournal(recorded);

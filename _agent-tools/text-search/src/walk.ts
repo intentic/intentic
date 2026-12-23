@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { access, stat } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { createIgnoreScope, scannerPruneGlobs } from "@intentic/workspace-ignore";
-import { DENIED_GLOBS, isStateDenied } from "./floor.js";
+import { deniedGlobs, isStateDenied } from "./floor.js";
 import { globToRegExp } from "./glob.js";
 
 // The walk both searches share: which files rg is pointed at, which of what it finds the caller may have, and the rg
@@ -13,6 +13,9 @@ export interface WalkScope {
     readonly root: string;
     // Into node_modules, build output and everything a .gitignore names; the floor still holds.
     readonly ignored?: boolean | undefined;
+    // Into the artifacts folder too, which the floor keeps every other search out of (floor.ts). Git ignores that folder, so
+    // it takes `ignored` beside it.
+    readonly artifacts?: boolean | undefined;
     // Root-relative subtrees (or files) to look in; undefined is the whole root, empty is nothing at all.
     readonly paths?: readonly string[] | undefined;
     // The files-to-include box, as globs over root-relative paths (search-globs.ts): any one must match (none given
@@ -34,7 +37,7 @@ const WALK_ARGS = ["--no-config", "--hidden", "--no-ignore-global", "--no-ignore
 export const walkArgs = (scope: WalkScope): string[] => [
     ...WALK_ARGS,
     ...(scope.ignored === true ? ["--no-ignore"] : []),
-    ...[...scannerPruneGlobs(scope.ignored === true), ...DENIED_GLOBS, ...(scope.prune ?? [])].flatMap((glob) => ["-g", glob]),
+    ...[...scannerPruneGlobs(scope.ignored === true), ...deniedGlobs(scope.artifacts === true), ...(scope.prune ?? [])].flatMap((glob) => ["-g", glob]),
 ];
 
 const exists = async (path: string): Promise<boolean> => {
@@ -126,7 +129,7 @@ export const admitterOf = (options: WalkScope, prefixes: readonly string[] | und
     const notGlobs = options.notGlobs?.map(globToRegExp) ?? [];
     const inPrefix = (path: string): boolean => prefixes === undefined || prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
     const included = (path: string): boolean => globs === undefined || globs.length === 0 || globs.some((glob) => glob.test(path));
-    return (path) => !isStateDenied(path) && inPrefix(path) && included(path) && !notGlobs.some((glob) => glob.test(path));
+    return (path) => !isStateDenied(path, options.artifacts === true) && inPrefix(path) && included(path) && !notGlobs.some((glob) => glob.test(path));
 };
 
 export interface RgRun {

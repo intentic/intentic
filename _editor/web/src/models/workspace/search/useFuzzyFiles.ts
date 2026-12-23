@@ -2,6 +2,7 @@ import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspac
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { Ref } from "vue";
 import { computed, ref } from "vue";
+import { useArtifactFiles, withArtifacts } from "./artifactFiles";
 import { pathRanker } from "./fuzzyPaths";
 import { recentFirst } from "./recentFiles";
 import { recentFiles } from "./recentFilesStore";
@@ -15,7 +16,8 @@ import { reachesScope, withinScope } from "../../../app/projectScope";
 // daemon's `files` search only for include-ignored or a tree truncated past its 5k cap (daemon sweeps to 100k).
 // Either way, files opened recently that the query matches come first (recentFiles.ts).
 // Both paths answer within the open project (app/projectScope.ts): here by skipping what is outside it, and on the
-// daemon by the `dir` the search route takes.
+// daemon by the `dir` the search route takes. The files agents left in the artifacts folder, which no tree holds, are
+// asked of the daemon either way and take their place among the rest (artifactFiles.ts).
 
 const LIMIT = 100;
 // The fallback is already rare and server-bound, a tight debounce just coalesces a keystroke burst.
@@ -66,6 +68,8 @@ export function useFuzzyFiles(query: Ref<string>, active: Ref<boolean>) {
     const serverActive = computed(() => active.value && serverMode.value);
     const server = useWorkspaceSearch(query, scope, serverActive, SERVER_DEBOUNCE_MS);
 
+    const artifacts = useArtifactFiles(query, active);
+
     const trimmed = computed(() => query.value.trim());
     const rank = pathRanker(LIMIT);
     // The shortest query that can produce matches: the daemon's contract floors at 2 chars, client ranking at 1.
@@ -79,19 +83,18 @@ export function useFuzzyFiles(query: Ref<string>, active: Ref<boolean>) {
         if (!active.value || trimmed.value.length < floor.value) {
             return [];
         }
-        if (serverMode.value) {
-            const answered = server.groups.value.map((group) => group.path);
-            const listed = new Set(answered);
-            return recentFirst(trimmed.value, answered, recentFiles(), (path) => listed.has(path), LIMIT);
-        }
-        const files = treeFiles.value;
-        return recentFirst(trimmed.value, rank(trimmed.value, clientTree.value.paths), recentFiles(), (path) => files.has(path), LIMIT);
+        const answered = serverMode.value ? server.groups.value.map((group) => group.path) : undefined;
+        const files = answered === undefined ? treeFiles.value : new Set(answered);
+        const ranked = withArtifacts(trimmed.value, answered ?? rank(trimmed.value, clientTree.value.paths), artifacts.paths.value);
+        const left = new Set(artifacts.paths.value);
+        return recentFirst(trimmed.value, ranked, recentFiles(), (path) => files.has(path) || left.has(path), LIMIT);
     });
 
     return {
         paths,
         floor,
-        searching: computed(() => (serverMode.value ? server.searching.value : isLoading.value)),
+        // The artifacts are waited on only while nothing is listed, before saying that nothing is there.
+        searching: computed(() => (serverMode.value ? server.searching.value : isLoading.value) || (paths.value.length === 0 && artifacts.waiting.value)),
         pending: computed(() => serverMode.value && server.pending.value),
         truncated: computed(() => serverMode.value && server.truncated.value),
         error: computed(() => (serverMode.value ? server.error.value : treeError.value)),

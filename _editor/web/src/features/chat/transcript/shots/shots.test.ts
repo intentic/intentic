@@ -54,6 +54,21 @@ describe(`shotsOfTurn`, () => {
         ]);
     });
 
+    it(`ends on the pictures the turn left in the artifacts folder without looking at them, each turn's its own`, () => {
+        const drawn = `${STATE_DIR}/records/artifacts/design/option-a.png`;
+        const seen = `${STATE_DIR}/records/artifacts/design/option-b.png`;
+        const report = `${STATE_DIR}/records/artifacts/design/notes.md`;
+        const turn = turnOf(
+            row({ role: `user`, text: `draw the options` }),
+            row({ role: `assistant`, tools: [shot(`s1`, seen)] }),
+            row({ role: `assistant`, text: `Two options.`, made: [drawn, seen, report] }),
+        );
+        expect(shotsOfTurn(turn, NONE)).toEqual([
+            { key: `s1\n${seen}`, path: seen, toolId: `s1`, turnId: turn.id },
+            { key: `left:${turn.id}\n${drawn}`, path: drawn, toolId: `left:${turn.id}`, turnId: turn.id, left: true },
+        ]);
+    });
+
     it(`keeps a file shown twice once, where it was last shown`, () => {
         const turn = turnOf(
             row({ role: `user`, text: `check it` }),

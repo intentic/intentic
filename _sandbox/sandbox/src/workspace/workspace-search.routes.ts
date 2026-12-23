@@ -2,6 +2,7 @@ import { workspaceContract } from "@intentic/sandbox-contract/contracts/workspac
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { includeGlobs } from "@intentic/sandbox-contract/policy/search-globs";
 import type { WorkspaceSearchQuery, WorkspaceSearchResult } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
+import { ARTIFACTS_DIR, isFiledArtifact } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
@@ -28,6 +29,8 @@ interface SearchPlan {
     readonly verb: "find" | "files";
     readonly dir: string;
     readonly ignored: boolean;
+    // The folder it names is the artifacts folder or one in it, where a file is known by its path from there.
+    readonly inArtifacts: boolean;
     readonly paths: readonly string[] | undefined;
     readonly globs: readonly string[];
     readonly notGlobs: readonly string[];
@@ -39,15 +42,20 @@ interface SearchPlan {
 
 // A search walks the whole tree, so a fenced caller would get snippets out of folders they cannot open: the scope is
 // narrowed to the caller's folders before the query runs, and a folder outside them runs over nothing.
+//
+// The artifacts folder is ignored by git and kept out of every search of the code, so it is searched for being named, or
+// with everything else ignored.
 const planOf = (input: WorkspaceSearchQuery, fence: Fence): SearchPlan => {
     // One subtree, normalized the way the search's own prefix filter normalizes it.
     const dir = (input.dir ?? "").replace(/^\.\//, "").replace(/\/+$/, "");
     const { globs, notGlobs } = includeGlobs(input.include);
+    const inArtifacts = `${dir}/`.startsWith(ARTIFACTS_DIR);
     return {
         // `q` is an older editor's name for the text search.
         verb: input.mode === "files" ? "files" : "find",
         dir,
-        ignored: input.includeIgnored === true,
+        ignored: inArtifacts || input.includeIgnored === true,
+        inArtifacts,
         paths: searchPaths(fence, dir),
         globs,
         notGlobs,
@@ -65,6 +73,7 @@ const textQueryOf = (root: string, plan: SearchPlan, input: WorkspaceSearchQuery
     word: plan.word,
     caseSensitive: plan.caseSensitive,
     ignored: plan.ignored,
+    artifacts: plan.ignored,
     paths: plan.paths,
     globs: plan.globs,
     notGlobs: plan.notGlobs,
@@ -76,6 +85,9 @@ const fileQueryOf = (root: string, plan: SearchPlan, input: WorkspaceSearchQuery
     root,
     query: input.query,
     ignored: plan.ignored,
+    artifacts: plan.ignored,
+    // What an agent left there comes before the thousands of page and console captures the sandbox files beside it.
+    ...(plan.inArtifacts ? { below: ARTIFACTS_DIR, last: isFiledArtifact } : {}),
     paths: plan.paths,
     globs: plan.globs,
     notGlobs: plan.notGlobs,
@@ -87,6 +99,7 @@ const fieldsOf = (plan: SearchPlan, input: WorkspaceSearchQuery, result: Workspa
     mode: plan.verb,
     page: input.after === undefined ? "first" : "more",
     ignored: plan.ignored,
+    artifacts: plan.inArtifacts,
     scoped: plan.paths !== undefined,
     globs: plan.globs.length + plan.notGlobs.length,
     literal: plan.literal,

@@ -1008,14 +1008,18 @@ describe(`the record`, () => {
         await waitFor(() => expect(order).toEqual([`finished`, `recorded`]));
     });
 
-    it(`keeps which artifacts its words name, looked up as the turn ends and told to whoever is watching`, async () => {
+    it(`keeps which artifacts its words name and which it left, looked up as the turn ends and told to whoever is watching`, async () => {
         const { turnFn, push, close } = crankedTurn();
         const artifacts = [{ name: `plan.md`, path: `${ARTIFACTS_DIR}plan/plan.md` }];
+        const left = [`${ARTIFACTS_DIR}plan/plan.md`, `${ARTIFACTS_DIR}plan/talk.mp4`];
         const recorded: (readonly TranscriptRow[])[] = [];
         const run = started(
             startTurnRun(deps, turnFn, turn(`c-names`), {
                 opening,
-                named: async (rows) => rows.map((row) => (row.role === `assistant` ? artifacts : [])),
+                artifacts: {
+                    named: async (rows) => rows.map((row) => (row.role === `assistant` && row.text !== `` ? artifacts : [])),
+                    made: async () => left,
+                },
                 transcript: async (rows) => void recorded.push(rows),
             }),
         );
@@ -1028,13 +1032,15 @@ describe(`the record`, () => {
             watched = entry.kind === `patch` ? applyTranscriptPatch(watched, entry.patch) : watched;
         }
         expect(recorded[0]?.map((row) => row.artifacts)).toEqual([undefined, artifacts]);
+        expect(recorded[0]?.map((row) => row.made)).toEqual([undefined, left]);
         expect(watched).toEqual([...(recorded[0] ?? [])]);
     });
 
     it(`is written with the names as they stand when looking them up fails`, async () => {
         const { turnFn, push, close } = crankedTurn();
         const transcript = jest.fn(async () => {});
-        const run = started(startTurnRun(deps, turnFn, turn(`c-names-fail`), { opening, named: () => Promise.reject(new Error(`no folder`)), transcript }));
+        const gone = (): Promise<never> => Promise.reject(new Error(`no folder`));
+        const run = started(startTurnRun(deps, turnFn, turn(`c-names-fail`), { opening, artifacts: { named: gone, made: gone }, transcript }));
         push({ kind: `done` });
         close();
         await run.waitUntilRecorded();

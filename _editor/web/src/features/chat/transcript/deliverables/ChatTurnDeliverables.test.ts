@@ -2,7 +2,8 @@
 // file where the chat opens files, and a web page asked for rendered rather than as its source.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h } from "vue";
+import { type App, createApp, h, nextTick } from "vue";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { IconStub } from "@intentic/ui/testing";
 import { CHAT_SURFACE, type ChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { htmlPreviewed, setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
@@ -135,5 +136,28 @@ describe(`ChatTurnDeliverables`, () => {
         app?.unmount();
         const guest = mount(made(`board/minutes.pdf`), { imageUrl: () => undefined, openFile: opened, resultConversation: () => `c1`, resultsInPlace: () => true });
         expect(share(guest)).toBeUndefined();
+    });
+
+    // A file that only lies in the artifacts folder: opened in Files, which has the rest, and by nobody without them.
+    it(`a file left in the artifacts folder is one press to open, and is not shown to a guest`, () => {
+        const files: ChatDeliverable[] = [{ path: `${ARTIFACTS_DIR}audit/report.md`, kind: `markdown`, left: true, turnId: 1 }];
+        const element = mount(files, { imageUrl: () => undefined, openFile: opened, resultConversation: () => `c1` });
+        expect(buttons(element).map((button) => button.getAttribute(`aria-label`))).toEqual([`Open report.md, Markdown`]);
+        buttons(element)[0]?.click();
+        expect(opened.mock.calls).toEqual([[`${ARTIFACTS_DIR}audit/report.md`]]);
+        app?.unmount();
+        const guest = mount(files, { imageUrl: () => undefined, openFile: opened, resultConversation: () => `c1`, resultsInPlace: () => true });
+        expect(guest.querySelector(`section`)).toBeNull();
+    });
+
+    it(`past six, the last six written stand and a press shows the rest`, async () => {
+        const element = mount(made(...Array.from({ length: 9 }, (_, index) => `out/part-${index + 1}.pdf`)), { imageUrl: () => undefined });
+        expect(chips(element).map((chip) => chip.querySelector(`span span`)?.textContent)).toEqual([4, 5, 6, 7, 8, 9].map((part) => `part-${part}.pdf`));
+        const more = buttons(element).at(-1)!;
+        expect(more.textContent?.trim()).toBe(`+3 more`);
+        more.click();
+        await nextTick();
+        expect(chips(element)).toHaveLength(9);
+        expect(buttons(element)).toHaveLength(9);
     });
 });

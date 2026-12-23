@@ -4670,7 +4670,7 @@
             "open": "Abrir {name}, {kind}",
             "page": "Página web",
             "pdf": "PDF",
-            "region": "Documentos de este turno",
+            "region": "Archivos de este turno",
             "sheet": "Hoja de cálculo",
             "slides": "Presentación",
             "word": "Documento de Word",
@@ -4678,7 +4678,14 @@
             "ods": "Hoja de cálculo (ODS)",
             "odp": "Presentación (ODP)",
             "rtf": "Documento de texto (RTF)",
-            "beingWritten": "{kind} · escribiéndose"
+            "beingWritten": "{kind} · escribiéndose",
+            "markdown": "Markdown",
+            "table": "Tabla",
+            "video": "Vídeo",
+            "audio": "Audio",
+            "archive": "Archivo comprimido",
+            "program": "Programa",
+            "more": "+{count} más"
         },
         "chatTurnNotes": {
             "note": "Nota",

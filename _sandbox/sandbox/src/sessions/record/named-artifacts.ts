@@ -2,7 +2,8 @@ import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setImmediate as yieldTurn } from "node:timers/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import type { NamedArtifact, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
+import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { ARTIFACTS_DIR, artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { fileMentions } from "@intentic/sandbox-contract/text/files/file-mentions";
 import type { Logger } from "pino";
@@ -10,6 +11,7 @@ import { z } from "zod";
 import { opt } from "../../opt.js";
 import { cacheFile } from "../../store/open-document.js";
 import type { TranscriptRecord } from "../transcript-record.js";
+import { madeArtifacts } from "./made-artifacts.js";
 
 // WHICH ARTIFACT A MESSAGE NAMES (2026-12-23). An agent leaves its report in the artifacts folder and names it the way
 // it has been working with it: by a path from that folder (`blood-port/cut-over.md`), or by the bare name. No file
@@ -227,10 +229,13 @@ const KEEP_EVERY = 200;
 export interface NamedArtifacts {
     /** What each of a settling turn's rows names, looked for in the turn, then in the conversation before it. Never rejects. */
     readonly inTurn: (conversationId: string, rows: readonly TranscriptRow[]) => Promise<readonly (readonly NamedArtifact[])[]>;
+    /** The files for a person to open that a settling turn left there, named or not (made-artifacts.ts). Never rejects. */
+    readonly madeIn: (conversationId: string, rows: readonly TranscriptRow[]) => Promise<readonly string[]>;
     /**
-     * Every workspace path in the artifacts folder that a message in one of the owner's conversations names. A subagent's
-     * own words do not count: its report reaches the reader through the conversation that asked for it. Reads only the
-     * records that changed since it was last asked; the first time, that is all of them.
+     * Every workspace path in the artifacts folder that one of the owner's conversations shows: named by a message, or
+     * listed under the turn that made it. A subagent's own do not count: its report reaches the reader through the
+     * conversation that asked for it. Reads only the records that changed since it was last asked; the first time, that is
+     * all of them.
      */
     readonly all: () => Promise<ReadonlySet<string>>;
 }
@@ -266,7 +271,8 @@ export const createNamedArtifacts = (deps: {
         const rows = await record.rows(conversationId);
         const looked = await nameArtifacts(rows, async () => [], workspaceRoot, holds);
         const noted = rows.flatMap((row) => row.artifacts ?? []);
-        return [...new Set([...noted, ...looked.flat()].map((artifact) => artifact.path))].toSorted();
+        const made = rows.flatMap((row) => row.made ?? []);
+        return [...new Set([...[...noted, ...looked.flat()].map((artifact) => artifact.path), ...made])].toSorted();
     };
 
     const readAll = async (): Promise<ReadonlySet<string>> => {
@@ -304,6 +310,14 @@ export const createNamedArtifacts = (deps: {
                 return await nameArtifacts(rows, () => recentRows(conversationId), workspaceRoot, holds);
             } catch (error) {
                 deps.logger.warn({ err: error, conversationId }, "named artifacts: a turn's names could not be looked up");
+                return [];
+            }
+        },
+        madeIn: async (conversationId, rows) => {
+            try {
+                return await madeArtifacts(rows, workspaceRoot);
+            } catch (error) {
+                deps.logger.warn({ err: error, conversationId }, "named artifacts: what a turn left in the folder could not be looked up");
                 return [];
             }
         },

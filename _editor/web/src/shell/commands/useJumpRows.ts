@@ -27,7 +27,7 @@ import { useAgents } from "../../models/fleet/useAgents";
 import { useTier } from "../../client/sandbox/useTier";
 import { useTerminalsQuery } from "../../models/terminal/terminalsQuery";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
-import { fuzzyScore } from "@intentic/base/fuzzy";
+import { openScore } from "../../models/workspace/search/artifactFiles";
 import { useFuzzyFiles } from "../../models/workspace/search/useFuzzyFiles";
 import { recentFiles } from "../../models/workspace/search/recentFilesStore";
 import { useWorkspaceTabs } from "../../models/workspace/tabs/useWorkspaceTabs";
@@ -65,8 +65,8 @@ export interface JumpSection {
 const fileRow = (path: string, text: string, recent: boolean, open: (path: string) => void, remembered = false): PaletteRow => ({
     kind: `file`,
     key: `file:${path}`,
-    // Clamped: fuzzyScore's short-path bonus can exceed 1, which would outrank every other kind by arithmetic.
-    score: recent ? 0 : Math.min(1, fuzzyScore(text, path) ?? 0),
+    // Clamped: the score's short-path bonus can exceed 1, which would outrank every other kind by arithmetic.
+    score: recent ? 0 : Math.min(1, openScore(text, path) ?? 0),
     remembered,
     title: basename(path),
     detail: parentDir(path),

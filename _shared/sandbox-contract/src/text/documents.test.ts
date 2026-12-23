@@ -1,5 +1,6 @@
 import type { TranscriptRow } from "../events/transcript.js";
-import { deliverableKindOf, documentOf, documentTitle, isDocumentPath, isPlanDocumentPath, producedDocumentPaths } from "./documents.js";
+import { deliverableKindOf, documentOf, documentTitle, isDocumentPath, isPlanDocumentPath, leftKindOf, producedDocumentPaths } from "./documents.js";
+import { ARTIFACTS_DIR } from "./files/artifacts-dir.js";
 import { PLAN_DOCUMENTS_DIR } from "../state/workspace-state.js";
 
 const write = (path: string, newText: string, extra: { oldText?: string; truncated?: boolean } = {}) => [
@@ -93,6 +94,25 @@ describe("deliverableKindOf", () => {
 
 test("ODF text, sheets, slides and RTF are result documents", () => {
     expect(["letter.ODT", "budget.ods", "briefing.odp", "letter.rtf"].map(deliverableKindOf)).toEqual(["odt", "ods", "odp", "rtf"]);
+});
+
+// A file in the artifacts folder was put there to be looked at, so more of them count than in the code.
+test("leftKindOf names what a person opens of the files agents leave in the artifacts folder, and nothing outside it", () => {
+    const left = (name: string) => leftKindOf(`${ARTIFACTS_DIR}audit/${name}`);
+    expect(["report.md", "deck.pptx", "rows.csv", "Shot.PNG", "talk.mp4", "voice.wav", "sources.tar.gz", "setup.exe"].map(left)).toEqual([
+        "markdown",
+        "pptx",
+        "table",
+        "picture",
+        "video",
+        "audio",
+        "archive",
+        "program",
+    ]);
+    // What the work ran on and printed.
+    expect(["render.mjs", "build.txt", "run.log", ".md", "README"].map(left)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    // The sandbox's own filing there, and the same names in the code.
+    expect([`${ARTIFACTS_DIR}browser/page-1.png`, `${ARTIFACTS_DIR}attachments/a/brief.pdf`, "docs/report.md", "report.pdf"].map(leftKindOf)).toEqual([undefined, undefined, undefined, undefined]);
 });
 
 describe("producedDocumentPaths", () => {

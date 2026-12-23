@@ -44,6 +44,8 @@ export interface TextQuery {
     readonly word: boolean;
     readonly caseSensitive: boolean;
     readonly ignored: boolean;
+    // The artifacts folder too, which every search leaves out unless told (@intentic/text-search's floor).
+    readonly artifacts?: boolean;
     // Root-relative subtrees the caller may search (a fence, the open project); undefined is everything.
     readonly paths: readonly string[] | undefined;
     readonly globs: readonly string[];
@@ -72,6 +74,10 @@ export interface FileQuery {
     readonly root: string;
     readonly query: string;
     readonly ignored: boolean;
+    readonly artifacts?: boolean;
+    // The folder the query is matched from, and the files named only after every other match (@intentic/text-search).
+    readonly below?: string;
+    readonly last?: (path: string) => boolean;
     readonly paths: readonly string[] | undefined;
     readonly globs: readonly string[];
     readonly notGlobs: readonly string[];
@@ -100,6 +106,7 @@ const keyOf = (query: TextQuery): string =>
         query.word,
         query.caseSensitive,
         query.ignored,
+        query.artifacts,
         query.paths,
         query.globs,
         query.notGlobs,
@@ -220,6 +227,7 @@ export const createTextSearch = ({ rgPath, now = Date.now }: { readonly rgPath: 
                 word: query.word,
                 caseSensitive: query.caseSensitive,
                 ignored: query.ignored,
+                artifacts: query.artifacts,
                 paths: query.paths,
                 globs: query.globs,
                 notGlobs: query.notGlobs,

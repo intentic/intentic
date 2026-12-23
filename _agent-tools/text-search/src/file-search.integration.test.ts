@@ -65,3 +65,19 @@ test("a subtree narrows the listing without implicitly including ignored files, 
     expect(await found("notes", { paths: ["app/notes.log"], ignored: true })).toEqual(["app/notes.log"]);
     expect(await found("widget", { paths: ["nowhere"] })).toEqual([]);
 });
+
+test("the artifacts folder is searched when asked for, from inside it, the files put last after every other match", async () => {
+    const folder = `${STATE_DIR}/records/artifacts/`;
+    await put(`${folder}audit/report.md`);
+    await put(`${folder}browser/report-page.yml`);
+    await put(`${folder}reports.txt`);
+    const there = { paths: [folder.slice(0, -1)], ignored: true };
+    expect(await found("report", there)).toEqual([]);
+    const asked = { ...there, artifacts: true, below: folder, last: (path: string) => path.startsWith(`${folder}browser/`) };
+    expect(await found("report", asked)).toEqual([`${folder}reports.txt`, `${folder}audit/report.md`, `${folder}browser/report-page.yml`]);
+    expect(await found("report", { ...asked, limit: 2 })).toEqual([`${folder}reports.txt`, `${folder}audit/report.md`]);
+    // Every path there holds the folder's own name, so it is no match for any of them.
+    expect(await found("artifacts", asked)).toEqual([]);
+    expect(await found("audit/*", asked)).toEqual([`${folder}audit/report.md`]);
+    expect((await findFiles({ root, query: "report", limit: 1, ...asked })).files).toBe(3);
+});

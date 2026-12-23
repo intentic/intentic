@@ -1,7 +1,9 @@
 import { within } from "@intentic/base/async";
-import type { NamedArtifact, TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
+import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 
-// A finished run onto its conversation's record: what its words name looked up first, then its rows written, once.
+// A finished run onto its conversation's record: what it named and left in the artifacts folder looked up first, then its
+// rows written, once.
 
 /** The finished run, as its record needs it. */
 export interface SettledRun {
@@ -9,37 +11,59 @@ export interface SettledRun {
     readonly ranNothing: boolean;
     readonly rows: readonly TranscriptRow[];
     readonly steerRows: readonly number[];
-    // Keeps what each row names, by position, and tells whoever still follows it (notedNames).
-    readonly nameArtifacts: (named: readonly (readonly NamedArtifact[])[]) => void;
+    // Keeps what was found on its rows, and tells whoever still follows it (notedArtifacts).
+    readonly noteArtifacts: (found: TurnArtifacts) => void;
+}
+
+/** A finished run's side of the artifacts folder. */
+export interface TurnArtifacts {
+    // What each row's words name, by position.
+    readonly named: readonly (readonly NamedArtifact[])[];
+    // The files it left there for a person to open, the last written last.
+    readonly made: readonly string[];
 }
 
 export interface RecordPorts {
     // Where the durable transcript is written down (sessions/transcript-record.ts); `false` is a write that did not land.
     readonly transcript?: ((rows: readonly TranscriptRow[], steerRows: readonly number[]) => Promise<unknown>) | undefined;
-    // Which artifacts each row names, by position (sessions/record/named-artifacts.ts). Asked as the turn ends, before it is
-    // recorded: only then is every file it names written, and only the turn says which one a bare name means.
-    readonly named?: ((rows: readonly TranscriptRow[]) => Promise<readonly (readonly NamedArtifact[])[]>) | undefined;
+    // The turn's artifacts (sessions/record/named-artifacts.ts). Asked as the turn ends, before it is recorded: only then
+    // is every file written, and only the turn says which one a bare name means, or whose an unnamed one is.
+    readonly artifacts?: { readonly [Part in keyof TurnArtifacts]: (rows: readonly TranscriptRow[]) => Promise<TurnArtifacts[Part]> } | undefined;
 }
 
-/** Notes on each row the artifacts its words name, by position, and says which rows that changed. */
-export const notedNames = (rows: readonly TranscriptRow[], named: readonly (readonly NamedArtifact[])[]): TranscriptPatch[] =>
-    rows.flatMap((row, index): TranscriptPatch[] => {
+/**
+ * Notes on each row the artifacts its words name, and on the turn's last answer the ones it left, and says which rows that
+ * changed.
+ */
+export const notedArtifacts = (rows: readonly TranscriptRow[], { named, made }: TurnArtifacts): TranscriptPatch[] => {
+    const closing = made.length === 0 ? -1 : rows.findLastIndex((row) => row.role === "assistant");
+    return rows.flatMap((row, index): TranscriptPatch[] => {
         const artifacts = named[index] ?? [];
-        if (artifacts.length === 0) {
+        if (artifacts.length === 0 && index !== closing) {
             return [];
         }
-        row.artifacts = [...artifacts];
+        if (artifacts.length > 0) {
+            row.artifacts = [...artifacts];
+        }
+        if (index === closing) {
+            row.made = [...made];
+        }
         return [{ op: "replace", index, row: structuredClone(row) }];
     });
+};
 
-// How long the record waits for its names to be looked up: a few reads of a folder, on a disk that answers.
-const NAMING_MS = 3_000;
+// How long the record waits for each to be looked up: a few reads of a folder, on a disk that answers.
+const LOOK_MS = 3_000;
 
 // Never costs the turn its record: a look that fails or takes too long leaves the names as written, and a reader's click
-// looks for the file instead.
-const noteNames = async (run: SettledRun, named: NonNullable<RecordPorts["named"]>): Promise<void> => {
+// looks for the file instead. Each is bounded on its own, so one that is slow does not lose the other.
+const noteArtifacts = async (run: SettledRun, artifacts: NonNullable<RecordPorts["artifacts"]>): Promise<void> => {
     try {
-        run.nameArtifacts(await within(() => named(run.rows), NAMING_MS, []));
+        const [named, made] = await Promise.all([
+            within(() => artifacts.named(run.rows), LOOK_MS, []),
+            within(() => artifacts.made(run.rows), LOOK_MS, []),
+        ]);
+        run.noteArtifacts({ named, made });
     } catch {
         // allow(silent-catch): whoever looks logs its own failure (sessions/record/named-artifacts.ts); the record goes on.
     }
@@ -49,12 +73,12 @@ const noteNames = async (run: SettledRun, named: NonNullable<RecordPorts["named"
  * True once the run's rows are on the record, or there was nothing to write; false for a write that did not land, which
  * keeps the run's log and its journal entry for whoever records it next.
  */
-export const settleRecord = async (run: SettledRun, { transcript, named }: RecordPorts): Promise<boolean> => {
+export const settleRecord = async (run: SettledRun, { transcript, artifacts }: RecordPorts): Promise<boolean> => {
     if (run.ranNothing) {
         return true;
     }
-    if (named !== undefined) {
-        await noteNames(run, named);
+    if (artifacts !== undefined) {
+        await noteArtifacts(run, artifacts);
     }
     if (transcript === undefined) {
         return true;

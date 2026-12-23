@@ -2,6 +2,7 @@ import type { RequestDocument, ToolCallContent } from "../events/requests.js";
 import type { TranscriptRow, TranscriptTool } from "../events/transcript.js";
 import { planParts } from "./title.js";
 import { PLAN_DOCUMENTS_DIR } from "../state/workspace-state.js";
+import { isLeftArtifact } from "./files/artifacts-dir.js";
 
 // A document is a turn's output for a person to read, distinct from a file changed for the machine; only a whole-file
 // write counts, an Edit's fragment stays a diff. Shared here so the daemon (parked-card logic) and the browser
@@ -33,12 +34,34 @@ const DELIVERABLE_BY_EXTENSION = new Map<string, DeliverableKind>([
     ["htm", "html"],
 ]);
 
-// The kind of deliverable a path names by its extension, or undefined for any other file (a dotfile included).
-export const deliverableKindOf = (path: string): DeliverableKind | undefined => {
+// A path's extension in lower case; none for a dotfile or a name without one.
+const extensionOf = (path: string): string => {
     const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
     const dot = name.lastIndexOf(".");
-    return dot > 0 ? DELIVERABLE_BY_EXTENSION.get(name.slice(dot + 1)) : undefined;
+    return dot > 0 ? name.slice(dot + 1) : "";
 };
+
+// The kind of deliverable a path names by its extension, or undefined for any other file (a dotfile included).
+export const deliverableKindOf = (path: string): DeliverableKind | undefined => DELIVERABLE_BY_EXTENSION.get(extensionOf(path));
+
+// What a file an agent left in the artifacts folder is to a person. More counts there than in the code, where a Markdown
+// file or a picture is a source like any other: a file in that folder was put there to be looked at. Scripts, logs and
+// plain text stay out: they are what the work ran on and printed.
+export type LeftKind = DeliverableKind | "markdown" | "table" | "picture" | "video" | "audio" | "archive" | "program";
+
+const LEFT_BY_EXTENSION = new Map<string, LeftKind>([
+    ...DELIVERABLE_BY_EXTENSION,
+    ...["md", "markdown"].map((extension) => [extension, "markdown"] as const),
+    ...["csv", "tsv"].map((extension) => [extension, "table"] as const),
+    ...["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"].map((extension) => [extension, "picture"] as const),
+    ...["mp4", "webm", "mov", "mkv"].map((extension) => [extension, "video"] as const),
+    ...["mp3", "wav", "m4a", "ogg", "flac"].map((extension) => [extension, "audio"] as const),
+    ...["zip", "tgz", "gz", "xz", "7z", "tar"].map((extension) => [extension, "archive"] as const),
+    ...["exe", "msi", "dmg", "deb", "rpm", "appimage", "apk"].map((extension) => [extension, "program"] as const),
+]);
+
+/** The kind of thing to open that a workspace path is, for a file an agent left in the artifacts folder; undefined for any other. */
+export const leftKindOf = (path: string): LeftKind | undefined => (isLeftArtifact(path) ? LEFT_BY_EXTENSION.get(extensionOf(path)) : undefined);
 
 // Every extension a deliverable is written with, for a reader that has to find the names in free text.
 export const DELIVERABLE_EXTENSIONS = [...DELIVERABLE_BY_EXTENSION.keys()];

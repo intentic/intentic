@@ -1,8 +1,10 @@
 import { refuse } from "@intentic/contract-serve";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { pictureDimensions, readFile, resolveReference, restoreEntry, searchWorkspace } from "../../fixture/workspace";
 import { addApps, appsList, startApp, stopApp, templates } from "./apps";
 import { derive, readDerived } from "./derived";
 import { copyEntry, deleteAny, editedChildren, editedTree, extractArchive, makeFolder, moveEntry, noteWritten } from "./edits";
+import { searchArtifactNames } from "./fileSearch";
 import { workspaceModules } from "./graph";
 import { cloneRepo, createRepo, workspaceRepos } from "./repos";
 import { streamSearch } from "./searchStream";
@@ -62,7 +64,8 @@ export const workspaceDoors = {
     previewTicket: ({ path, source }) => mintPreviewTicket(path, source),
     // The recording's conversations write nothing while it plays, so there is nothing to watch: a lease, and no frames.
     followCheckout: () => ({ leaseMs: 60_000 }),
-    search: ({ query, ...options }) => searchWorkspace(query, searchOptions(options)),
+    search: ({ query, ...options }) =>
+        options.mode === `files` && `${options.dir ?? ``}/`.startsWith(ARTIFACTS_DIR) ? searchArtifactNames(query) : searchWorkspace(query, searchOptions(options)),
     // Text search's first page, its files streamed ahead of it.
     searchStream: ({ query, ...options }) => streamSearch(searchWorkspace(query, searchOptions(options))),
 } satisfies Doors<`workspace`>;

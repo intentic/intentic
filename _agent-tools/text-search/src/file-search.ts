@@ -19,6 +19,10 @@ export interface FileSearchOptions extends WalkScope {
     readonly query: string;
     // Best matches returned; the rest are only counted.
     readonly limit: number;
+    // A folder the query is matched from (its closing slash on), so its own name matches nothing: every file in it holds it.
+    readonly below?: string | undefined;
+    // Files shown only once every other match has been: the many a machine wrote beside the few a person looks for.
+    readonly last?: ((path: string) => boolean) | undefined;
 }
 
 export interface FileFind {
@@ -66,11 +70,18 @@ export const findFiles = async (options: FileSearchOptions): Promise<FileFind> =
     const listed = await listFiles(options);
     const query = options.query.trim();
     const glob = GLOB_CHARS.test(query) ? globToRegExp(query) : undefined;
+    const below = options.below ?? "";
     // Only the shown matches are put in order; the rest are only counted.
-    const found = glob === undefined ? topByFuzzy(query, listed.paths, options.limit) : globbed(listed.paths, glob, options.limit);
+    const best = (paths: readonly string[], limit: number): TopRanked => {
+        const matched = below === "" ? paths : paths.filter((path) => path.startsWith(below)).map((path) => path.slice(below.length));
+        return glob === undefined ? topByFuzzy(query, matched, limit) : globbed(matched, glob, limit);
+    };
+    const { last } = options;
+    const first = best(last === undefined ? listed.paths : listed.paths.filter((path) => !last(path)), options.limit);
+    const rest = last === undefined ? { ranked: [], matched: 0 } : best(listed.paths.filter(last), options.limit - first.ranked.length);
     return {
-        groups: found.ranked.map(({ path, score }) => ({ path, score, hits: [] })),
-        files: found.matched,
+        groups: [...first.ranked, ...rest.ranked].map(({ path, score }) => ({ path: `${below}${path}`, score, hits: [] })),
+        files: first.matched + rest.matched,
         ceiling: listed.ceiling,
     };
 };
