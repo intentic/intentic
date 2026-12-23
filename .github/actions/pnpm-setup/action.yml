@@ -38,6 +38,15 @@ runs:
         # otherwise going to remove by hand.
         rm -rf "$HOME/.cache/ms-playwright"
 
+    - name: Drop the files an earlier job left behind
+      shell: bash
+      run: |
+        # The checkouts here are `clean: false`, so a file one job staged and git does not ignore is still there for
+        # the next, and the checks read untracked files as new work: `quick` failed a version bump on the Windows
+        # installer desktop-windows-build had left in `windows-artifacts/` (run 51202126319). No `-x`: everything
+        # ignored stays, which is every cache and install; prepare-workspace is what clears those.
+        git clean -ffd
+
     - name: Drop the directories a rename left behind
       shell: bash
       run: |
