@@ -32,6 +32,7 @@ import {
 } from "./jobs/background-jobs.js";
 import { followRun } from "./jobs/input-wait-follow.js";
 import { endedHint, endsAtPersonPrompt, stillRunningHint, type TerminalHandoff, terminalHandoff } from "../../terminal/terminal-handoff.js";
+import { writeAgentFile } from "./pane/command-file.js";
 import { writeRunFile } from "./jobs/run-files.js";
 import { opt } from "../../opt.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
@@ -111,10 +112,6 @@ export const NO_PROMPTS = "env npm_config_yes=false GIT_TERMINAL_PROMPT=0 UV_THR
    opens /dev/tty (ssh, sudo, git's credential prompt) is followed for an input wait as before (input-wait.ts), and a
    command that needs a person to type into it says so with `</dev/tty`, which request_help then hands over. */
 export const agentScript = (file: string): string => `bash ${shellQuote(file)} </dev/null`;
-
-// Leaves the last pipeline's per-stage statuses where bin/tmux-run's pane exports INTENTIC_PIPESTATUS_FILE. An EXIT
-// trap on the command's first line: its text, line numbers and exit status stay the agent's own.
-export const PIPESTATUS_TRAP = `trap 'printf "%s " "\${PIPESTATUS[@]}" 2>/dev/null >"\${INTENTIC_PIPESTATUS_FILE:-/dev/null}"' EXIT; `;
 
 // Heavy programs are judged as they start, by what they are (workload/heavy-commands.ts heavyEnvPrefix): the
 // line only carries the table down. Queueing is only on where queue-run is, and a program that matches keeps its
@@ -557,9 +554,7 @@ export const bashTmuxHooks = (
                         // the words the output filter reads sit beside them.
                         const dir = job?.dir ?? mkdtempSync(join(runRootFor(isolation), "intentic-run-"));
                         mkdirSync(dir, { recursive: true, mode: 0o700 });
-                        const agentFile = join(dir, "agent");
-                        // Through run-files.ts: for a fenced turn this dir is in the turn's own temp dir.
-                        writeRunFile(dir, "agent", `${PIPESTATUS_TRAP}${executed}\n`);
+                        const agentFile = writeAgentFile(dir, executed, command);
                         const heavyLine = await heavyPrefixes({ command, executed, cwd: input.cwd, dir, background: job !== undefined }, { heavy, offload, learned });
                         // gpu-run in front only where the owner gave every agent command the GPU (settings gpu.shells);
                         // PULSE_SERVER only while the sandbox's audio server offers the owner's computers' sound.
@@ -567,6 +562,7 @@ export const bashTmuxHooks = (
                         // Namespace hop and demotion sit inside the wrapper; the forked tree inherits both, tmux-run
                         // stays outside.
                         const inner = `${stamp}${paneHop(isolation)}${run}`;
+                        // Through run-files.ts: for a fenced turn this dir is in the turn's own temp dir.
                         writeRunFile(dir, "line", `${inner}\n`);
                         writeRunFile(dir, "said", command);
                         writeRunFile(dir, "name", windowSlug(tool.description));

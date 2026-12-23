@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { requires } from "@intentic/testing/requires";
-import { agentScript, agentShellBusy, PIPESTATUS_TRAP } from "./agent-terminals.js";
+import { agentScript, agentShellBusy } from "./agent-terminals.js";
+import { PIPESTATUS_TRAP } from "./pane/command-file.js";
 
 // Runs against a real tmux server: the dead-vs-running window distinction (remain-on-exit) needs a real process, not a
 // stub.

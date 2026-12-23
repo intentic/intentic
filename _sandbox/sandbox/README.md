@@ -140,6 +140,9 @@ flowchart LR
   account files and `s2s.db`.
   Existing plain files are encrypted at boot; every write uses a fresh AES-256-GCM nonce. With no key configured, these
   files keep their original plain format.
+- A command that named a stored secret runs from a file holding its value (`agent/tools/pane/command-file.ts`), which
+  removes itself as its shell starts; one no shell opened is removed after 15 minutes. (2026-12-23) Until then a
+  background job's, and that of a call that came back early, stayed in `/tmp` in the clear for a day with its output.
 - A secret can live in a keyring on the owner's own computer (`intentic-keyring`, [../../_devices/keyring](../../_devices/keyring))
   instead: the sandbox holds a pointer to each entry shared with it (`secrets/device/`), resolves a `{{secret:NAME}}`
   reference to it like any stored name, and asks that computer for a value one use at a time, after the gates and the

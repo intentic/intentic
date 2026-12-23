@@ -7,9 +7,10 @@ import type { JsonValue } from "@intentic/base/fetch-json";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { z } from "zod";
-import { agentScript, followForeground, type ForegroundCall, NO_PROMPTS, PIPESTATUS_TRAP, settleForeground } from "../../../agent/tools/agent-terminals.js";
+import { agentScript, followForeground, type ForegroundCall, NO_PROMPTS, settleForeground } from "../../../agent/tools/agent-terminals.js";
 import type { BackgroundJobSeed } from "../../../agent/tools/jobs/background-jobs.js";
 import { maskDeep, maskTargets, withheld } from "../../../agent/tools/agent-redaction.js";
+import { writeAgentFile } from "../../../agent/tools/pane/command-file.js";
 import { STATUS_FILE } from "../../../agent/tools/jobs/job-files.js";
 import { writeRunFile } from "../../../agent/tools/jobs/run-files.js";
 import { resolveCommandSecrets, type SecretAccess } from "../../../secrets/secret-access.js";
@@ -108,8 +109,7 @@ const forwardFlags = (names: readonly string[]): string[] => names.flatMap((name
 // The pane's run, by file as the Claude loop's hook writes it, so no command rides an argv a `pkill -f` could match.
 const paneArgv = (pane: ShellPane, said: string, executed: string, runRoot: string) => {
     const dir = mkdtempSync(join(runRoot, "intentic-run-"));
-    const agent = join(dir, "agent");
-    writeRunFile(dir, "agent", `${PIPESTATUS_TRAP}${executed}\n`);
+    const agent = writeAgentFile(dir, executed, said);
     const owner = pane.owner !== undefined && /^[A-Za-z0-9_-]+$/u.test(pane.owner) ? `${WORKLOAD_ENV}=${pane.owner} ` : "";
     writeRunFile(dir, "line", `${AGENT_SESSION_ENV}=${shellQuote(pane.agentSession)} ${owner}${POLITE}${NO_PROMPTS}${agentScript(agent)}\n`);
     writeRunFile(dir, "said", said);

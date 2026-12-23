@@ -12,7 +12,8 @@ import type { SecretAccess } from "../../secrets/secret-access.js";
 import { queueRunEnabled } from "../../workload/heavy-commands.js";
 import { learnedSignatureOf } from "../../system/resources/queue/learned-lines.js";
 import { turnProof } from "../../seams/workload-stamp.js";
-import { bashTmuxHooks, NO_PROMPTS, PIPESTATUS_TRAP, softTimeoutOf, withTerminalHandoff } from "./agent-terminals.js";
+import { bashTmuxHooks, NO_PROMPTS, softTimeoutOf, withTerminalHandoff } from "./agent-terminals.js";
+import { PIPESTATUS_TRAP } from "./pane/command-file.js";
 import { backgroundJobOf, type BackgroundJob, noteJobShell, settledBackgroundJobs } from "./jobs/background-jobs.js";
 
 // One fleet's actors, and the cards a turn here parks in them.
@@ -418,8 +419,9 @@ test("a line that resolved a secret sends nothing to a runner, whatever its kind
         bashTmuxHooks([], undefined, undefined, bundle, heavy(), offloadTo({ "package-script": "runner-omen" })),
     );
     expect(tableOf(files.line)).toMatchObject({ offload: {} });
-    // The pane runs the resolved line from its own 0600 file; the filter is told the reference form.
-    expect([files.agent, files.said]).toEqual([script("TOKEN=t0k3n pnpm test"), `TOKEN=${reference} pnpm test`]);
+    // The pane runs the resolved line from its own 0600 file, which removes itself; the filter is told the reference form.
+    const removed = `rm -f -- ${shellQuote(join(files.dir, "agent"))}; `;
+    expect([files.agent, files.said]).toEqual([`${removed}${script("TOKEN=t0k3n pnpm test")}`, `TOKEN=${reference} pnpm test`]);
 });
 
 test("a table that cannot be read costs the command nothing", async () => {
