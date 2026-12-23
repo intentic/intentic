@@ -83,7 +83,7 @@ const ioFor = (agent: string | undefined): PeekIo => {
         resolve: (path) => resolveWorkspaceRef(path, scope),
         read: (path, offset, limit) => readFileWindow(path, { offset, limit, scope }),
         list: async (path) => {
-            const { entries } = await sandboxRpc.workspace.children({ path, agent });
+            const { entries } = await sandboxRpc.workspace.children({ path, agent: sharedStatePath(path) ? undefined : agent });
             return { names: entries.map((entry) => entry.name), count: entries.length };
         },
     };

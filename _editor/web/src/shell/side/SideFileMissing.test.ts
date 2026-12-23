@@ -1,7 +1,9 @@
 // The card a file tab shows when no file is behind it: what was asked, in whose copy, and what it may have meant, each
 // of which opens in the card's place.
 import "@intentic/testing/dom";
+import { STATE_DIR } from "@intentic/constants";
 import { installUi } from "@intentic/ui";
+import { t } from "@intentic/ui/i18n";
 import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { type App, computed, createApp, h, nextTick } from "vue";
 
@@ -75,4 +77,11 @@ it(`offers a search only where this window draws the palette`, async () => {
     search?.click();
     expect(useQuickOpen().isOpen.value).toBe(true);
     expect(useQuickOpen().seed.value).toBe(`config.toml`);
+});
+
+it(`says an artifact that is not there went, since whoever wrote its path had made it`, async () => {
+    const path = `${STATE_DIR}/records/artifacts/blood-port/cut-over.md`;
+    const host = await mount({ reference: `/work/${path}`, agent: `crisp-maple-eucl`, nearby: [] });
+    expect(host.textContent).toContain(t(`shell.sidePanel.gone`, { name: `cut-over.md` }));
+    expect(host.textContent).toContain(t(`shell.sidePanel.goneNote`));
 });

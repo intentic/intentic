@@ -242,3 +242,60 @@ describe(`a picture the conversation's tools showed, named bare`, () => {
         expect(renderMarkdown(`\`other.png\``, `agent-a`)).not.toContain(`md-file-link`);
     });
 });
+
+// What a message is known to name, found on the daemon as its turn ended (TranscriptRow.artifacts).
+describe(`an artifact the message is known to name`, () => {
+    const REPORT = `${STATE_DIR}/records/artifacts/blood-port/cut-over.md`;
+    const renderNamed = (source: string, ...names: { name: string; path: string }[]): string => renderEngine(source, fileLinkDecorator({ agent: `c-1`, artifacts: names }));
+
+    it(`links the name to that file however short it is, in a link and in inline code`, () => {
+        const named = { name: `cut-over.md`, path: REPORT };
+        expect(linkTo(renderNamed(`the [plan](cut-over.md#L12)`, named), REPORT)?.dataset[`line`]).toBe(`12`);
+        expect(linkTo(renderNamed("the `cut-over.md`", named), REPORT)?.textContent).toBe(`cut-over.md`);
+        expect(linkTo(renderNamed(`see blood-port/cut-over.md`, { name: `blood-port/cut-over.md`, path: REPORT }), REPORT)?.textContent).toBe(`cut-over.md`);
+    });
+
+    it(`links a folder and a name with spaces, which nothing else would`, () => {
+        const folder = `${STATE_DIR}/records/artifacts/blood-port`;
+        expect(linkTo(renderNamed("In `blood-port/`.", { name: `blood-port`, path: folder }), folder)?.textContent).toBe(`blood-port/`);
+        const spaced = `${STATE_DIR}/records/artifacts/plans/My plan.pdf`;
+        expect(linkTo(renderNamed("In `plans/My plan.pdf`.", { name: `plans/My plan.pdf`, path: spaced }), spaced)?.textContent).toBe(`My plan.pdf`);
+    });
+
+    it(`beats a same-named file of the code`, () => {
+        seed({ root: WORKSPACE_ROOT, tree: [{ name: `docs`, path: `docs`, type: `dir`, children: [{ name: `cut-over.md`, path: `docs/cut-over.md`, type: `file` }] }] }, `c-1`);
+        expect(linkTo(renderNamed("`blood-port/cut-over.md`", { name: `blood-port/cut-over.md`, path: REPORT }), REPORT)).toEqual(expect.any(Object));
+    });
+
+    it(`leaves the name alone in running prose and in a message that does not name it`, () => {
+        expect(renderNamed(`the cut-over.md above`, { name: `cut-over.md`, path: REPORT })).not.toContain(`md-file-link`);
+        expect(renderMarkdown("the `cut-over.md`", `c-1`)).not.toContain(`md-file-link`);
+    });
+
+    it(`links a path that spells the folder out without being told`, () => {
+        expect(linkTo(renderMarkdown(`In \`/work/${STATE_DIR}/records/artifacts/blood-port/\`.`), `${STATE_DIR}/records/artifacts/blood-port`)).toEqual(expect.any(Object));
+    });
+});
+
+describe(`a link written the way the container sees files`, () => {
+    it(`loses the scheme only the container understands`, () => {
+        for (const href of [`file:///work/docs/plan.md`, `sandbox:/work/docs/plan.md`]) {
+            expect(linkTo(renderMarkdown(`[the plan](${href})`), `docs/plan.md`)?.textContent).toBe(`the plan`);
+        }
+    });
+
+    it(`reads an escaped name back as the file's own`, () => {
+        expect(linkTo(renderMarkdown(`[the plan](docs/My%20plan.md)`), `docs/My plan.md`)).toEqual(expect.any(Object));
+    });
+
+    it(`is no link when it points outside the workspace, and stays one when it is a page of the app`, () => {
+        const anchorOf = (html: string): HTMLAnchorElement | null => {
+            const holder = document.createElement(`div`);
+            holder.innerHTML = html;
+            return holder.querySelector(`a`);
+        };
+        expect(anchorOf(renderMarkdown(`[the log](/tmp/out.log)`))?.hasAttribute(`href`)).toBe(false);
+        const settings = insidePath(BOX, page.sandboxSettings());
+        expect(anchorOf(renderMarkdown(`[settings](${settings})`))?.getAttribute(`href`)).toBe(settings);
+    });
+});

@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import type { Logger } from "pino";
 import type { IsolatedAgent, RepoRecord } from "../../conversations/registry/agents-store.js";
@@ -103,11 +105,31 @@ const literalGlob = (path: string): string => path.replaceAll(/[\\*?[\]{}()!]/g,
 const endsWithPath = (path: string, tail: string): boolean => path === tail || path.endsWith(`/${tail}`);
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf(`/`)));
 
-// Whether a workspace-relative path is a real file under `dir`, never its control plane nor a `../` way out of it.
-const presentIn = (dir: string, relPath: string): boolean => {
+// Where a workspace-relative path is under `dir`; nowhere for its control plane and for a `../` way out of it.
+const pathIn = (dir: string, relPath: string): string | undefined => {
     const abs = resolveWithin(dir, relPath);
-    return abs !== undefined && !isControlPlanePath(dir, abs) && existsSync(abs);
+    return abs === undefined || isControlPlanePath(dir, abs) ? undefined : abs;
 };
+
+const presentIn = (dir: string, relPath: string): boolean => {
+    const abs = pathIn(dir, relPath);
+    return abs !== undefined && existsSync(abs);
+};
+
+const heldIn = async (dir: string, relPath: string): Promise<"file" | "folder" | undefined> => {
+    const abs = pathIn(dir, relPath);
+    const stats = abs === undefined ? undefined : await stat(abs).catch(undefinedIfMissing);
+    return stats === undefined ? undefined : stats.isDirectory() ? "folder" : "file";
+};
+
+/**
+ * A view's `matching` over the real file search. A folder not there holds no file, where a search started in it fails: the
+ * artifacts folder is made by the first file kept in it.
+ */
+export const searchIn =
+    (root: string, search: (root: string, glob: string) => Promise<readonly string[]>) =>
+    async (glob: string): Promise<readonly string[]> =>
+        (await stat(root).catch(undefinedIfMissing)) === undefined ? [] : search(root, glob);
 
 /**
  * One copy of the workspace for the reference resolver: the conversation's checkout laid over the shared tree, the
@@ -127,7 +149,7 @@ export const overlaidView = (deps: {
     const merged = (first: readonly string[], second: readonly string[], limit: number): string[] => [...new Set([...first, ...second])].slice(0, limit);
     return {
         // The checkout first: a file just written there exists nowhere else. The shared tree after, as reads fall back.
-        exists: (relPath) => presentIn(checkout, relPath) || (checkout !== shared && presentIn(shared, relPath)),
+        holds: async (relPath) => (await heldIn(checkout, relPath)) ?? (checkout === shared ? undefined : heldIn(shared, relPath)),
         endingWith: async (tail, limit) => merged(own((path) => endsWithPath(path, tail)), await fromShared(`**/${literalGlob(tail)}`), limit),
         inFolder: async (folder, limit) =>
             merged(own((path) => endsWithPath(folderOf(path), folder)), await fromShared(`**/${literalGlob(folder)}/*`), limit),

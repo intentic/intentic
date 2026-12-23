@@ -2,7 +2,7 @@ import { sandboxRef } from "@intentic/extension-api";
 import { z } from "zod";
 import { type SideInput, sideTabId } from "./sideTabs";
 
-// The core's file side view: a workspace file, in the copy the reference named. Its input is parsed where it is read
+// The core's file side view: a workspace file or folder, in the copy the reference named. Its input is parsed where it is read
 // (a stored tab is only as good as the payload it came back from), and built in one place, so the opener and the body
 // cannot disagree about what a file tab holds.
 
@@ -16,11 +16,16 @@ export const FileSideInputSchema = z.object({
     // A reference nothing in that copy matched: the tab says so and offers what it may have meant, rather than opening a
     // path that never existed and calling it deleted.
     missing: z.literal(true).optional(),
+    // The path names a folder: the tab lists what is in it rather than reading it.
+    folder: z.literal(true).optional(),
 });
 export type FileSideInput = z.infer<typeof FileSideInputSchema>;
 
 // The shared tree leaves `agent` out rather than storing an empty one, so one file is one tab however it was named.
 export const fileSideInput = (path: string, agent: string | undefined): SideInput => (agent === undefined ? { path } : { path, agent });
+
+// The tab for a folder, listed.
+export const folderSideInput = (path: string, agent: string | undefined): SideInput => ({ ...fileSideInput(path, agent), folder: true });
 
 // The tab for a reference that matched nothing: a tab of its own kind, so the same words followed twice find it again.
 export const missingFileSideInput = (reference: string, agent: string | undefined): SideInput => ({ ...fileSideInput(reference, agent), missing: true });

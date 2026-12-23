@@ -3,16 +3,13 @@ import { createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
-import { stateRelPath } from "../../../state-paths.js";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { isUnder, resolveRealWithin, resolveWithin } from "../workspace-files-paths.js";
 import { withRegularFile } from "../../../store/plain-files/regular-file.js";
 
 // The files agents leave in the artifacts folder (a screenshot, a generated picture), as a runner's relay brings one a
 // turn there showed (runners/held-turns/runner-pictures.ts) and a runner serves one: kept here, below the runners, as
 // stored-pages.ts keeps pages.
-
-// The artifacts folder, workspace-relative with its trailing slash: what a picture's path must start with to travel.
-export const ARTIFACTS_DIR = `${stateRelPath(".intentic/records/artifacts/")}/`;
 
 // Past this a file asked for whole stays where it was made: it travels inside one socket frame, as base64.
 export const ARTIFACT_MAX_BYTES = 24 * 1024 * 1024;

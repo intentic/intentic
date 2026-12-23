@@ -9,8 +9,9 @@ import {
     readPageMedia,
     withoutPageMedia,
 } from "@intentic/sandbox-contract/text/pages";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { pageMediaKeyPath, signPageMedia } from "../../workspace/files/stored/stored-page-media.js";
-import { ARTIFACTS_DIR, artifactFile } from "../../workspace/files/stored/stored-artifacts.js";
+import { artifactFile } from "../../workspace/files/stored/stored-artifacts.js";
 import { keepPageCopy, PAGES_DIR, readStoredPage } from "../../workspace/files/stored/stored-pages.js";
 import type { RunnerClient } from "../runner-peer.js";
 import { type ArtifactsHomeContext, askOptions, fetchHome } from "./runner-artifacts.js";

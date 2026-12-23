@@ -1,9 +1,10 @@
 import { STATE_DIR } from "@intentic/constants";
 import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { useDevice } from "@intentic/ui";
 import { navigation } from "../../../workbench/navigation/navigation";
 import { sectionReachable } from "../../../workbench/views/registry";
-import { FILE_SIDE_VIEW, type FileArrival, fileSideInput, missingFileSideInput, noteArrival } from "../../../workbench/side/sideFileInput";
-import { openBeside, sideDocked } from "../../../workbench/side/sideTabs";
+import { FILE_SIDE_VIEW, type FileArrival, fileSideInput, folderSideInput, missingFileSideInput, noteArrival } from "../../../workbench/side/sideFileInput";
+import { openBeside, type SideInput, sideDocked } from "../../../workbench/side/sideTabs";
 import { handOffToMainWindow } from "../../../workbench/window/mainWindow";
 import { lookUpWorkspaceRef } from "./resolveFileRef";
 import { useWorkspaceTabs } from "../tabs/useWorkspaceTabs";
@@ -46,12 +47,22 @@ const arrivalFrom = (asked: string, found: WorkspaceResolve | undefined): FileAr
     return arrival.matches === undefined && arrival.renamedFrom === undefined ? undefined : arrival;
 };
 
+const sideInputFor = (asked: string, found: WorkspaceResolve | undefined, agent: string | undefined): SideInput => {
+    if (found !== undefined && found.path === undefined) {
+        return missingFileSideInput(asked, agent);
+    }
+    const path = found?.path ?? asked;
+    // A bare name written in a conversation can turn out to be an artifact, which every copy shares.
+    const copy = sharedStatePath(path) ? undefined : agent;
+    return found?.folder === true ? folderSideInput(path, copy) : fileSideInput(path, copy);
+};
+
 // Opens what a reference turned out to mean beside the section: the file, noting how it was reached when that is worth
-// saying, or, when nothing matched, a tab that says so and offers what it may have meant. `found` undefined is a daemon
-// nobody could ask: the reference opens as written and the file says what it finds.
+// saying, a folder listed, or, when nothing matched, a tab that says so and offers what it may have meant. `found`
+// undefined is a daemon nobody could ask: the reference opens as written and the file says what it finds.
 // A peek beside names a conversation's copy or the shared tree; a branch the Workspace shows is looked at in the Workspace.
 const openFoundBeside = (asked: string, found: WorkspaceResolve | undefined, agent: string | undefined, line?: number): void => {
-    const input = found !== undefined && found.path === undefined ? missingFileSideInput(asked, agent) : fileSideInput(found?.path ?? asked, agent);
+    const input = sideInputFor(asked, found, agent);
     noteArrival(input, arrivalFrom(asked, found));
     openBeside(FILE_SIDE_VIEW, input, line === undefined ? {} : { line });
 };
@@ -78,6 +89,13 @@ export const openWorkspaceRef = async (path: string, line?: number, asked?: View
     await openInWorkspace(path, line, scope);
 };
 
+// A folder's address in the Workspace: its own path on a desktop (folderRoute.ts opens the home on it), the drill-down's
+// `?dir=` on a phone, where every path is a file.
+const folderPage = (dir: string) => {
+    const scope = scopeFields(workspaceView.value);
+    return useDevice().mobile.value ? page.workspace(undefined, { query: { ...scope, dir } }) : page.workspace(dir, { query: scope });
+};
+
 // The Workspace route itself, with the file open in its editor: what a reference did before the side panel, and what a
 // peek's "Open in Workspace" still does. Switches the Workspace to the copy the reference named. A reference nothing
 // matched opens no editor tab, which would only close again as the read came back empty: with a side panel in the
@@ -93,16 +111,20 @@ export const openInWorkspace = async (path: string, line?: number, scope?: ViewS
         openFoundBeside(path, found, copy.agent, line);
         return;
     }
-    // `SHARED_SCOPE` means the shared tree, not "leave as is".
-    if (scope !== undefined) {
-        workspaceView.value = scope;
-    }
     const target = found?.path ?? path;
+    // `SHARED_SCOPE` means the shared tree, not "leave as is". What every copy shares is shown there, however it was named.
+    if (scope !== undefined) {
+        workspaceView.value = sharedStatePath(target) ? SHARED_SCOPE : scope;
+    }
     // A reference outside the open project (another project's file, or the state dir, which is outside every project)
     // names a file no scoped tree or home can show. Widening to the whole workspace is the same move the agent scope
     // above makes: what is being opened is what has to be on screen, so the folder it lives in has to be reachable.
     if (!withinScope(target)) {
         setProjectScope(undefined);
+    }
+    if (found?.folder === true) {
+        void navigation().push(here(folderPage(target)));
+        return;
     }
     const { openFile, openAtLine } = useWorkspaceTabs();
     if (line !== undefined) {

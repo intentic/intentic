@@ -1,16 +1,13 @@
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import { artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { rankRefCandidates, referenceTails } from "@intentic/sandbox-contract/text/path-refs";
 import type { WorkspaceTreeEntry, WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { SHARED_SCOPE, type ViewScope, workspaceScope } from "../../app/workspaceScope";
 import { cachedWorkspaceTree } from "./workspaceTreeCache";
 
 // A file reference is a suffix of the real path, matched against the fetched tree via tail + ranking rules shared with
-// the daemon (@intentic/sandbox-contract). Shared grammar across terminal, markdown and tool-card links; free of the
+// the daemon, as the grammar that finds one in words is (@intentic/sandbox-contract/text/files/file-mentions). Free of the
 // router and tab singleton, so markdown rendering stays decoupled.
-
-// Needs a dir segment plus extension (bare words never match), optional line[:col] tail; avoids mid-URL match.
-// The extension must hold a letter: without that, `ratio 3/4.5` and `v1.2/3.4` are references, and prose carrying a
-// fraction or a version range renders as a link that opens nothing. `.7z` still is one.
-export const FILE_REF = /(?<![\w./:@-])(?:[~.]{0,2}\/)?(?:[\w.@+-]+\/)+[\w.@+-]+\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?::\d+(?::\d+)?|\(\d+,\d+\))?/;
 
 // Workspace tree already fetched by the explorer for one scope, read by containerRoot and resolveInTree; undefined
 // until that scope's first fetch lands. One scope's tree only: more than one can be cached at once (workspaceScope), and
@@ -24,9 +21,9 @@ const cachedTree = (scope: ViewScope = workspaceScope()): WorkspaceTree | undefi
 // tree is only good while that same tree stands (useMarkdown's parse cache keys on it).
 export const fileRefTree = (scope?: ViewScope): WorkspaceTree | undefined => cachedTree(scope);
 
-// Container workspace root (e.g. /work); empty until a tree fetches once, so absolute references don't open yet
-// (relative ones still do). Every copy in one sandbox shares it, so any held tree answers when the scope's own is not.
-const containerRoot = (scope?: ViewScope): string => (cachedTree(scope) ?? cachedTree() ?? cachedTree(SHARED_SCOPE))?.root ?? ``;
+// Container workspace root. Every copy in one sandbox shares it, so any held tree answers when the scope's own is not;
+// where none was fetched yet (a chat opened first, a popped-out one), the root every sandbox image has.
+const containerRoot = (scope?: ViewScope): string => (cachedTree(scope) ?? cachedTree() ?? cachedTree(SHARED_SCOPE))?.root ?? WORKSPACE_ROOT;
 
 // Path set + basename→paths map resolveInTree matches against; memoized on the tree object, rebuilt only on refetch.
 // Files only, but ignored dirs (node_modules) are indexed too: a dependency's stack frame is worth following.
@@ -70,10 +67,11 @@ const fileIndex = (tree: WorkspaceTree): FileIndex => {
 // Every file in the already-held tree a reference could mean, most likely first, with no round trip: the path itself
 // when it names a real file, else the matches of its longest tail that has any. undefined means "not answered here"
 // (the walk is capped; misses fall to the daemon's /workspace/resolve), not "no such file". `scope` names whose tree,
-// the Workspace's when absent.
+// the Workspace's when absent. A path that spells out the artifacts folder is always the daemon's to answer: the walk
+// leaves that folder out, and the tails of a report's path match files of the code it has nothing to do with.
 export const matchesInTree = (path: string, scope?: ViewScope): readonly string[] | undefined => {
     const tree = cachedTree(scope);
-    if (tree === undefined) {
+    if (tree === undefined || artifactPathOf(path) !== undefined) {
         return undefined;
     }
     const { paths, byName } = fileIndex(tree);
@@ -99,33 +97,19 @@ export const resolveInTree = (path: string, scope?: ViewScope): string | undefin
 // Git diff side prefixes: a/b default, i/w/c/o mnemonicPrefix, 1/2 --no-index; real paths never start this way.
 const DIFF_PREFIX = /^[abiwco12]\//;
 
-// Splits a reference into path and 1-based line: `:12:3` (tsc/eslint/traces), `(12,3)` (MSBuild-style), or
-// `#L12`/`#L12-L20` (GitHub anchor). Unparsed, the anchor form takes the fragment into the path and opens nothing.
-export const parseRef = (ref: string): { readonly path: string; readonly line?: number } => {
-    const anchor = /^(.*?)#L(\d+)(?:-L?\d+)?$/.exec(ref);
-    if (anchor?.[1] !== undefined) {
-        return { path: anchor[1], line: Number(anchor[2]) };
-    }
-    const colon = /^(.*?):(\d+)(?::\d+)?$/.exec(ref);
-    if (colon?.[1] !== undefined) {
-        return { path: colon[1], line: Number(colon[2]) };
-    }
-    const paren = /^(.*?)\((\d+),\d+\)$/.exec(ref);
-    if (paren?.[1] !== undefined) {
-        return { path: paren[1], line: Number(paren[2]) };
-    }
-    return { path: ref };
-};
-
 // Maps a matched path to the root-relative path the editor opens; undefined if it's outside the workspace (a system
 // path, or an unmappable root). `scope` is whose copy the reference is about, the Workspace's when absent.
 export const toWorkspacePath = (rawPath: string, scope?: ViewScope): string | undefined => {
+    const artifact = artifactPathOf(rawPath);
+    if (artifact !== undefined) {
+        return artifact;
+    }
     if (!rawPath.startsWith(`/`)) {
         // Explicit `./` is tool-relative, not a diff side: strip only the `./`; anything else may carry a diff prefix.
         return rawPath.startsWith(`./`) ? rawPath.slice(2) : rawPath.replace(DIFF_PREFIX, ``);
     }
     const root = containerRoot(scope);
-    if (root !== `` && rawPath.startsWith(`${root}/`)) {
+    if (rawPath.startsWith(`${root}/`)) {
         return rawPath.slice(root.length + 1);
     }
     // Absolute path under another root (a worktree, a log): maps only if the workspace holds a matching file.

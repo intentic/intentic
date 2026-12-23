@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARTIFACTS_DIR, artifactDigest, artifactPart, keepArtifactCopy, readArtifact, sha256Of } from "./stored-artifacts.js";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { artifactDigest, artifactPart, keepArtifactCopy, readArtifact, sha256Of } from "./stored-artifacts.js";
 
 /* An artifact travels between machines only from and into the artifacts folder: a runner's picture is filed here by the
    path its card names (runners/held-turns/runner-pictures.ts), and a runner serves one by that path. */

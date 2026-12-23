@@ -11,6 +11,7 @@ import type {
 import type { WorkspaceSearchGroup, WorkspaceSearchResult, WorkspaceSearchSpan } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { includeMatcher } from "@intentic/sandbox-contract/policy/search-globs";
+import { ARTIFACTS_DIR, artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { MAX_REF_CANDIDATES, rankRefCandidates, referenceTails } from "@intentic/sandbox-contract/text/path-refs";
 import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import { demoQuiet, deskEdition, freshEdition } from "../mode";
@@ -883,17 +884,27 @@ export const pictureDimensions = (paths: readonly string[]): WorkspaceDimensions
     }),
 });
 
+// The path itself, as the file or the folder it is here.
+const standing = (path: string): WorkspaceResolve | undefined => {
+    if (FILES.has(path)) {
+        return { path };
+    }
+    return [...FILES.keys()].some((candidate) => candidate.startsWith(`${path}/`)) ? { path, folder: true } : undefined;
+};
+
 // GET /workspace/resolve: what a file mention means here, by the daemon's own rule (as written, then shorter tails,
-// shallowest first, the rest named as others). A mention nothing matches offers its namesakes elsewhere; the daemon also
-// offers a renamed sibling, which a recording that never renames anything has no use for.
+// shallowest first, the rest named as others, then from the artifacts folder). One that spells that folder out is looked
+// for nowhere else. A mention nothing matches offers its namesakes elsewhere; the daemon also offers a renamed sibling,
+// which a recording that never renames anything has no use for.
 export const resolveReference = (reference: string): WorkspaceResolve => {
     const tails = referenceTails(reference, WORKSPACE_ROOT);
     const literal = tails[0];
     if (literal === undefined) {
         return {};
     }
-    if (FILES.has(literal)) {
-        return { path: literal };
+    const written = standing(literal);
+    if (written !== undefined || artifactPathOf(reference) !== undefined) {
+        return written ?? {};
     }
     const paths = [...FILES.keys()];
     for (const tail of tails) {
@@ -901,6 +912,10 @@ export const resolveReference = (reference: string): WorkspaceResolve => {
         if (path !== undefined) {
             return others.length === 0 ? { path } : { path, others };
         }
+    }
+    const made = standing(`${ARTIFACTS_DIR}${literal}`);
+    if (made !== undefined) {
+        return made;
     }
     const nearby = rankRefCandidates(nameOf(literal), paths).slice(0, MAX_REF_CANDIDATES);
     return nearby.length === 0 ? {} : { nearby: [...nearby] };

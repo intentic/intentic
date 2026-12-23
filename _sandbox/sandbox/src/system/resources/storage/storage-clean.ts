@@ -5,7 +5,7 @@ import type { StorageCategoryId, StorageCleanResult } from "@intentic/sandbox-co
 import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean, shelved } from "./clean-plan.js";
 import { namedByProgram, pnpmRunning, type RunningProgram } from "./running-programs.js";
 import { categoryFolders, classifyStoragePath, locateStoragePath, removalOf, type StorageRoots } from "./storage-catalog.js";
-import { walkTree } from "./storage-walk.js";
+import { walkTree, type WalkedFile } from "./storage-walk.js";
 
 // Removes what one category holds. Its candidates are read fresh from disk, the plan decides, and each path is asked of
 // the table once more right before it goes; a link is never followed, a category's own folder never removed, and
@@ -15,6 +15,9 @@ export interface CleanDeps {
     readonly roots: StorageRoots;
     readonly now: () => number;
     readonly programs: () => Promise<readonly RunningProgram[]>;
+    // Every workspace path in the artifacts folder a conversation's messages name (sessions/record/named-artifacts.ts), asked for
+    // only by a clean nobody pressed for (expireCategory), and only once something is due to go. Absent, nothing is named.
+    readonly named?: () => Promise<ReadonlySet<string>>;
     // Hands a store to its own tool's prune; resolves whether that ran.
     readonly prune: (storeDir: string) => Promise<boolean>;
     // Removes the build output of every checkout whose conversation has nothing running; absent where no reaper runs.
@@ -254,10 +257,47 @@ const reapOutputs = async (category: StorageCategoryId, deps: CleanDeps): Promis
     return { category, freedBytes: Math.max(0, after - before), removed: reaped.removed, kept: 0, failed: reaped.failed };
 };
 
+// Under this, an entry a message names stays whole: a report goes with its pictures, a page with its script. A bigger one
+// is a working folder (frame dumps, captures by the thousand) whose named files alone are what a reader can ask for.
+export const NAMED_WHOLE_BYTES = 256 * 1024 * 1024;
+
+// The paths of `named` that are the target or lie in it, absolute.
+const namedWithin = (target: CleanCandidate, named: ReadonlySet<string>, workspace: string): readonly string[] =>
+    [...named].map((path) => join(workspace, path)).filter((path) => path === target.path || path.startsWith(`${target.path}/`));
+
+// Takes everything out of one entry but the files its conversations name, and whatever changed since it was measured.
+const trimTarget = async (target: CleanCandidate, spare: ReadonlySet<string>, deps: CleanDeps, result: StorageCleanResult): Promise<StorageCleanResult> => {
+    if (!(await stillRemovable(result.category, target, deps))) {
+        return { ...result, kept: result.kept + 1 };
+    }
+    const due: WalkedFile[] = [];
+    await walkTree(target.path, undefined, {
+        folder: () => undefined,
+        file: (file) => void (spare.has(file.path) || file.mtimeMs > target.newestMs || due.push(file)),
+    });
+    let { freedBytes, failed } = result;
+    const gone: string[] = [];
+    for (const file of due) {
+        try {
+            await rm(file.path);
+            gone.push(file.path);
+            freedBytes += file.nlink === 1 ? file.size : 0;
+        } catch (error) {
+            failed += errnoCode(error) === "ENOENT" ? 0 : 1;
+        }
+    }
+    await pruneEmptied(gone, new Set([dirname(target.path)]));
+    return { ...result, freedBytes, failed, removed: result.removed + (gone.length > 0 ? 1 : 0), kept: result.kept + (gone.length > 0 ? 0 : 1) };
+};
+
 // OLD ENTRIES FIRST, ONLY UNTIL THERE IS ROOM (2026-11-12). What the disk-pressure watch takes of a category it may
 // clean unasked: only entries untouched for `olderThanMs`, oldest first, each asked of the plan again as a person's clean
 // would be, and none once `enough` says the disk has room again. On shinobi, 56 GB of artifacts (37 GB of motion-capture
 // frame dumps, 3-11 days old) sat beside a disk the watch could only free checkouts' build output from.
+//
+// WHAT A MESSAGE NAMES STAYS (2026-12-23). Age alone took reports their conversations still linked: every dead link found
+// in this sandbox's chats that week named a file this had removed. An entry named there is left (NAMED_WHOLE_BYTES), or
+// loses everything but the files named; a person's own clean (cleanCategory) still takes the lot, as its confirm says.
 export const expireCategory = async (
     category: StorageCategoryId,
     deps: CleanDeps,
@@ -272,11 +312,19 @@ export const expireCategory = async (
     const cutoff = deps.now() - olderThanMs;
     const due = plan.targets.filter((target) => target.newestMs <= cutoff).toSorted((left, right) => left.newestMs - right.newestMs);
     let result: StorageCleanResult = { ...empty, kept: plan.kept.length + plan.targets.length - due.length };
+    const named = due.length === 0 ? new Set<string>() : ((await deps.named?.()) ?? new Set<string>());
     for (const [index, target] of due.entries()) {
         if (await enough()) {
             return { ...result, kept: result.kept + due.length - index };
         }
-        ({ result } = await removeTargets([target], deps, result));
+        const within = namedWithin(target, named, deps.roots.workspace);
+        if (within.length === 0) {
+            ({ result } = await removeTargets([target], deps, result));
+        } else if (!target.folder || target.bytes < NAMED_WHOLE_BYTES) {
+            result = { ...result, kept: result.kept + 1 };
+        } else {
+            result = await trimTarget(target, new Set(within), deps, result);
+        }
     }
     return result;
 };

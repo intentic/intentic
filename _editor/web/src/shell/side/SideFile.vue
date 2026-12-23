@@ -8,6 +8,7 @@ import { arrivalOf, FileSideInputSchema } from "../../workbench/side/sideFileInp
 import type { SideInput } from "../../workbench/side/sideTabs";
 import SideFileArrival from "./SideFileArrival.vue";
 import SideFileMissing from "./SideFileMissing.vue";
+import SideFolder from "./SideFolder.vue";
 
 // A file peeked beside the section: the Workspace's own file surface, as a look. It reads the copy the reference named
 // (VIEW_SCOPE) without switching the Workspace to it, and never edits, since the Workspace may hold the same path open
@@ -47,6 +48,7 @@ watch(
         :line="jump?.line"
         class="flex-1"
     />
+    <SideFolder v-else-if="file.folder === true" :key="`${file.agent ?? ``}:${file.path}`" :path="file.path" :agent="file.agent" class="min-h-0 flex-1 bg-card" @gone="gone = true" />
     <template v-else>
         <SideFileArrival v-if="told && arrival !== undefined" :path="file.path" :agent="file.agent" :arrival="arrival" />
         <FileViewer :key="`${file.agent ?? ``}:${file.path}`" :path="file.path" :line="jump" read-only class="min-h-0 flex-1 bg-card" @gone="gone = true" />

@@ -1,3 +1,4 @@
+import { withoutLocalScheme } from "@intentic/sandbox-contract/text/files/file-mentions";
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import { computed, type ComputedRef } from "vue";
@@ -15,6 +16,13 @@ import { refineTables } from "./tables.js";
 // re-render the turn's own code block.
 let collected: CodeBlock[] = [];
 const marked = new Marked({
+    // A link agents write with a scheme of the container (`file:///work/a.md`, `sandbox:/work/a.md`) names a file there.
+    // Taken off before sanitizing, which drops the address of any scheme it does not know; the decorator links the path.
+    walkTokens: (token) => {
+        if (token.type === `link` || token.type === `image`) {
+            token.href = withoutLocalScheme(token.href);
+        }
+    },
     renderer: {
         code({ text, lang }) {
             collected.push({ code: text, lang: lang ?? `` });

@@ -1,9 +1,9 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import type { DomainEventMap } from "../../../seams/domain-events.js";
-import type { TurnInput } from "../../../seams/turn-starter.js";
-import { opt } from "../../../opt.js";
+import type { DomainEventMap } from "../../../../seams/domain-events.js";
+import type { TurnInput } from "../../../../seams/turn-starter.js";
+import { opt } from "../../../../opt.js";
 import { MAIN_MOVED_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
-import { TURN_CHECKS_SOURCE } from "../turn-checks.js";
+import { TURN_CHECKS_SOURCE } from "../../turn-checks.js";
 
 // What a settled turn ended on and how the bus hears of it (turn-runs.ts publishes it as `run.settled`).
 

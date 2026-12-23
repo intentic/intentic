@@ -388,6 +388,7 @@ export const WorkspaceResolveSchema = z.object({
         .describe(
             "The real path it means: the only match, or the most likely of several. Absent when nothing in that copy of the workspace ends that way.",
         ),
+    folder: z.literal(true).optional().describe("Present when `path` is a folder rather than a file."),
     others: z
         .array(z.string())
         .optional()

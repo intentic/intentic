@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { Button, EmptyState, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { basename, parentDir } from "@intentic/ui/path";
@@ -34,6 +35,9 @@ const {
 const t = useT();
 const { mounted: paletteHere } = useQuickOpen();
 const name = computed(() => basename(reference));
+// A path into the artifacts folder was written by whoever made the file, so nothing there means it went, not that the
+// words named something else.
+const left = computed(() => gone || artifactPathOf(reference) !== undefined);
 
 const copyTitle = useScopeTitle(computed(() => agentScope(agent)));
 const copy = computed(() => (agent === undefined ? t(`shell.sidePanel.sharedCopy`) : t(`shell.sidePanel.agentCopy`, { title: copyTitle.value })));
@@ -71,8 +75,8 @@ const pick = (path: string): void => {
 <template>
     <EmptyState
         icon="link-broken"
-        :title="gone ? t(`shell.sidePanel.gone`, { name }) : t(`shell.sidePanel.notFound`, { name })"
-        :line="gone ? t(`shell.sidePanel.goneNote`) : t(`shell.sidePanel.notFoundNote`, { path: reference, copy })"
+        :title="left ? t(`shell.sidePanel.gone`, { name }) : t(`shell.sidePanel.notFound`, { name })"
+        :line="left ? t(`shell.sidePanel.goneNote`) : t(`shell.sidePanel.notFoundNote`, { path: reference, copy })"
         class="gap-4 py-8"
     >
         <template v-if="paletteHere && name !== ``" #actions>

@@ -144,8 +144,12 @@ describe(`pictures in agent prose`, () => {
         expect(prosePicturePath(`${WORKSPACE_ROOT}/shots/a.png`, { agent: `egg-1` })).toBe(`shots/a.png`);
     });
 
-    it(`draws nothing, and asks nothing, for a file outside the workspace or before its root is known`, () => {
-        expect(sources(renderProse(`![x](${WORKSPACE_ROOT}/a.png)`))).toEqual([``]);
+    it(`reads a container path before any tree has loaded, as a phone's chat never loads one`, () => {
+        expect(sources(renderProse(`![x](${WORKSPACE_ROOT}/a.png)`))).toEqual([PENDING_PICTURE]);
+        expect(asked).toEqual([`a.png`]);
+    });
+
+    it(`draws nothing, and asks nothing, for a file outside the workspace`, () => {
         seedRoot();
         expect(sources(renderProse(`![x](/etc/secret.png) ![y](../secret.png)`))).toEqual([``, ``]);
         expect(asked).toEqual([]);

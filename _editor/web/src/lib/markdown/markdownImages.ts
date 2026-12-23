@@ -1,3 +1,4 @@
+import { mentionKey } from "@intentic/sandbox-contract/text/files/file-mentions";
 import type { ViewScope } from "../../app/workspaceScope";
 import { toWorkspacePath } from "../files/fileRefs";
 import { resolveIn } from "./markdownFileLinks";
@@ -159,7 +160,7 @@ const PROSE_ADDRESSED = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
 /**
  * The workspace path a picture in agent prose names: its absolute path in the container (`/work/shots/a.png`, the
  * form a tool hands back) or its path from the workspace's root (`shots/a.png`), as `scope`'s copy has it. Undefined
- * for an addressed `src`, for a file outside the workspace, and for an absolute one until the workspace's tree is known.
+ * for an addressed `src` and for a file outside the workspace.
  */
 export const prosePicturePath = (src: string, scope: ViewScope): string | undefined => {
     if (src === `` || PROSE_ADDRESSED.test(src)) {
@@ -176,12 +177,18 @@ export const prosePicturePath = (src: string, scope: ViewScope): string | undefi
  * Points every picture agent prose names by a file (prosePicturePath) at what `draw` answers for it, in place, as
  * resolvePictures does a document's. Prose has no folder, so a path reads from the workspace's root. Left as written,
  * `![shot](/work/shots/a.png)` asked the app's own server for `/work/...` and drew a broken picture in the chat.
+ * `named` is what the words are known to name (markdownFileLinks.ts artifactsByName), which goes first.
  */
-export const resolveProsePictures = (fragment: DocumentFragment, scope: ViewScope, draw: DrawPicture): void => {
+export const resolveProsePictures = (
+    fragment: DocumentFragment,
+    scope: ViewScope,
+    draw: DrawPicture,
+    named: ReadonlyMap<string, string> = new Map(),
+): void => {
     for (const image of fragment.querySelectorAll(`img`)) {
         const src = image.getAttribute(`src`);
         if (src !== null && src !== `` && !PROSE_ADDRESSED.test(src)) {
-            pointImage(image, prosePicturePath(src, scope), draw);
+            pointImage(image, named.get(mentionKey(fileNamed(src) ?? src)) ?? prosePicturePath(src, scope), draw);
         }
     }
 };

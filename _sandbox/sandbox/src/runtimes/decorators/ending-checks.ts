@@ -92,7 +92,7 @@ const turnReports = async (request: Pick<AgentRequest, "hooks">): Promise<TurnCh
 };
 
 // The notice row and what the loop is told: one row under the turn checks' own source, whichever spoke, since that row is
-// the boundary a parent reads the turn's report from (agent/run/turn/turn-closing.ts closingOf).
+// the boundary a parent reads the turn's report from (agent/run/turn/settle/turn-closing.ts closingOf).
 const endingOf = (reports: readonly TurnCheckReport[], edits: readonly string[]): { readonly notice: AgentEvent; readonly note: string } | undefined => {
     const editNote = edits.length === 0 ? undefined : `The owner's edit checks on the files this turn changed:\n\n${edits.join("\n\n")}`;
     const turnNote = reports.length === 0 ? undefined : turnChecksNote(reports);

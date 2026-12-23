@@ -2053,8 +2053,8 @@ flowchart LR
   repo's most recently used one (`runners/offload/offload-trees.ts`, never a leased tree), retires the checkout of every
   settled conversation whose work the parent already holds (`runner-sync.ts` `workHandedBack`: clean, and its tip
   inside `refs/runner-delivered/<id>` or the parent's main line), trims the sccache to its 2 GB most recently used
-  while no sccache server runs, removes artifacts and browser captures older than the window (each turn's went home as
-  it ended), compresses Claude sessions untouched for the window, and prunes its engine of every image, volume and
+  while no sccache server runs, removes artifacts and browser captures older than the window, named ones included (each
+  turn's went home as it ended), compresses Claude sessions untouched for the window, and prunes its engine of every image, volume and
   build cache no container uses, buildx builders' caches included. After three windows it keeps no tree and no sccache.
   Nothing used within the window goes, and on a sandbox that is no runner the chore never runs. The same reclaim has a
   second trigger, its host (below): a runner its host names `rejected` gives back within a minute, without waiting for the
@@ -2184,7 +2184,8 @@ flowchart LR
   the history volume's filesystem (`capabilities/handlers/docker-storage.ts`: unused build cache, dangling images,
   stopped containers a day old, unused images a week old; never a volume, and never a container of a compose project,
   stopped or not, so no image a stack's containers were made from either; the daily prune spares them the same way), then browser captures and artifacts untouched for a
-  week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`). An artifact folder over 1 GiB is
+  week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`), except what a conversation
+  names (below). An artifact folder over 1 GiB is
   dated run by run, one level down (`storage-catalog.ts` `shelves`, 2026-12-22): new runs landing in it kept a folder of a
   hundred old ones young for ever. The last only where the workspace shares the history volume's
   filesystem, since freeing a separate disk gives the history volume nothing. Under 10% and under 5% it
@@ -2201,6 +2202,19 @@ flowchart LR
   wrote to for a day and that no running process names (argv, cwd or `CARGO_TARGET_DIR`) is removed the same way
   (`conversations/worktrees/build-outputs/tmp-cargo-targets.ts`). Not on archive of the conversation that made it: every Claude
   Code turn writes the shared `/tmp` as the same user, so a folder there cannot be traced to its conversation.
+- (2026-12-23) **What a chat names stays reachable** (`sessions/record/named-artifacts.ts`). An agent names its files however it
+  likes: a bare `cut-over.md`, a path from the artifacts folder, a folder, a `file://` address. As a turn ends, each name
+  in its words is looked up once under `.intentic/records/artifacts/`, among the paths its own tool calls and the
+  conversation's earlier ones touched, and what it stands for is kept on the message (`TranscriptRow.artifacts`), so a
+  link means the same file however the workspace moves on. The lookup has three seconds and never fails a turn; a name it
+  missed, and every message older than this, is resolved when it is pressed (`workspace/files/resolve-reference.ts`: the
+  code first, then the artifacts folder; a path that spells that folder out is looked for nowhere else).
+  The same names decide what the automatic cleaning may take: the week-old sweep and the disk-pressure relief both keep
+  an entry a conversation names, whole up to 256 MiB, and past that its named files alone (`storage/storage-clean.ts`).
+  Deleting from the Storage card is the owner's own choice and takes named files too. The names of every conversation are
+  read back from its record, kept in `/history/named-artifacts.json` by the record's size, and made again when that file
+  is gone. Before this, every reference in 2,500 conversations' closing words that had gone dead was over a week old:
+  241 files the relief had removed, and 131 more were on disk under a name nothing could resolve.
 - Claude Code's session store shared by every unfenced conversation (`.intentic/records/sessions/claude/projects/`) is
   kept compressed where it went cold (`sessions/cold-sessions.ts`, 2026-11-12): on shinobi 4.1 GB of its 6.6 GB was
   transcripts and `subagents/agent-*.jsonl` nothing had written for over a week. Hourly, a session whose files all sat

@@ -260,6 +260,14 @@ export const TranscriptUsageSchema = z.object({
 });
 export type TranscriptUsage = z.infer<typeof TranscriptUsageSchema>;
 
+// What a message calls an artifact, and which one that is. Only the artifacts folder: a file of the code is found again
+// in the copy it was written about, wherever that has moved it since (`workspace.resolve`).
+export const NamedArtifactSchema = z.object({
+    name: z.string().describe("The file or folder as the message writes it, without a line number or a closing slash (text/files/file-mentions.ts mentionKey)."),
+    path: z.string().describe("Its workspace path."),
+});
+export type NamedArtifact = z.infer<typeof NamedArtifactSchema>;
+
 // One row; each block of the agent's prose is its own, with the tool cards that block introduced, so a turn redraws as
 // it actually unfolded rather than one bubble with everything hanging off the end.
 export const TranscriptRowSchema = z.object({
@@ -324,6 +332,14 @@ export const TranscriptRowSchema = z.object({
         .nonnegative()
         .optional()
         .describe("This message's position in the conversation's record, which is how a rewind names it. Present only beside a checkpoint."),
+    // Looked up once, as the turn settles, while the words' own context says which file a bare name means; what a row
+    // names here is what keeps that file from the sandbox's own clean-up (sandbox: sessions/record/named-artifacts.ts).
+    artifacts: z
+        .array(NamedArtifactSchema)
+        .optional()
+        .describe(
+            "The files and folders in the artifacts folder these words name, as they were found when the turn ended. A reader links a name to its path without having to guess which file was meant. Absent while the turn runs, when nothing there is named, and on rows written before the sandbox looked.",
+        ),
     thinking: z.string().optional().describe("What the agent was reasoning about."),
     tools: z.array(TranscriptToolSchema).optional().describe("The tool calls this part of the turn made."),
     todos: z.array(TodoItemSchema).optional().describe("The agent's task checklist, as of this bubble."),

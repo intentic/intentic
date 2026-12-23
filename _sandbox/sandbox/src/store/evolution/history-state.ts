@@ -100,6 +100,8 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // The last disk measurement (system/resources/storage/disk-storage.ts), kept so a restart still shows one, dated. About
     // this machine's volumes, so a moved sandbox measures its own.
     { path: "storage-scan.json", portability: "derived" },
+    // The artifacts each conversation's messages name (sessions/record/named-artifacts.ts), read off their records again when lost.
+    { path: "named-artifacts.json", portability: "derived" },
     // What remote turns on this sandbox's runners booked that no usage frame has accounted for yet
     // (agent/run/settle/runner-spend.ts); about this sandbox's own runs, and lost, a restart only nets fewer of them.
     { path: "runner-spend-booked.json", portability: "derived" },
