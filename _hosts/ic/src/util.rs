@@ -289,6 +289,28 @@ pub fn reclaim(path: &std::path::Path, dry_run: bool) -> u64 {
     }
 }
 
+/// A loopback port that refuses every connection for as long as this is held: the near end of a connection kept open,
+/// so nothing listens there and the system gives it to nobody else. One bound and let go can be handed straight to the
+/// next listener, a parallel test's or the asker's own.
+#[cfg(test)]
+pub struct RefusingPort {
+    near: std::net::TcpStream,
+    _far: std::net::TcpListener,
+}
+
+#[cfg(test)]
+impl RefusingPort {
+    pub fn hold() -> RefusingPort {
+        let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let near = std::net::TcpStream::connect(far.local_addr().unwrap()).unwrap();
+        RefusingPort { near, _far: far }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.near.local_addr().unwrap().port()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

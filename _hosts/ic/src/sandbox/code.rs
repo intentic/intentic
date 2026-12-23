@@ -555,11 +555,9 @@ mod tests {
     /// A port nothing listens on answers at once: said as the sandbox not answering, not as a wait for the deadline.
     #[test]
     fn a_port_nothing_listens_on_is_said_so() {
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = free.local_addr().unwrap().port();
-        drop(free);
+        let nobody = crate::util::RefusingPort::hold();
         let started = std::time::Instant::now();
-        let failed = made("lab", port, "s3cr3t-token").unwrap_err().0;
+        let failed = made("lab", nobody.port(), "s3cr3t-token").unwrap_err().0;
         assert!(
             failed.contains("did not answer on its loopback port"),
             "{failed}"
