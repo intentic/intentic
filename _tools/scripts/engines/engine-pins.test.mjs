@@ -19,7 +19,6 @@ import {
 import { hasAssets, releaseAssetNames } from "./upstream.mjs";
 
 const CATALOG = ENGINE_PINS.find((engine) => engine.id === "claude").sites[0].pattern;
-const EXCLUDES = ENGINE_PINS.find((engine) => engine.id === "claude").sites[1].pattern;
 
 const WORKSPACE = `minimumReleaseAgeExclude:
   - jose@6.2.5
@@ -44,14 +43,16 @@ test("the catalog pin moves and nothing beside it does", () => {
     assert.match(text, /"@agentclientprotocol\/sdk": 1\.3\.0/);
 });
 
-test("the release-age exclusions move as one, platform packages included", () => {
-    const { text, count } = rewrite(WORKSPACE, EXCLUDES, "0.3.270");
-    assert.equal(count, 3);
-    assert.match(text, /- '@anthropic-ai\/claude-agent-sdk-darwin-arm64@0\.3\.270'/);
-    assert.match(text, /- '@anthropic-ai\/claude-agent-sdk@0\.3\.270'/);
-    // A neighbouring package pinned in the same block is not an engine's pin.
-    assert.match(text, /- jose@6\.2\.5/);
-    assert.match(text, /"@anthropic-ai\/claude-agent-sdk": 0\.3\.257/);
+// The lockfile a bump starts from still names the old version, and pnpm refuses it once that version's exemption is gone.
+test("no engine's pin moves a release-age exemption", () => {
+    for (const engine of ENGINE_PINS) {
+        for (const { file, pattern } of engine.sites) {
+            if (file === "pnpm-workspace.yaml") {
+                const exemptions = `  - '${engine.upstream.package}@1.2.3'\n  - "${engine.upstream.package}@1.2.3"\n`;
+                assert.equal(rewrite(exemptions, pattern, "4.5.6").count, 0, `${engine.id}: ${pattern}`);
+            }
+        }
+    }
 });
 
 // The version is the last thing in each match, so the rewrite finds it by its own text; a line where that text also
