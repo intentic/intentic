@@ -14,7 +14,12 @@ const guides = new Map((indexJson as unknown as { guides: { id: string; title: s
 export const docsMap = map;
 
 // What a page is, for the route that draws it. A page absent from here has an .astro file of its own.
-export type DocsPageKind = { kind: "map" } | { kind: "group"; group: MapGroup } | { kind: "part"; part: MapPart } | { kind: "guide"; id: string };
+export type DocsPageKind =
+    | { kind: "map" }
+    | { kind: "index"; section: BookSection }
+    | { kind: "group"; group: MapGroup }
+    | { kind: "part"; part: MapPart }
+    | { kind: "guide"; id: string };
 
 const PUBLISHED = "2026-12-23";
 // Search truncates a description past this.
@@ -49,76 +54,76 @@ const shelf = (group: MapGroup): BookSection => ({
     groups: [{ items: partsIn(group).map((part) => page(part.id, part.name, [part.oneLiner, ...(part.facts ?? [])], (part.tasks ?? []).map(guidePage))) }],
 });
 
+const groupNames = (map.groups ?? []).map((group) => group.name.toLowerCase()).join(", ");
+
+// Looked things up in, never read through: every field and call by name.
+const references: BookSection = {
+    label: "Reference",
+    entry: "reference",
+    page: page("reference", "Reference", ["Every field and call, by name.", "The extension manifest, the host API, the network protocol and the sandbox API."]),
+    groups: [
+        {
+            items: [
+                {
+                    id: "build/manifest",
+                    title: "Manifest reference",
+                    blurb: "Every field of intentic-extension.json",
+                    meta: {
+                        title: "Extension manifest reference · intentic docs",
+                        description:
+                            "Every field of intentic-extension.json: views, viewers, commands, settings, capability cards, processes, listeners, agent plugins, the backend, permissions.",
+                        datePublished: "2026-07-31",
+                    },
+                },
+                {
+                    id: "build/host",
+                    title: "Host API",
+                    blurb: "The IntenticApi an extension is handed",
+                    meta: {
+                        title: "Extension host API reference · intentic docs",
+                        description:
+                            "Every member of the IntenticApi object: the typed daemon client, views, documents, commands, models and routing, plus the backend's activateServer surface.",
+                        datePublished: "2026-08-07",
+                    },
+                },
+                {
+                    id: "network",
+                    title: "Network protocol",
+                    blurb: "Records your keys sign, of any kind, that anyone can hold and check",
+                    meta: {
+                        title: "The intentic network: keys, envelopes, shelters and registries · intentic docs",
+                        description:
+                            "How intentic-network/4 works: authors named by the hash of their inception statement, envelopes each device signs, gaps that show, shelters, registries and guides. What runs today, and next.",
+                        datePublished: "2026-12-05",
+                    },
+                },
+            ],
+            // Another book's root, listed here so a builder finds it beside the other references.
+            links: [{ label: "Sandbox API", href: "/api/", blurb: "Every call a sandbox answers" }],
+        },
+    ],
+};
+
 export const docsBook: Book = {
     id: "docs",
     label: "Docs",
     sections: [
+        // The map is this shelf's own page, as a group's page is its shelf's.
         {
             label: "Start",
             entry: "",
-            groups: [
-                {
-                    items: [
-                        {
-                            ...page("", "Map", [`Every part of intentic on one map: ${(map.groups ?? []).map((group) => group.name.toLowerCase()).join(", ")}.`]),
-                            meta: {
-                                title: `${map.title} · intentic docs`,
-                                description: `Every part of intentic on one map: ${(map.groups ?? []).map((group) => group.name.toLowerCase()).join(", ")}. Press one to see what it holds.`,
-                                datePublished: PUBLISHED,
-                            },
-                        },
-                        ...map.start.map(guidePage),
-                    ],
+            page: {
+                ...page("", "Start", [`Every part of intentic on one map: ${groupNames}.`]),
+                meta: {
+                    title: `${map.title} · intentic docs`,
+                    description: `Every part of intentic on one map: ${groupNames}. Press one to see what it holds.`,
+                    datePublished: PUBLISHED,
                 },
-            ],
+            },
+            groups: [{ items: map.start.map(guidePage) }],
         },
         ...(map.groups ?? []).map(shelf),
-        // Looked things up in, never read through: every field and call by name.
-        {
-            label: "Reference",
-            entry: "build/manifest",
-            groups: [
-                {
-                    items: [
-                        {
-                            id: "build/manifest",
-                            title: "Manifest reference",
-                            blurb: "Every field of intentic-extension.json",
-                            meta: {
-                                title: "Extension manifest reference · intentic docs",
-                                description:
-                                    "Every field of intentic-extension.json: views, viewers, commands, settings, capability cards, processes, listeners, agent plugins, the backend, permissions.",
-                                datePublished: "2026-07-31",
-                            },
-                        },
-                        {
-                            id: "build/host",
-                            title: "Host API",
-                            blurb: "The IntenticApi an extension is handed",
-                            meta: {
-                                title: "Extension host API reference · intentic docs",
-                                description:
-                                    "Every member of the IntenticApi object: the typed daemon client, views, documents, commands, models and routing, plus the backend's activateServer surface.",
-                                datePublished: "2026-08-07",
-                            },
-                        },
-                        {
-                            id: "network",
-                            title: "Network protocol",
-                            blurb: "Records your keys sign, of any kind, that anyone can hold and check",
-                            meta: {
-                                title: "The intentic network: keys, envelopes, shelters and registries · intentic docs",
-                                description:
-                                    "How intentic-network/4 works: authors named by the hash of their inception statement, envelopes each device signs, gaps that show, shelters, registries and guides. What runs today, and next.",
-                                datePublished: "2026-12-05",
-                            },
-                        },
-                    ],
-                    // Another book's root, listed here so a builder finds it beside the other references.
-                    links: [{ label: "Sandbox API", href: "/api/" }],
-                },
-            ],
-        },
+        references,
     ],
 };
 
@@ -138,6 +143,7 @@ export function docsHref(id: string): string {
 /** Every page this repository's files draw, by address. */
 export const drawnPages: ReadonlyMap<string, DocsPageKind> = new Map<string, DocsPageKind>([
     ["", { kind: "map" }],
+    [references.entry, { kind: "index", section: references }],
     ...(map.groups ?? []).map((group): [string, DocsPageKind] => [group.id, { kind: "group", group }]),
     ...map.components.map((part): [string, DocsPageKind] => [part.id, { kind: "part", part }]),
     ...[...map.start, ...map.components.flatMap((part) => part.tasks ?? [])].map((id): [string, DocsPageKind] => [id, { kind: "guide", id }]),

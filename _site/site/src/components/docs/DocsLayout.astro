@@ -63,6 +63,8 @@ const explainer = explainedBy === undefined ? undefined : bookPage(docsBook, exp
 const { section, prev, next } = bookNeighbours(book, pageId);
 // The way up: a shelf with a page of its own is a link, and a guide names the part it is under.
 const shelfHref = section?.page === undefined || section.page.id === pageId ? undefined : bookHref(book, section.page.id);
+// The shelf whose page is the book's root is in the trail already, as the book.
+const shelfInTrail = section !== undefined && section.page?.id !== pageId && section.page?.id !== "";
 const parent = bookParent(book, pageId);
 ---
 
@@ -110,7 +112,7 @@ const parent = bookParent(book, pageId);
                                 <Fragment>
                                     <li aria-hidden="true">›</li>
                                     {/* Include the shelf in the breadcrumb when the page belongs to one and is not it. */}
-                                    {section && section.page?.id !== pageId && (
+                                    {shelfInTrail && (
                                         <Fragment>
                                             <li class="text-subtle">
                                                 {shelfHref === undefined ? (
@@ -231,17 +233,20 @@ const parent = bookParent(book, pageId);
                 sidebar.toggleAttribute("data-overflow-bottom", Math.ceil(sidebar.scrollTop + sidebar.clientHeight) < sidebar.scrollHeight - 1);
             };
 
-            // The page you are on is always in sight, clear of the faded edges: a kept scroll position belongs to the
-            // page before this one. By hand, since scrollIntoView stops a row under the fade and may move the page too.
+            // The page you are on is always in sight, clear of the faded edges, and a shelf's own page brings its rows
+            // with it: a kept scroll position belongs to the page before this one. By hand, since scrollIntoView stops a
+            // row under the fade and may move the page too.
             const FADE = 40;
             const showPicked = () => {
-                const row = sidebar.querySelector('[aria-current="page"]')?.getBoundingClientRect();
-                if (row === undefined) {return;}
+                const picked = sidebar.querySelector('[aria-current="page"]');
+                if (picked === null) {return;}
                 const box = sidebar.getBoundingClientRect();
-                const above = box.top + FADE - row.top;
-                const below = row.bottom - (box.bottom - FADE);
-                if (above > 0) {sidebar.scrollTop -= above;}
-                else if (below > 0) {sidebar.scrollTop += below;}
+                const { top, bottom } = picked.getBoundingClientRect();
+                const end = picked.closest("[data-shelf-label]")?.parentElement?.getBoundingClientRect().bottom ?? bottom;
+                const spare = top - (box.top + FADE);
+                const below = end - (box.bottom - FADE);
+                if (spare < 0) {sidebar.scrollTop += spare;}
+                else if (below > 0) {sidebar.scrollTop += Math.min(below, spare);}
             };
 
             // Measured on open as well as load: on a phone the rail starts display:none, where it has no height

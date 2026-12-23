@@ -42,12 +42,11 @@ const menuAction = (label: string): FooterLink[] => {
 };
 
 // What a builder looks for by name: the kit, the two reference pages and the API.
-const REFERENCE = docsHref("build/manifest");
 const buildLinks: FooterLink[] = [
     { href: docsHref("extension-kit"), label: "Extension kit" },
     { href: docsHref("build-extension"), label: "Build an extension" },
     { href: docsHref("publish-extension"), label: "Publish an extension" },
-    { href: REFERENCE, label: "Manifest reference" },
+    { href: docsHref("build/manifest"), label: "Manifest reference" },
     { href: docsHref("build/host"), label: "Host API" },
     { href: "/api/", label: "Sandbox API" },
 ];
@@ -66,7 +65,7 @@ const columns: { label: string; links: FooterLink[] }[] = [
     // The map's groups; the references are in the column beside it.
     {
         label: "Docs",
-        links: [...asLinks(docsDestinations).filter((link) => link.href !== REFERENCE), { href: docsHref("quickstart"), label: "Quickstart" }],
+        links: [...asLinks(docsDestinations).filter((link) => link.href !== docsHref("reference")), { href: docsHref("quickstart"), label: "Quickstart" }],
     },
     { label: "Build", links: buildLinks },
     {

@@ -25,7 +25,7 @@ const DEMO_DEV_PORT = 47146;
 // The docs as their own map: one section per shelf, each page by its rail title and one-line blurb, so an agent reading
 // llms.txt whole sees every part of the product and the page that explains it without opening the full index.
 const docsMap = docsBook.sections.map((section) => {
-    const pages = section.groups.flatMap((group) => group.items);
+    const pages = [section.page, ...section.groups.flatMap((group) => group.items)].filter((page) => page !== undefined);
     return {
         label: `Docs: ${section.label}`,
         paths: pages.map((page) => docsHref(page.id)),

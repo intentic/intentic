@@ -22,7 +22,7 @@ export interface BookGroup {
     items: BookPage[];
     /** Rows that open another book (the API reference beside the build references): drawn in the rail after the
      *  pages, never placed, searched or indexed as pages of this book. */
-    links?: { label: string; href: string }[];
+    links?: { label: string; href: string; blurb: string }[];
 }
 
 export interface BookSection {
@@ -33,7 +33,7 @@ export interface BookSection {
     icon?: string;
     /** The page this shelf's nav row points at; always a real page. */
     entry: string;
-    /** The shelf's own page, when it has one: its label in the rail is the link to it. */
+    /** The shelf's own page, when it has one: its label in the rail is the link to it, and is plain words without one. */
     page?: BookPage;
     groups: BookGroup[];
 }

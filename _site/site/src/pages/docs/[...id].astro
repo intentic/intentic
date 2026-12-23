@@ -6,8 +6,8 @@ import DocsLayout from "../../components/docs/DocsLayout.astro";
 import WorksiteFigure from "../../components/figures/WorksiteFigure.astro";
 import { guideBody } from "../../lib/guide-body";
 
-/* Every docs page but the three references: the map, a group, a part or a guide. All of it comes from
-   docs/architecture/repo.json and docs/guide/, which the app's Documentation view draws the same way. */
+/* Every docs page but the three references: the map, a group, a part or a guide, all from docs/architecture/repo.json and
+   docs/guide/, which the app's Documentation view draws the same way; and the references' index, from the book itself. */
 
 export const getStaticPaths = () => [...drawnPages].map(([id, kind]) => ({ params: { id: id === "" ? undefined : id }, props: { id, kind } }));
 
@@ -22,6 +22,7 @@ const page = docsPages.find((entry) => entry.id === id);
 const at = { href: (what: "group" | "part" | "task" | "code", target: string) => (what === "code" ? `${githubUrl}/tree/main/${target}` : docsHref(target)) };
 const drawing = {
     map: () => overviewHtml(docsMap, at),
+    index: () => "",
     group: () => (kind.kind === "group" ? groupHtml(docsMap, at, kind.group.id) : ""),
     part: () => (kind.kind === "part" ? partHtml(docsMap, at, kind.part.id) : ""),
     guide: () => "",
@@ -38,7 +39,14 @@ const part = kind.kind === "part" ? kind.part : undefined;
 const tasks = (kind.kind === "map" ? docsMap.start : (part?.tasks ?? [])).flatMap((task) => docsPages.find((entry) => entry.id === task) ?? []);
 const folders = [...(part?.packages ?? []), ...(part?.areas ?? [])];
 const heading = kind.kind === "map" ? docsMap.title : (page?.title ?? id);
-const lead = { map: undefined, group: kind.kind === "group" ? kind.group.asks : undefined, part: undefined, guide: page?.blurb }[kind.kind];
+const listed =
+    kind.kind === "index"
+        ? kind.section.groups.flatMap((group) => [
+              ...group.items.map((item) => ({ href: docsHref(item.id), label: item.title, blurb: item.blurb })),
+              ...(group.links ?? []),
+          ])
+        : [];
+const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" ? kind.group.asks : undefined, part: undefined, guide: page?.blurb }[kind.kind];
 ---
 
 <DocsLayout pageId={id} heading={heading} lead={lead}>
@@ -57,6 +65,19 @@ const lead = { map: undefined, group: kind.kind === "group" ? kind.group.asks : 
             <div class="docs-embed mt-12">
                 <WorksiteFigure />
             </div>
+        )
+    }
+
+    {
+        listed.length > 0 && (
+            <ul class="docs-embed tasks">
+                {listed.map((entry) => (
+                    <li>
+                        <a href={entry.href}>{entry.label}</a>
+                        <span>{entry.blurb}</span>
+                    </li>
+                ))}
+            </ul>
         )
     }
 
