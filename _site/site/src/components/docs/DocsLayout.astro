@@ -231,13 +231,26 @@ const parent = bookParent(book, pageId);
                 sidebar.toggleAttribute("data-overflow-bottom", Math.ceil(sidebar.scrollTop + sidebar.clientHeight) < sidebar.scrollHeight - 1);
             };
 
+            // The page you are on is always in sight, clear of the faded edges: a kept scroll position belongs to the
+            // page before this one. By hand, since scrollIntoView stops a row under the fade and may move the page too.
+            const FADE = 40;
+            const showPicked = () => {
+                const row = sidebar.querySelector('[aria-current="page"]')?.getBoundingClientRect();
+                if (row === undefined) {return;}
+                const box = sidebar.getBoundingClientRect();
+                const above = box.top + FADE - row.top;
+                const below = row.bottom - (box.bottom - FADE);
+                if (above > 0) {sidebar.scrollTop -= above;}
+                else if (below > 0) {sidebar.scrollTop += below;}
+            };
+
             // Measured on open as well as load: on a phone the rail starts display:none, where it has no height
             // to overflow and every edge looks settled.
             toggle?.addEventListener("click", () => {
                 const open = rail.classList.toggle("!flex");
                 toggle.setAttribute("aria-expanded", String(open));
                 if (open) {
-                    sidebar.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+                    showPicked();
                     edges();
                 }
             });
@@ -246,7 +259,7 @@ const parent = bookParent(book, pageId);
             const scrollKey = `rail-scroll:${location.pathname.split("/")[1] || "root"}`;
             const saved = sessionStorage.getItem(scrollKey);
             if (saved !== null) {sidebar.scrollTop = Number(saved);}
-            else {sidebar.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });}
+            showPicked();
 
             edges();
             sidebar.addEventListener(
