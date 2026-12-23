@@ -119,7 +119,7 @@ describe("against a daemon", () => {
             execFile(
                 process.execPath,
                 [AGENTS, ...args],
-                { encoding: "utf8", env: { ...process.env, INTENTIC_TURN_OWNER: "", ...env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_FILE: join(dir, "token") } },
+                { encoding: "utf8", env: { ...process.env, INTENTIC_TURN_OWNER: "", ...env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: join(dir, "token") } },
                 (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), out: `${stdout}${stderr}` }),
             );
         });

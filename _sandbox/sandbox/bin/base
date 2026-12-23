@@ -23,7 +23,7 @@ import { constants } from "node:os";
 import { join, relative } from "node:path";
 
 // Overridable only so a suite can stand the command up against a stub daemon.
-const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_FILE ?? "/run/intentic/agent.token";
+const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
 const PORT = process.env.SANDBOX_PORT ?? "8787";
 // The conversation this shell runs for (platform/leftovers.ts workloadStamp): who holds the base.
 const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";

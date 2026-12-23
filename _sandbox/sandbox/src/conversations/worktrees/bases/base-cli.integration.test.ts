@@ -97,7 +97,7 @@ const run = (args: readonly string[], cwd = join(checkout, "crates", "engine")):
     new Promise((resolve) => {
         const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [BIN, ...args], {
             cwd,
-            env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_FILE: token, INTENTIC_TURN_OWNER: "conv-cli" },
+            env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: token, INTENTIC_TURN_OWNER: "conv-cli" },
         });
         let stdout = "";
         let stderr = "";
