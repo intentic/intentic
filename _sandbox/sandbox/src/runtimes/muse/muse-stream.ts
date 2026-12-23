@@ -5,6 +5,7 @@ import { isContextOverflowText, isRateLimited } from "../../engines/failure-sent
 import { workspacePath } from "../../sessions/vocabulary/tool-calls.js";
 import { opt } from "../../opt.js";
 import { limitFrame } from "../../agent/run/frames/limits/limit-cause.js";
+import { musePlanGroups } from "../../usage/muse/muse-usage.js";
 import { type RunningOutputs, runningOutputs } from "../decorators/running-output.js";
 import { type MuseEvent, type MuseItem, type MuseToolArgs, type MuseTurnError, shellResultOf, toolArgsOf } from "./muse-wire.js";
 
@@ -330,10 +331,12 @@ const museFailureCode = (error: MuseTurnError, retried: boolean): ErrorFrame["co
 const AUTH_REFUSED = "Muse Code's provider refused this turn's key. Connect the account again in Sandbox ▸ Agent, then send again.";
 
 // A rate limit first: a spent quota where Muse typed one (`quota`) or its words say so, else the throttle it is
-// (limit-cause.ts), waited out on the provider's backoff with nothing filed against the account.
+// (limit-cause.ts), waited out on the provider's backoff with nothing filed against the account. A typed quota names when
+// it reopens, which is when the turn is sent again.
 export const museFailureFrame = (error: MuseTurnError, retried: boolean): ErrorFrame => {
     if (error.quota !== undefined || isRateLimited(error.message)) {
-        return limitFrame({ kind: "error", message: error.message }, { spent: error.quota !== undefined });
+        const resetsAt = Math.floor((error.quota?.resetsAtMs ?? 0) / 1000);
+        return limitFrame({ kind: "error", message: error.message, ...opt("resetsAt", resetsAt > 0 ? resetsAt : undefined) }, { spent: error.quota !== undefined });
     }
     return {
         kind: "error",
@@ -378,6 +381,9 @@ export function* museFrames(event: MuseEvent, context: MuseStreamContext, state:
             return;
         case "session/modelChanged":
             yield { kind: "init", model: event.params.modelId };
+            return;
+        case "usage/changed":
+            yield { kind: "allowance_usage", groups: musePlanGroups(event.params) };
             return;
         default:
             return;

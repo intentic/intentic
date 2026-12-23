@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { LoginStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { LoginStatus, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { type MintedProvider, type MintedVariant, mintedVariant } from "@intentic/sandbox-contract/models/provider-specs";
+import type { AllowanceGroup } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { SignInCatcher } from "@intentic/sandbox-contract/schemas/loopback-catch";
 import type { Logger } from "pino";
 import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, type LoopbackBridgeDeps, type LoopbackTarget } from "../../agent/providers/accounts/loopback-bridge.js";
+import { opt } from "../../opt.js";
 import type { MintedStore } from "./minted-credentials.js";
 
 // Sign-in flow shared by every minted provider: the vendor's token isn't an inference credential, so a driver's real
@@ -15,6 +17,11 @@ import type { MintedStore } from "./minted-credentials.js";
 export interface MintedCredential {
     readonly apiKey: string;
     readonly email?: string;
+    // The sign-in's own token, kept only where the vendor says what the plan has left to it and not to the key (Meta).
+    readonly signInToken?: string;
+    // What the plan has left, where the answer that minted the key said that too (Meta), empty where it named no figure:
+    // asked again at once, that endpoint refuses.
+    readonly allowance?: readonly AllowanceGroup[];
 }
 
 // What the driver hands back once there's something for the user to do; `settle` finishes the job, called once by the
@@ -104,9 +111,9 @@ export interface MintedLoginDeps {
     readonly driver: MintedLoginDriver;
     readonly store: MintedStore;
     readonly logger: Logger;
-    // Drop the provider's cached model list once a credential lands, so the picker reads the new account's catalog
-    // instead of serving the seed for the rest of the TTL.
-    readonly onConnected: () => void;
+    // Told the account once its credential lands: the provider's cached model list is dropped, so the picker reads the new
+    // account's catalog instead of serving the seed for the rest of the TTL, and its allowance is filed or read.
+    readonly onConnected: (account: OauthAccount, allowance: MintedCredential["allowance"]) => void;
     readonly fetchImpl?: typeof fetch;
     // The owner's devices and browsers, to watch a redirect's loopback landing on; absent watches nothing.
     readonly bridge?: LoopbackBridgeDeps;
@@ -157,9 +164,10 @@ export const startMintedLogin = async (deps: MintedLoginDeps): Promise<StartedMi
             const account = await deps.store.connect({
                 apiKey: credential.apiKey,
                 variant: variant.id,
-                ...(credential.email !== undefined ? { email: credential.email } : {}),
+                ...opt("email", credential.email),
+                ...opt("signInToken", credential.signInToken),
             });
-            deps.onConnected();
+            deps.onConnected(account, credential.allowance);
             settleOutcome(handshake, deps.provider, { status: "ok", account });
             deps.logger.info({ provider: deps.provider, variant: variant.id, account: account.id }, "minted provider: sign-in completed");
         })

@@ -352,10 +352,9 @@ describe.each(ON_CLAUDE_CODE.map((provider) => ({ provider })))("a $provider tur
         expect(endpoint?.authToken).toBe("vendor-key");
         // The harness appends `/v1/messages` itself; a base URL that already has one 404s mid-conversation.
         expect(endpoint?.baseUrl).not.toMatch(/\/v\d+$/);
-        // Vendor is named so a 429 here doesn't report as Claude's; no `capacity`, since neither vendor publishes a quota
-        // surface a stored key can read.
-        expect(result.ok && result.credentials.allowance?.vendor).toBe(PROVIDER_VENDOR[provider]);
-        expect(result.ok && result.credentials.allowance?.capacity).toBeUndefined();
+        // Vendor is named so a 429 here doesn't report as Claude's; no `capacity`, so a refusal is asked of the vendor, whose
+        // words tell a spent plan from a model it lacks.
+        expect(result.ok && result.credentials.allowance).toEqual({ vendor: PROVIDER_VENDOR[provider] });
     });
 
     // Another connected account would take the conversation somewhere nobody chose; which one is the person's call.

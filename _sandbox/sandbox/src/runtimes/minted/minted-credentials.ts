@@ -6,6 +6,7 @@ import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/
 import type { Logger } from "pino";
 import { z } from "zod";
 import { accountFiles } from "../../agent/providers/accounts/account-files.js";
+import { opt } from "../../opt.js";
 
 // Accounts of a minted provider, one store shared by every provider: rotation removed, since a minted key is static
 // until re-sign-in. No expiry/needsReauth: a revoked key only shows up as a refused turn. `variant` records which
@@ -21,6 +22,10 @@ const StoredKeySchema = z.object({
     // Which of the provider's estates minted this key, and therefore which hosts it is good against.
     variant: z.string().min(1),
     apiKey: z.string().min(1),
+    // The sign-in's own token, where the vendor says what the plan has left to it alone (Meta); no turn runs on it. Absent
+    // for a vendor that tells the key, an account copied in as a key, and a Meta account connected before it was kept
+    // (2026-12-23), which then reads its allowance only from its own turns until it signs in again.
+    signInToken: z.string().min(1).optional(),
     connectedAt: z.number(),
 });
 export type StoredKeyAccount = z.infer<typeof StoredKeySchema>;
@@ -30,8 +35,8 @@ export type StoredKeyAccount = z.infer<typeof StoredKeySchema>;
 export const mintedDisplayLabel = (stored: Pick<StoredKeyAccount, "label" | "email">, providerName: string): string =>
     stored.label?.trim() || stored.email?.trim() || providerName;
 
-// OauthAccount has no field the key could travel in, so leak-checking is a type question, not an implementation one.
-// `usage` stays unset: neither vendor publishes an allowance to read, and the spec says `planLimits: false`.
+// OauthAccount has no field the key or the token could travel in, so leak-checking is a type question, not an
+// implementation one. `usage` is the door's to add (minted-accounts.ts): readings are kept apart from credentials.
 export const toMintedAccount = (stored: StoredKeyAccount, providerName: string): OauthAccount => ({
     id: stored.id,
     label: mintedDisplayLabel(stored, providerName),
@@ -51,6 +56,7 @@ export interface MintedStore {
         readonly apiKey: string;
         readonly variant: string;
         readonly email?: string;
+        readonly signInToken?: string;
     }) => Promise<OauthAccount>;
     // Rename one account. Blank restores the derived name. Undefined ⇒ no such account.
     readonly rename: (id: string, label: string) => Promise<OauthAccount | undefined>;
@@ -79,7 +85,7 @@ export const fileMintedStore = (input: {
     return {
         list: async () => (await files.list()).map((stored) => toMintedAccount(stored, providerName)),
         credentials: files.list,
-        connect: ({ apiKey, variant, email }) =>
+        connect: ({ apiKey, variant, email, signInToken }) =>
             serialized(async () => {
                 // A mint takes no time, so two connects can land in the same millisecond; equal stamps would leave
                 // order to readdir's arbitrary filename sort. Each new credential is stamped at least one tick past the
@@ -94,10 +100,13 @@ export const fileMintedStore = (input: {
                     arriving,
                 );
                 const kept = stored.find((account) => account.id === match?.id);
+                const key = apiKey.trim();
                 const account: StoredKeyAccount = {
                     id: kept?.id ?? randomUUID(),
-                    apiKey: apiKey.trim(),
+                    apiKey: key,
                     variant,
+                    // The same key landing with no token (the hub's copy of this very account) leaves the token it came with.
+                    ...opt("signInToken", signInToken ?? (kept?.apiKey === key ? kept.signInToken : undefined)),
                     connectedAt: kept?.connectedAt ?? Math.max(Date.now(), newest + 1),
                     ...(kept?.label !== undefined ? { label: kept.label } : {}),
                     ...(arriving.email !== undefined ? { email: arriving.email } : {}),

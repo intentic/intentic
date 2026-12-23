@@ -284,7 +284,8 @@ const resolveMintedRoute = async (
             account: picked.id,
             attribution: picked.id,
             shield: provider,
-            // No `limit`: no vendor here publishes a quota surface a minted key can read.
+            // No `capacity`, though the account's readings are on file: naming one stops a loop asking the vendor what a
+            // refusal meant.
             allowance: { vendor: PROVIDER_VENDOR[provider] },
         },
     };

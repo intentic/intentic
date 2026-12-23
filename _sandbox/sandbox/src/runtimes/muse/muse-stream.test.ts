@@ -186,11 +186,41 @@ test("a planning phase holds its prose one message deep: the last message is the
     expect(state.planText).toBe("1. Edit app.ts");
 });
 
+test("what Muse says the plan has left goes out as the account's allowance", () => {
+    const usage = {
+        tier: "plus",
+        observedAtMs: 1_798_040_000_000,
+        window: { usedPercent: 34, windowDurationMins: 300, resetsAtMs: 1_798_050_000_000 },
+        weekly: { usedPercent: 61, resetsAtMs: 1_798_300_000_000 },
+    };
+    expect(framesOf([{ method: "usage/changed", params: usage }])).toMatchObject([
+        {
+            kind: "allowance_usage",
+            groups: [
+                {
+                    id: "plan",
+                    windows: [
+                        { id: "plan:7d", utilization: 61, resetsAt: 1_798_300_000 },
+                        { id: "plan:5h", utilization: 34, resetsAt: 1_798_050_000 },
+                    ],
+                },
+            ],
+        },
+    ]);
+});
+
 describe("a failed turn is coded by Muse's type before its sentence", () => {
     it("codes a spent quota as rate_limit", () => {
         expect(museFailureFrame({ kind: "modelError", message: "quota", retryable: false, quota: { limitKind: "tierLimit", resetsAtMs: 1 } }, false).code).toBe(
             "rate_limit",
         );
+    });
+
+    // The turn is sent again when the plan reopens, so the instant Muse types travels with the refusal.
+    it("carries when a spent quota reopens, where Muse says", () => {
+        const spent = (resetsAtMs: number) => museFailureFrame({ kind: "modelError", message: "quota", retryable: false, quota: { limitKind: "tierLimit", resetsAtMs } }, false);
+        expect(spent(1_798_050_000_900)).toEqual({ kind: "error", message: "quota", code: "rate_limit", resetsAt: 1_798_050_000 });
+        expect(spent(0)).toEqual({ kind: "error", message: "quota", code: "rate_limit" });
     });
 
     // Muse types a plan's quota (`quota`); a rate limit it did not type so is a throttle unless its words show one spent

@@ -31,7 +31,8 @@ export interface HarnessEndpoint {
 // bound to the resolved model since some vendors meter models separately. Absent means a native Claude turn.
 export interface TurnAllowance {
     readonly vendor: string;
-    // Optional: a minted provider publishes no quota surface, so it names its vendor and omits this.
+    // Left out by a minted key's route, whose vendor is asked itself when it refuses (frames/asked-refusal.ts): its own words
+    // tell a spent plan from a model the plan lacks and from a dead key, which no reading does.
     readonly capacity?: () => Promise<FleetCapacity>;
 }
 

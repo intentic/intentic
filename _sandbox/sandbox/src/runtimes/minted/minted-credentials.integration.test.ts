@@ -61,6 +61,22 @@ test("signing in again as the same person on the same estate lands on the same a
     expect(await store.list()).toHaveLength(2);
 });
 
+// The token reads the plan and nothing else, and a connection hub's copy of an account carries only its key: that copy
+// landing on the account it was made from must not cost the account its readings, while another key brings its own.
+test("a sign-in's token stays with the key it came with, and shows in no row", async () => {
+    const { store } = await storeIn();
+    const who = { variant: "meta", email: "me@example.com" };
+    const signedIn = await store.connect({ ...who, apiKey: "key", signInToken: "dca:token" });
+    const copied = await store.connect({ ...who, apiKey: "key" });
+    expect(copied.id).toBe(signedIn.id);
+    expect(JSON.stringify([signedIn, copied, await store.list()])).not.toContain("dca:");
+    expect((await store.credentials()).map((account) => account.signInToken)).toEqual(["dca:token"]);
+    await store.rename(signedIn.id, "Work");
+    expect((await store.credentials()).map((account) => account.signInToken)).toEqual(["dca:token"]);
+    await store.connect({ ...who, apiKey: "another-key" });
+    expect((await store.credentials()).map((account) => account.signInToken)).toEqual([undefined]);
+});
+
 // Clock pinned so the millisecond collision between two connects is the every-run case, not a rare flake; with equal
 // stamps, "oldest first" falls back to readdir's arbitrary order.
 test("several keys live side by side, oldest first, and one disconnect leaves the rest", async () => {

@@ -11,7 +11,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/connection-hub";
 import type { Doors } from "../doors";
 import { capabilityList, fileCapability } from "./capabilities";
-import { fileNativeAccount, nativeAccounts } from "./signIns";
+import { fileNativeAccount, freshUsage, nativeAccounts } from "./signIns";
 
 // THE CONNECTIONS HUB (connection-hub.ts in the contract) as the shop's sandbox answers it: the keyring on rog, Ada's
 // workstation (unlocked, as the Passwords view shows it), keeps connections for her other sandboxes; omen, the laptop, is
@@ -100,7 +100,9 @@ const makeCard = (card: Capability, entry: string): HubTarget => {
 const takeOne = (want: HubWant) => {
     if (want.type === `account` && want.provider === `zai`) {
         const id = `zai_rog`;
-        fileNativeAccount(`zai`, { id, label: `GLM Coding Plan`, email: `ada@lovelace.dev`, connectedAt: Date.now(), connectedBy: `ada@acme.dev` });
+        const now = Date.now();
+        const usage = freshUsage(now, `zai`);
+        fileNativeAccount(`zai`, { id, label: `GLM Coding Plan`, email: `ada@lovelace.dev`, connectedAt: now, connectedBy: `ada@acme.dev`, usage });
         made.set(`account:zai:${id}`, { entry: `CONNECTION_ZAI_19B2`, machine: `rog` });
         return { outcome: `taken` as const, message: `Shared from rog.`, target: { type: `account` as const, provider: `zai` as const, id } };
     }

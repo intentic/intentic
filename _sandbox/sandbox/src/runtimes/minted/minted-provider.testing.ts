@@ -11,12 +11,15 @@ export const memoryMintedStore = (providerName: string): MintedStore => {
     return {
         list: async () => accounts.map(row),
         credentials: async () => accounts,
-        connect: async ({ apiKey, variant, email }) => {
+        connect: async ({ apiKey, variant, email, signInToken }) => {
             const stored: StoredKeyAccount = { id: `${providerName}-${accounts.length + 1}`, apiKey, variant, connectedAt: accounts.length + 1 };
             // A blank sign-in identity is none: the row falls back to the provider's name.
             const identity = email?.trim() ?? "";
             if (identity !== "") {
                 stored.email = identity;
+            }
+            if (signInToken !== undefined) {
+                stored.signInToken = signInToken;
             }
             accounts = [...accounts, stored];
             return row(stored);

@@ -310,8 +310,8 @@ export const PROVIDER_SPECS = [
                 },
             ],
         },
-        // No quota surface a minted key can read: the row shows no meter and says so, not an empty one reading as zero.
-        planLimits: false,
+        // Told to a turn as it runs, and at rest to the sign-in's token rather than the key it mints.
+        planLimits: true,
         // Meta's terms keep the key to Muse Code (dev.meta.ai/docs/muse-code/subscriptions), and its API is reported to turn
         // the key away from any other program, so Claude Code came off the offer (the owner's call, 2026-12-22). A
         // conversation or a job still naming it runs on Muse Code (agent-catalog.ts loopOf).
@@ -355,7 +355,8 @@ export const PROVIDER_SPECS = [
                 },
             ],
         },
-        planLimits: false,
+        // Told to the minted key itself, on the host of its estate.
+        planLimits: true,
         // The GLM Coding Plan lists Claude Code, Codex and OpenCode among its tools, each on the minted key aimed at the
         // estate's own endpoints: Anthropic Messages, Responses and Chat Completions respectively.
         loops: {

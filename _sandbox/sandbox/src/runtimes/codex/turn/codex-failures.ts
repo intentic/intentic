@@ -21,9 +21,9 @@ const CODEX_FAILURES: readonly FailureRule[] = [
 export const codexFailure = (event: ErrorFrame): ErrorFrame => codedFailure(event, CODEX_FAILURES);
 
 /**
- * A failure on another provider's endpoint that Codex gave no reason for, asked about where no reading of the sandbox's
- * covers its allowance: Codex drops the body, where Z.ai says the week is spent or the plan lacks the model. What it says
- * stands in for the failure only where it names a refusal no wait in the turn lifts.
+ * A failure on another provider's endpoint that Codex gave no reason for, asked about where the route leaves its allowance
+ * to the vendor (TurnAllowance): Codex drops the body, where Z.ai says the week is spent or the plan lacks the model. What
+ * it says stands in for the failure only where it names a refusal no wait in the turn lifts.
  */
 export const explainedFailure = async (event: ErrorFrame, request: Pick<AgentRequest<CodexCredential>, "credential" | "spec" | "signal">): Promise<ErrorFrame> => {
     const coded = codexFailure(event);

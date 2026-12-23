@@ -1494,8 +1494,8 @@ test("a rate-limited retry with a short wait is ridden out live, not ended as a 
 
 /* 2026-12-22: Z.ai answers a spent week, a model its plan lacks and an expired plan with a 429 each, and Claude Code retries
    every one without quoting it. The turn sat seventy seconds and ended on "nothing it said shows an allowance spent". An
-   endpoint whose allowance the sandbox has no reading of is asked on the first retry. */
-test("a rate-limited retry on an endpoint nobody reads the allowance of ends at once on what the endpoint says", async () => {
+   endpoint whose route names no capacity is asked on the first retry. */
+test("a rate-limited retry on an endpoint that is asked itself ends at once on what the endpoint says", async () => {
     let said = { status: 429, message: "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00" };
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ error: { code: "1310", message: said.message } }, { status: said.status }) });
     const retry = { type: "system", subtype: "api_retry", session_id: "s", attempt: 1, max_retries: 10, retry_delay_ms: 600, error_status: 429, error: "rate_limit" } as const;

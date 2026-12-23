@@ -52,6 +52,7 @@ import { createDevinSlice, type DevinSlice } from "./runtimes/devin/devin-provid
 import { createGeminiSlice, type GeminiSlice } from "./runtimes/gemini/gemini-provider.js";
 import { createGrokSlice, grokHeadroom, type GrokSlice } from "./runtimes/grok/grok-provider.js";
 import { createMintedSlice, type MintedSlice } from "./runtimes/minted/minted-provider.js";
+import { mintedHeadroom } from "./runtimes/minted/minted-usage.js";
 import { createKimiSlice, type KimiSlice } from "./runtimes/kimi/kimi-provider.js";
 import { codexRolloutRemover } from "./runtimes/codex/codex-sessions.js";
 import { createPanelUpstreamResolver, type PanelUpstreamResolver } from "./panels/panel-upstream.js";
@@ -300,12 +301,12 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
     const cursor = createCursorSlice({ authRoot, logger });
     // The ACP pool serves Grok Build's turns, its model list and its usage, read when first asked as Devin's is.
     const grok = createGrokSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections, grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)) });
-    // Every way 'what each account has left' can be polled: Claude's own tokens, Grok's own sign-ins, and routed
-    // subscriptions via the translator. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
+    const minted = createMintedSlice({ authRoot, logger });
+    // Every way 'what each account has left' can be polled. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
     const headroom = createHeadroomService({
         store: accountUsage,
         parks: fileUsageParkStore(join(config.historyRoot, usageParksDocument.path)),
-        sources: [claudeHeadroom(claude, answers), ...grokHeadroom(grok, openCode, answers), cliProxy.headroom],
+        sources: [claudeHeadroom(claude, answers), ...grokHeadroom(grok, openCode, answers), mintedHeadroom(minted, answers), cliProxy.headroom],
         logger,
     });
     return {
@@ -320,8 +321,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
             ...grok,
             ...gemini,
             ...createKimiSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections }),
-            // One area for every minted provider, built from a spec table so adding one is a contract row, not code here.
-            ...createMintedSlice({ authRoot, logger }),
+            ...minted,
         },
     };
 };

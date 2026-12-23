@@ -62,8 +62,8 @@ const limitSentence = (vendor: string, capacity: FleetCapacity | undefined): str
     return `${vendor} usage limit reached: ${allowance} spent on ${accounts}. Send again once it resets.`;
 };
 
-// The turn's allowance as its records stand: absent for a provider with no quota surface (a keyed one, a native Claude
-// turn, which reports for itself), and for a read that failed, which only costs the sentence its figures.
+// The turn's allowance as its records stand: absent for a route that leaves it to the vendor (a minted key's, a native
+// Claude turn, which reports for itself), and for a read that failed, which only costs the sentence its figures.
 const capacityOf = async (allowance: TurnAllowance | undefined): Promise<FleetCapacity | undefined> => {
     try {
         return await allowance?.capacity?.();
@@ -77,7 +77,7 @@ const capacityOf = async (allowance: TurnAllowance | undefined): Promise<FleetCa
 // with a long delay. `named` is what the failure itself said about the reset; `read` is the allowance already read by a
 // caller that decided on it (limit-cause.ts).
 const rateLimitFrame = async (allowance: TurnAllowance | undefined, named: number | undefined, read?: FleetCapacity): Promise<ErrorEvent> => {
-    // Absent for a provider with no quota surface (a keyed one); falls back to the no-allowance sentence.
+    // Absent where the records say nothing; falls back to the no-allowance sentence.
     const capacity = read ?? (await capacityOf(allowance));
     return {
         kind: "error",

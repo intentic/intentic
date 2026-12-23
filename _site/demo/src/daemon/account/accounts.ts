@@ -71,7 +71,7 @@ export const demoClaudeAccountSecond = (): OauthAccount => seatOff({
 });
 
 // A Cursor key: a model account that is a key that does not rotate, so the connections hub can keep it on the owner's
-// computer for their other sandboxes (hub.handler.ts). A key reads no plan meter, so it carries no usage.
+// computer for their other sandboxes (hub.handler.ts). Cursor publishes no plan meter, so it carries no usage.
 export const demoCursorAccount = (): OauthAccount => ({
     id: `cur_demo`,
     label: `Cursor Pro`,

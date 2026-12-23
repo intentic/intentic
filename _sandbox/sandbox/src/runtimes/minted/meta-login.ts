@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { sleep } from "@intentic/base/async";
+import { museSubscriptionGroups } from "../../usage/muse/muse-usage.js";
 import type { MintedCredential, MintedLoginAttempt, MintedLoginContext, MintedLoginDriver } from "./minted-login.js";
 
 // Meta's sign-in: RFC 8628 device flow, then an exchange that turns the dca: device token (which Meta's model endpoint
-// refuses) into the LLM|… key a turn actually runs on, via Muse Code's own /muse-code/key. The client id and user agent
-// are Meta's official CLI's, vendor facts rather than configuration, so they're constants; the hosts are overridable in
-// one place for tests.
+// refuses) into the LLM|… key a turn actually runs on, via Muse Code's own /muse-code/key. The token is kept beside the
+// key: that endpoint is also where Meta says what the plan has left, to the token alone (minted-usage.ts). The client id
+// and user agent are Meta's official CLI's, vendor facts rather than configuration, so they're constants; the hosts are
+// overridable in one place for tests.
 
 export interface MetaLoginHosts {
     readonly deviceAuthorization: string;
@@ -21,7 +23,7 @@ export const META_LOGIN_HOSTS: MetaLoginHosts = {
 
 // Muse Code's own client id and user agent; the vendor's terminal sign-in road exists for this client.
 const CLIENT_ID = "1031625952748946";
-const USER_AGENT = "muse-code/1.0.2";
+export const MUSE_USER_AGENT = "muse-code/1.0.2";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
 // Used when the server's RFC 8628 `interval` says nothing, and added when it says `slow_down`.
@@ -57,6 +59,7 @@ const MintedKeySchema = z.object({
     require_payment_action_url: z.string().nullish(),
     title: z.string().nullish(),
     detail: z.string().nullish(),
+    subs_usage: z.unknown().optional(),
 });
 
 // Meta's own page to finish at, as a clause; only an https address is repeated.
@@ -96,7 +99,7 @@ export const verdictOf = (ok: boolean, body: unknown): MetaPollVerdict => {
 
 const form = (fields: Record<string, string>): string => new URLSearchParams(fields).toString();
 
-const headers = { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT };
+const headers = { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": MUSE_USER_AGENT };
 
 export const metaLoginDriver =
     (hosts: MetaLoginHosts = META_LOGIN_HOSTS): MintedLoginDriver =>
@@ -174,7 +177,7 @@ const mintKey = async (input: {
                 authorization: `Bearer ${input.deviceToken}`,
                 "content-type": "application/json",
                 accept: "application/json",
-                "user-agent": USER_AGENT,
+                "user-agent": MUSE_USER_AGENT,
             },
             body: JSON.stringify({ dca_token: input.deviceToken }),
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -196,5 +199,10 @@ const mintKey = async (input: {
     if (!minted.success || minted.data.api_key === "") {
         throw new Error(`Signed in, but Meta issued no key for that account${page}.`);
     }
-    return { apiKey: minted.data.api_key, ...(minted.data.user_email !== "" ? { email: minted.data.user_email } : {}) };
+    return {
+        apiKey: minted.data.api_key,
+        signInToken: input.deviceToken,
+        allowance: museSubscriptionGroups(minted.data.subs_usage),
+        ...(minted.data.user_email !== "" ? { email: minted.data.user_email } : {}),
+    };
 };

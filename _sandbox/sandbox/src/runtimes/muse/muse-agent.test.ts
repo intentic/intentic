@@ -268,12 +268,31 @@ test("a steer lands in the running turn as turn/steer", async () => {
 
 test("a failed turn is coded for auto-resume, and a host that dies mid-turn says so", async () => {
     const quota = agentOn({
-        turns: [(turn) => turn.complete("failed", { error: { kind: "modelError", message: "quota spent", retryable: false, quota: { limitKind: "tierLimit", resetsAtMs: 9 } } })],
+        turns: [(turn) => turn.complete("failed", { error: { kind: "modelError", message: "quota spent", retryable: false, quota: { limitKind: "tierLimit", resetsAtMs: 1_798_050_000_000 } } })],
     });
-    expect(await collect(quota.agent, request())).toContainEqual({ kind: "error", message: "quota spent", code: "rate_limit" });
+    expect(await collect(quota.agent, request())).toContainEqual({ kind: "error", message: "quota spent", code: "rate_limit", resetsAt: 1_798_050_000 });
 
     const died = agentOn({ turns: [(turn) => turn.exit("Muse Code exited (SIGKILL)")] });
     expect(await collect(died.agent, request())).toContainEqual({ kind: "error", message: "Muse Code exited (SIGKILL)" });
+});
+
+// Muse says a change on its own only once the turn has ended, so the turn asks; before a refusal's own frame, which is
+// what the account is judged by next.
+test("a turn reports what the plan has left as it ends, a refused one included, and nothing where Muse heard nothing", async () => {
+    const usage = {
+        tier: "plus",
+        observedAtMs: 1,
+        window: { usedPercent: 100, windowDurationMins: 300, resetsAtMs: 1_798_050_000_000 },
+        weekly: { usedPercent: 61, resetsAtMs: 1_798_300_000_000 },
+    };
+    const refusal = { error: { kind: "modelError", message: "quota spent", retryable: false, quota: { limitKind: "tierLimit", resetsAtMs: 1_798_050_000_000 } } };
+    const refused = await collect(agentOn({ usage, turns: [(turn) => turn.complete("failed", refusal)] }).agent, request());
+    expect(refused.filter((event) => event.kind === "allowance_usage" || event.kind === "error")).toMatchObject([
+        { kind: "allowance_usage", groups: [{ id: "plan", windows: [{ id: "plan:7d", utilization: 61 }, { id: "plan:5h", utilization: 100, resetsAt: 1_798_050_000 }] }] },
+        { kind: "error", code: "rate_limit" },
+    ]);
+    const quiet = await collect(agentOn({ turns: [(turn) => turn.complete()] }).agent, request());
+    expect(quiet.some((event) => event.kind === "allowance_usage")).toBe(false);
 });
 
 test("a host that will not start ends the turn with its reason, and no binary at all names the fix", async () => {

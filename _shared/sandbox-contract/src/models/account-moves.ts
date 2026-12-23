@@ -6,11 +6,11 @@ import { bestWithRoom, preferredAccount } from "./plan-pools.js";
    offer to continue elsewhere (limitFallback.ts) and its reading of where a turn will run (servingAccount.ts), so the four
    never disagree.
 
-   Proven room comes first. A provider that publishes no allowance (Devin, Cursor, the minted keys, a vendor CLI's
-   sign-in) never proves room, so there a move may also land on an account nothing has refused, since a refusal is the
-   only thing that marks one spent. Before this, a Devin turn refused on a spent account was held for a press, with two
-   accounts beside it that nothing had refused (2026-10-29). The turn cannot bounce back and forth: by the time the next
-   move is read, the account it just left is on file as spent.
+   Proven room comes first. A provider that publishes no allowance (Devin, Cursor) never proves room, so there a move may
+   also land on an account nothing has refused, since a refusal is the only thing that marks one spent. Before this, a
+   Devin turn refused on a spent account was held for a press, with two accounts beside it that nothing had refused
+   (2026-10-29). The turn cannot bounce back and forth: by the time the next move is read, the account it just left is on
+   file as spent.
 
    Where every account with a reading is refused (spent or blocked), an unread one qualifies on a provider that does
    publish an allowance too: a reading that went stale is no refusal. 2026-11-17, the shinobi-society audit: a Claude

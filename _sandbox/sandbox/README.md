@@ -812,6 +812,15 @@ flowchart LR
   (`usage/grok/grok-usage.ts`). A free account's answer names no figure, exactly as a paid one's does at zero, so a missing
   figure reads as zero only on a plan known to be paid and is otherwise no reading. The free plan's own daily cap shows
   only in the refusal, which is filed `unmetered`.
+- Z.ai and Meta each publish a five-hour pool inside a weekly one, shared by every model (`runtimes/minted/minted-usage.ts`,
+  2026-12-23). Z.ai tells the key a turn runs on (`usage/zai/zai-usage.ts`): it answers a refusal as HTTP 200 with a code
+  of its own, a plan bought before the weekly pool has none, and its row named `TIME_LIMIT` is the month of web-tool
+  calls, shown but never holding a turn. Meta tells the sign-in's token, never the key (`usage/muse/muse-usage.ts`), so
+  the token is stored beside the key and stays on this sandbox: an account copied in from a connection hub, or connected
+  before the token was kept, is read only from its own turns, where Muse Code passes on what each answer carried
+  (`usage/changed`). Meta names no figure until the plan is first used in a new five-hour window, which is no reading,
+  never zero. A Z.ai refusal is still asked of Z.ai (`agent/run/frames/asked-refusal.ts`): its words tell a spent plan from a
+  model the plan lacks.
 - A spent allowance on a plan that publishes no reading (Devin's, Cursor's, an admin's credit) is believed two hours
   when its words name no instant, and for the length of the pool they name where they name one ("Your weekly usage
   quota has been exhausted": a week; `usage/provider-refusals.ts` `unreadHorizon`). A provider whose models all spend

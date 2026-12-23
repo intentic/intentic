@@ -258,6 +258,15 @@ describe("a finished turn", () => {
         expect(settleTurn(ended([])).headroomRefresh).toBeUndefined();
     });
 
+    // Its account is one the sweep can ask, and the only one the turn spent; a turn that named none spent nobody's.
+    test("on a minted provider re-reads the one account it ran on", () => {
+        expect(settleTurn(ended([], { provider: "zai", account: "zai-1" })).headroomRefresh).toStrictEqual({
+            scope: { providers: ["zai"], account: "zai-1" },
+            maxAgeMs: 10_000,
+        });
+        expect(settleTurn(ended([], { provider: "zai", account: undefined })).headroomRefresh).toBeUndefined();
+    });
+
     // A devices call is spelled under the computer it went to, so only the servers planning mounted under a card's id say
     // which of the turn's calls were the owner's computers (the on-demand guidance is read on them).
     test("stamps the capabilities it reached for, placing a computer's calls by the peers planning named", () => {

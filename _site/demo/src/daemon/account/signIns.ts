@@ -61,7 +61,7 @@ const nextWho = (taken: readonly (string | undefined)[]): string => WHO.find((em
 
 // A just-measured reading with the whole window ahead of it, so the new row draws a ring rather than an unknown. Grok's
 // plan has a week and no five-hour window.
-const freshUsage = (now: number, provider: string): OauthAccount[`usage`] => {
+export const freshUsage = (now: number, provider: string): OauthAccount[`usage`] => {
     const window = (periodSeconds: number, utilization: number) => ({
         group: { id: PLAN_GROUP, gates: `all` as const },
         periodSeconds,

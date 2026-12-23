@@ -9,7 +9,7 @@ import { accountFacts, accountState } from "../../../models/providers/usage/usag
 // reopens the same account's window via a weekly grant instead. The same verdict and the same pick the daemon's own limit
 // move makes (accountState, account-moves.ts moveDestination): a revoked, seatless, refused or spent account is never
 // offered, and a just-refused account reads as spent at once, before its next poll. An unmeasured one is offered only
-// where the provider publishes no allowance to measure (Devin, Cursor, the minted keys): a Devin chat refused for its
+// where the provider publishes no allowance to measure (Devin, Cursor): a Devin chat refused for its
 // weekly quota was offered nothing, with two accounts beside it that nothing had refused (2026-10-29).
 
 // Account to continue this conversation on, or undefined when none qualifies. Picks the emptiest account first, not

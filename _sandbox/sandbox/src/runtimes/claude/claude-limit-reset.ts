@@ -1,6 +1,7 @@
 import type { AccountUsage, LimitResetClaim, LimitResetStatus, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { claudeUsageGroups, rateLimitParkMs } from "../../agent/providers/claude/claude-usage.js";
+import { claudeUsageGroups } from "../../agent/providers/claude/claude-usage.js";
+import { rateLimitParkMs } from "../../usage/calls/direct-call.js";
 import { asRecord, asString, resetFromIso } from "../../usage/payload.js";
 import { CLAUDE_CLI_USER_AGENT, type ClaudeStore, ensureFreshToken } from "../../agent/providers/claude/claude-credentials.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";

@@ -1,9 +1,9 @@
-import { retryAfterMs } from "@intentic/base/async";
 import { allowanceGroups, type GroupSpec, idWords, type MeterSpec, type ModelRef, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AllowanceGroup, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isOrgDisabledText } from "../../../engines/failure-sentences.js";
 import { type ClaudeStore, ensureFreshToken } from "./claude-credentials.js";
 import type { HeadroomSource } from "../../../usage/headroom.js";
+import { rateLimitParkMs } from "../../../usage/calls/direct-call.js";
 import type { AnswerWatch } from "../../../usage/drift/answer-vocabulary.js";
 import { parseJsonOr } from "@intentic/base/json";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "../../../usage/payload.js";
@@ -160,19 +160,6 @@ export interface ClaudeUsageReading {
     // Why there is no reading, in the endpoint's own words where it gave some; absent on success.
     readonly failure?: string;
 }
-
-// Stay-away for a 429 whose retry-after says nothing usable (absent, malformed, or `0`, which this endpoint does send).
-// Without it a rate-limited account is retried by every trigger, which is what keeps the endpoint's budget spent.
-export const RATE_LIMIT_PARK_MS = 10 * 60_000;
-
-// How long a 429 from this endpoint asks to be left alone for. Shared with claude-limit-reset.ts, which reads the same
-// URL: two readers that disagree about a stay-away are two readers spending one budget.
-export const rateLimitParkMs = (response: Response): number => {
-    // Seconds or a date; nothing usable, or a stay-away already over, falls back to the park rather than to an
-    // immediate retry.
-    const asked = retryAfterMs(response.headers);
-    return asked !== undefined && asked > 0 ? asked : RATE_LIMIT_PARK_MS;
-};
 
 // Best-effort: every failure reads as "no reading" (caller keeps the last one) and says why, and a 429 always carries a
 // stay-away for the sweep to honour.

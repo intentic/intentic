@@ -1,6 +1,7 @@
 import { pino } from "pino";
 import { type ClaudeStore, displayLabel, type StoredAccount } from "./claude-credentials.js";
-import { claudeHeadroomSource, claudeUsageGroups, RATE_LIMIT_PARK_MS, readClaudeUsage } from "./claude-usage.js";
+import { RATE_LIMIT_PARK_MS } from "../../../usage/calls/direct-call.js";
+import { claudeHeadroomSource, claudeUsageGroups, readClaudeUsage } from "./claude-usage.js";
 import { legacyUsage, legacyWindowId, serviceState, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { claudeLimitRefusal, claudeReading } from "./claude-usage.testing.js";
 

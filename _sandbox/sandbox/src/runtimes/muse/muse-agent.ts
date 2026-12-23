@@ -1,5 +1,5 @@
 import { MUSE } from "@intentic/sandbox-contract/models/agent-runtimes";
-import { whenAborted } from "@intentic/base/async";
+import { whenAborted, withDeadline } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type SteeringChannel, steeringRelay } from "../../agent/checkpoints/agent-steering.js";
@@ -11,6 +11,7 @@ import { POST_PLAN_MODE } from "../../agent/run/harness/claude-code-runner.js";
 import { vendorShellEnv } from "../../agent/run/vendor-shell-env.js";
 import { opt } from "../../opt.js";
 import { workloadStamp } from "../../seams/workload-stamp.js";
+import { musePlanGroups } from "../../usage/muse/muse-usage.js";
 import { PLAN_PREAMBLE, type PlanPhaseResult, planMode } from "../decorators/plan-mode.js";
 import {
     DEFAULT_TURN_TIMEOUTS,
@@ -38,6 +39,7 @@ import {
     readMuseEvent,
     SessionOpenedSchema,
     TurnStartedAnswerSchema,
+    UsageAnswerSchema,
 } from "./muse-wire.js";
 
 // Muse Code for the Services seam: AgentRequest in, AgentEvent frames out, over one `muse serve` host per turn speaking
@@ -316,6 +318,22 @@ const terminalFrames = (state: MuseStreamState, event: Extract<MuseEvent, { meth
     return { frames: [...frames, museFailureFrame(error, state.retried)], end: { errored: true } };
 };
 
+// Muse answers this off what it already heard, so a host that takes longer is not going to.
+const ALLOWANCE_WAIT_MS = 2_000;
+
+// What the plan has left as the turn ends. Muse says a change on its own a moment later than the turn's end, when this
+// host is already closing, so a turn of one answer would never hear it (Muse Code 1.5.4, 2026-12-23).
+async function* allowanceFrames(host: MuseHost): AsyncGenerator<AgentEvent> {
+    try {
+        const { usage } = await withDeadline(() => host.request("usage/read", {}, UsageAnswerSchema), ALLOWANCE_WAIT_MS);
+        if (usage !== undefined) {
+            yield { kind: "allowance_usage", groups: musePlanGroups(usage) };
+        }
+    } catch {
+        // allow(silent-catch): a host that will not say leaves the account's last reading standing; the turn itself is done
+    }
+}
+
 const startTurn = async (run: Run, text: string, images: Phase["images"]): Promise<string> => {
     // Forwarded where Muse names the tier and the model takes it; otherwise the model's own default answers.
     const requested = run.request.spec.effort;
@@ -367,6 +385,7 @@ async function* runTurn(run: Run, text: string, images: Phase["images"], state: 
             }
             yield* museFrames(event, { cwd: run.request.spec.cwd }, state);
             if (event.method === "turn/completed" && event.params.turnId === turnId) {
+                yield* allowanceFrames(run.host);
                 const terminal = terminalFrames(state, event);
                 yield* terminal.frames;
                 return terminal.end;

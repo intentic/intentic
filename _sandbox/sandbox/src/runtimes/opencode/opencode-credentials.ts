@@ -7,10 +7,10 @@ import { z } from "zod";
 import { discoveredCatalog } from "../../agent/models/model-catalog.js";
 import { idCatalog } from "../../agent/models/model-discovery.js";
 import { cacheFile } from "../../store/open-document.js";
+import { directCall } from "../../usage/calls/direct-call.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import { grokHeaders, readGrokUsage } from "../../usage/grok/grok-usage.js";
 import type { HeadroomReading } from "../../usage/headroom.js";
-import { readFailure } from "../../usage/payload.js";
 import { discoverXaiModels, isChatModel, SEED_XAI_MODELS, xaiEffortsOf } from "./xai-models.js";
 import { parseJsonOr } from "@intentic/base/json";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -162,7 +162,6 @@ const usableToken = (entry: StoredCredential | undefined): string | undefined =>
 };
 
 const USAGE_TIMEOUT_MS = 10_000;
-const NOT_JSON = Symbol("not JSON");
 
 /** What the xAI sign-in OpenCode holds has left, read from xAI with the token OpenCode keeps; a reading that says why where there is none. */
 export const readXaiUsage = async (
@@ -175,27 +174,14 @@ export const readXaiUsage = async (
         return { groups: [], failure: "the sign-in's token has expired; the next Grok turn renews it" };
     }
     const signal = AbortSignal.timeout(USAGE_TIMEOUT_MS);
-    try {
-        const read = await readGrokUsage(async ({ url, endpoint, watched }) => {
-            const response = await fetchImpl(url, { headers: grokHeaders(token), signal });
-            const body = await response.text();
-            if (!response.ok) {
-                return { failure: readFailure(response.status, body) };
-            }
-            const payload = parseJsonOr(body, NOT_JSON);
-            if (payload === NOT_JSON) {
-                return { failure: "the provider answered something that is not JSON" };
-            }
-            if (watched) {
-                watch.observe(endpoint, payload);
-            }
-            return { payload };
-        }, Date.now());
-        return "failure" in read ? { groups: [], failure: read.failure } : { groups: read.usage.groups, paidCredits: read.usage.paidCredits };
-    } catch {
-        // allow(silent-catch): a read that never reached xAI keeps the last reading, and says so on it
-        return { groups: [], failure: signal.aborted ? "the provider did not answer in time" : "the provider could not be reached" };
-    }
+    const read = await readGrokUsage(async ({ url, endpoint, watched }) => {
+        const answer = await directCall(url, { headers: grokHeaders(token) }, fetchImpl, signal);
+        if (watched && "payload" in answer) {
+            watch.observe(endpoint, answer.payload);
+        }
+        return answer;
+    }, Date.now());
+    return "failure" in read ? { groups: [], failure: read.failure } : { groups: read.usage.groups, paidCredits: read.usage.paidCredits };
 };
 
 // xAI's model catalog: live discovery with the unexpired OAuth token, else the last persisted list, else the seed. Boot

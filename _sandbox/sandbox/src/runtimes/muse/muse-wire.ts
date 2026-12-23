@@ -151,6 +151,15 @@ export interface MuseNotification {
     readonly params?: unknown;
 }
 
+// What the plan has left, as the last model answer that carried it said.
+const PlanUsageSchema = z.object({
+    window: z.object({ usedPercent: z.number(), windowDurationMins: z.number(), resetsAtMs: z.number() }),
+    weekly: z.object({ usedPercent: z.number(), resetsAtMs: z.number() }),
+});
+
+// usage/read: absent until some answer has carried one.
+export const UsageAnswerSchema = z.object({ usage: PlanUsageSchema.optional() });
+
 const event = <M extends string, P extends z.ZodType>(method: M, params: P) => z.object({ method: z.literal(method), params });
 
 const ItemEventSchema = z.object({ item: ItemSchema });
@@ -187,6 +196,8 @@ const MuseEventSchema = z.discriminatedUnion("method", [
     event("session/tokenUsage", z.object({ turnId: z.string(), promptTokens: z.number(), usage: TokenUsageSchema })),
     event("session/contextUsage", z.object({ usedTokens: z.number(), windowTokens: z.number().optional() })),
     event("session/modelChanged", z.object({ modelId: z.string() })),
+    // Said a moment after a model answer moved it, which for a turn's last answer is after the turn has ended.
+    event("usage/changed", PlanUsageSchema),
     event("approval/requested", ApprovalRequestedSchema),
     event("approval/updated", ApprovalUpdatedSchema),
     event("approval/resolved", ApprovalResolvedSchema),

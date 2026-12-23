@@ -135,7 +135,7 @@ test("Meta's sign-in hands back the vendor's page and code before anybody has ap
     cancelMintedLogin("meta", started.handshake);
 });
 
-test("Meta's approval mints the vendor's own key and stores it, and only it", async () => {
+test("Meta's approval mints the vendor's own key and stores it beside the token that reads its plan", async () => {
     const vendor = metaVendor({
         tokenAnswers: [() => ({ error: "authorization_pending" }), () => ({ access_token: "dca:device-token" })],
     });
@@ -152,6 +152,8 @@ test("Meta's approval mints the vendor's own key and stores it, and only it", as
     expect(stored[0]?.variant).toBe("meta");
     // The catalog is read with a connected account's key, so a connect has to drop the cached answer.
     expect(forgotten).toHaveBeenCalledTimes(1);
+    // The answer named no figure for the plan, which is told apart from a vendor that has to be asked.
+    expect(forgotten).toHaveBeenCalledWith((await store.list())[0], []);
 
     // The device token is not the credential: Meta's model endpoint refuses `dca:` tokens outright, so the mint turns
     // it into a real key, addressed with the device token as bearer.
@@ -159,6 +161,20 @@ test("Meta's approval mints the vendor's own key and stores it, and only it", as
     expect(mint?.headers.get("authorization")).toBe("Bearer dca:device-token");
     expect(JSON.parse(mint?.body ?? "{}")).toEqual({ dca_token: "dca:device-token" });
     expect(stored[0]?.apiKey).not.toBe("dca:device-token");
+    // Kept beside the key all the same: Meta says what the plan has left to it alone (minted-usage.ts).
+    expect(stored[0]?.signInToken).toBe("dca:device-token");
+});
+
+// The key's own answer says what the plan has left, and the endpoint refuses a second ask right behind it.
+test("a Meta sign-in brings the plan's figures along with the key", async () => {
+    const vendor = metaVendor({
+        tokenAnswers: [() => ({ access_token: "dca:device-token" })],
+        mint: () => ({ api_key: "LLM|minted-key", subs_usage: { weekly: { used_percent: 61 }, window: { used_percent: 34, window_duration_mins: 300 } } }),
+    });
+    const { forgotten } = await startMeta(vendor);
+    await advanceTimersByTimeAsync(6_000);
+    expect(forgotten.mock.calls[0]?.[1]).toMatchObject([{ id: "plan", windows: [{ id: "plan:7d", utilization: 61 }, { id: "plan:5h", utilization: 34 }] }]);
+    expect(vendor.calls.filter((call) => call.url === META_HOSTS.mint)).toHaveLength(1);
 });
 
 // RFC 8628 says the client widens its interval and keeps going, rather than treating it as a failure or ignoring it.

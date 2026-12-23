@@ -27,6 +27,8 @@ export interface FakeMuseOptions {
     // How session/resume answers: Muse still holds the session, or it lost it.
     readonly resume?: "held" | "lost";
     readonly models?: readonly { readonly modelId: string; readonly isDefault?: boolean; readonly variants?: readonly string[] }[];
+    // What the host heard of the plan's allowance (usage/read); absent is a host that heard nothing.
+    readonly usage?: MuseParams;
     // Fails the host's start, as a missing binary or a handshake the host never answered does.
     readonly refuse?: string;
 }
@@ -117,7 +119,9 @@ export const fakeMuse = (options: FakeMuseOptions): FakeMuse => {
                                   ...opt("variants", model.variants),
                               })),
                           }
-                        : {},
+                        : method === "usage/read"
+                          ? opt("usage", options.usage)
+                          : {},
                 ),
             command: async (method, params, schema) => {
                 commands.push({ method, params });

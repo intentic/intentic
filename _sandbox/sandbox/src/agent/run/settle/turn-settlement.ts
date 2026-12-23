@@ -1,6 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { SettledTurn } from "../frames/settled-usage.js";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { TurnProof } from "@intentic/sandbox-contract/schemas/agents";
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
@@ -324,15 +325,24 @@ const settledOf = (end: TurnEnd): SettledTurn | undefined => {
         : { provider: end.provider, account: end.account, request: { credential, policy }, aborted: end.aborted };
 };
 
+// The accounts whose allowance the sweep re-reads: every one of a routed provider's, since the turn's requests were
+// placed across them, and a minted provider's one the turn ran on. Any other native turn's is read off the turn itself
+// (settledOf) or off the frames it said.
+const refreshOf = ({ provider, account }: TurnEnd): RefreshOptions | undefined => {
+    if (KeyedProviderSchema.safeParse(provider).success) {
+        return { scope: { providers: [provider] }, maxAgeMs: SETTLE_MAX_AGE_MS };
+    }
+    return mintedVariants(provider) !== undefined && account !== undefined ? { scope: { providers: [provider], account }, maxAgeMs: SETTLE_MAX_AGE_MS } : undefined;
+};
+
 export const settleTurn = (end: TurnEnd, now: number = Date.now()): SettlementPlan => {
     const outcome = outcomeOf(end);
     const { kind: _kind, ...billed } = end.frames.readings().usage ?? { kind: "usage" };
-    const routed = KeyedProviderSchema.safeParse(end.provider).success;
     const time = timeOf(end, now);
     return {
         hold: holdOf(end),
         completion: { type: "turn.completed", ...(end.frames.readings().usage === undefined ? {} : { extra: billed }) },
-        headroomRefresh: routed ? { scope: { providers: [end.provider] }, maxAgeMs: SETTLE_MAX_AGE_MS } : undefined,
+        headroomRefresh: refreshOf(end),
         usage: usageOf(end, outcome, now, time),
         proof: proofOf(end, now),
         // Every turn's, a spawned child's too: unlike its proof, where its work went is its own card's to say.

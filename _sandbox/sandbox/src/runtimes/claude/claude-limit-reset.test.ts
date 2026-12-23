@@ -2,7 +2,8 @@ import type { AllowanceGroup, ProviderRefusal } from "@intentic/sandbox-contract
 import { unstubbed } from "@intentic/testing";
 import type { ClaudeStore, StoredAccount } from "../../agent/providers/claude/claude-credentials.js";
 import { claimAndSettle, type ClaimDeps, claimLimitReset, type LimitResetDeps, readLimitReset } from "./claude-limit-reset.js";
-import { claudeUsageGroups, RATE_LIMIT_PARK_MS } from "../../agent/providers/claude/claude-usage.js";
+import { claudeUsageGroups } from "../../agent/providers/claude/claude-usage.js";
+import { RATE_LIMIT_PARK_MS } from "../../usage/calls/direct-call.js";
 
 // Once-a-week session-limit reset, over its two seams: the stored credential and the provider (stubbed as fetch).
 // Shapes are transcribed from live responses, not invented.
