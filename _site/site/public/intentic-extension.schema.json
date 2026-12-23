@@ -321,6 +321,35 @@
                     },
                     "description": "Which workspace files back your views, so the daemon's file watcher can tell the browser they went stale instead of you polling for it. The agent edits the workspace out of band from every HTTP route, and this push is the only thing that can notice."
                 },
+                "notes": {
+                    "type": "object",
+                    "properties": {
+                        "folder": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The folder your notes live in, workspace-root-relative and forward-slash (`knowledge`). Every markdown file under it is a note. The host removes notes nobody opens from this folder, and from no other."
+                        },
+                        "setting": {
+                            "description": "The key of your own string setting that points at another folder, when you have one. Notes there are listed and counted like yours, and the host never removes one: a folder the owner pointed at is the owner's.",
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "reader": {
+                            "description": "The command that prints one note (`kb read`), when you ship one. A run of it counts as opening every note whose path it prints alone on a line, so print the path that way there and nowhere else: a search that lists paths alone would count as opening each.",
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    "required": [
+                        "folder"
+                    ],
+                    "power": {
+                        "key": "notes:${folder}",
+                        "sentence": "keeps notes agents look up in ${folder}/, and has the ones nobody opens removed"
+                    },
+                    "description": "A folder of markdown notes agents look up when they need one. The host lists them under Agent > Instructions > Memory with how many conversations opened each, shows a note a turn wrote under its answer, and removes the ones nobody has opened in a long while through the workspace trash, so the folder cannot only grow. A note whose header says `keep: true` stays.",
+                    "additionalProperties": false
+                },
                 "viewers": {
                     "type": "array",
                     "items": {

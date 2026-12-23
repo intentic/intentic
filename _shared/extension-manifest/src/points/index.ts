@@ -10,6 +10,7 @@ import { environmentPoint } from "./environment.js";
 import { filesPoint } from "./files.js";
 import { listenerPoint } from "./listener.js";
 import { modelRolesPoint } from "./model-roles.js";
+import { notesPoint } from "./notes.js";
 import { processesPoint } from "./processes.js";
 import { publicRoutesPoint } from "./public-routes.js";
 import { settingsPoint } from "./settings.js";
@@ -35,6 +36,7 @@ export * from "./environment.js";
 export * from "./files.js";
 export * from "./listener.js";
 export * from "./model-roles.js";
+export * from "./notes.js";
 export * from "./processes.js";
 export * from "./public-routes.js";
 export * from "./settings.js";
@@ -50,6 +52,7 @@ export * from "./watch-kinds.js";
 export const CONTRIBUTION_POINTS = [
     viewsPoint,
     filesPoint,
+    notesPoint,
     viewersPoint,
     documentsPoint,
     sideViewsPoint,

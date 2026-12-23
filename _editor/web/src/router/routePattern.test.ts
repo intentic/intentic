@@ -87,6 +87,8 @@ describe(`productRouteWords`, () => {
     it(`knows the sandbox's settings sections and the account's, and nothing else`, () => {
         expect(tab(`guardrails`)).toBe(true);
         expect(tab(`profile`)).toBe(true);
+        // A page an extension of ours adds to the sandbox's settings, which once read as no page in particular.
+        expect(tab(`logs`)).toBe(true);
         expect(tab(`acme`)).toBe(false);
     });
 

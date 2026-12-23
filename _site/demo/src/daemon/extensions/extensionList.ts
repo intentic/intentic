@@ -1,5 +1,6 @@
 import { builtinModules } from "@intentic/web/builtins";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
+import { KNOWLEDGE } from "../../fixture/notes";
 import { deskEdition, enabledExtensions, freshEdition } from "../../mode";
 import pins from "../../../vendor/extensions.json";
 
@@ -118,14 +119,14 @@ const STOREFRONT: Omit<ExtensionSummary, "enabled"> = {
         },
     },
 };
-const installedFromRepos = (): Omit<ExtensionSummary, "enabled">[] => (deskEdition || freshEdition ? [] : [STOREFRONT]);
+const installedFromRepos = (): Omit<ExtensionSummary, "enabled">[] => (deskEdition || freshEdition ? [] : [STOREFRONT, KNOWLEDGE]);
 
 // Every first-party extension compiled into this build, read from the app's own registry so it can't drift from what's
 // really compiled in. `commit` is `demo`: this recording isn't a real build.
 const compiledExtensions = (): Omit<ExtensionSummary, "enabled">[] =>
     [...builtinModules].map(([id, module]) => ({ id, manifest: module.manifest, commit: `demo`, source: `builtin` }));
 
-// The LISTED first-party extensions (acceptance, documentation, maintenance, knowledge, deployments, issues), vendored
+// The LISTED first-party extensions (acceptance, documentation, maintenance, deployments, issues), vendored
 // at the registry's pinned commits by scripts/sync-extensions.mjs and read here exactly as an installed checkout: the
 // manifest is the row, the bundle is what `GET /extensions/{id}/bundle` serves. A pin the sync has not fetched yet is
 // simply not installed in this recording.

@@ -83,6 +83,7 @@ import { contactTasksDocument, contactTasksStep } from "../links/contacts/contac
 import { linkedChildrenDocument } from "../links/linked-children-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
 import { needsDocument } from "../needs/needs-store.js";
+import { noteUsesDocument } from "../notes/note-uses.js";
 import { commandProfilesDocument } from "../offload/command-profiles.js";
 import { hostEnrollmentsDocument, hostPairConsumedDocument, phoneEnrollmentsDocument, phonePairConsumedDocument, runnerEnrollmentsDocument, runnerPairConsumedDocument, syncPairConsumedDocument, webextEnrollmentsDocument, webextPairConsumedDocument } from "../peers/enrollment.js";
 import { peerToolsDocument } from "../peers/peer-tool-memory.js";
@@ -271,6 +272,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     loopDesignsDocument,
     loopsDocument,
     needsDocument,
+    noteUsesDocument,
     commandProfilesDocument,
     hostEnrollmentsDocument,
     hostPairConsumedDocument,
@@ -307,10 +309,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

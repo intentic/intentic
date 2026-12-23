@@ -3,7 +3,7 @@
 // read and a deleted file left out, and source never counted.
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
-import { deliverableName, deliverablesByTurn, deliverablesOfTurn } from "./deliverables";
+import { deliverableName, deliverablesByTurn, deliverablesOfTurn, markdownWritesOf } from "./deliverables";
 
 let nextId = 0;
 const row = (over: Partial<ChatMessage> & Pick<ChatMessage, "role">): ChatMessage => ({ id: (nextId += 1), text: ``, ...over });
@@ -96,6 +96,31 @@ describe(`deliverablesOfTurn`, () => {
             row({ role: `assistant`, tools: [command(`b1`, [`export.xlsx`], { status: `failed` }), command(`b2`, [`later.pdf`], { status: `in_progress` })] }),
         );
         expect(deliverablesOfTurn(turn).map((entry) => entry.path)).toEqual([`export.xlsx`]);
+    });
+});
+
+// The files a turn wrote that may be notes (ChatTurnNotes asks the sandbox which are): markdown alone, read off the same
+// writes as the documents, so a note a command wrote counts and a failed edit does not.
+describe(`markdownWritesOf`, () => {
+    it(`lists the markdown a turn left behind, last written last, apart from its documents`, () => {
+        const turn = turnOf(
+            row({ role: `user`, text: `write it down` }),
+            row({
+                role: `assistant`,
+                tools: [
+                    write(`w1`, `./knowledge/tea.md`),
+                    command(`b1`, [`knowledge/decision/failover.md`, `report.pdf`]),
+                    write(`w2`, `knowledge/old.md`),
+                    write(`w3`, `knowledge/refused.md`, { status: `failed` }),
+                    write(`w4`, `src/app.ts`),
+                    write(`w5`, `knowledge/tea.md`),
+                    { id: `d1`, name: `Delete`, category: `delete`, status: `completed`, locations: [{ path: `knowledge/old.md` }] },
+                ],
+            }),
+        );
+        expect(markdownWritesOf(turn)).toEqual([`knowledge/decision/failover.md`, `knowledge/tea.md`]);
+        expect(markdownWritesOf(turn)).toBe(markdownWritesOf(turn));
+        expect(deliverablesOfTurn(turn).map((entry) => entry.path)).toEqual([`report.pdf`]);
     });
 });
 

@@ -159,6 +159,10 @@ const RUNTIME_DOMAINS = [
     // An app installed, removed, started or stopped, or an install moving (native-apps): the Apps view's docks and Get apps.
     { domain: "apps", invalidates: [["native-apps"]] },
 
+    // A conversation opened or wrote a note agents look up, or one nobody opened left (notes/): the count is the daemon's own,
+    // on the history volume. A change to a note's file is the workspace watcher's to say.
+    { domain: "notes", invalidates: [["notes"]] },
+
     // Long work a client started moved (schemas/undertakings.ts): claimed, reported, settled, or abandoned by a claimant
     // that stopped renewing. No cached read: the editor's operations ledger follows each record it shows on this frame,
     // which is how a reload, another window or another computer sees a run still going and hears how it ended.

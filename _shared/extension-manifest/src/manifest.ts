@@ -274,6 +274,15 @@ const servedPublicRoutes = (manifest: z.infer<typeof ManifestShape>, ctx: z.Refi
     }
 };
 
+// (2026-12-23) The setting that points the notes elsewhere is one of the extension's own, and holds a path: the host reads
+// it to find the folder, and a key nothing declares would read as "never pointed anywhere" for good.
+const notesFolderSetting = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+    const key = manifest.contributes?.notes?.setting;
+    if (key !== undefined && manifest.contributes?.settings?.find((setting) => setting.key === key)?.type !== "string") {
+        ctx.addIssue({ code: "custom", path: ["contributes", "notes", "setting"], message: `"${key}" is not one of this extension's own string settings` });
+    }
+};
+
 // What each field means taken together, which no one field's schema can say: tools need something to serve them.
 const servedTools = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
     const contributes = manifest.contributes;
@@ -288,6 +297,7 @@ const servedTools = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementC
     servedApps(manifest, ctx);
     declaredRoles(manifest, ctx);
     servedPublicRoutes(manifest, ctx);
+    notesFolderSetting(manifest, ctx);
     if (tools === undefined) {
         return;
     }

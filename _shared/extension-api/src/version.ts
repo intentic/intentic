@@ -370,4 +370,11 @@
 // characters) and `description` (200), which Sandbox ▸ Extensions lists and searches it by, installed or not, and which the
 // registry's nightly scan copies into a new listing. Additive: a manifest without them reads as its `name` in words, and an
 // older host ignores both, so neither needs a higher `engines.intentic` floor. The recorded surface grows the manifest.
-export const extensionApiVersion = "2.93.0";
+// 2.94.0 (2026-12-23) lets an extension keep notes without drawing or tidying them: `contributes.notes` names the folder of
+// markdown notes agents look up, the extension's own string setting that may point elsewhere, and the command that prints
+// one note. The host lists them under Agent > Instructions > Memory with how many conversations opened each, shows a note a
+// turn wrote under its answer, and removes one nobody opened in a long while from the declared folder, never from a folder
+// the setting points at. A power of its own, approved at install. Additive: an older host ignores the declaration, so an
+// extension that gives up its own list for this one raises its `engines.intentic` floor to here. The recorded surface grows
+// the manifest schema.
+export const extensionApiVersion = "2.94.0";

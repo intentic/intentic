@@ -25,7 +25,7 @@ export const LINES = {
     "intentic.feeds": "Start an automation when an RSS or Atom feed publishes",
     "intentic.homelab": "Connect Home Assistant, Paperless-ngx, Jellyfin and Immich to your agents",
     "intentic.issues": "An inbox for the bugs your users report",
-    "intentic.knowledge": "Your notes as a typed graph you browse and agents query",
+    "intentic.knowledge": "People, projects and decisions your agents look up",
     "intentic.logs": "Terminal captures, run logs and the daemon log in one place",
     "intentic.maintenance": "Each repository's routine upkeep, decided from evidence and done by agents",
     "intentic.prawo": "Polish statutes and court rulings for your agent, with citations",

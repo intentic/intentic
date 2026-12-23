@@ -4680,6 +4680,13 @@
             "rtf": "Dokument tekstowy (RTF)",
             "beingWritten": "{kind} · w trakcie pisania"
         },
+        "chatTurnNotes": {
+            "note": "Notatka",
+            "open": "Otwórz notatkę {title}",
+            "region": "Notatki z tej tury",
+            "undo": "Cofnij notatkę {title}",
+            "undone": "Cofnięto"
+        },
         "chatTurnShots": {
             "asideHidden": "Ukryte: {what}",
             "asideMixed": "{count} pusty lub powtórzony obraz | {count} puste lub powtórzone obrazy | {count} pustych lub powtórzonych obrazów",
@@ -6575,7 +6582,8 @@
             "appSource": "programy w Aplikacjach",
             "agentJobs": "zadanie agenta | {count} zadania agenta | {count} zadań agenta",
             "watchKinds": "rodzaj obserwacji | {count} rodzaje obserwacji | {count} rodzajów obserwacji",
-            "publicRoutes": "adres publiczny | {count} adresy publiczne | {count} adresów publicznych"
+            "publicRoutes": "adres publiczny | {count} adresy publiczne | {count} adresów publicznych",
+            "notes": "notatki, do których zaglądają agenci"
         },
         "extensionHost": {
             "nothingHereViewsContent": "Nic tu nie ma: treści tego widoku nie ma już w przestrzeni roboczej.",
@@ -6939,6 +6947,30 @@
             "write": "Napisz pamięć",
             "writeForEveryTurn": "To, co każda tura w tej przestrzeni roboczej powinna wiedzieć.",
             "writeForFolder": "To, co każda tura w {folder} powinna wiedzieć."
+        },
+        "agentNotes": {
+            "all": "Wszystkie ({count})",
+            "conversations": "{count} rozmowa | {count} rozmowy | {count} rozmów",
+            "conversationsHead": "rozmowy",
+            "couldntDelete": "Nie udało się usunąć notatki.",
+            "deleted": "Usunięto notatkę",
+            "deleting": "Usuwanie: {title}",
+            "fewer": "Mniej",
+            "file": "Plik",
+            "gone": "Tej notatki już nie ma.",
+            "inWorkDays": "za {count} dzień pracy | za {count} dni pracy | za {count} dni pracy",
+            "keep": "Zachowaj",
+            "kept": "Zachowana",
+            "kind": "Rodzaj",
+            "last": "Ostatnio",
+            "never": "Nigdy",
+            "nobodyYet": "Jeszcze nikt",
+            "note": "Notatka",
+            "openedBy": "Otwarta przez",
+            "removed": "Zniknie",
+            "removedInWorkDays": "Zniknie za {count} dzień pracy | Zniknie za {count} dni pracy | Zniknie za {count} dni pracy",
+            "unlessOpened": "chyba że otworzy ją rozmowa",
+            "whenNeeded": "W razie potrzeby"
         },
         "agentModels": {
             "addFallback": "Dodaj model zapasowy",
@@ -12212,7 +12244,7 @@
             "agentModelSetups": "drabina modeli, szczebel, który model, model domyślny, model do zadania, zapasowy, awaryjny, auto, router, role",
             "agentSystemPrompt": "własne instrukcje, zasady, reguły, prompt, polecenia, agents.md, claude.md, zachowanie, ton",
             "agentSkills": "umiejętność, poradnik, przepis, polecenie z ukośnikiem, playbook",
-            "agentMemory": "zapamiętaj, pamięć, plik pamięci, notatki, preferencje",
+            "agentMemory": "zapamiętaj, pamięć, plik pamięci, notatki, preferencje, wiedza, decyzje",
             "agentMemoryImport": "chatgpt, claude, import pamięci, przenieś, migracja, skopiuj pamięć",
             "agentCodeSearch": "szukaj w kodzie, baza kodu, zarys projektu, mapa projektu, struktura projektu, przegląd",
             "agentDocumentSearch": "pdf, word, docx, excel, xlsx, arkusz kalkulacyjny, powerpoint, pliki, dokumenty",

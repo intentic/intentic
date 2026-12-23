@@ -1,3 +1,4 @@
+import { withGitCallerPart } from "@intentic/base/git";
 import { within } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { stat } from "node:fs/promises";
@@ -6,6 +7,8 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { DELIVERABLE_EXTENSIONS, deliverableKindOf } from "@intentic/sandbox-contract/text/documents";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 import type { ToolCallContent, ToolCallLocation, ToolCallStatus } from "@intentic/sandbox-contract/events/requests";
+import { noteFolderNames, type NoteFoldersDeps } from "../../notes/note-folders.js";
+import { checkoutDirtyPaths } from "./agent-shell-edits.js";
 
 // The documents a command wrote that a person would open (the deck a python script built, the PDF a converter printed),
 // named on the command's own card as `locations` once it ends. An edit tool's card already names its file; a command's
@@ -17,6 +20,9 @@ import type { ToolCallContent, ToolCallLocation, ToolCallStatus } from "@intenti
 // neutral: it reads the normalized frames, so a Codex or OpenCode turn gets the same as a Claude one. What it cannot
 // see: a file written by a job left running after its call returned, and, on the shared tree, another conversation's
 // deliverable written while this command ran, which the window cannot tell apart from this one's.
+
+// (2026-12-23) A markdown file in a folder of notes agents look up (`contributes.notes`) is named the same way: its type says
+// nothing, but its place does, and most notes are written by the notes command rather than an edit tool.
 
 // Reads which deliverables changed since `since` (epoch ms), as workspace paths; `named` is text the command and its
 // output said, searched for paths.
@@ -37,6 +43,8 @@ const EXTENSIONS = DELIVERABLE_EXTENSIONS.join("|");
 // so `--out=deck.pptx` and `"q3/report.pdf"` both come out whole; a name with a space in it comes out as its tail,
 // which the stat below then rejects unless that tail is a file too.
 const NAMED_PATH = new RegExp(String.raw`[^\s"'\`<>|;,()=]+\.(?:${EXTENSIONS})(?![\w-]|\.\w)`, "gi");
+
+const NAMED_MARKDOWN = /[^\s"'`<>|;,()=]+\.md(?![\w-]|\.\w)/giu;
 
 // Paths a text names that could be a deliverable, in the text's own spelling; a sentence's closing `.` is not part of
 // one, a second extension (`deck.pptx.bak`) makes it another file. A URL is not a file here, whatever it ends in.
@@ -64,6 +72,10 @@ const workspaceNamed = (name: string, root: string): string | undefined => {
     return normal === "." || normal.startsWith("../") || normal === ".." || isAbsolute(normal) ? undefined : normal.replace(/^\.\//, "");
 };
 
+// The notes a text names, by the folders they live in: `wrote knowledge/decision/x.md`.
+const namedNotePaths = (text: string, folders: readonly string[]): string[] =>
+    folders.length === 0 ? [] : (text.match(NAMED_MARKDOWN) ?? []).filter((name) => folders.some((folder) => `/${name}`.includes(`/${folder}/`))).slice(0, MAX_NAMED);
+
 // Where a turn's files are, twice: `localCwd` is the daemon's copy of its checkout (a worktree, or the workspace), the
 // one it stats; `effectiveCwd` is the root the agent names paths from, which an anchored turn sees at another place.
 export interface ScanPlace {
@@ -72,19 +84,23 @@ export interface ScanPlace {
 }
 
 // The scan a turn runs after each command, over `dirty` (checkoutDirtyPaths) and the names the command's text gave.
+// `noteFolders` are the folders whose markdown files count too, as workspace paths.
 export const scanProducedDocuments =
-    (place: ScanPlace, dirty: () => Promise<readonly string[]>): DocumentScan =>
+    (place: ScanPlace, dirty: () => Promise<readonly string[]>, noteFolders: () => Promise<readonly string[]> = async () => []): DocumentScan =>
     async (since, named) => {
+        // allow(silent-catch): without the folders a command's notes go unnamed, and its documents are still found.
+        const folders = await noteFolders().catch((): readonly string[] => []);
+        const isNote = (path: string): boolean => /\.md$/iu.test(path) && folders.some((folder) => path.startsWith(`${folder}/`));
         const candidates = new Set<string>();
         for (const path of await dirty().catch((): readonly string[] => [])) {
-            if (deliverableKindOf(path) !== undefined) {
+            if (deliverableKindOf(path) !== undefined || isNote(path)) {
                 candidates.add(path);
             }
         }
         for (const text of named) {
-            for (const name of namedDocumentPaths(text)) {
+            for (const name of [...namedDocumentPaths(text), ...namedNotePaths(text, folders)]) {
                 const path = workspaceNamed(name, place.effectiveCwd);
-                if (path !== undefined) {
+                if (path !== undefined && (deliverableKindOf(path) !== undefined || isNote(path))) {
                     candidates.add(path);
                 }
             }
@@ -199,3 +215,16 @@ export async function* withProducedDocuments(
     await scans.settled();
     yield* scans.ready();
 }
+
+// A turn's frames with the documents and notes each command wrote named on its card, so the chat can list what a turn
+// made even when a script made it. Asked in the daemon's copy of the checkout, of names the agent gave from its own root.
+export const withDocuments = (
+    services: NoteFoldersDeps,
+    place: { readonly worktree: { readonly cwd: string } | undefined; readonly effectiveCwd: string },
+    frames: AsyncIterable<AgentEvent>,
+): AsyncIterable<AgentEvent> => {
+    const localCwd = place.worktree?.cwd ?? services.workspace.root;
+    const scan = scanProducedDocuments({ localCwd, effectiveCwd: place.effectiveCwd }, checkoutDirtyPaths(localCwd), () => noteFolderNames(services));
+    // A status after every command: counted as the scan's, not as the turn's own.
+    return withProducedDocuments(frames, (since, named) => withGitCallerPart("turn.produced-documents", () => scan(since, named)));
+};

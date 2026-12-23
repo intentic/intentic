@@ -177,6 +177,12 @@ const ROWS: readonly Row[] = [
         adds: ["files:.intentic/config/acme.json", "is told when .intentic/config/acme.json changes"],
     },
     {
+        power: "notes:${folder}",
+        without: contributes({}),
+        with: contributes({ notes: { folder: "handbook" } }),
+        adds: ["notes:handbook", "keeps notes agents look up in handbook/, and has the ones nobody opens removed"],
+    },
+    {
         power: "viewer:${id}",
         without: contributes({ viewers: [] }),
         with: contributes({ viewers: [{ id: "office", extensions: ["docx", "xlsx"], fetch: "blob", edit: true, compare: true }] }),

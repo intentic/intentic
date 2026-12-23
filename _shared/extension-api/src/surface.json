@@ -1,6 +1,6 @@
 {
-    "version": "2.93.0",
-    "manifestSchema": "c22bfd332a323a610b89273a419f00ebdaa152daccebef1b5041232eaca7eecc",
+    "version": "2.94.0",
+    "manifestSchema": "944293f73dcbcccdc6ca2eed2fddb5c53c4912e64b770120ae137413b7c55a4c",
     "since": {
         "manifest": {
             "$schema": "2.4.0",
@@ -31,6 +31,7 @@
             "files": "1.0.0",
             "listener": "1.0.0",
             "modelRoles": "2.52.0",
+            "notes": "2.94.0",
             "processes": "1.0.0",
             "publicRoutes": "2.53.0",
             "settings": "1.0.0",

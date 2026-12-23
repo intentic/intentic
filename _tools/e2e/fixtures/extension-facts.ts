@@ -87,7 +87,6 @@ export const EXPECTED_ACTIVATIONS: readonly ExpectedActivation[] = [
 
     // sandbox-surface extensions (tabs on the Sandbox hub): each extension.ts carries that argument, not rail.
     { id: `activity`, key: `activity`, surface: `sandbox`, why: `always on` },
-    { id: `knowledge`, key: `knowledge`, surface: `sandbox`, why: `always on` },
     { id: `logs`, key: `logs`, surface: `sandbox`, why: `always on` },
     { id: `ports`, key: `ports`, surface: `sandbox`, why: `always on` },
     { id: `public`, key: `public`, surface: `sandbox`, why: `always on` },

@@ -21,10 +21,12 @@ import NoticeReceipt from "../../transcript/notices/NoticeReceipt.vue";
 import { useNoticeWait } from "../../transcript/notices/noticeWait";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { useAudience } from "../../../../app/useAudience";
+import { useTier } from "../../../../client/sandbox/useTier";
 import ChatSystemPrompt from "../../transcript/prompt/ChatSystemPrompt.vue";
 import ChatShotViewer from "../../transcript/shots/ChatShotViewer.vue";
 import ChatTurnShots from "../../transcript/shots/ChatTurnShots.vue";
 import ChatTurnDeliverables from "../../transcript/deliverables/ChatTurnDeliverables.vue";
+import ChatTurnNotes from "../../transcript/deliverables/ChatTurnNotes.vue";
 import ChatHeldMessages from "../../transcript/held/ChatHeldMessages.vue";
 import ChatSendingMessages from "../../transcript/held/ChatSendingMessages.vue";
 import { useHeldQueue } from "../../transcript/held/heldQueue";
@@ -60,6 +62,7 @@ provide(
     computed(() => (driveRefusal.value === undefined ? undefined : t(`chat.cardReplies.waitsOnDriver`))),
 );
 const { showToolCalls } = useToolCalls();
+const { isGuest } = useTier();
 // Whether a notice's wait still runs: it stays in the column while it does, and moves to its turn's receipt after.
 const waitOf = useNoticeWait();
 const { agentById } = useAgents();
@@ -82,6 +85,7 @@ const {
     statusBelow,
     stripOf,
     deliverablesOf,
+    markdownOf,
     writesNow,
     checklistViews,
     dayMarks,
@@ -318,6 +322,8 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                     />
                     <!-- The documents the turn made or changed, for a person to open (ChatTurnDeliverables). -->
                     <ChatTurnDeliverables v-if="deliverablesOf(turn)" :deliverables="deliverablesOf(turn)!" :live="writesNow(turn)" />
+                    <!-- What it wrote down for later turns to read, with the way to take it back (ChatTurnNotes). -->
+                    <ChatTurnNotes v-if="!isGuest && markdownOf(turn)" :paths="markdownOf(turn)!" />
                     <!-- The pictures the turn's tools showed the agent, where its answer is read (ChatTurnShots). -->
                     <ChatTurnShots
                         v-if="stripOf(turn)"

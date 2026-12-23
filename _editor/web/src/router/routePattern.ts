@@ -72,6 +72,12 @@ const LISTED_FIRST_PARTY_VIEWS = [
     `network-settings`,
 ] as const;
 
+// Of those views, the ones that open as a section of the sandbox's settings (`surface: "sandbox"`): their address is
+// `/settings/<id>`, so without them every visit to one was counted as `/settings/:tab?`, no page in particular. Read off
+// /work/extensions on 2026-12-23, `knowledge` for the versions of that extension that still draw a page of its own there
+// (its notes are listed on Agent ▸ Instructions since).
+const LISTED_FIRST_PARTY_SECTIONS: readonly (typeof LISTED_FIRST_PARTY_VIEWS)[number][] = [`knowledge`, `logs`, `needs`];
+
 // The commands the editor's own shell registers with a fixed id beside the declared built-ins (BUILTIN_COMMANDS): the
 // destinations of shell/commands/useNavigationCommands.ts and the one project command of useProjectCommands.ts that names
 // no project. useNavigationCommands.test.ts holds every destination the shell registers to a product word.
@@ -109,6 +115,7 @@ const placeIds = (): ReadonlySet<string> =>
 const settingsTabs = (): ReadonlySet<string> =>
     new Set([
         ...sandboxBuiltInSlugs(),
+        ...LISTED_FIRST_PARTY_SECTIONS,
         ...settingsSections(true, false, false, false).flatMap((section) => [section.slug, ...(section.within ?? []).map((part) => part.slug)]),
     ]);
 

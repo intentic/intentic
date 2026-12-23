@@ -4680,6 +4680,13 @@
             "rtf": "Text document (RTF)",
             "beingWritten": "{kind} · being written"
         },
+        "chatTurnNotes": {
+            "note": "Note",
+            "open": "Open the note {title}",
+            "region": "Notes from this turn",
+            "undo": "Undo the note {title}",
+            "undone": "Undone"
+        },
         "chatTurnShots": {
             "asideHidden": "{what} hidden",
             "asideMixed": "{count} blank or repeated picture | {count} blank or repeated pictures",
@@ -6575,7 +6582,8 @@
             "appSource": "programs in Apps",
             "agentJobs": "agent job | {count} agent jobs",
             "watchKinds": "kind of watch | {count} kinds of watch",
-            "publicRoutes": "public address | {count} public addresses"
+            "publicRoutes": "public address | {count} public addresses",
+            "notes": "notes agents look up"
         },
         "extensionHost": {
             "nothingHereViewsContent": "Nothing here: this view's content is no longer in the workspace.",
@@ -7843,6 +7851,30 @@
             "write": "Write memory",
             "writeForEveryTurn": "What every turn in this workspace should know.",
             "writeForFolder": "What every turn inside {folder} should know."
+        },
+        "agentNotes": {
+            "all": "All {count}",
+            "conversations": "{count} conversation | {count} conversations",
+            "conversationsHead": "conversations",
+            "couldntDelete": "Couldn't delete the note.",
+            "deleted": "Note deleted",
+            "deleting": "Deleting {title}",
+            "fewer": "Fewer",
+            "file": "File",
+            "gone": "This note is gone.",
+            "inWorkDays": "in {count} day of work | in {count} days of work",
+            "keep": "Keep",
+            "kept": "Kept",
+            "kind": "Kind",
+            "last": "Last",
+            "never": "Never",
+            "nobodyYet": "Nobody yet",
+            "note": "Note",
+            "openedBy": "Opened by",
+            "removed": "Removed",
+            "removedInWorkDays": "Removed in {count} day of work | Removed in {count} days of work",
+            "unlessOpened": "unless a conversation opens it",
+            "whenNeeded": "When needed"
         },
         "agentModels": {
             "addFallback": "Add a fallback model",
@@ -13116,7 +13148,7 @@
             "agentModelSetups": "model ladder, rung, which model, default model, model per job, fallback, auto, router, routing, roles, sonnet, opus, gpt",
             "agentSystemPrompt": "custom instructions, rules, prompt, agents.md, claude.md, behaviour, behavior, tone",
             "agentSkills": "skill, playbook, recipe, slash command, how-to",
-            "agentMemory": "remember, memory file, notes, facts, preferences",
+            "agentMemory": "remember, memory file, notes, facts, preferences, knowledge, decisions",
             "agentMemoryImport": "chatgpt, claude, import memory, migrate, transfer, copy memory",
             "agentCodeSearch": "search code, codebase, project outline, project map, project structure, overview",
             "agentDocumentSearch": "pdf, word, docx, excel, xlsx, spreadsheet, powerpoint, files",

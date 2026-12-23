@@ -5,6 +5,7 @@ import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, effectScope, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
+import type { NotesFolder } from "@intentic/sandbox-contract/schemas/notes";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 
 const tree = ref<readonly WorkspaceTreeEntry[]>([]);
@@ -21,6 +22,11 @@ jest.doMock(`../../../../models/workspace/tree/useWorkspaceTree`, () => ({
 const revealSideView = jest.fn();
 jest.doMock(`../../../../workbench/side/sideViews`, () => ({ revealSideView }));
 jest.doMock(`../../../../workbench/side/sideTabs`, () => ({ sideDocked: ref(true) }));
+
+// The notes the sandbox last answered with (GET /notes), none unless a test says so.
+const { queryClient } = await import(`../../../../lib/queryPersistence`);
+const { rpcKey } = await import(`../../../../lib/queryKeys`);
+const listNotes = (...folders: NotesFolder[]): void => void queryClient.setQueryData(rpcKey(`notes.list`), { folders });
 
 const { default: AgentMemory } = await import("./AgentMemory.vue");
 const { useMemoryDocument } = await import("./useMemoryDocument");
@@ -42,6 +48,7 @@ const mount = async (): Promise<HTMLElement> => {
 
 afterEach(() => {
     tree.value = [];
+    queryClient.clear();
     loaded.value = true;
     files.clear();
     revealSideView.mockClear();
@@ -112,6 +119,59 @@ it(`brings memory over from another assistant in a dialog, then opens the file i
 
     expect(files.get(`AGENTS.md`)).toMatch(/^Be brief\.\n\n<!-- intentic:imported-memory:start -->\n## Imported memory\n\n## About me/u);
     expect(revealSideView).toHaveBeenCalledWith(`memory`, { path: `AGENTS.md` }, { keep: false });
+});
+
+const note = (title: string, conversations: number, over: Partial<NotesFolder[`notes`][number]> = {}): NotesFolder[`notes`][number] => ({
+    path: `knowledge/${title.toLowerCase()}.md`,
+    title,
+    bytes: 300,
+    conversations,
+    opens: [],
+    keep: false,
+    ...over,
+});
+const folderOf = (...held: NotesFolder[`notes`]): NotesFolder => ({ folder: `knowledge`, extension: `intentic.knowledge`, managed: true, keepDays: 60, notes: held });
+const rows = (el: HTMLElement): string[] => [...el.querySelectorAll(`[data-note]`)].map((row) => row.getAttribute(`aria-label`) ?? ``);
+
+it(`lists the notes agents look up under the files every turn reads, most opened first, and opens one beside the section`, async () => {
+    listNotes(folderOf(note(`Unread`, 0, { leaves: 9 }), note(`Tea`, 2, { leaves: 50 }), note(`Failover`, 7, { keep: true })));
+    const el = await mount();
+
+    expect(el.textContent).toContain(`When needed`);
+    // The count, and for the one nobody opened how long it still has.
+    expect(rows(el)).toEqual([
+        `Failover, Opened by: 7 conversations, Kept`,
+        `Tea, Opened by: 2 conversations`,
+        `Unread, Opened by: Nobody yet, Removed in 9 days of work`,
+    ]);
+
+    el.querySelectorAll<HTMLButtonElement>(`[data-note]`)[1]?.click();
+    expect(revealSideView).toHaveBeenCalledWith(`note`, { path: `knowledge/tea.md` });
+});
+
+it(`draws the few most opened notes, and the rest behind one press`, async () => {
+    listNotes(folderOf(...Array.from({ length: 12 }, (_, index) => note(`Note ${index}`, index))));
+    const el = await mount();
+
+    expect(rows(el)).toHaveLength(8);
+    buttonSaying(`All 12`)?.click();
+    await nextTick();
+    expect(rows(el)).toHaveLength(12);
+    buttonSaying(`Fewer`)?.click();
+    await nextTick();
+    expect(rows(el)).toHaveLength(8);
+});
+
+it(`says nothing of notes where no extension keeps any, and that there are none yet where one does`, async () => {
+    const without = await mount();
+    expect(without.textContent).not.toContain(`When needed`);
+    app?.unmount();
+
+    tree.value = [file(`AGENTS.md`, 400)];
+    listNotes(folderOf());
+    const empty = await mount();
+    expect(empty.textContent).toContain(`When needed`);
+    expect(empty.textContent).toContain(`Nothing yet`);
 });
 
 it(`keeps an unwatched save refusal and holds a remounted tab until its retry lands without losing later edits`, async () => {

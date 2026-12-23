@@ -112,6 +112,8 @@ const DESCRIBERS: Describers = {
             processes.map((process) => process.name),
         ),
     agent: () => one(`agent`, t(`extensions.extensionFacets.agentPlugin`), [t(`extensions.extensionFacets.agentPluginNames`)]),
+    // Notes agents look up, listed on Agent ▸ Instructions; named by their folder, which is what is in the file tree.
+    notes: (notes) => one(`notes`, t(`extensions.extensionFacets.notes`), [`${notes.folder}/`]),
     bin: (bin) => one(`bin`, t(`extensions.extensionFacets.agentCli`), [t(`extensions.extensionFacets.binNames`, { dir: bin })]),
     tools: () => one(`tools`, t(`extensions.extensionFacets.agentTools`), []),
     environment: (environment) =>

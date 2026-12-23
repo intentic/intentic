@@ -2,7 +2,7 @@ import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
 import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, type ComputedRef, type Ref, ref } from "vue";
+import { computed, type ComputedRef, hasInjectionContext, inject, type InjectionKey, type Ref, ref } from "vue";
 import { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
 import { operationKey, useOperation } from "../../../../workbench/operations/operations";
 
@@ -12,6 +12,10 @@ const held = sandboxRef(() => new Map<string, string>());
 const disk = sandboxRef(() => new Map<string, string>());
 const versions = sandboxRef(() => new Map<string, number>());
 const MEMORY_SAVE = operationKey<void>()((path: string) => `agent-settings/memory/${path}`);
+
+/** How the file is read and written: the workspace's own way, unless an ancestor hands another. */
+export type DocumentFiles = Pick<ReturnType<typeof useWorkspaceTree>, `readFile` | `saveText`>;
+export const DOCUMENT_FILES: InjectionKey<DocumentFiles> = Symbol(`documentFiles`);
 
 export interface MemoryDocument {
     readonly draft: Ref<string>;
@@ -26,7 +30,7 @@ export interface MemoryDocument {
 }
 
 export function useMemoryDocument(path: string): MemoryDocument {
-    const { readFile, saveText } = useWorkspaceTree();
+    const { readFile, saveText } = (hasInjectionContext() ? inject(DOCUMENT_FILES, undefined) : undefined) ?? useWorkspaceTree();
     const save = useOperation(MEMORY_SAVE(path));
     const readError = ref<NoticeModel>();
     const error = computed(() => save.failure.value ?? readError.value);

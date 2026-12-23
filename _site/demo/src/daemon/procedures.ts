@@ -27,6 +27,7 @@ import { logsDoors } from "./machine/logs.handler";
 import { loopsDoors } from "./board/loops.handler";
 import { alertsDoors } from "./alerts/alerts.handler";
 import { needsDoors } from "./board/needs.handler";
+import { notesDoors } from "./extensions/notes.handler";
 import { nativeAppsDoors } from "./apps/nativeApps.handler";
 import { netdiskDoors } from "./machine/netdisk.handler";
 import { bookmarksDoors } from "./machine/bookmarks.handler";
@@ -125,6 +126,8 @@ export const procedures = {
     // The values a person keeps and the rules on each, answered for real against the fixture store (daemon/secrets.ts).
     secrets: secretDoors,
     needs: needsDoors,
+    // The notes agents look up when they need one, and which conversations opened each (extensions/notes.handler.ts).
+    notes: notesDoors,
     alerts: alertsDoors,
     ports: portsDoors,
     panels: panelsDoors,

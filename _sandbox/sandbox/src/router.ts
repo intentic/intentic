@@ -95,6 +95,7 @@ import { createSealRoutes } from "./conversations/seal/seal.routes.js";
 import { placePeopleShells } from "./agent/run/placement/jail-placement.js";
 import { createShareRoutes } from "./share/share.routes.js";
 import { createShareLinksRoutes } from "./share-links/share-links.routes.js";
+import { createNotesRoutes } from "./notes/notes.routes.js";
 import { createSkillsRoutes } from "./settings/skills.routes.js";
 import { createAreasRoutes } from "./areas/areas.routes.js";
 import { createStorageRoutes } from "./system/resources/storage/storage.routes.js";
@@ -309,6 +310,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     ...sharingRoutes(services),
     // Connections kept on the owner's computer, saved from here and taken in (hub/).
     hub: createHubRoutes(services),
+    notes: createNotesRoutes(services),
     skills: createSkillsRoutes(services),
     stackGrants: createStackGrantsRoutes(services),
     areas: createAreasRoutes(services),

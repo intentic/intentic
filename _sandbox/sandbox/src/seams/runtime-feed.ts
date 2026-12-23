@@ -84,6 +84,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     undertakings: 1000,
     // A queued commit or conflict fix pressed, taken back, firing, ended: one move each, a few at most per press.
     intents: 250,
+    // Turns ending together each record what they opened; a second folds them.
+    notes: 1000,
     // An alert raised, answered, ended: always a milestone, since somebody is waiting on it.
     alerts: 250,
 };

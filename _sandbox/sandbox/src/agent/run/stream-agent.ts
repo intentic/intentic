@@ -35,8 +35,8 @@ import { turnStartIndex } from "../../sessions/turn-transcript.js";
 import { type ChildSupervisor, childSupervisor, isSpawnedChild, spawnDepthOf } from "../subagents/children.js";
 import { type ScriptRunDoor, scriptRunDoor } from "../subagents/workflows/script-runs.js";
 import { runtimeFrames } from "./frames/runtime-frames.js";
-import { checkoutDirtyPaths, turnShellEdits } from "../tools/agent-shell-edits.js";
-import { scanProducedDocuments, withProducedDocuments } from "../tools/produced-documents.js";
+import { turnShellEdits } from "../tools/agent-shell-edits.js";
+import { withDocuments } from "../tools/produced-documents.js";
 import type { AgentRequest, TurnBase, TurnHooks, TurnSpec } from "../providers/agent-request.js";
 import { composeWirePrompt } from "../prompt/turn-preamble.js";
 import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/context-trim.js";
@@ -104,19 +104,6 @@ import { errorMessage } from "@intentic/base/errors";
 // Whether this turn enters the namespace, asked in one place so three callers can't disagree. A property of the
 // runtime: the Claude Code loop, Codex and Cursor enter it (agent-runtimes.ts), each with its own process born there.
 const entersNamespace = (input: RoutedTurn): boolean => capabilitiesOf(input.agent, input.harness).isolation === "namespace";
-
-// The documents each command wrote, named on its card (produced-documents.ts), so the chat can list what a turn made
-// even when a script made it. Asked in the daemon's copy of the checkout, of names the agent gave from its own root.
-const withDocuments = (
-    services: Services,
-    place: { readonly worktree: WorktreeRun | undefined; readonly effectiveCwd: string },
-    frames: AsyncIterable<AgentEvent>,
-): AsyncIterable<AgentEvent> => {
-    const localCwd = place.worktree?.cwd ?? services.workspace.root;
-    const scan = scanProducedDocuments({ localCwd, effectiveCwd: place.effectiveCwd }, checkoutDirtyPaths(localCwd));
-    // A status after every command: counted as the scan's, not as the turn's own.
-    return withProducedDocuments(frames, (since, named) => withGitCallerPart("turn.produced-documents", () => scan(since, named)));
-};
 
 // What the turn was told before the user's own words, filed for the chat to show. The preamble's notes ride the
 // message and land in the transcript; the system prompt reaches the model and nothing else, so this file is the only

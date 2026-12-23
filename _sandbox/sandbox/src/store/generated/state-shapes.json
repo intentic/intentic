@@ -953,6 +953,12 @@
       "since": "v1.312.0"
     }
   ],
+  "history:note-uses.json": [
+    {
+      "type": "{ days: string[]; notes: Record<string, { opens: Record<string, number>; seen: number; writers: string[]; wrote?: number }> }",
+      "since": "unreleased"
+    }
+  ],
   "history:observed-limits.json": [
     {
       "type": "Record<string, { at: number; message: string }>",

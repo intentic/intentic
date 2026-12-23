@@ -101,7 +101,7 @@ const SURFACES: readonly Surface[] = [
     { name: `devices`, path: inDemo(pages.devices()) },
     { name: `capabilities`, path: inDemo(pages.capabilities()) },
     { name: `browsers`, path: inDemo(pages.browsers()) },
-    ...[`run`, `pipelines`, `approvals`, `automations`, `git-history`, `preview`, `acceptance`, `documentation`, `knowledge`, `issues`, `deployments`].map(
+    ...[`run`, `pipelines`, `approvals`, `automations`, `git-history`, `preview`, `acceptance`, `documentation`, `issues`, `deployments`].map(
         // With every read held the host never learns the view's manifest, so what shows is its outline for any view.
         (ext) => ({ name: `ext-${ext}`, path: inDemo(pages.extension(ext)), mode: `full` as const, generic: true as const }),
     ),

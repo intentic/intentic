@@ -21,6 +21,7 @@ const GLYPHS = new Map<string, IconName>([
     [`environment`, `box`],
     [`tools`, `wrench`],
     [`files`, `file`],
+    [`notes`, `book`],
     [`modelRoles`, `sparkles`],
     [`watchKinds`, `eye`],
     [`publicRoutes`, `globe`],

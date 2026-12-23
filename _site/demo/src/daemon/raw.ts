@@ -15,56 +15,23 @@ import { cameraRoutes } from "./camera/camera.routes";
 import { s2sRoutes } from "./s2s/s2s.routes";
 import { machineRoutes } from "./machine/machine.routes";
 import { signInRoutes } from "./account/signIn.routes";
-import { KNOWLEDGE_BASE } from "../../vendor/knowledge/wire-types";
 import { healthAt } from "../world/addresses";
 import { HANDOVER_DOCX, HANDOVER_DOCX_BEFORE } from "../fixture/document";
-import {
-    deleteKnowledgeNote,
-    knowledgeGraph,
-    knowledgeNoteAt,
-    knowledgeNotes,
-    knowledgeOverview,
-    knowledgeSearch,
-    saveKnowledgeNote,
-} from "../fixture/knowledge";
 import { vendoredBundle } from "../fixture/sandbox";
 import { json } from "../transport";
 import { browserRaw } from "./machine/browserTools";
 import { conversationBundle } from "./board/bundle";
 import { STARTED_AT } from "./board/roster";
 
-// The routes the daemon serves outside oRPC that the app reaches here: file bytes, and the knowledge and repo-apps
-// extensions' own namespaces.
+// The routes the daemon serves outside oRPC that the app reaches here: file bytes, and the extensions'
+// own namespaces.
 
 // The document's bytes, as a viewer parses them: a picture of text would not do.
 const documentBytes = (bytes: Uint8Array<ArrayBuffer>): Response =>
     new Response(bytes, { status: 200, headers: { "content-type": `application/vnd.openxmlformats-officedocument.wordprocessingml.document` } });
 
-// Served under the extension's own namespace and paths, so a boundary move is a compile error, not an empty panel.
-// Answers come from the extension's real engine over fixture/knowledge.ts.
-const knowledge: Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>> = {
-    [`GET ${KNOWLEDGE_BASE}/overview`]: () => json(knowledgeOverview()),
-    [`GET ${KNOWLEDGE_BASE}/notes`]: () => json({ notes: knowledgeNotes() }),
-    [`GET ${KNOWLEDGE_BASE}/search`]: ({ url }) => json({ hits: knowledgeSearch(url.searchParams) }),
-    [`GET ${KNOWLEDGE_BASE}/note`]: ({ url }) => json(knowledgeNoteAt(url.searchParams.get(`path`) ?? ``) ?? refuse(`No such note.`, 404)),
-    [`GET ${KNOWLEDGE_BASE}/graph`]: ({ url }) => json(knowledgeGraph(url.searchParams)),
-    // Refuses exactly what the real backend refuses: a path outside the knowledge folder, or not a note.
-    [`PUT ${KNOWLEDGE_BASE}/note`]: async ({ request }) => {
-        const { path, content } = (await request.json()) as { path?: string; content?: string };
-        return saveKnowledgeNote(Date.now(), path ?? ``, content ?? ``)
-            ? json({ ok: true })
-            : refuse(`That is not a markdown note inside the knowledge folder.`, 400);
-    },
-    [`DELETE ${KNOWLEDGE_BASE}/note`]: async ({ request }) => {
-        const path = ((await request.json()) as { path?: string }).path ?? ``;
-        return deleteKnowledgeNote(Date.now(), path) ? json({ ok: true }) : refuse(`No such note.`, 404);
-    },
-    // The demo knowledge base already started, so this only ever answers nothing to write.
-    [`POST ${KNOWLEDGE_BASE}/seed`]: () => json({ written: [] }),
-};
-
 // Every extension backend the demo stands in for, by method and path.
-const backends: typeof knowledge = { ...knowledge, ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...forgeInboxBackend, ...networkBackend, ...deploymentsBackend };
+const backends: Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>> = { ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...forgeInboxBackend, ...networkBackend, ...deploymentsBackend };
 
 // The routes the daemon serves outside oRPC that the app reaches here, keyed as the contract declares them.
 export const raw = {

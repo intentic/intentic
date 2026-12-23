@@ -16,6 +16,7 @@ const fields: DocsIndexRow[] = [
     { anchor: `contributes-views`, label: `contributes.views`, what: `Tiles in the rail, panels in the Workspace tree, tabs on the Sandbox hub.` },
     { anchor: `contributes-side-views`, label: `contributes.sideViews`, what: `Things shown in the side panel for one input, and links that open there.` },
     { anchor: `contributes-files`, label: `contributes.files`, what: `Workspace files behind your views, so changes are pushed instead of polled.` },
+    { anchor: `contributes-notes`, label: `contributes.notes`, what: `A folder of notes agents look up, listed, counted and kept lean by the host.` },
     { anchor: `contributes-viewers`, label: `contributes.viewers`, what: `Renderers and editors for a file type.` },
     { anchor: `contributes-documents`, label: `contributes.documents`, what: `A document family that opens as a tab beside the code.` },
     { anchor: `contributes-commands`, label: `contributes.commands`, what: `Command palette entries and their shortcuts.` },
@@ -107,7 +108,7 @@ const processes = `"processes": [
             <tr>
                 <td><code>engines.<wbr />intentic</code></td>
                 <td>yes</td>
-                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.93.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
+                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.94.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
             </tr>
             <tr><td><code>title</code></td><td>no</td><td>What people read as its name, at most 60 characters: <code>"Incidents"</code>. Left out, <code>name</code> is read in words, so set it when that is not how you spell it.</td></tr>
             <tr><td><code>description</code></td><td>no</td><td>One plain sentence on what it does for whoever installs it, at most 200 characters. Its tile shows it on Installed and on Browse, and search reads it.</td></tr>
@@ -227,6 +228,24 @@ const processes = `"processes": [
         </tbody>
     </table>
     <p>Keep both narrow. A broad prefix costs every connected browser a refetch on every matching write.</p>
+
+    <h2 id="contributes-notes">contributes.<wbr />notes</h2>
+    <p>
+        A folder of markdown notes agents look up when they need one. The host lists them on <strong>Sandbox ▸ Agent ▸ Instructions</strong> with how many
+        conversations opened each, and shows a note a turn wrote under its answer. One object, not a list. Since 2.94.0.
+    </p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>folder</code></td><td>The folder, workspace-root-relative, forward slashes, no trailing slash: <code>"knowledge"</code>. Every <code>.md</code> file under it is a note.</td></tr>
+            <tr><td><code>setting</code></td><td>The key of your own <code>string</code> setting that points at another folder. Notes there are listed and counted, and never removed.</td></tr>
+            <tr><td><code>reader</code></td><td>The command that prints one note: <code>"kb read"</code>. A run of it counts as opening each note whose path it prints alone on a line, so a search must not print paths that way.</td></tr>
+        </tbody>
+    </table>
+    <p>
+        A note no conversation opened on 60 days agents worked is moved to the workspace trash, sooner once the folder holds more than 150 KB.
+        A note whose header says <code>keep: true</code> stays, and so does a file whose name starts with <code>_</code>.
+    </p>
 
     <h2 id="contributes-viewers">contributes.<wbr />viewers</h2>
     <p>Renderers for a file type. The host resolves the opened file to your viewer, fetches it and renders your component. You keep none of the fetch and none of the credentials.</p>

@@ -72,6 +72,7 @@ const turn = { record: () => void order.push("completion"), flush: () => void or
 
 const plan = (change: Partial<SettlementPlan> = {}): SettlementPlan => ({
     hold: undefined,
+    notes: { conversationId: "settle-1", touches: [] },
     completion: { type: "turn.completed" },
     headroomRefresh: undefined,
     usage: {

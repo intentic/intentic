@@ -24,6 +24,8 @@ import { queryClient } from "../../lib/queryPersistence";
 import { navigation } from "../../workbench/navigation/navigation";
 import { SKILL_SIDE_VIEW, SkillSideInputSchema } from "../../features/sandbox/agent-settings/skills/skillSide";
 import { MEMORY_SIDE_VIEW, memoryFolderOf, MemorySideInputSchema } from "../../features/sandbox/agent-settings/memory/memorySide";
+import { NOTE_SIDE_VIEW, NoteSideInputSchema } from "../../models/notes/noteSide";
+import { noteTitleOf } from "../../models/notes/useNotes";
 import { STORAGE_SIDE_VIEW, storagePageLook, StorageSideInputSchema } from "../../features/sandbox/overview/storage/storageSide";
 import { STORAGE_ANCHOR } from "../../features/sandbox/overview/storage/storageAnchor";
 import { here, isPage, page } from "../../lib/routes/links";
@@ -141,6 +143,26 @@ const registerMemorySideView = (): Disposable =>
         component: async () => (await import(`./SideMemory.vue`)).default,
     });
 
+// One note agents look up (opened from Agent ▸ Instructions, or from under the answer that wrote it), beside whatever
+// section is open, and in the Workspace's own editor by "Open in Workspace". Its tab wears the note's name, not its file's.
+const registerNoteSideView = (): Disposable =>
+    registerSideView({
+        id: NOTE_SIDE_VIEW,
+        owner: `builtin`,
+        get label() {
+            return t(`sandbox.agentNotes.note`);
+        },
+        describe: (input) => {
+            const path = NoteSideInputSchema.safeParse(input).data?.path ?? ``;
+            return { title: noteTitleOf(path), icon: `file-edit`, tip: { title: path } };
+        },
+        home: (input) => {
+            const path = NoteSideInputSchema.safeParse(input).data?.path;
+            return path === undefined ? undefined : { label: useVocabulary().value.workspace, open: () => void openInWorkspace(path, undefined, agentScope(undefined)) };
+        },
+        component: async () => (await import(`./SideNote.vue`)).default,
+    });
+
 // One category of the Disk card's map (opened from Settings ▸ Overview ▸ Disk), beside whatever section is open, and back
 // to the card by "Open in Overview".
 const registerStorageSideView = (): Disposable =>
@@ -249,5 +271,5 @@ export const registerCoreSideViews = (): readonly Disposable[] => {
         lent: () => browsersSlot.value !== null,
     });
 
-    return [file, browsers, registerScreenSideView(), registerSkillSideView(), registerMemorySideView(), registerStorageSideView()];
+    return [file, browsers, registerScreenSideView(), registerSkillSideView(), registerMemorySideView(), registerNoteSideView(), registerStorageSideView()];
 };

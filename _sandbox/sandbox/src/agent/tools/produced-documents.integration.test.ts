@@ -79,3 +79,23 @@ test("a dirty list that cannot be read still leaves the named files", async () =
     const scan = scanProducedDocuments({ localCwd: root, effectiveCwd: root }, () => Promise.reject(new Error("git is gone")));
     expect(await scan(since, ["python letter.py > letter.docx"])).toEqual(["letter.docx"]);
 });
+
+test("a note counts by its folder: one the notes command wrote is found, other markdown is not", async () => {
+    const root = tree();
+    const since = Date.now() - 5;
+    await tick();
+    write(root, "knowledge/decision/failover.md");
+    write(root, "knowledge/tea.md");
+    write(root, "README.md");
+    const scan = scanProducedDocuments(
+        { localCwd: root, effectiveCwd: root },
+        async () => ["knowledge/tea.md", "README.md"],
+        async () => ["knowledge"],
+    );
+    expect(await scan(since, ["Failover goes to z440  knowledge/decision/failover.md", "see README.md"])).toEqual([
+        "knowledge/decision/failover.md",
+        "knowledge/tea.md",
+    ]);
+    // Where nothing keeps notes, markdown stays source.
+    expect(await scanProducedDocuments({ localCwd: root, effectiveCwd: root }, async () => ["knowledge/tea.md"])(since, [])).toEqual([]);
+});

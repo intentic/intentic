@@ -16,6 +16,7 @@ import { reapTmpCargoTargets } from "../conversations/worktrees/build-outputs/tm
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
 import { deleteAgedConversations } from "../conversations/registry/transcript-retention.js";
 import { cacheDirsOf, rawOutputDirsOf, type RetentionDeps, type RetentionKind, type RetentionPass, runRetentionSweep } from "../retention/retention-sweep.js";
+import { unopenedNotesChore } from "../notes/unopened-notes.js";
 import { orphanCheckoutsChore } from "../conversations/worktrees/orphan-checkouts.js";
 import { branchCheckoutsChore } from "../conversations/worktrees/branches/branch-checkouts.js";
 import { liveBranchStarts } from "../conversations/land/branch/branch-repos.js";
@@ -170,6 +171,8 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
     const { config, logger, role, services } = phase;
     return [
         ...(role.roots ? dataRetentionChores(phase) : []),
+        // Notes no conversation opened in a long while (notes/note-life.ts); a runner keeps none of its own.
+        ...(role.roots ? [unopenedNotesChore(services)] : []),
         ...(role.roots
             ? [
                   {

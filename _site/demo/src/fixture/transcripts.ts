@@ -29,6 +29,7 @@ import {
     WEB_MAIN_FIXER_ID,
 } from "./fleet";
 import { MAYA_CHAT_ID, OWEN_CHAT_ID, PRIYA_CHAT_ID } from "./openChats";
+import { ROUTINE_NOTE, ROUTINE_NOTE_PATH } from "./notes";
 import { PAYOUTS_PAGE } from "./pages";
 import { demoQuiet, homeRecording } from "../mode";
 
@@ -623,6 +624,18 @@ const SUPPORT_CARD: AgentTranscript = {
         {
             role: `assistant`,
             text: `Added \`SweepSummaryCard\` under \`web/src/support/\`: three counts from the sweep's own record, and a pill that turns green once nothing needs a person. It reads the same record the sweep writes, so it can't drift from it.`,
+            // What no repository says, written down for the next agent that meets it: the note under the answer.
+            tools: [
+                {
+                    id: `tc_routine_note`,
+                    name: `Bash`,
+                    category: `execute`,
+                    status: `completed`,
+                    target: `kb new "A routine email needs no person" --type term`,
+                    locations: [{ path: ROUTINE_NOTE_PATH }],
+                    content: [{ type: `text`, text: ROUTINE_NOTE }],
+                },
+            ],
         },
         { role: `notice`, text: `Finished: ready to land from this agent's review.` },
     ],

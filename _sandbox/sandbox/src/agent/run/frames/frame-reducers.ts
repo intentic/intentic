@@ -8,6 +8,7 @@ import { createTurnClock, type TurnClock } from "@intentic/sandbox-contract/time
 import type { HeldReason, HeldTurn } from "../turn/holds/held-turn.js";
 import { sumUsage, type UsageFrame } from "../turn/turn-usage.js";
 import { type CommandRunsFold, createCommandRuns } from "./command-runs.js";
+import { createNoteTouches, type NoteTouches } from "../../../notes/note-touches.js";
 import { createSkillLoads, type SkillLoads } from "../../../store/skills/skill-uses.js";
 
 // One fold per concern over a turn's frames, walked once in stream order: each owns its state and answers a reading at
@@ -176,6 +177,8 @@ export interface TurnFrames {
     readonly commands: CommandRunsFold;
     // Which skills it loaded, for the Skills list's count (store/skills/skill-uses.ts).
     readonly skills: SkillLoads;
+    // Which markdown files it opened or wrote one by one, for the notes list's count (notes/note-touches.ts).
+    readonly notes: NoteTouches;
 }
 
 // `root` is the tree as the agent sees it; `resumed` is the session the turn starts on until the stream names its own.
@@ -197,6 +200,7 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
     const clock = createTurnClock();
     const commands = createCommandRuns();
     const skills = createSkillLoads();
+    const notes = createNoteTouches(root);
     // The call ledger is runtime-neutral (it also scores Claude Code transcripts for the plugin); this is its fold over
     // frames. Only `tool_call` is a call: `tool_call_update` is a later SNAPSHOT of one already counted, and all it says
     // is how the call ended, failed or answered, which is not known when it starts. A frame nested under another call is
@@ -228,6 +232,7 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
         clock,
         commands,
         skills,
+        notes,
     ];
     // Moved from both sides, by frames and by classifications, so one state both fold into.
     let held: HeldTurn | undefined;
@@ -265,5 +270,6 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
         clock,
         commands,
         skills,
+        notes,
     };
 };

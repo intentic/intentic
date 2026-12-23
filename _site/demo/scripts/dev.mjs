@@ -180,10 +180,14 @@ const start = async (owner) => {
     writeRecord(dir, record);
     say(`Starting the demo preview on port ${String(port)} (a cold optimizer cache takes a minute or two)…`);
     const deadline = Date.now() + READY_MS;
-    while (running() && Date.now() < deadline && !(await answers(port))) {
+    // Asked once per round and remembered: asked again after the loop, a server busy with its first pages missed the second
+    // answer on a loaded machine and was stopped as one that never came up (2026-12-23).
+    let answered = await answers(port);
+    while (!answered && running() && Date.now() < deadline) {
         await delay(500);
+        answered = await answers(port);
     }
-    if (!running() || !(await answers(port))) {
+    if (!running() || !answered) {
         const exited = !running();
         say(exited ? "demo: the server exited before it answered. Its log:" : "demo: the server did not answer in time. Its log so far:");
         say(tail(log));

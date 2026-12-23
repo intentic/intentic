@@ -53,6 +53,9 @@ const writesOfTools = (tools: readonly TranscriptTool[], into: RowWrite[]): RowW
     return into;
 };
 
+// What a row's list is read for: documents, and markdown files, some of which are notes (ChatTurnNotes).
+const isListed = (path: string): boolean => deliverableKindOf(path) !== undefined || /\.md$/iu.test(path);
+
 // Keyed by the row object, which a change replaces rather than mutates (shots.ts has the same cache and the reason).
 const byRow = new WeakMap<ChatMessage, readonly RowWrite[]>();
 
@@ -61,7 +64,7 @@ const rowWrites = (message: ChatMessage): readonly RowWrite[] => {
     if (held !== undefined) {
         return held;
     }
-    const found = message.role === `assistant` && message.tools !== undefined ? writesOfTools(message.tools, []).filter((write) => deliverableKindOf(write.path) !== undefined) : [];
+    const found = message.role === `assistant` && message.tools !== undefined ? writesOfTools(message.tools, []).filter((write) => isListed(write.path)) : [];
     byRow.set(message, found);
     return found;
 };
@@ -80,6 +83,27 @@ export const deliverablesOfTurn = (turn: ChatTurn): readonly ChatDeliverable[] =
         }
     }
     return [...last].map(([path, kind]) => ({ path, kind, turnId: turn.id }));
+};
+
+// Kept by the turn object, like the documents below: a settled turn's row gets the same array every paint.
+const markdownByTurn = new WeakMap<ChatTurn, readonly string[]>();
+
+/** The turn's markdown files in the order it last wrote them; one it deleted afterwards is gone from the list. */
+export const markdownWritesOf = (turn: ChatTurn): readonly string[] => {
+    const held = markdownByTurn.get(turn);
+    if (held !== undefined) {
+        return held;
+    }
+    const last = new Set<string>();
+    for (const write of turn.messages.flatMap(rowWrites)) {
+        last.delete(write.path);
+        if (!write.deleted && deliverableKindOf(write.path) === undefined) {
+            last.add(write.path);
+        }
+    }
+    const written = [...last];
+    markdownByTurn.set(turn, written);
+    return written;
 };
 
 // The array a turn had before when its documents are unchanged, so a settled turn's row gets the same prop every paint.

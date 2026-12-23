@@ -4680,6 +4680,13 @@
             "rtf": "Documento de texto (RTF)",
             "beingWritten": "{kind} · escribiéndose"
         },
+        "chatTurnNotes": {
+            "note": "Nota",
+            "open": "Abrir la nota {title}",
+            "region": "Notas de este turno",
+            "undo": "Deshacer la nota {title}",
+            "undone": "Deshecha"
+        },
         "chatTurnShots": {
             "asideHidden": "Ocultas: {what}",
             "asideMixed": "{count} imagen en blanco o repetida | {count} imágenes en blanco o repetidas",
@@ -6575,7 +6582,8 @@
             "appSource": "programas en Apps",
             "agentJobs": "tarea de agente | {count} tareas de agente",
             "watchKinds": "tipo de vigilancia | {count} tipos de vigilancia",
-            "publicRoutes": "dirección pública | {count} direcciones públicas"
+            "publicRoutes": "dirección pública | {count} direcciones públicas",
+            "notes": "notas que los agentes consultan"
         },
         "extensionHost": {
             "nothingHereViewsContent": "Aquí no hay nada: el contenido de esta vista ya no está en el espacio de trabajo.",
@@ -7843,6 +7851,30 @@
             "write": "Escribir memoria",
             "writeForEveryTurn": "Lo que todo turno en este espacio de trabajo debería saber.",
             "writeForFolder": "Lo que todo turno dentro de {folder} debería saber."
+        },
+        "agentNotes": {
+            "all": "Todas ({count})",
+            "conversations": "{count} conversación | {count} conversaciones",
+            "conversationsHead": "conversaciones",
+            "couldntDelete": "No se pudo eliminar la nota.",
+            "deleted": "Nota eliminada",
+            "deleting": "Eliminando {title}",
+            "fewer": "Menos",
+            "file": "Archivo",
+            "gone": "Esta nota ya no existe.",
+            "inWorkDays": "en {count} día de trabajo | en {count} días de trabajo",
+            "keep": "Conservar",
+            "kept": "Se conserva",
+            "kind": "Tipo",
+            "last": "Última vez",
+            "never": "Nunca",
+            "nobodyYet": "Nadie todavía",
+            "note": "Nota",
+            "openedBy": "Abierta por",
+            "removed": "Se elimina",
+            "removedInWorkDays": "Se elimina en {count} día de trabajo | Se elimina en {count} días de trabajo",
+            "unlessOpened": "salvo que una conversación la abra",
+            "whenNeeded": "Cuando hace falta"
         },
         "agentModels": {
             "addFallback": "Añadir un modelo de respaldo",
@@ -13116,7 +13148,7 @@
             "agentModelSetups": "escalera de modelos, peldaño, qué modelo, modelo predeterminado, modelo por tarea, respaldo, alternativo, auto, enrutador, roles",
             "agentSystemPrompt": "instrucciones personalizadas, reglas, prompt, indicaciones, agents.md, claude.md, comportamiento, tono",
             "agentSkills": "habilidad, guía, receta, comando de barra, playbook",
-            "agentMemory": "recordar, memoria, archivo de memoria, notas, preferencias",
+            "agentMemory": "recordar, memoria, archivo de memoria, notas, preferencias, conocimiento, decisiones",
             "agentMemoryImport": "chatgpt, claude, importar memoria, migrar, transferir, copiar memoria",
             "agentCodeSearch": "buscar código, base de código, esquema del proyecto, mapa del proyecto, estructura del proyecto, visión general",
             "agentDocumentSearch": "pdf, word, docx, excel, xlsx, hoja de cálculo, powerpoint, archivos",

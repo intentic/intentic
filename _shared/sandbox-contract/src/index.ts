@@ -53,6 +53,7 @@ import { netdiskContract } from "./contracts/netdisk.contract.js";
 import { offloadContract } from "./contracts/offload.contract.js";
 import { orgContract } from "./contracts/org.contract.js";
 import { pagesContract } from "./contracts/pages.contract.js";
+import { notesContract } from "./contracts/notes.contract.js";
 import { panelsContract } from "./contracts/panels.contract.js";
 import { passkeysContract } from "./contracts/passkeys.contract.js";
 import { peersContract } from "./contracts/peers.contract.js";
@@ -144,6 +145,7 @@ export const sandboxContract: {
     offload: typeof offloadContract;
     org: typeof orgContract;
     pages: typeof pagesContract;
+    notes: typeof notesContract;
     panels: typeof panelsContract;
     passkeys: typeof passkeysContract;
     peers: typeof peersContract;
@@ -229,6 +231,7 @@ export const sandboxContract: {
     offload: offloadContract,
     org: orgContract,
     pages: pagesContract,
+    notes: notesContract,
     panels: panelsContract,
     passkeys: passkeysContract,
     peers: peersContract,

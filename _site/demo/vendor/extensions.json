@@ -11,10 +11,6 @@
         "repo": "intentic/extension-maintenance",
         "sha": "a4a940c090fb45c8ca8b7bd082a5ff59267f30ef"
     },
-    "intentic.knowledge": {
-        "repo": "intentic/extension-knowledge",
-        "sha": "bb32220cbb8f5eca7bd478017b05fe49de7d9e7f"
-    },
     "intentic.deployments": {
         "repo": "intentic/extension-deployments",
         "sha": "b99a0543c3958164fa308257e17fa2fa2b2b90f6"

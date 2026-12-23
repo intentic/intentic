@@ -18,6 +18,7 @@ import type { TurnFailure, TurnFrames } from "../frames/frame-reducers.js";
 import type { ReachFrames } from "../../verification/agent-reach.js";
 import { opt } from "../../../opt.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
+import type { NoteTouch } from "../../../notes/note-touches.js";
 import type { TurnPlan } from "../turn/turn-plan.js";
 import type { UsageFrame } from "../turn/turn-usage.js";
 import { type CommandRunLine, commandRunLines } from "../../../logs/command-runs-log.js";
@@ -79,6 +80,8 @@ export interface SettlementPlan {
     readonly timeNotice: { readonly conversationId: string; readonly row: TranscriptRow } | undefined;
     // The skills it loaded, each once, for the Skills list's weekly count (store/skills/skill-uses.ts).
     readonly skills: readonly string[];
+    // The markdown files it opened or wrote, for the notes list's count of who opened what (notes/note-uses.ts).
+    readonly notes: { readonly conversationId: string; readonly touches: readonly NoteTouch[] };
 }
 
 // What settling reads of the request: the model it resolved, and what the allowance re-read is made with, where known.
@@ -108,7 +111,7 @@ export interface TurnEnd {
     // The servers it mounted under a card's id, which place its calls to the owner's computers and browsers; absent
     // where planning named none (a runner's turn, a turn held at the door).
     readonly peers?: Extract<TurnPlan, { readonly ok: true }>["peers"];
-    readonly frames: Pick<TurnFrames, "readings" | "verification" | "viewing" | "reach" | "metrics" | "clock" | "commands" | "skills">;
+    readonly frames: Pick<TurnFrames, "readings" | "verification" | "viewing" | "reach" | "metrics" | "clock" | "commands" | "skills" | "notes">;
     // When the runtime was started (epoch ms): the turn's own clock, for the duration a provider did not report.
     readonly startedAt: number;
     // When the run began, before the sandbox prepared the turn (its worktree, its plan); absent, the runtime's start.
@@ -360,6 +363,7 @@ export const settleTurn = (end: TurnEnd, now: number = Date.now()): SettlementPl
             end.frames.commands.reading(),
         ),
         skills: end.frames.skills.reading(),
+        notes: { conversationId: end.input.conversationId, touches: end.frames.notes.reading() },
         timeNotice: timeNoticeOf(end, time),
     };
 };

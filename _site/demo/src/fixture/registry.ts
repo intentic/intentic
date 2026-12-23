@@ -1,5 +1,6 @@
 import type { Marketplace } from "@intentic/sandbox-contract/schemas/marketplace";
 import pins from "../../vendor/extensions.json";
+import { KNOWLEDGE } from "./notes";
 
 // Registry for the Extensions page's Browse tab: stands in for the two JSON files a real daemon would clone and read.
 // Built to show every state the surface distinguishes (installed, blocked but still listed, unpinnable), not a
@@ -115,7 +116,21 @@ export const demoRegistry = (): Marketplace => ({
         running(`intentic.deployments`, `work`, `box`, `Container health, incidents and one-click deploys`),
         running(`intentic.documentation`, `knowledge`, `question-circle`, `Docs for every repository, written by AI, reviewed by you`),
         running(`intentic.issues`, `work`, `exclamation-triangle`, `An inbox for the bugs your users report`),
-        running(`intentic.knowledge`, `knowledge`, `sitemap`, `Your notes as a graph you browse and agents query`),
+        {
+            name: KNOWLEDGE.id,
+            kind: `extension`,
+            trust: `listed`,
+            admitted: true,
+            description: KNOWLEDGE.manifest.description,
+            category: `knowledge`,
+            version: KNOWLEDGE.manifest.version,
+            icon: `sitemap`,
+            install: { url: `https://github.com/intentic/extension-knowledge.git`, ref: KNOWLEDGE.commit },
+            securityReview: securityReview(`intentic/extension-knowledge`, KNOWLEDGE.commit),
+            stars: 12,
+            pushedAt: PUSHED,
+            checks: { sha: KNOWLEDGE.commit, manifest: `ok`, bundle: `none` },
+        },
         running(`intentic.maintenance`, `work`, `wrench`, `Each repository's routine upkeep, decided from evidence`),
         // First-party and optional: the page that designs workflows and loops, which a sandbox runs without. Core's own
         // install hints (the composer's Run-through menu) open this row.

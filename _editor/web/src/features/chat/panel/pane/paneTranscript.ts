@@ -1,6 +1,6 @@
 import { useLoadingReveal } from "@intentic/ui/loading-reveal";
 import { computed, type Ref } from "vue";
-import { type ChatDeliverable, deliverablesByTurn } from "../../transcript/deliverables/deliverables";
+import { type ChatDeliverable, deliverablesByTurn, markdownWritesOf } from "../../transcript/deliverables/deliverables";
 import type { TranscriptRefresh } from "../../../../models/conversations/session/transcriptView";
 import { attachedPathsOf, type ChatShot, shotsByTurn } from "../../transcript/shots/shots";
 import {
@@ -58,6 +58,13 @@ const useNotices = (
         noticeLayoutOf(turns.value, { incidentFolded: incidents.value.folded, liveTurn: liveTurn.value, pending }, previous),
     );
     return { notices, liveTurn };
+};
+
+// The markdown files a finished turn wrote, for the row that says which of them are notes (ChatTurnNotes). Not while it
+// writes: a note says how things came out, and there is nothing to take back until it lands.
+const finishedMarkdownOf = (turn: ChatTurn, writing: ChatTurn[`id`] | undefined): readonly string[] | undefined => {
+    const written = turn.id === writing ? [] : markdownWritesOf(turn);
+    return written.length === 0 ? undefined : written;
 };
 
 export const usePaneTranscript = (pane: PaneTranscriptHost) => {
@@ -137,6 +144,7 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
             const deliverables = turnDeliverables.value.get(turn.id);
             return deliverables === undefined || deliverables.length === 0 ? undefined : deliverables;
         },
+        markdownOf: (turn: ChatTurn): readonly string[] | undefined => finishedMarkdownOf(turn, writingTurn.value),
         // Whether the turn is still writing its documents, for their chips to say so.
         writesNow: (turn: ChatTurn): boolean => turn.id === writingTurn.value,
         // How each surviving checklist snapshot draws: the list once per turn, then only what moved.
