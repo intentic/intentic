@@ -14,7 +14,9 @@ An idle machine then starts nothing and wakes nothing here; `tests/os_watch.rs` 
 exec logged. */
 
 use std::io::{BufRead as _, BufReader};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
