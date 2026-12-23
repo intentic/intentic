@@ -1,11 +1,19 @@
 // Types of map.mjs, for the TypeScript that draws with it. Copied beside it wherever it is copied.
 
+// How a group's parts work together, read left to right. An end is a part, a group, or a word such as "You".
+export interface MapPicture {
+    readonly columns: readonly (readonly string[])[];
+    readonly wires: readonly (readonly [string, string, string])[];
+}
 export interface MapGroup {
     readonly id: string;
     readonly name: string;
     readonly asks: string;
     readonly place: string;
     readonly accent?: string;
+    // What its own page says first; `asks` where it has none.
+    readonly oneLiner?: string;
+    readonly picture?: MapPicture;
 }
 export interface MapPart {
     readonly id: string;
@@ -30,7 +38,7 @@ export interface MapAt {
     readonly href: (kind: MapTarget, id: string) => string;
 }
 
-export declare const LIMITS: Readonly<Record<"line" | "asks" | "verb" | "facts" | "fact" | "parts" | "groups", number>>;
+export declare const LIMITS: Readonly<Record<"line" | "asks" | "verb" | "facts" | "fact" | "parts" | "groups" | "columns", number>>;
 export declare const MAP_CSS: string;
 export declare const groupsOf: (doc: MapDoc) => readonly MapGroup[];
 export declare const partsOf: (doc: MapDoc) => readonly MapPart[];

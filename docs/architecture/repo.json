@@ -10,49 +10,344 @@
             "name": "Screens",
             "asks": "What you open",
             "place": "left",
-            "accent": "1"
+            "accent": "1",
+            "oneLiner": "Each screen is another way into the same sandbox.",
+            "picture": {
+                "columns": [
+                    [
+                        "desktop-app",
+                        "browser"
+                    ],
+                    [
+                        "phone",
+                        "editor",
+                        "shared-links"
+                    ],
+                    [
+                        "sandbox"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "desktop-app",
+                        "opens",
+                        "editor"
+                    ],
+                    [
+                        "browser",
+                        "opens",
+                        "editor"
+                    ],
+                    [
+                        "phone",
+                        "follow",
+                        "sandbox"
+                    ],
+                    [
+                        "editor",
+                        "shows",
+                        "sandbox"
+                    ],
+                    [
+                        "shared-links",
+                        "show one thing from",
+                        "sandbox"
+                    ]
+                ]
+            }
         },
         {
             "id": "agents",
             "name": "Agents",
             "asks": "Who does the work",
             "place": "center",
-            "accent": "2"
+            "accent": "2",
+            "oneLiner": "Each task is a conversation, started by you or an automation.",
+            "picture": {
+                "columns": [
+                    [
+                        "You",
+                        "automations"
+                    ],
+                    [
+                        "conversations"
+                    ],
+                    [
+                        "ai-engines",
+                        "agent-tools",
+                        "workspace"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "You",
+                        "ask in",
+                        "conversations"
+                    ],
+                    [
+                        "automations",
+                        "start",
+                        "conversations"
+                    ],
+                    [
+                        "conversations",
+                        "run on",
+                        "ai-engines"
+                    ],
+                    [
+                        "conversations",
+                        "use",
+                        "agent-tools"
+                    ],
+                    [
+                        "conversations",
+                        "change files in",
+                        "workspace"
+                    ]
+                ]
+            }
         },
         {
             "id": "sandbox",
             "name": "Sandbox",
             "asks": "Where agents work",
             "place": "center",
-            "accent": "2"
+            "accent": "2",
+            "oneLiner": "Agents get a computer of their own, with your files on it.",
+            "picture": {
+                "columns": [
+                    [
+                        "daemon",
+                        "access"
+                    ],
+                    [
+                        "agents"
+                    ],
+                    [
+                        "workspace",
+                        "live-screen",
+                        "guardrails"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "daemon",
+                        "runs",
+                        "agents"
+                    ],
+                    [
+                        "access",
+                        "limits",
+                        "agents"
+                    ],
+                    [
+                        "agents",
+                        "change files in",
+                        "workspace"
+                    ],
+                    [
+                        "agents",
+                        "click in",
+                        "live-screen"
+                    ],
+                    [
+                        "agents",
+                        "are checked by",
+                        "guardrails"
+                    ]
+                ]
+            }
         },
         {
             "id": "connections",
             "name": "Connections",
             "asks": "What agents reach",
             "place": "right",
-            "accent": "3"
+            "accent": "3",
+            "oneLiner": "What an agent can read, answer and change outside its sandbox.",
+            "picture": {
+                "columns": [
+                    [
+                        "agents"
+                    ],
+                    [
+                        "chat-apps",
+                        "mail-office",
+                        "code-issues",
+                        "web-accounts",
+                        "other-sandboxes",
+                        "extension-kit"
+                    ],
+                    [
+                        "passwords"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "agents",
+                        "answer in",
+                        "chat-apps"
+                    ],
+                    [
+                        "agents",
+                        "read and send",
+                        "mail-office"
+                    ],
+                    [
+                        "agents",
+                        "work through",
+                        "code-issues"
+                    ],
+                    [
+                        "agents",
+                        "act in",
+                        "web-accounts"
+                    ],
+                    [
+                        "agents",
+                        "hand tasks to",
+                        "other-sandboxes"
+                    ],
+                    [
+                        "agents",
+                        "build more with",
+                        "extension-kit"
+                    ],
+                    [
+                        "web-accounts",
+                        "sign in with",
+                        "passwords"
+                    ]
+                ]
+            }
         },
         {
             "id": "machines",
             "name": "Machines",
             "asks": "What it all runs on",
             "place": "bottom",
-            "accent": "4"
+            "accent": "4",
+            "oneLiner": "Run a sandbox on your computer, a spare PC or our cloud.",
+            "picture": {
+                "columns": [
+                    [
+                        "your-computers",
+                        "os"
+                    ],
+                    [
+                        "sandbox-runner",
+                        "account"
+                    ],
+                    [
+                        "sandbox"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "your-computers",
+                        "run",
+                        "sandbox-runner"
+                    ],
+                    [
+                        "os",
+                        "comes with",
+                        "sandbox-runner"
+                    ],
+                    [
+                        "sandbox-runner",
+                        "starts and updates",
+                        "sandbox"
+                    ],
+                    [
+                        "account",
+                        "hosts",
+                        "sandbox"
+                    ]
+                ]
+            }
         },
         {
             "id": "services",
             "name": "Services",
             "asks": "What intentic runs for you",
             "place": "top",
-            "accent": "5"
+            "accent": "5",
+            "oneLiner": "What intentic runs so your screen can find your sandbox.",
+            "picture": {
+                "columns": [
+                    [
+                        "screens"
+                    ],
+                    [
+                        "account",
+                        "way-in"
+                    ],
+                    [
+                        "sandbox"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "screens",
+                        "sign in at",
+                        "account"
+                    ],
+                    [
+                        "screens",
+                        "connect through",
+                        "way-in"
+                    ],
+                    [
+                        "account",
+                        "knows the address of",
+                        "sandbox"
+                    ],
+                    [
+                        "way-in",
+                        "carries you to",
+                        "sandbox"
+                    ]
+                ]
+            }
         },
         {
             "id": "foundation",
             "name": "Foundation",
             "asks": "Underneath it all",
             "place": "base",
-            "accent": "neutral"
+            "accent": "neutral",
+            "oneLiner": "You only need these to change intentic's own code.",
+            "picture": {
+                "columns": [
+                    [
+                        "build-test"
+                    ],
+                    [
+                        "contracts"
+                    ],
+                    [
+                        "editor",
+                        "daemon"
+                    ]
+                ],
+                "wires": [
+                    [
+                        "build-test",
+                        "checks",
+                        "contracts"
+                    ],
+                    [
+                        "contracts",
+                        "are followed by",
+                        "editor"
+                    ],
+                    [
+                        "contracts",
+                        "are followed by",
+                        "daemon"
+                    ]
+                ]
+            }
         }
     ],
     "components": [

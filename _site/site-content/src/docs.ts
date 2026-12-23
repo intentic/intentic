@@ -50,7 +50,7 @@ const partsIn = (group: MapGroup): MapPart[] => map.components.filter((part) => 
 const shelf = (group: MapGroup): BookSection => ({
     label: group.name,
     entry: group.id,
-    page: page(group.id, group.name, [`${group.asks}: ${partsIn(group).map((part) => part.name).join(", ")}.`]),
+    page: page(group.id, group.name, [group.oneLiner ?? `${group.asks}.`, `${partsIn(group).map((part) => part.name).join(", ")}.`]),
     groups: [{ items: partsIn(group).map((part) => page(part.id, part.name, [part.oneLiner, ...(part.facts ?? [])], (part.tasks ?? []).map(guidePage))) }],
 });
 

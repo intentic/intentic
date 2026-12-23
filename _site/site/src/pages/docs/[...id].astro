@@ -46,7 +46,7 @@ const listed =
               ...(group.links ?? []),
           ])
         : [];
-const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" ? kind.group.asks : undefined, part: undefined, guide: page?.blurb }[kind.kind];
+const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" ? (kind.group.oneLiner ?? kind.group.asks) : undefined, part: undefined, guide: page?.blurb }[kind.kind];
 ---
 
 <DocsLayout pageId={id} heading={heading} lead={lead}>
