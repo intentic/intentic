@@ -467,7 +467,8 @@
                 "parallel-agents",
                 "review",
                 "roles",
-                "remote-runners"
+                "remote-runners",
+                "chat-state"
             ],
             "packages": [
                 "_sandbox/agent-context",

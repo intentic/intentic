@@ -2621,12 +2621,12 @@
       "dir": "_agent-tools/text-search",
       "files": 13,
       "hasTests": true,
-      "loc": 1274,
+      "loc": 1325,
       "name": "@intentic/text-search",
       "oneLiner": "The searches behind the editor's search box: text in files and file names, each one a ripgrep walk of the tree as it is on disk, with no index to build or keep.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "readmeRev": "769f418b3344d9e9d3e63c72a683e9f887358fff",
       "stale": false,
-      "updatedAt": 1798056570000
+      "updatedAt": 1798062860000
     },
     {
       "anchors": [
@@ -3155,9 +3155,9 @@
       "loc": 460,
       "name": "@intentic/browser-engine",
       "oneLiner": "Our own Chromium for Intentic Browser: which version it is, how it is built, and what a build must pass.",
-      "readmeRev": "",
+      "readmeRev": "849759edaf577ca9fbdcde2961568425e7118dce",
       "stale": false,
-      "updatedAt": 0
+      "updatedAt": 1798060534000
     },
     {
       "anchors": [
@@ -3316,7 +3316,7 @@
           "what": ": one row to text and spans."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "phone",
       "dir": "_editor/mobile-core",
       "files": 96,
@@ -3324,7 +3324,8 @@
       "loc": 32217,
       "oneLiner": "The native mobile client's Rust core: everything the app does that is not drawing or platform APIs.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798056570000
     },
     {
@@ -3464,16 +3465,16 @@
           "what": ": build settings, shared with the demo."
         }
       ],
-      "behind": 7,
+      "behind": 13,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4794,
+      "files": 4803,
       "hasTests": true,
-      "loc": 643833,
+      "loc": 645222,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "7 commits have touched this package since its README was written",
+      "reason": "13 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -4669,16 +4670,17 @@
           "what": ": what is known to work."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "os",
       "dir": "_hosts/os",
       "files": 5,
       "hasTests": true,
-      "loc": 1478,
+      "loc": 1480,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798056570000
     },
     {
@@ -4739,7 +4741,7 @@
           "what": ": what a payment must pass before it is signed."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "account",
       "dir": "_platform/api",
       "files": 320,
@@ -4748,7 +4750,7 @@
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted machines, billing, the agent wallet and shared links.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -5466,16 +5468,16 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 1,
+      "behind": 5,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
-      "files": 4987,
+      "files": 5003,
       "hasTests": true,
-      "loc": 808678,
+      "loc": 811313,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -5560,7 +5562,7 @@
           "what": ": the organisation procedures."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "account",
       "dir": "_shared/api-contract",
       "files": 31,
@@ -5569,7 +5571,8 @@
       "name": "@intentic/api-contract",
       "oneLiner": "The typed agreement with the platform api: the editor's /rpc procedures, and the plain routes that machines call.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798056570000
     },
     {
@@ -5577,6 +5580,10 @@
         {
           "path": "_shared/capability-catalog/src/index.ts",
           "what": "the tile list, categories, contributionEntry and instancesOf."
+        },
+        {
+          "path": "_shared/capability-catalog/src/local-model.ts",
+          "what": "the local model tile, for chat models and decision models, and its memory sizing."
         },
         {
           "path": "_shared/capability-catalog/src/scope-fields.ts",
@@ -5598,14 +5605,14 @@
       "behind": 0,
       "component": "extension-kit",
       "dir": "_shared/capability-catalog",
-      "files": 13,
+      "files": 14,
       "hasTests": true,
-      "loc": 2388,
+      "loc": 2415,
       "name": "@intentic/capability-catalog",
       "oneLiner": "The catalog of capability tiles an owner can connect, with each tile's add form and the side effects connecting it has, shared by the editor and the daemon.",
-      "readmeRev": "e298eececbc9a2e6935caf19d092ef4696b116f0",
+      "readmeRev": "3f527149635d954e15e82496db65e9ade4b1983c",
       "stale": false,
-      "updatedAt": 1798057364000
+      "updatedAt": 1798063950000
     },
     {
       "anchors": [
@@ -5965,16 +5972,16 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 1,
+      "behind": 4,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
-      "files": 783,
+      "files": 788,
       "hasTests": true,
-      "loc": 111655,
+      "loc": 112158,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6001,16 +6008,17 @@
           "what": ": coverage, grouping and determinism, checked by walking the contract."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "contracts",
       "dir": "_shared/sandbox-openapi",
       "files": 8,
       "hasTests": true,
-      "loc": 1151,
+      "loc": 1159,
       "name": "@intentic/sandbox-openapi",
       "oneLiner": "Generates the sandbox daemon's wire contract as one OpenAPI 3.1 document, which the site renders as its API reference and serves as openapi.json.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798056570000
     },
     {
@@ -6169,16 +6177,16 @@
           "what": ": the sample data."
         }
       ],
-      "behind": 2,
+      "behind": 8,
       "component": "website",
       "dir": "_site/demo",
-      "files": 381,
+      "files": 382,
       "hasTests": false,
-      "loc": 46559,
+      "loc": 46709,
       "name": "@intentic/demo",
       "oneLiner": "The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes faked in your browser.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6209,7 +6217,7 @@
           "what": ": serving the install links."
         }
       ],
-      "behind": 1,
+      "behind": 5,
       "component": "website",
       "dir": "_site/site",
       "files": 103,
@@ -6218,7 +6226,7 @@
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6249,16 +6257,16 @@
           "what": ": the comparison pages."
         }
       ],
-      "behind": 1,
+      "behind": 3,
       "component": "website",
       "dir": "_site/site-content",
-      "files": 31,
+      "files": 32,
       "hasTests": false,
-      "loc": 7712,
+      "loc": 7775,
       "name": "@intentic/site-content",
       "oneLiner": "The words, page trees and page metadata of intentic.dev, as typed data apart from the markup.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6801,7 +6809,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798059976067,
+  "generatedAt": 1798066254133,
   "guides": [
     {
       "id": "autonomous-employees",
@@ -6827,6 +6835,11 @@
       "id": "capabilities",
       "oneLiner": "Give your agents something to reach: GitHub, a database, a mail account, a server, an MCP server or your own computer.",
       "title": "Connect a service or account"
+    },
+    {
+      "id": "chat-state",
+      "oneLiner": "The sandbox should decide what a chat shows and which buttons work, and a window should only draw it.",
+      "title": "How a chat decides what to show"
     },
     {
       "id": "data-protection",

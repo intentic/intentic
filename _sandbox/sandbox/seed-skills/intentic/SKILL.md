@@ -66,9 +66,10 @@ first:
 1. The skills in your prompt, and `ToolSearch` (`+browser`, `+diagnostics`).
 2. The daemon's state under `/work/.intentic/config/` (live, with the owner's uncommitted edits, at
    `/mnt/intentic-main/.intentic/config/`).
-3. The product's source when the owner has it checked out (`_sandbox/sandbox/`, `_editor/web/`, `_extensions/`), where
+3. The public docs: https://intentic.dev/llms.txt lists every page and its address as Markdown.
+4. The product's source when the owner has it checked out (`_sandbox/sandbox/`, `_editor/web/`, `_extensions/`), where
    an edit is a product change.
-4. The owner. "I could not find it" is honest, while "Intentic can't" is a claim.
+5. The owner. "I could not find it" is honest, while "Intentic can't" is a claim.
 
 A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not a description of the product.
 

@@ -84,7 +84,7 @@ const lead = { map: undefined, index: page?.blurb, group: kind.kind === "group" 
     {
         (tasks.length > 0 || (part?.links ?? []).length > 0) && (
             <Fragment>
-                <h2>{kind.kind === "map" ? "Start here" : "How to"}</h2>
+                <h2>{kind.kind === "map" ? "Start here" : "Guides"}</h2>
                 <ul class="docs-embed tasks">
                     {tasks.map((task) => (
                         <li>
