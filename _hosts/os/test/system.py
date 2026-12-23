@@ -266,7 +266,12 @@ def test_microvm():
         # Its kernel breaks down, and it is started again.
         vm.run("docker run -d --restart unless-stopped --name broken --privileged --runtime kata tiny /bin/busybox sleep 1000", 60)
         vm.run("docker exec broken /bin/busybox sh -c 'echo 2 > /proc/sys/vm/panic_on_oom'; (timeout 60 docker exec broken /bin/busybox tail /dev/zero > /dev/null 2>&1 &)")
-        note("a virtual machine that broke down, started again", vm.until("docker inspect -f '{{.RestartCount}} {{.State.Running}}' broken | grep -q '1 true'", 60, 0.2))
+        # Filling its memory, noticing that it is gone and starting it again took 22 to 27 s where a microVM's whole life takes
+        # 2 to 6. On GitHub's machines, themselves virtual, that life takes 28.
+        try:
+            note("a virtual machine that broke down, started again", vm.until("docker inspect -f '{{.RestartCount}} {{.State.Running}}' broken | grep -q '1 true'", 240, 0.2))
+        except RuntimeError as e:
+            raise RuntimeError(f"{e}\n" + vm.run("docker inspect -f '{{.RestartCount}} {{json .State}}' broken; ps -o pid,stat,args | grep -E '[k]ata|[m]icrovm|[t]ail /dev/zero'; free -m; tail -n 20 /var/log/os/containerd.log /var/log/os/engine.log; dmesg | tail -n 20", check=False)) from e
         vm.run("docker rm -f broken", 60)
         vm.os("off")
         vm.ended()
