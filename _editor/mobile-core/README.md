@@ -86,7 +86,7 @@ The native mobile client's Rust core: everything the app does that is not drawin
 - **A conversation's chrome is read, not kept.** `src/client/chrome.rs` answers the screen around the rows from what
   the core already holds: the session's facts (status, how it lands, notifications, a held turn, a wall the turn keeps
   hitting, jobs left running) from the board's roster, the cards waiting on a person from the open rows, and what a
-  long press on a row may do (edit, fork, rewind) from the rows around it. Its changes are the daemon's session
+  long press on a row may do (edit, fork, rewind, report) from the rows around it. Its changes are the daemon's session
   routes (`src/wire/session_acts.rs`), and one that answers with the conversation's card puts that card on the board at
   once.
 - **A message carries the composer's choices.** `Request::Send` takes `SendOptions` (model, effort, account, acts-as,

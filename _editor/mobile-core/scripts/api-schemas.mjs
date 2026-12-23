@@ -38,6 +38,8 @@ const betterAuthApi = await load("_platform/api/node_modules/better-auth/dist/ap
 const PROCEDURES = [
     "me.get",
     "me.signInOptions",
+    // A message of an agent's, reported (2026-12-23).
+    "me.reportMessage",
     "sandbox.list",
     "sandbox.identityAssertion",
     "sandbox.ownerTicket",

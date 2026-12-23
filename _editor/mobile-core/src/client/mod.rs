@@ -24,7 +24,8 @@ mod waiting;
 mod wallet;
 
 use crate::bridge::{
-    Config, Event, Outcome, Placement, Request, SandboxAccess, SandboxRow, SessionState,
+    Config, Event, Outcome, Placement, ReportReason, Request, SandboxAccess, SandboxRow,
+    SessionState,
 };
 use crate::conversation::Conversation;
 use crate::net::Auth;
@@ -33,7 +34,7 @@ use crate::session::{Platform, SessionError, SignedInAs};
 use crate::store::{Store, StoreError};
 use crate::wire::agents::AgentSummary;
 use crate::wire::attach::{AgentTranscript, TRANSCRIPT, transcript_query};
-use crate::wire::platform::SandboxSummary;
+use crate::wire::platform::{MessageReport, MessageReportReason, SandboxSummary};
 use crate::wire::session::DaemonSession;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -577,6 +578,12 @@ impl Client {
             Request::DeletedSandboxes => {
                 return self.deleted_sandboxes().await.unwrap_or_else(failed);
             }
+            Request::ReportMessage { reason, text } => {
+                return match self.report_message(reason, &text).await {
+                    Ok(()) => Outcome::Done,
+                    Err(error) => failed(error),
+                };
+            }
             // Redesign area 3b (shell): the board's moon, counts.rs.
             Request::Leave { leaving } => {
                 return self.leave(leaving).await.unwrap_or_else(failed);
@@ -749,6 +756,27 @@ impl Client {
             .filter(|deleted| deleted.recoverable(now))
             .count() as u32;
         Ok(Outcome::Deleted { count })
+    }
+
+    /// Reports an agent's message to the platform's operators, over the person's own session.
+    async fn report_message(&self, reason: ReportReason, text: &str) -> Result<(), SessionError> {
+        let cookie = self
+            .state
+            .lock()
+            .await
+            .platform
+            .clone()
+            .map(|platform| platform.cookie)
+            .ok_or(SessionError::SignedOut)?;
+        let reason = match reason {
+            ReportReason::Offensive => MessageReportReason::Offensive,
+            ReportReason::Sexual => MessageReportReason::Sexual,
+            ReportReason::Dangerous => MessageReportReason::Dangerous,
+            ReportReason::Other => MessageReportReason::Other,
+        };
+        self.platform()
+            .report_message(&cookie, &MessageReport::new(reason, text))
+            .await
     }
 
     async fn refresh_sandboxes(&self) -> Result<(), SessionError> {

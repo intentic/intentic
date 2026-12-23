@@ -22,6 +22,8 @@ flowchart LR
 - **Inside the Android app.** The native app (`_editor/android-app`) draws sign-in, the board, a conversation and the
   menu itself, and shows every other screen of this app in one WebView it keeps warm. It loads a route with
   `?embed=native` (and `&look=`, the look it wears), which the tab remembers for its life (`app/environments/nativeApp.ts`).
+  No plan is sold there (`sellsPlans`), since Google Play takes payment only through its own billing: Billing and every
+  upgrade are hidden, and a new cloud sandbox is made on Free.
   There the phone shell draws no rail, no back arrow and no edge swipe; one router guard hands the app every navigation
   to a screen it draws, whoever started it, and a sign-out goes to it too (`router/nativeHandoff.ts`); the app's back asks
   `window.intenticEmbed.back()`, which steps back through the page's own history and answers whether it could; and the

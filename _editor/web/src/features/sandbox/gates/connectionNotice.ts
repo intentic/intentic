@@ -41,7 +41,9 @@ export type ConnectionAction =
     | { readonly kind: "setup"; readonly label: string }
     | { readonly kind: "signin"; readonly label: string }
     // The wake was refused because the free plan's month is spent; the plan lifts it.
-    | { readonly kind: "billing"; readonly label: string };
+    | { readonly kind: "billing"; readonly label: string }
+    // The same refusal on a page that may not sell a plan (nativeApp.ts `sellsPlans`): the way on that costs nothing.
+    | { readonly kind: "ownComputer"; readonly label: string };
 
 export interface ConnectionNotice {
     readonly title: string;
@@ -65,6 +67,8 @@ export interface ConnectionNoticeInput {
     readonly outageMs: number;
     // The platform refused the last wake (PAYMENT_REQUIRED) for spent hours; `owner` decides who sees the plan.
     readonly hoursSpent?: boolean;
+    // False where no plan can be bought (the Android app), so spent hours name none. Absent reads as true.
+    readonly sellsPlans?: boolean;
     // The platform refused the last wake (FORBIDDEN) because the owner's hosted lane is switched off.
     readonly suspended?: boolean;
     readonly owner?: boolean;
@@ -170,6 +174,14 @@ const hoursSpentNotice = (input: ConnectionNoticeInput, name: string): Connectio
             title: t(`sandbox.connectionNotice.usedHoursMonth`, { name }),
             body: t(`sandbox.connectionNotice.hoursSpentGuest`),
             action: undefined,
+            waiting: false,
+        };
+    }
+    if (input.sellsPlans === false) {
+        return {
+            title: t(`sandbox.connectionNotice.usedHoursMonth`, { name }),
+            body: t(`sandbox.connectionNotice.hoursSpentNoPlans`),
+            action: { kind: `ownComputer`, label: t(`sandbox.words.runOnMyComputer`) },
             waiting: false,
         };
     }

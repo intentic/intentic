@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 
 /// The signed-in account, or JSON `null` without a session: the cheap way to ask whether the cookie still holds.
 pub const ME: Endpoint = Endpoint::get("/rpc/me");
+/// A message of an agent's its reader reports to the platform's operators: [`MessageReport`] in, [`Done`] out
+/// (2026-12-23). The one call that carries a conversation's words here, and only on the reader's press.
+pub const MESSAGE_REPORT: Endpoint = Endpoint::post("/rpc/me/message-report");
 /// Which ways in this platform offers, asked before anyone has signed in: [`SignInOptions`].
 pub const SIGN_IN_OPTIONS: Endpoint = Endpoint::get("/rpc/me/sign-in-options");
 /// The account's own sandboxes and the ones shared with it: [`SandboxList`].
@@ -52,6 +55,41 @@ pub struct User {
     /// `google`, `email`, or both; absent from a platform older than email sign-in, where every account is Google's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_methods: Option<Vec<String>>,
+}
+
+/// The longest text a report takes (`MESSAGE_REPORT_TEXT_MAX`), counted as the platform counts it, in UTF-16 units.
+pub const MESSAGE_REPORT_TEXT_MAX: usize = 8000;
+
+/// A reported message (`MessageReportSchema`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageReport {
+    pub reason: MessageReportReason,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageReportReason {
+    Offensive,
+    Sexual,
+    Dangerous,
+    Other,
+}
+
+impl MessageReport {
+    /// `text` cut to what the platform takes, never inside a character.
+    pub fn new(reason: MessageReportReason, text: &str) -> Self {
+        let mut units = 0;
+        let kept = text
+            .trim()
+            .chars()
+            .take_while(|character| {
+                units += character.len_utf16();
+                units <= MESSAGE_REPORT_TEXT_MAX
+            })
+            .collect();
+        Self { reason, text: kept }
+    }
 }
 
 /// Which database the platform reads: random per database, with when it was given.

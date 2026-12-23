@@ -37,6 +37,7 @@ import dev.intentic.app.core.RequestLandInner
 import dev.intentic.app.core.RequestMessageActionsInner
 import dev.intentic.app.core.RequestOlderRowsInner
 import dev.intentic.app.core.RequestOpenConversationInner
+import dev.intentic.app.core.RequestReportMessageInner
 import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestRewindInner
 import dev.intentic.app.core.RequestSendInner
@@ -44,6 +45,7 @@ import dev.intentic.app.core.RequestSessionFactsInner
 import dev.intentic.app.core.RequestSteerInner
 import dev.intentic.app.core.RequestStopInner
 import dev.intentic.app.core.RequestStopJobInner
+import dev.intentic.app.core.ReportReason
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
@@ -433,6 +435,12 @@ class ConversationScreen(
                 val dropped = actions.drops.toInt()
                 toast(activity.resources.getQuantityString(R.plurals.chat_transcript_view_went_back_dropped, dropped, dropped.toString()))
             }
+        }
+    }
+
+    override fun report(text: String, reason: ReportReason) {
+        Calls.send(Request.ReportMessage(RequestReportMessageInner(reason, text))) { outcome ->
+            toast(activity.getString(if (outcome is Outcome.Failed) R.string.chat_message_report_failed else R.string.chat_message_report_sent))
         }
     }
 

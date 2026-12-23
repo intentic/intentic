@@ -374,6 +374,15 @@
     <string name="chat_chat_fork_cut_no_saved_state">Aucun état enregistré pour ce point</string>
     <string name="chat_chat_fork_cut_wait_for_turn">Attendez la fin du tour</string>
     <string name="chat_chat_fork_cut_rewind_failed">Impossible de revenir à ce message.</string>
+    <string name="chat_message_report_action">Signaler</string>
+    <string name="chat_message_report_title">Signaler ce message</string>
+    <string name="chat_message_report_sends">L\'équipe d\'intentic reçoit ce message et votre adresse e-mail.</string>
+    <string name="chat_message_report_offensive">Offensant ou haineux</string>
+    <string name="chat_message_report_sexual">Sexuel</string>
+    <string name="chat_message_report_dangerous">Dangereux ou illégal</string>
+    <string name="chat_message_report_other">Autre chose</string>
+    <string name="chat_message_report_sent">Signalement envoyé</string>
+    <string name="chat_message_report_failed">Impossible d\'envoyer le signalement</string>
     <plurals name="chat_transcript_view_went_back_dropped">
         <item quantity="one">Retour ici : %1$s message retiré, fichiers restaurés.</item>
         <item quantity="many">Retour ici : %1$s messages retirés, fichiers restaurés.</item>

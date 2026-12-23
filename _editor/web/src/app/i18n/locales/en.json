@@ -1414,7 +1414,8 @@
             "sendAgain": "Send it again",
             "usedLinkElsewhere": "Used the link on another device? That signed you in there.",
             "sendNewCode": "Send a new code",
-            "cloudNeedsGoogle": "The free cloud sandbox needs a Google or Gmail account. With this address you can still use your own computer or buy a machine."
+            "cloudNeedsGoogle": "The free cloud sandbox needs a Google or Gmail account. With this address you can still use your own computer or buy a machine.",
+            "cloudNeedsGoogleNoPlans": "The free cloud sandbox needs a Google or Gmail account. With this address you can still use your own computer."
         },
         "loginConfirm": {
             "title": "Confirm your sign-in",
@@ -5593,6 +5594,17 @@
             "unfitPrivacy": "The privacy shield keeps new sessions on this machine",
             "unfitUnmeasured": "Hasn't said how big it is yet"
         },
+        "messageReport": {
+            "action": "Report",
+            "title": "Report this message",
+            "sends": "The team behind intentic gets this message and your email address.",
+            "offensive": "Offensive or hateful",
+            "sexual": "Sexual",
+            "dangerous": "Dangerous or illegal",
+            "other": "Something else",
+            "sent": "Report sent",
+            "failed": "Couldn't send the report"
+        },
         "readAloud": {
             "read": "Read aloud",
             "stop": "Stop reading",
@@ -8535,6 +8547,7 @@
             "hostedSandboxesSwitchedOff2": "Hosted sandboxes are switched off for the owner's account, so the machine stays asleep until that is lifted. Nothing on your side causes this.",
             "hoursSpentGuest": "The awake hours of this sandbox's plan are used up, so its machine stays asleep until they come back on the 1st or the owner moves it to a bigger plan. Nothing on your side causes this.",
             "hoursSpentOwner": "The awake hours of this sandbox's plan are used up, so its machine stays asleep until they come back on the 1st. A bigger plan gives it more hours now, or run it on your own computer, where nothing is metered.",
+            "hoursSpentNoPlans": "The awake hours of this sandbox are used up, so its machine stays asleep until they come back on the 1st. On your own computer nothing is metered.",
             "intenticAnsweredAddressSandbox": "Intentic answered for this address and your sandbox isn't dialled into it, so your own connection is fine. Its container isn't running, or the computer it runs on is off. It opens here by itself the moment it comes back.",
             "intenticNoRecordSandbox": "Intentic has no record of this sandbox, so nothing can answer at its address. If you deleted it, this is that; otherwise its owner did. Your other sandboxes are in the switcher above.",
             "isntAnswering": "\"{name}\" isn't answering",
@@ -15238,6 +15251,7 @@
             "scheduledLine": "Moves to {name} on {date}. Until then it stays {current}.",
             "waitingLine": "Moves to {name} the next time it sleeps.",
             "lapsedLine": "Its {name} plan ended, so it spends the free hours. Renew it, or move it to Free.",
+            "lapsedShort": "Its {name} plan ended, so it spends the free hours.",
             "failedLine": "The upgrade didn't finish: {error}",
             "failedBare": "The upgrade didn't finish.",
             "upgradeTo": "Upgrade to {name} · ${price}/month",
@@ -15398,6 +15412,7 @@
             "goneRemedy": "Start it over below and we'll build you a new one, on the same address. Anything that was on the old machine is gone with it, and that's ours to fix, nothing on your side causes this.",
             "hoursProblem": "This sandbox's awake hours for the month are used up, so we've left its machine stopped.",
             "hoursRemedy": "They come back on the 1st. A bigger plan gives it more hours now, and on a computer of your own nothing is metered at all. Either way nothing on the machine is lost.",
+            "hoursRemedyNoPlans": "They come back on the 1st. On a computer of your own nothing is metered. Nothing on the machine is lost.",
             "keepsTryingRemedy": "It keeps trying on its own, leave this open or come back later. Starting it over is safe if you'd rather not wait.",
             "minutesIn": "{minutes} min in,",
             "puttingOnInternet": "Putting it on the internet",
@@ -15472,6 +15487,7 @@
             "wellConnectTo": "We'll connect to",
             "wellNoticeMomentSandbox": "We'll notice the moment your sandbox starts.",
             "needsGoogleDetail": "The free cloud sandbox needs a Google account linked to yours. A machine you buy, or your own computer, doesn't.",
+            "needsGoogleNoPlans": "The free cloud sandbox needs a Google account linked to yours. Your own computer doesn't.",
             "linkGoogle": "Link your Google account",
             "buyMachine": "Buy a machine",
             "runOnThisComputer": "Run it on your own computer"

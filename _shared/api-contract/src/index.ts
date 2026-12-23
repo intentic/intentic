@@ -10,6 +10,7 @@ import { z } from "zod";
 import { orgContract } from "./organisations.js";
 import { googleConnectContract } from "./google-connect.js";
 import { AccountPreferencesPatchSchema, AccountPreferencesSchema } from "./account-preferences.js";
+import { MessageReportSchema } from "./message-report.js";
 import {
     AddressOfferSchema,
     AdoptionTicketSchema,
@@ -80,6 +81,7 @@ export * from "./admin.js";
 export * from "./organisations.js";
 export * from "./device-accounts.js";
 export * from "./google-connect.js";
+export * from "./message-report.js";
 
 // Current authenticated user, or null with no session. `export` is the caller's GDPR data export as JSON; credentials
 // (session/OAuth/connect tokens, setup payloads) are excluded.
@@ -93,6 +95,11 @@ export const meContract = {
     preferences: oc.route({ method: "GET", path: "/me/preferences" }).output(AccountPreferencesSchema),
     // A patch: each named preference set, or removed with null; every other one stands. Answers the whole set after it.
     setPreferences: oc.route({ method: "POST", path: "/me/preferences" }).input(AccountPreferencesPatchSchema).output(AccountPreferencesSchema),
+    // A message of an agent's, reported to the platform's operators by mail and kept nowhere; a few an hour per account.
+    reportMessage: oc
+        .route({ method: "POST", path: "/me/message-report" })
+        .input(MessageReportSchema)
+        .output(z.object({ ok: z.boolean() })),
 };
 
 // Owner and shared sandboxes; every route takes `sandboxId`, owner-only ones reject non-owners. `attach` records an

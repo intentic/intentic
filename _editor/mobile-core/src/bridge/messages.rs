@@ -263,6 +263,12 @@ pub enum Request {
         agent: String,
         message_id: String,
     },
+    /// Reports an agent's message to the people who run intentic: `text` is its words as the reader saw them
+    /// ([`MessageActions::speech`]), cut to what the platform takes.
+    ReportMessage {
+        reason: ReportReason,
+        text: String,
+    },
     // Area 4 (conversation chrome), previews only.
     /// Debug builds and the bench only: adds a pending card of each kind to `agent`'s open conversation (the fixture's),
     /// so the dock over the composer can be looked at without a sandbox.
@@ -1342,6 +1348,16 @@ pub enum ForkFiles {
     Now,
 }
 
+/// Why a message is reported ([`Request::ReportMessage`]).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReportReason {
+    Offensive,
+    Sexual,
+    Dangerous,
+    Other,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NotifyLevel {
@@ -1475,7 +1491,7 @@ pub struct MessageActions {
     pub keep: u32,
     /// How many messages a rewind to the cut drops.
     pub drops: u32,
-    /// The pressed row's words as plain text, for Read aloud; absent for a row with nothing to read.
+    /// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
     pub speech: Option<String>,
 }
 

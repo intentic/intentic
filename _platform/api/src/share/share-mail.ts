@@ -1,5 +1,5 @@
 import type { ShareReportBody } from "@intentic/api-contract/ingress";
-import { escapeHtml, linkEmail } from "../mail.js";
+import { escapeHtml, linkEmail, operatorEmails } from "../mail.js";
 import type { ShareDeps } from "./share-context.js";
 
 /* WHAT THE SHARED LINKS MAIL, on mail.ts's frame: a sign-in code to an invited address, "<label> was opened" to an owner
@@ -50,12 +50,6 @@ export interface ReportedShare {
     readonly createdAt: Date;
 }
 
-const operatorsOf = (deps: ShareDeps): string[] =>
-    deps.config.admin.emails
-        .split(`,`)
-        .map((email) => email.trim())
-        .filter((email) => email !== ``);
-
 export const mailShareReport = async (deps: ShareDeps, share: ReportedShare, report: ShareReportBody, origin: string) => {
     const link = report.secret === undefined ? `${origin}/s/${share.id}` : `${origin}/s/${share.id}#${report.secret}`;
     const rows = [
@@ -68,7 +62,7 @@ export const mailShareReport = async (deps: ShareDeps, share: ReportedShare, rep
     ]
         .map(([name, value]) => `<li><b>${escapeHtml(name ?? ``)}</b>: ${escapeHtml(value ?? ``)}</li>`)
         .join(``);
-    for (const to of operatorsOf(deps)) {
+    for (const to of operatorEmails(deps.config)) {
         await deps.mail({
             to,
             subject: `intentic: a shared link was reported (${report.reason})`,

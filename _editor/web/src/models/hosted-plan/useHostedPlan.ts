@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { sellsPlans } from "../../app/environments/nativeApp";
 import { HOSTED_PLAN } from "../../lib/queryKeys";
 import { apiClient } from "../../lib/useApi";
 import { planBadge } from "./hostedHours";
@@ -53,7 +54,8 @@ export function useHostedPlan() {
 
     return {
         state,
-        offered: computed(() => state.value?.enabled === true),
+        /** Whether a plan can be bought or changed from here: the platform sells one, and this page may (nativeApp.ts). */
+        offered: computed(() => state.value?.enabled === true && sellsPlans()),
         onPlan: computed(() => state.value?.onPlan === true),
         priceUsd: computed(() => state.value?.priceUsd ?? 0),
         hosted: computed(() => state.value?.hosted),

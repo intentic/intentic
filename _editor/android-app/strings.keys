@@ -343,6 +343,15 @@ chat.chatForkCut.newChatEverythingFar
 chat.chatForkCut.noSavedState
 chat.chatForkCut.waitForTurn
 chat.chatForkCut.rewindFailed
+chat.messageReport.action
+chat.messageReport.title
+chat.messageReport.sends
+chat.messageReport.offensive
+chat.messageReport.sexual
+chat.messageReport.dangerous
+chat.messageReport.other
+chat.messageReport.sent
+chat.messageReport.failed
 chat.transcriptView.wentBackDropped
 chat.transcriptView.editedDropped
 chat.readAloud.read

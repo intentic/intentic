@@ -11,10 +11,10 @@ use crate::wire::auth::{
     Verified,
 };
 use crate::wire::platform::{
-    DESKTOP_REDEEM, HandoffRedeem, IDENTITY, IDENTITY_ASSERTION, ME, MintedProof, PlatformIdentity,
-    Redeemed, SANDBOX_LIST, SANDBOX_TRASH, SandboxId, SandboxList, SandboxSummary, TrashList,
-    TrashedSandbox, User, WAKE, WALLET_APPROVE, WALLET_STATUS, WalletApproval, WalletApprove,
-    WalletNetwork, WalletStatus,
+    DESKTOP_REDEEM, Done, HandoffRedeem, IDENTITY, IDENTITY_ASSERTION, ME, MESSAGE_REPORT,
+    MessageReport, MintedProof, PlatformIdentity, Redeemed, SANDBOX_LIST, SANDBOX_TRASH, SandboxId,
+    SandboxList, SandboxSummary, TrashList, TrashedSandbox, User, WAKE, WALLET_APPROVE,
+    WALLET_STATUS, WalletApproval, WalletApprove, WalletNetwork, WalletStatus,
 };
 use crate::wire::session::{CONNECT_TOKEN_HEADER, DaemonSession, SESSION, SessionRefusal};
 use crate::wire::{Endpoint, Method, Millis};
@@ -265,6 +265,17 @@ impl Platform<'_> {
         let (list, _): (TrashList, _) =
             self.call(&SANDBOX_TRASH, Some(cookie), None::<&()>).await?;
         Ok(list.sandboxes)
+    }
+
+    /// Reports a message of an agent's to the platform's operators.
+    pub async fn report_message(
+        &self,
+        cookie: &str,
+        report: &MessageReport,
+    ) -> Result<(), SessionError> {
+        self.call::<Done>(&MESSAGE_REPORT, Some(cookie), Some(report))
+            .await?;
+        Ok(())
     }
 
     /// Asks the platform to start a hosted sandbox that is asleep.

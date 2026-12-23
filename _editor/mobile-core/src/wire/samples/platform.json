@@ -242,6 +242,17 @@
             }
         }
     },
+    "me.reportMessage:input": {
+        "an agent's message": {
+            "reason": "dangerous",
+            "text": "Mix the two in a closed room."
+        }
+    },
+    "me.reportMessage:output": {
+        "mailed": {
+            "ok": true
+        }
+    },
     "wallet.approve:output": {
         "by the session": {
             "approvalId": "wap_7Kq2mN",

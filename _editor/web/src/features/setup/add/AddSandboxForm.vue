@@ -16,6 +16,7 @@ import { computed, ref, useId } from "vue";
 import { RouterLink } from "vue-router";
 import ModeChoice from "../../../parts/sandbox/ModeChoice.vue";
 import PostureChoice from "../../../parts/sandbox/PostureChoice.vue";
+import { sellsPlans } from "../../../app/environments/nativeApp";
 import SetupNeedsGoogle from "../SetupNeedsGoogle.vue";
 import { here, page } from "../../../lib/routes/links";
 import { sandboxLanding } from "../../../lib/routes/firstScreens";
@@ -148,7 +149,7 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
                         data-add-sandbox-open-cloud
                         >{{ t(`setup.addSandbox.openCloud`, { name: hostedHeldBy.name }) }}</RouterLink
                     >
-                    <RouterLink v-if="hostedProblem === `occupied`" :to="here(page.account(`billing`))" :class="ui.textButton({ size: `xs` })">{{
+                    <RouterLink v-if="hostedProblem === `occupied` && sellsPlans()" :to="here(page.account(`billing`))" :class="ui.textButton({ size: `xs` })">{{
                         t(`setup.setup.buyMachine`)
                     }}</RouterLink>
                 </p>

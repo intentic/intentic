@@ -3,6 +3,7 @@ import { Button } from "@intentic/ui";
 import GateCard from "./GateCard.vue";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import { sellsPlans } from "../../../app/environments/nativeApp";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
@@ -87,6 +88,7 @@ const notice = computed(() =>
         failure: connection.value.failure,
         outageMs: outageMs.value,
         hoursSpent: refusal.value === `hours`,
+        sellsPlans: sellsPlans(),
         suspended: refusal.value === `suspended`,
         stalledPath: stalledPath.value,
         diagnosed: diagnosed.value,
@@ -103,10 +105,12 @@ const details = useOutageDetails(outage);
 // OUT OF HOURS, THE OWNER'S WAY ON IS A BIGGER PLAN, pressed here (2026-11-26): the change dialog on the next plan up,
 // for this sandbox, rather than a link to a page about plans. Billing's door stays for a platform that does not list the
 // machine among the account's plans.
-const { state: planState } = useHostedPlan();
+const { state: planState, offered: planOffered } = useHostedPlan();
 const planLadderNow = computed(() => planLadder(planState.value));
 const planMachine = computed(() => planState.value?.hosted?.machines.find((row) => row.sandboxId === active.value?.id));
-const nextPlan = computed(() => (planMachine.value === undefined ? undefined : nextRung(planLadderNow.value, planMachine.value.tier)));
+const nextPlan = computed(() =>
+    planMachine.value === undefined || !planOffered.value ? undefined : nextRung(planLadderNow.value, planMachine.value.tier),
+);
 const planOpen = ref(false);
 // A restart onto a bigger plan is why a cloud sandbox is unreachable for a few minutes: said here, step by step.
 const moving = computed(() => {
@@ -158,6 +162,7 @@ const signIn = async (): Promise<void> => {
                 </Button>
                 <Button :as="RouterLink" :to="setupTo" :label="t(`sandbox.words.runOnMyComputer`)" tier="boring" />
             </template>
+            <Button v-else-if="notice.action?.kind === `ownComputer`" :as="RouterLink" :to="setupTo" :label="notice.action.label" tier="accent" />
         </template>
         <PlanDialog v-if="nextPlan && active" v-model:open="planOpen" :sandbox-id="active.id" :initial="nextPlan.id" />
         <template v-if="recovering || explained" #below>

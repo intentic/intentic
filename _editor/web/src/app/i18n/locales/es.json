@@ -1414,7 +1414,8 @@
             "sendAgain": "Reenviar",
             "usedLinkElsewhere": "¿Usaste el enlace en otro dispositivo? Eso inició tu sesión allí.",
             "sendNewCode": "Enviar un código nuevo",
-            "cloudNeedsGoogle": "El sandbox gratuito en la nube necesita una cuenta de Google o Gmail. Con esta dirección puedes usar tu propio ordenador o comprar una máquina."
+            "cloudNeedsGoogle": "El sandbox gratuito en la nube necesita una cuenta de Google o Gmail. Con esta dirección puedes usar tu propio ordenador o comprar una máquina.",
+            "cloudNeedsGoogleNoPlans": "El sandbox gratuito en la nube necesita una cuenta de Google o Gmail. Con esta dirección puedes usar tu propio ordenador."
         },
         "loginConfirm": {
             "title": "Confirma tu inicio de sesión",
@@ -5593,6 +5594,17 @@
             "unfitPrivacy": "El escudo de privacidad mantiene las sesiones nuevas en esta máquina",
             "unfitUnmeasured": "Aún no ha dicho qué tamaño tiene"
         },
+        "messageReport": {
+            "action": "Denunciar",
+            "title": "Denunciar este mensaje",
+            "sends": "El equipo de intentic recibe este mensaje y tu dirección de correo.",
+            "offensive": "Ofensivo o de odio",
+            "sexual": "Sexual",
+            "dangerous": "Peligroso o ilegal",
+            "other": "Otra cosa",
+            "sent": "Denuncia enviada",
+            "failed": "No se pudo enviar la denuncia"
+        },
         "readAloud": {
             "read": "Leer en voz alta",
             "stop": "Dejar de leer",
@@ -8535,6 +8547,7 @@
             "hostedSandboxesSwitchedOff2": "Los sandboxes alojados están desactivados para la cuenta del propietario, así que la máquina se queda dormida hasta que eso se levante. Nada de tu lado causa esto.",
             "hoursSpentGuest": "Las horas activas del plan de este sandbox se agotaron, así que su máquina duerme hasta que vuelvan el día 1 o el propietario lo pase a un plan mayor. Nada de tu parte lo causa.",
             "hoursSpentOwner": "Las horas activas del plan de este sandbox se agotaron, así que su máquina duerme hasta que vuelvan el día 1. Un plan mayor le da más horas ya, o ejecútalo en tu propio ordenador, donde nada se mide.",
+            "hoursSpentNoPlans": "Las horas activas de este sandbox se agotaron, así que su máquina duerme hasta que vuelvan el día 1. En tu propio ordenador nada se mide.",
             "intenticAnsweredAddressSandbox": "Intentic ha respondido por esta dirección y tu sandbox no está marcado en ella, así que tu propia conexión está bien. Su contenedor no está en marcha, o el ordenador en el que se ejecuta está apagado. Se abrirá aquí solo en cuanto vuelva.",
             "intenticNoRecordSandbox": "Intentic no tiene registro de este sandbox, así que nada puede responder en su dirección. Si lo eliminaste tú, es eso; si no, lo hizo su propietario. Tus otros sandboxes están en el selector de arriba.",
             "isntAnswering": "«{name}» no responde",
@@ -15238,6 +15251,7 @@
             "scheduledLine": "Pasa a {name} el {date}. Hasta entonces sigue en {current}.",
             "waitingLine": "Pasará a {name} la próxima vez que se duerma.",
             "lapsedLine": "Su plan {name} terminó, así que gasta las horas gratuitas. Renuévalo o pásalo a Free.",
+            "lapsedShort": "Su plan {name} terminó, así que gasta las horas gratuitas.",
             "failedLine": "La mejora no terminó: {error}",
             "failedBare": "La mejora no terminó.",
             "upgradeTo": "Mejorar a {name} · ${price}/mes",
@@ -15398,6 +15412,7 @@
             "goneRemedy": "Reinícialo abajo y te construiremos una nueva, en la misma dirección. Lo que hubiera en la máquina antigua se ha perdido con ella, y nos toca a nosotros arreglarlo: nada de tu parte lo provoca.",
             "hoursProblem": "Las horas activas de este sandbox para este mes se agotaron, así que dejamos su máquina parada.",
             "hoursRemedy": "Vuelven el día 1. Un plan mayor le da más horas ya, y en un ordenador propio no se mide nada. En cualquier caso no se pierde nada de la máquina.",
+            "hoursRemedyNoPlans": "Vuelven el día 1. En un ordenador propio no se mide nada. No se pierde nada de la máquina.",
             "keepsTryingRemedy": "Sigue intentándolo por su cuenta; deja esto abierto o vuelve más tarde. Reiniciarlo es seguro si prefieres no esperar.",
             "minutesIn": "{minutes} min después,",
             "puttingOnInternet": "Poniéndolo en internet",
@@ -15472,6 +15487,7 @@
             "wellConnectTo": "Nos conectaremos a",
             "wellNoticeMomentSandbox": "Nos daremos cuenta en el momento en que tu sandbox arranque.",
             "needsGoogleDetail": "El sandbox gratuito en la nube necesita una cuenta de Google vinculada a la tuya. Una máquina que compres, o tu propio ordenador, no.",
+            "needsGoogleNoPlans": "El sandbox gratuito en la nube necesita una cuenta de Google vinculada a la tuya. Tu propio ordenador, no.",
             "linkGoogle": "Vincula tu cuenta de Google",
             "buyMachine": "Comprar una máquina",
             "runOnThisComputer": "Ejecutarlo en tu propio ordenador"

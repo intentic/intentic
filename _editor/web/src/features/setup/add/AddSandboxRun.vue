@@ -25,14 +25,18 @@ const emit = defineEmits<{ shown: [] }>();
 const t = useT();
 const { started, created, hostedWait, hostedRow, hostedBusy, hostedInstead, onMachine } = here.add;
 const { desktop, desktopReport } = here;
-// The slow download's offer taken: said for the funnel (desktopSetup.ts) before the run moves to a machine of ours.
-// Out of hours: the way on is a bigger plan for this sandbox, pressed here, where the account's plans list its machine.
-const { state: planState } = useHostedPlan();
+// Out of hours: the way on is a bigger plan for this sandbox, pressed here, where the account's plans list its machine
+// and one can be bought.
+const { state: planState, offered: planOffered } = useHostedPlan();
 const nextPlan = computed(() => {
+    if (!planOffered.value) {
+        return undefined;
+    }
     const machine = planState.value?.hosted?.machines.find((row) => row.sandboxId === created.value?.id);
     return machine === undefined ? undefined : nextRung(planLadder(planState.value), machine.tier);
 });
 const planOpen = ref(false);
+// The slow download's offer taken: said for the funnel (desktopSetup.ts) before the run moves to a machine of ours.
 const takeHostedForSlowDownload = (): void => {
     tellSlowDownloadHosted(desktopReport.value);
     void here.add.toHosted();

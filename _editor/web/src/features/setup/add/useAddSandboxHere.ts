@@ -4,6 +4,7 @@ import { usePoll } from "@intentic/ui/async";
 import { computed, watch } from "vue";
 import { desktopVersion, openDesktopLink } from "../../../app/environments/desktop";
 import { environment } from "../../../app/environments/environment";
+import { sellsPlans } from "../../../app/environments/nativeApp";
 import { scriptSource } from "../../../app/environments/scriptCommand";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -17,6 +18,7 @@ import { onScreen } from "../../../workbench/window/onScreen";
 import { useDesktopSetup } from "../desktopSetup";
 import { platformUrlOf } from "../flow/installCommand";
 import { probeDaemon } from "../setupAttach";
+import type { AddPlans } from "./useAddPlan";
 import { useAddSandbox } from "./useAddSandbox";
 
 // THE ADD SANDBOX RUN AS THIS WINDOW STARTS IT: the platform, this computer's app, the connected machines and the
@@ -69,6 +71,19 @@ export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
         confirm.start(RETURN_WAIT_MS);
     }
 
+    // None where no plan may be sold (the Android app): a machine of ours is then made on Free, whatever tier was named.
+    const plans: AddPlans | undefined = sellsPlans()
+        ? {
+              state: () => plan.state.value,
+              reserve: async (tier) => {
+                  await plan.reserve(tier);
+              },
+              // allow(route-literal): the contract takes this one return address as a literal, not any path a builder makes.
+              checkout: (tier) => errand.open(`checkout`, () => apiClient.hostedPlan.checkout({ tier, returnTo: `/start/hosted` })),
+              confirming: () => confirm.polling.value && !plan.onPlan.value,
+          }
+        : undefined;
+
     const add = useAddSandbox({
         sandbox: {
             ...sandbox,
@@ -86,16 +101,7 @@ export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
         appStays: options.appStays,
         mobile,
         openDesktopLink,
-        tier: options.tier,
-        plans: {
-            state: () => plan.state.value,
-            reserve: async (tier) => {
-                await plan.reserve(tier);
-            },
-            // allow(route-literal): the contract takes this one return address as a literal, not any path a builder makes.
-            checkout: (tier) => errand.open(`checkout`, () => apiClient.hostedPlan.checkout({ tier, returnTo: `/start/hosted` })),
-            confirming: () => confirm.polling.value && !plan.onPlan.value,
-        },
+        ...(plans === undefined ? {} : { plans, tier: options.tier }),
         getIdToken: () => getIdToken(),
         probe: probeDaemon,
         listHere: (sandboxId) => void listHereQuietly(sandboxId),

@@ -520,7 +520,7 @@ data class MessageActions (
 	val keep: UInt,
 	/// How many messages a rewind to the cut drops.
 	val drops: UInt,
-	/// The pressed row's words as plain text, for Read aloud; absent for a row with nothing to read.
+	/// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
 	val speech: String? = null
 )
 
@@ -1351,6 +1351,19 @@ enum class PermissionDecision(val string: String) {
 	Deny("Deny"),
 }
 
+/// Why a message is reported ([`Request::ReportMessage`]).
+@Serializable
+enum class ReportReason(val string: String) {
+	@SerialName("Offensive")
+	Offensive("Offensive"),
+	@SerialName("Sexual")
+	Sexual("Sexual"),
+	@SerialName("Dangerous")
+	Dangerous("Dangerous"),
+	@SerialName("Other")
+	Other("Other"),
+}
+
 /// Generated type representing the anonymous struct variant `Ping` of the `Request` Rust enum
 @Serializable
 data class RequestPingInner (
@@ -1614,6 +1627,13 @@ data class RequestMessageActionsInner (
 data class RequestRewindInner (
 	val agent: String,
 	val messageId: String
+)
+
+/// Generated type representing the anonymous struct variant `ReportMessage` of the `Request` Rust enum
+@Serializable
+data class RequestReportMessageInner (
+	val reason: ReportReason,
+	val text: String
 )
 
 /// Generated type representing the anonymous struct variant `FixtureAsks` of the `Request` Rust enum
@@ -1918,6 +1938,11 @@ sealed class Request {
 	@Serializable
 	@SerialName("Rewind")
 	data class Rewind(val content: RequestRewindInner): Request()
+	/// Reports an agent's message to the people who run intentic: `text` is its words as the reader saw them
+	/// ([`MessageActions::speech`]), cut to what the platform takes.
+	@Serializable
+	@SerialName("ReportMessage")
+	data class ReportMessage(val content: RequestReportMessageInner): Request()
 	/// Debug builds and the bench only: adds a pending card of each kind to `agent`'s open conversation (the fixture's),
 	/// so the dock over the composer can be looked at without a sandbox.
 	@Serializable

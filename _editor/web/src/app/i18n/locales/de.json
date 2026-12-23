@@ -1414,7 +1414,8 @@
             "sendAgain": "Erneut senden",
             "usedLinkElsewhere": "Den Link auf einem anderen Gerät geöffnet? Dann sind Sie dort angemeldet.",
             "sendNewCode": "Neuen Code senden",
-            "cloudNeedsGoogle": "Die kostenlose Cloud-Sandbox benötigt ein Google- oder Gmail-Konto. Mit dieser Adresse können Sie Ihren eigenen Computer nutzen oder eine Maschine kaufen."
+            "cloudNeedsGoogle": "Die kostenlose Cloud-Sandbox benötigt ein Google- oder Gmail-Konto. Mit dieser Adresse können Sie Ihren eigenen Computer nutzen oder eine Maschine kaufen.",
+            "cloudNeedsGoogleNoPlans": "Die kostenlose Cloud-Sandbox benötigt ein Google- oder Gmail-Konto. Mit dieser Adresse können Sie Ihren eigenen Computer nutzen."
         },
         "loginConfirm": {
             "title": "Anmeldung bestätigen",
@@ -5593,6 +5594,17 @@
             "unfitPrivacy": "Der Datenschutzschild hält neue Sitzungen auf dieser Maschine",
             "unfitUnmeasured": "Hat noch nicht gemeldet, wie groß sie ist"
         },
+        "messageReport": {
+            "action": "Melden",
+            "title": "Diese Nachricht melden",
+            "sends": "Das Team hinter intentic erhält diese Nachricht und Ihre E-Mail-Adresse.",
+            "offensive": "Beleidigend oder hasserfüllt",
+            "sexual": "Sexuell",
+            "dangerous": "Gefährlich oder illegal",
+            "other": "Etwas anderes",
+            "sent": "Meldung gesendet",
+            "failed": "Die Meldung konnte nicht gesendet werden"
+        },
         "readAloud": {
             "read": "Vorlesen",
             "stop": "Vorlesen beenden",
@@ -8535,6 +8547,7 @@
             "hostedSandboxesSwitchedOff2": "Gehostete Sandboxes sind für das Konto des Eigentümers abgeschaltet, die Maschine bleibt also schlafen, bis das aufgehoben wird. Nichts auf Ihrer Seite verursacht das.",
             "hoursSpentGuest": "Die Betriebsstunden aus dem Plan dieser Sandbox sind aufgebraucht, daher schläft ihr Rechner, bis sie am 1. zurückkommen oder der Eigentümer sie auf einen größeren Plan stellt. Nichts auf Ihrer Seite verursacht das.",
             "hoursSpentOwner": "Die Betriebsstunden aus dem Plan dieser Sandbox sind aufgebraucht, daher schläft ihr Rechner, bis sie am 1. zurückkommen. Ein größerer Plan gibt ihr sofort mehr Stunden, oder führen Sie sie auf Ihrem eigenen Computer aus, wo nichts gemessen wird.",
+            "hoursSpentNoPlans": "Die Betriebsstunden dieser Sandbox sind aufgebraucht, daher schläft ihr Rechner, bis sie am 1. zurückkommen. Auf Ihrem eigenen Computer wird nichts gemessen.",
             "intenticAnsweredAddressSandbox": "Intentic hat für diese Adresse geantwortet, und Ihre Sandbox ist nicht darauf eingewählt — Ihre eigene Verbindung ist also in Ordnung. Ihr Container läuft nicht, oder der Computer, auf dem sie läuft, ist aus. Sie öffnet sich hier von selbst, sobald sie zurück ist.",
             "intenticNoRecordSandbox": "Intentic hat keinen Eintrag zu dieser Sandbox, es kann also nichts an ihrer Adresse antworten. Wenn Sie sie gelöscht haben, ist es das; sonst war es ihr Eigentümer. Ihre anderen Sandboxes stehen oben im Umschalter.",
             "isntAnswering": "„{name}“ antwortet nicht",
@@ -15238,6 +15251,7 @@
             "scheduledLine": "Wechselt am {date} zu {name}. Bis dahin bleibt sie auf {current}.",
             "waitingLine": "Wechselt zu {name}, sobald sie das nächste Mal schläft.",
             "lapsedLine": "Ihr {name}-Plan ist abgelaufen, daher verbraucht sie die kostenlosen Stunden. Verlängern Sie ihn oder wechseln Sie zu Free.",
+            "lapsedShort": "Ihr {name}-Plan ist abgelaufen, daher verbraucht sie die kostenlosen Stunden.",
             "failedLine": "Das Hochstufen wurde nicht abgeschlossen: {error}",
             "failedBare": "Das Hochstufen wurde nicht abgeschlossen.",
             "upgradeTo": "Auf {name} hochstufen · ${price}/Monat",
@@ -15398,6 +15412,7 @@
             "goneRemedy": "Starten Sie unten neu und wir bauen eine neue unter derselben Adresse. Alles auf der alten Maschine ist mit ihr verloren gegangen. Das müssen wir beheben; nichts auf Ihrer Seite verursacht das.",
             "hoursProblem": "Die Betriebsstunden dieser Sandbox für diesen Monat sind aufgebraucht, daher haben wir ihren Rechner angehalten gelassen.",
             "hoursRemedy": "Sie kommen am 1. zurück. Ein größerer Plan gibt ihr sofort mehr Stunden, und auf Ihrem eigenen Computer wird gar nichts gemessen. So oder so geht auf dem Rechner nichts verloren.",
+            "hoursRemedyNoPlans": "Sie kommen am 1. zurück. Auf Ihrem eigenen Computer wird nichts gemessen. Auf dem Rechner geht nichts verloren.",
             "keepsTryingRemedy": "Es versucht es von selbst weiter. Lassen Sie die Seite offen oder kommen Sie später zurück. Sie können auch gefahrlos neu beginnen, wenn Sie nicht warten möchten.",
             "minutesIn": "nach {minutes} Min.,",
             "puttingOnInternet": "Es kommt ins Internet",
@@ -15472,6 +15487,7 @@
             "wellConnectTo": "Wir verbinden uns mit",
             "wellNoticeMomentSandbox": "Wir merken es in dem Moment, in dem Ihre Sandbox startet.",
             "needsGoogleDetail": "Die kostenlose Cloud-Sandbox benötigt ein mit Ihrem Konto verknüpftes Google-Konto. Eine gekaufte Maschine oder Ihr eigener Computer nicht.",
+            "needsGoogleNoPlans": "Die kostenlose Cloud-Sandbox benötigt ein mit Ihrem Konto verknüpftes Google-Konto. Ihr eigener Computer nicht.",
             "linkGoogle": "Ihr Google-Konto verknüpfen",
             "buyMachine": "Eine Maschine kaufen",
             "runOnThisComputer": "Auf Ihrem eigenen Computer ausführen"

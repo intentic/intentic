@@ -1414,7 +1414,8 @@
             "sendAgain": "Renvoyer",
             "usedLinkElsewhere": "Vous avez utilisé le lien sur un autre appareil ? C'est là-bas qu'il vous a connecté.",
             "sendNewCode": "Envoyer un nouveau code",
-            "cloudNeedsGoogle": "Le sandbox cloud gratuit nécessite un compte Google ou Gmail. Avec cette adresse, vous pouvez utiliser votre ordinateur ou acheter une machine."
+            "cloudNeedsGoogle": "Le sandbox cloud gratuit nécessite un compte Google ou Gmail. Avec cette adresse, vous pouvez utiliser votre ordinateur ou acheter une machine.",
+            "cloudNeedsGoogleNoPlans": "Le sandbox cloud gratuit nécessite un compte Google ou Gmail. Avec cette adresse, vous pouvez utiliser votre ordinateur."
         },
         "loginConfirm": {
             "title": "Confirmez votre connexion",
@@ -5593,6 +5594,17 @@
             "unfitPrivacy": "Le bouclier de confidentialité garde les nouvelles sessions sur cette machine",
             "unfitUnmeasured": "N'a pas encore indiqué sa capacité"
         },
+        "messageReport": {
+            "action": "Signaler",
+            "title": "Signaler ce message",
+            "sends": "L'équipe d'intentic reçoit ce message et votre adresse e-mail.",
+            "offensive": "Offensant ou haineux",
+            "sexual": "Sexuel",
+            "dangerous": "Dangereux ou illégal",
+            "other": "Autre chose",
+            "sent": "Signalement envoyé",
+            "failed": "Impossible d'envoyer le signalement"
+        },
         "readAloud": {
             "read": "Lire à voix haute",
             "stop": "Arrêter la lecture",
@@ -8535,6 +8547,7 @@
             "hostedSandboxesSwitchedOff2": "Les sandboxes hébergés sont désactivés pour le compte du propriétaire : la machine reste donc endormie tant que cela n'est pas levé. Rien de votre côté n'en est la cause.",
             "hoursSpentGuest": "Les heures d'activité du plan de ce sandbox sont épuisées, donc sa machine dort jusqu'à leur retour le 1er ou jusqu'à ce que le propriétaire le passe sur un plan plus grand. Rien de votre côté n'en est la cause.",
             "hoursSpentOwner": "Les heures d'activité du plan de ce sandbox sont épuisées, donc sa machine dort jusqu'à leur retour le 1er. Un plan plus grand lui donne plus d'heures tout de suite, ou faites-le tourner sur votre propre ordinateur, où rien n'est mesuré.",
+            "hoursSpentNoPlans": "Les heures d'activité de ce sandbox sont épuisées, donc sa machine dort jusqu'à leur retour le 1er. Sur votre propre ordinateur, rien n'est mesuré.",
             "intenticAnsweredAddressSandbox": "Intentic a répondu pour cette adresse et votre sandbox n'y est pas raccroché : votre propre connexion va donc bien. Son conteneur ne tourne pas, ou l'ordinateur qui l'héberge est éteint. Il s'ouvrira ici tout seul dès son retour.",
             "intenticNoRecordSandbox": "Intentic n'a aucune trace de ce sandbox : rien ne peut donc répondre à son adresse. Si vous l'avez supprimé, c'est cela ; sinon, son propriétaire l'a fait. Vos autres sandboxes sont dans le sélecteur ci-dessus.",
             "isntAnswering": "« {name} » ne répond pas",
@@ -15238,6 +15251,7 @@
             "scheduledLine": "Passe à {name} le {date}. D'ici là, il reste sur {current}.",
             "waitingLine": "Passera à {name} la prochaine fois qu'il s'endort.",
             "lapsedLine": "Son plan {name} a pris fin, il consomme donc les heures gratuites. Renouvelez-le ou passez-le à Free.",
+            "lapsedShort": "Son plan {name} a pris fin, il consomme donc les heures gratuites.",
             "failedLine": "La montée en gamme n'a pas abouti : {error}",
             "failedBare": "La montée en gamme n'a pas abouti.",
             "upgradeTo": "Passer à {name} · ${price}/mois",
@@ -15398,6 +15412,7 @@
             "goneRemedy": "Relancez ci-dessous et nous vous en construirons une nouvelle, à la même adresse. Tout ce qui était sur l'ancienne machine a disparu avec elle ; c'est à nous de le corriger, rien de votre côté n'en est la cause.",
             "hoursProblem": "Les heures d'activité de ce sandbox pour ce mois sont épuisées, nous avons donc laissé sa machine arrêtée.",
             "hoursRemedy": "Elles reviennent le 1er. Un plan plus grand lui donne plus d'heures tout de suite, et sur votre propre ordinateur rien n'est mesuré. Dans tous les cas, rien sur la machine n'est perdu.",
+            "hoursRemedyNoPlans": "Elles reviennent le 1er. Sur votre propre ordinateur, rien n'est mesuré. Rien sur la machine n'est perdu.",
             "keepsTryingRemedy": "Il continue d'essayer tout seul : laissez cette page ouverte ou revenez plus tard. Relancer est sans risque si vous préférez ne pas attendre.",
             "minutesIn": "{minutes} min écoulées,",
             "puttingOnInternet": "Mise en ligne",
@@ -15472,6 +15487,7 @@
             "wellConnectTo": "Nous nous connecterons à",
             "wellNoticeMomentSandbox": "Nous le verrons dès l'instant où votre sandbox démarre.",
             "needsGoogleDetail": "Le sandbox cloud gratuit nécessite un compte Google lié au vôtre. Une machine achetée, ou votre propre ordinateur, non.",
+            "needsGoogleNoPlans": "Le sandbox cloud gratuit nécessite un compte Google lié au vôtre. Votre propre ordinateur, non.",
             "linkGoogle": "Lier votre compte Google",
             "buyMachine": "Acheter une machine",
             "runOnThisComputer": "L'exécuter sur votre propre ordinateur"

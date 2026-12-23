@@ -3,6 +3,7 @@
 import { Button, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, toRef, useId, watch } from "vue";
+import { sellsPlans } from "../../app/environments/nativeApp";
 import { CODE_LENGTH } from "../../client/auth/emailCode";
 import { googleMailbox } from "../../client/auth/signInMethods";
 import type { EmailCodeSurface } from "./emailCodeEvents";
@@ -114,7 +115,9 @@ const onCode = (event: Event): void => typeCode(event.target instanceof HTMLInpu
                  reveals an autofilled one at the first press), and above the button it moved the button from under a
                  press already on its way. The press sends the code either way. -->
             <p v-if="googleHint" class="text-xs leading-snug text-subtle">{{ t(`auth.emailSignIn.googleFaster`) }}</p>
-            <p v-else-if="cloudNeedsGoogle" class="text-xs leading-snug text-warning" data-cloud-needs-google>{{ t(`auth.emailSignIn.cloudNeedsGoogle`) }}</p>
+            <p v-else-if="cloudNeedsGoogle" class="text-xs leading-snug text-warning" data-cloud-needs-google>
+                {{ sellsPlans() ? t(`auth.emailSignIn.cloudNeedsGoogle`) : t(`auth.emailSignIn.cloudNeedsGoogleNoPlans`) }}
+            </p>
         </form>
 
         <!-- CODE: the six digits the platform mailed. -->

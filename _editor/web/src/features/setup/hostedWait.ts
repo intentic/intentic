@@ -1,5 +1,6 @@
 import type { AnnounceRefusal, BootReport, HostedStatus } from "@intentic/api-contract";
 import { t } from "@intentic/ui/i18n";
+import { sellsPlans } from "../../app/environments/nativeApp";
 
 // Decides what the hosted wait is waiting on, from three sources in boot order: machine power state (from the
 // provider), the daemon's own report of its public address, and a platform refusal of a check-in, each covering
@@ -50,7 +51,7 @@ const refused = (): Record<WakeRefusal, WaitFailure> => ({
     // which, so the sentence names neither.
     hours: {
         problem: t(`setup.hostedWait.hoursProblem`),
-        remedy: t(`setup.hostedWait.hoursRemedy`),
+        remedy: sellsPlans() ? t(`setup.hostedWait.hoursRemedy`) : t(`setup.hostedWait.hoursRemedyNoPlans`),
         action: `none`,
         refusal: `hours`,
     },

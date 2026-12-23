@@ -82,7 +82,9 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   first line that is the title. A card's body with the web card's full choices is `AskCardView.kt`, for any screen
   that answers one. In the transcript a waiting card shows only Answer, which opens the deck on it. A row's menu
   offers Edit, Fork, Fork chat only, Rewind and Read aloud (the phone's own voice). The core reads all of it
-  (`SessionFacts`, `Asks`, `MessageActions`) from the board and the open rows.
+  (`SessionFacts`, `Asks`, `MessageActions`) from the board and the open rows. An agent's message also offers Report
+  (2026-12-23), which Google Play asks of every app that shows what an AI wrote: one press on a reason mails the message
+  and the person's address to the platform's operators (`me.reportMessage`), who keep no other copy.
 - **The composer is the web's, at phone width** (`conversation/Composer.kt`). Under the words, as the mock's toolbar:
   the model as its provider's glyph alone in the web's link ink (`_tools/constants`' logos through `scripts/glyphs.mjs`,
   `ProviderMarks.kt`; the core says each provider's mark), effort as the web's rungs (`ComposerRungs.kt`: the provider's

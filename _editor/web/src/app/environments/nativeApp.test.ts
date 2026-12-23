@@ -34,6 +34,13 @@ beforeEach(() => {
     delete window.intenticNative;
 });
 
+// Google Play takes payment for a digital service only through its own billing, which the app does not have.
+it(`sells plans in a browser and never in the app`, async () => {
+    expect((await load()).sellsPlans()).toBe(true);
+    sessionStorage.setItem(`intentic.embed`, `native`);
+    expect((await load()).sellsPlans()).toBe(false);
+});
+
 describe(`whether this page is the app's`, () => {
     it(`is turned on by the address and kept for the tab, with the look it names`, () => {
         expect(readEmbed(`?embed=native&look=silver`)).toBe(true);

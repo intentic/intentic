@@ -112,6 +112,17 @@ describe(`a machine the platform will not start for its owner`, () => {
     });
 });
 
+// The Android app may not sell a plan nor lead to one (nativeApp.ts `sellsPlans`).
+describe(`spent hours where no plan can be bought`, () => {
+    it(`names no plan, and offers the owner's own computer`, () => {
+        const shown = notice(classifyFailure({ message: `failed to fetch` }), { hostedMachine: true, hoursSpent: true, owner: true, sellsPlans: false });
+        expect(shown.title).toBe(`"laptop" has used its hours for this month`);
+        expect(shown.body).toContain(`until they come back on the 1st`);
+        expect(shown.body).not.toContain(`plan`);
+        expect(shown.action).toEqual({ kind: `ownComputer`, label: `Run it on my computer` });
+    });
+});
+
 // A hosted machine that boots and dies leaves the workspace spinning with nothing to press, while the wake reflex
 // fires into it forever. Past a minute this gate stops calling it a wait and points at the setup screen instead.
 describe(`a machine the platform runs, that is not coming back`, () => {

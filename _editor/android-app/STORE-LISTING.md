@@ -113,7 +113,7 @@ intentic address the traffic passes through our relay, which decrypts it to rout
 | Data type | Why it leaves the phone | Optional |
 | --- | --- | --- |
 | Name, email address, user IDs | the account | No |
-| Other in-app messages | conversations with agents and teammates | No |
+| Other in-app messages | conversations with agents and teammates, and a message a person reports to us | No |
 | Photos, files and docs | what a person attaches, or a folder they let an agent use | Yes |
 | Installed apps | the app list, once the phone is connected to an agent | Yes |
 | Other user-generated content | a screen shared with an agent, other apps' notifications | Yes |
@@ -142,11 +142,12 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
 
 ## Before production review
 
-1. **Payments.** Settings ▸ Billing opens a Stripe checkout for the hosted plan from inside the app. Play requires its
-   own billing for digital services, outside the regions and programs that allow another one.
-2. **Reporting AI content.** Play requires apps that generate content with AI to let people report an offensive answer
-   without leaving the app. A message's menu has no such action.
-3. **Privacy policy.** It does not describe what the Android app can read: notifications, a shared screen, picked
-   folders, the app list and sign-in forms (autofill).
+1. **A build with Report in it.** Play requires apps that show AI output to let people report it without leaving the
+   app. A message's menu does since 2026-12-23, so bundles built before then (1.0.0, version code 2, included) lack it.
+   The platform must be deployed first: a report is mailed to `ADMIN_EMAILS`, and refused where there are none.
+2. **The web editor deployed.** Play requires its own billing for digital services. The app's web screens sell no hosted
+   plan since 2026-12-23 (`nativeApp.ts`, `sellsPlans`), which reaches the app with the web's deploy, not with a build.
+3. **Privacy policy.** It does not describe what the Android app can read (notifications, a shared screen, picked
+   folders, the app list, sign-in forms) or that a reported message is mailed to us.
 4. **Certificates.** Once Play holds its app-signing key, its SHA-256 goes into `ANDROID_APP_FINGERPRINTS` and into an
    Android OAuth client for Google sign-in (README, "Passkeys and App Links").

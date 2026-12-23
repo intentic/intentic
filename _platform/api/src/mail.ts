@@ -28,6 +28,13 @@ const HTML_ENTITIES = new Map([
 ]);
 export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => HTML_ENTITIES.get(char) ?? char);
 
+/** Who is told what the platform's people should see: ADMIN_EMAILS, who also get the admin digest. */
+export const operatorEmails = (config: Pick<Config, "admin">): string[] =>
+    config.admin.emails
+        .split(`,`)
+        .map((email) => email.trim())
+        .filter((email) => email !== ``);
+
 // The shared frame; the link is repeated as plain text since a stripped anchor or a forwarded mail still needs it.
 // `details` is markup placed between the body and the button, `aside` between the button and the plain link: a mail
 // with more to say than one sentence keeps the same frame instead of growing its own.

@@ -5,6 +5,7 @@ import { requireUser } from "../guards.js";
 import { dataExportOf } from "./data-export.js";
 import { isInternalAccount } from "./internal-accounts.js";
 import { hasGoogleAccount, signInMethodsOf, signInOptionsOf } from "../sign-in.js";
+import { mailMessageReport } from "./message-report.js";
 import { patchedPreferences, storedPreferences } from "./preferences.js";
 
 const os = implement(apiContract).$context<OrpcContext>();
@@ -45,6 +46,11 @@ export const meRoutes = {
             return next;
         });
         return { values };
+    }),
+    // A message of an agent's, reported from the Android app: mailed to the operators, stored nowhere (message-report.ts).
+    reportMessage: os.me.reportMessage.handler(async ({ context, input }) => {
+        await mailMessageReport(context, requireUser(context), input);
+        return { ok: true };
     }),
     // GDPR data export: every row the platform holds about the caller, credentials left out (data-export.ts).
     export: os.me.export.handler(async ({ context }) => dataExportOf(context.prisma, requireUser(context))),

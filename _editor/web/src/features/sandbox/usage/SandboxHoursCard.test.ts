@@ -117,3 +117,29 @@ it(`says nothing where the platform hosts no machines at all`, async () => {
     await nextTick();
     expect(root.textContent?.trim()).toBe(``);
 });
+
+// `offered` false with a plan state in hand is the Android app, which may not sell a plan nor lead to one.
+it(`says a sandbox's plan and hours where none can be bought, with no press and no way to Billing`, async () => {
+    active.value = { id: `box`, tier: `owner`, hosted: HOSTED };
+    planOffered.value = false;
+    // Free nearly spent and out of memory: where a browser puts the next plan up, bright, with its price.
+    const pinched = holding(spentHours(2_280));
+    hostedPlan.value = { ...pinched, hosted: hostedLane([{ ...hostedMachine(`box`, spentHours(2_280)), oomsThisWeek: 2 }]) };
+    const root = mount();
+    await nextTick();
+    expect(root.textContent).toContain(`2h of 40h left this month`);
+    expect(root.textContent).toContain(`Ran out of memory 2 times this week`);
+    expect(root.textContent).not.toContain(STANDARD.name);
+    expect(root.querySelectorAll(`a, button`)).toHaveLength(0);
+});
+
+it(`says a plan ended where it cannot be renewed, without asking for it`, async () => {
+    active.value = { id: `box`, tier: `owner`, hosted: HOSTED };
+    planOffered.value = false;
+    hostedPlan.value = hostedPlanState(hostedLane([{ ...hostedMachine(`box`, spentHours(0), STANDARD.id), paid: false }]));
+    const root = mount();
+    await nextTick();
+    expect(root.textContent).toContain(`Its ${STANDARD.name} plan ended, so it spends the free hours.`);
+    expect(root.textContent).not.toContain(`Renew`);
+    expect(root.querySelectorAll(`a, button`)).toHaveLength(0);
+});

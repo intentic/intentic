@@ -46,7 +46,8 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
 
     /**
      * A row: one TalkBack stop that reads its label and hint. [checked] marks one of a group's answers (a tick in place
-     * of its icon, said as checked); [enabled] false greys it and ignores presses, as the web's disabled rows.
+     * of its icon, said as checked); [enabled] false greys it and ignores presses, as the web's disabled rows. A row
+     * without an icon keeps its place, to line up with its neighbours'; [inset] false drops it, for a list with none.
      */
     fun row(
         icon: Int?,
@@ -57,11 +58,12 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
         checked: Boolean? = null,
         enabled: Boolean = true,
         mono: Boolean = false,
+        inset: Boolean = true,
         onClick: (Row) -> Unit,
     ): Row {
         val mark = ImageView(activity).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            layoutParams = LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply {
+            layoutParams = if (!inset) LinearLayout.LayoutParams(0, 0) else LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply {
                 marginEnd = ui.dp(14)
                 topMargin = ui.dp(1)
             }

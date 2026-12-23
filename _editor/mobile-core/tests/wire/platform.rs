@@ -58,6 +58,18 @@ fn platform_calls() {
         matches!(&asked[0].1.subject, WalletSubject::Payment { host, .. } if host == "api.example.com")
     );
     samples.checked::<WalletApproval>("wallet.approve:output");
+    // A reported message (2026-12-23), cut to what the platform takes, between characters.
+    let reports = samples.checked::<MessageReport>("me.reportMessage:input");
+    assert_eq!(reports[0].1.reason, MessageReportReason::Dangerous);
+    samples.checked::<Done>("me.reportMessage:output");
+    let long = MessageReport::new(
+        MessageReportReason::Other,
+        &format!(" a{}", "🦀".repeat(MESSAGE_REPORT_TEXT_MAX)),
+    );
+    assert_eq!(
+        long.text.encode_utf16().count(),
+        MESSAGE_REPORT_TEXT_MAX - 1
+    );
     let refusals = samples.decoded::<RpcError>("RpcError");
     // The refusal that signs the app out names its case, which a page in front of the api never does.
     assert!(refusals.iter().any(|(_, refusal)| refusal.status == 401
@@ -75,6 +87,7 @@ fn platform_calls() {
     for (name, route) in [
         ("me.get", platform::ME),
         ("me.signInOptions", platform::SIGN_IN_OPTIONS),
+        ("me.reportMessage", platform::MESSAGE_REPORT),
         ("sandbox.list", platform::SANDBOX_LIST),
         ("sandbox.identityAssertion", platform::IDENTITY_ASSERTION),
         ("sandbox.ownerTicket", platform::OWNER_TICKET),

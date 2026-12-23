@@ -1414,7 +1414,8 @@
             "sendAgain": "Wyślij ponownie",
             "usedLinkElsewhere": "Użyto linku na innym urządzeniu? Tam jesteś już zalogowany.",
             "sendNewCode": "Wyślij nowy kod",
-            "cloudNeedsGoogle": "Darmowy sandbox w chmurze wymaga konta Google albo Gmail. Z tym adresem możesz użyć własnego komputera albo kupić maszynę."
+            "cloudNeedsGoogle": "Darmowy sandbox w chmurze wymaga konta Google albo Gmail. Z tym adresem możesz użyć własnego komputera albo kupić maszynę.",
+            "cloudNeedsGoogleNoPlans": "Darmowy sandbox w chmurze wymaga konta Google albo Gmail. Z tym adresem możesz użyć własnego komputera."
         },
         "loginConfirm": {
             "title": "Potwierdź logowanie",
@@ -5593,6 +5594,17 @@
             "unfitPrivacy": "Tarcza prywatności zatrzymuje nowe sesje na tej maszynie",
             "unfitUnmeasured": "Jeszcze nie podała swoich zasobów"
         },
+        "messageReport": {
+            "action": "Zgłoś",
+            "title": "Zgłoś tę wiadomość",
+            "sends": "Zespół intentic dostanie tę wiadomość i Twój adres e-mail.",
+            "offensive": "Obraźliwa lub nienawistna",
+            "sexual": "Seksualna",
+            "dangerous": "Niebezpieczna lub nielegalna",
+            "other": "Coś innego",
+            "sent": "Zgłoszenie wysłane",
+            "failed": "Nie udało się wysłać zgłoszenia"
+        },
         "readAloud": {
             "read": "Czytaj na głos",
             "stop": "Przestań czytać",
@@ -7631,6 +7643,7 @@
             "hostedSandboxesSwitchedOff2": "Hostowane sandboxy są wyłączone dla konta właściciela, więc maszyna śpi, dopóki to się nie zmieni. Nic po Twojej stronie tego nie powoduje.",
             "hoursSpentGuest": "Godziny czuwania z planu tego sandboxa są wyczerpane, więc jego maszyna śpi, dopóki nie wrócą 1. dnia miesiąca albo właściciel nie przeniesie go na większy plan. Nic po Twojej stronie tego nie powoduje.",
             "hoursSpentOwner": "Godziny czuwania z planu tego sandboxa są wyczerpane, więc jego maszyna śpi, dopóki nie wrócą 1. dnia miesiąca. Większy plan daje mu więcej godzin od razu, albo uruchom go na własnym komputerze, gdzie nic nie jest mierzone.",
+            "hoursSpentNoPlans": "Godziny czuwania tego sandboxa są wyczerpane, więc jego maszyna śpi, dopóki nie wrócą 1. dnia miesiąca. Na własnym komputerze nic nie jest mierzone.",
             "intenticAnsweredAddressSandbox": "Intentic odpowiedział za ten adres, a Twój sandbox nie jest do niego wdzwoniony, więc Twoje własne połączenie jest w porządku. Jego kontener nie działa albo komputer, na którym stoi, jest wyłączony. Otworzy się tutaj sam, gdy tylko wróci.",
             "intenticNoRecordSandbox": "Intentic nie ma żadnego wpisu o tym sandboxie, więc nic nie może odpowiedzieć pod jego adresem. Jeśli go usunąłeś, to właśnie to; w przeciwnym razie zrobił to jego właściciel. Twoje inne sandboxy są w przełączniku powyżej.",
             "isntAnswering": "„{name}” nie odpowiada",
@@ -14334,6 +14347,7 @@
             "scheduledLine": "Przechodzi na {name} {date}. Do tego czasu zostaje na {current}.",
             "waitingLine": "Przejdzie na {name}, gdy następnym razem zaśnie.",
             "lapsedLine": "Jego plan {name} wygasł, więc zużywa darmowe godziny. Odnów go albo przenieś na Free.",
+            "lapsedShort": "Jego plan {name} wygasł, więc zużywa darmowe godziny.",
             "failedLine": "Ulepszenie się nie dokończyło: {error}",
             "failedBare": "Ulepszenie się nie dokończyło.",
             "upgradeTo": "Ulepsz do {name} · ${price}/mies.",
@@ -14494,6 +14508,7 @@
             "goneRemedy": "Uruchom go od nowa poniżej, a zbudujemy Ci nową, pod tym samym adresem. Wszystko, co było na starej maszynie, zniknęło razem z nią, i to my musimy to naprawić, nic po Twojej stronie tego nie powoduje.",
             "hoursProblem": "Godziny czuwania tego sandboxa na ten miesiąc są wyczerpane, więc zostawiliśmy jego maszynę zatrzymaną.",
             "hoursRemedy": "Wrócą 1. dnia miesiąca. Większy plan daje mu więcej godzin od razu, a na Twoim własnym komputerze nic nie jest mierzone. Tak czy inaczej nic z maszyny nie przepada.",
+            "hoursRemedyNoPlans": "Wrócą 1. dnia miesiąca. Na własnym komputerze nic nie jest mierzone. Nic z maszyny nie przepada.",
             "keepsTryingRemedy": "Sam wciąż próbuje: zostaw to otwarte albo wróć później. Uruchomienie go od nowa jest bezpieczne, jeśli nie chcesz czekać.",
             "minutesIn": "{minutes} min od startu:",
             "puttingOnInternet": "Wystawiamy go do internetu",
@@ -14568,6 +14583,7 @@
             "wellConnectTo": "Połączymy się z",
             "wellNoticeMomentSandbox": "Zauważymy to w chwili, gdy Twój sandbox wystartuje.",
             "needsGoogleDetail": "Darmowy sandbox w chmurze wymaga konta Google połączonego z twoim. Kupiona maszyna albo własny komputer nie.",
+            "needsGoogleNoPlans": "Darmowy sandbox w chmurze wymaga konta Google połączonego z twoim. Własny komputer nie.",
             "linkGoogle": "Połącz konto Google",
             "buyMachine": "Kup maszynę",
             "runOnThisComputer": "Uruchom na własnym komputerze"

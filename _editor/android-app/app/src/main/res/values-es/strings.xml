@@ -374,6 +374,15 @@
     <string name="chat_chat_fork_cut_no_saved_state">No hay estado guardado para este punto</string>
     <string name="chat_chat_fork_cut_wait_for_turn">Espera a que termine el turno</string>
     <string name="chat_chat_fork_cut_rewind_failed">No se pudo volver a ese mensaje.</string>
+    <string name="chat_message_report_action">Denunciar</string>
+    <string name="chat_message_report_title">Denunciar este mensaje</string>
+    <string name="chat_message_report_sends">El equipo de intentic recibe este mensaje y tu dirección de correo.</string>
+    <string name="chat_message_report_offensive">Ofensivo o de odio</string>
+    <string name="chat_message_report_sexual">Sexual</string>
+    <string name="chat_message_report_dangerous">Peligroso o ilegal</string>
+    <string name="chat_message_report_other">Otra cosa</string>
+    <string name="chat_message_report_sent">Denuncia enviada</string>
+    <string name="chat_message_report_failed">No se pudo enviar la denuncia</string>
     <plurals name="chat_transcript_view_went_back_dropped">
         <item quantity="one">Vuelto aquí: se descartó %1$s mensaje, archivos restaurados.</item>
         <item quantity="many">Vuelto aquí: se descartaron %1$s mensajes, archivos restaurados.</item>

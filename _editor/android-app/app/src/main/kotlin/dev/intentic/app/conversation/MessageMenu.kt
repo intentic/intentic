@@ -10,6 +10,8 @@ import android.widget.Toast
 import dev.intentic.app.R
 import dev.intentic.app.core.ForkFiles
 import dev.intentic.app.core.MessageActions
+import dev.intentic.app.core.ReportReason
+import dev.intentic.app.ui.Ui
 
 /** What the message menu's presses do on the screen. */
 interface MessageHost {
@@ -21,12 +23,15 @@ interface MessageHost {
 
     /** Goes back to the message, dropping it and everything below. */
     fun rewind(actions: MessageActions)
+
+    /** Sends an agent's message to the people who run intentic. */
+    fun report(text: String, reason: ReportReason)
 }
 
 /**
  * What a long press on a row offers, as the web's "Fork here" menu and its reply actions: select or copy the row's
  * text, edit the message, fork (with its files as they were there, or as they are), rewind (pressed twice, as the web's),
- * and read a reply aloud. On the last turn the only fork is the whole conversation's. Without [forks], where the
+ * read a reply aloud, and report one. On the last turn the only fork is the whole conversation's. Without [forks], where the
  * access has no other conversation to cut one into, it is the rest.
  */
 class MessageMenu(private val activity: Activity, private val host: MessageHost, private val speech: Speech, private val forks: Boolean = true) {
@@ -48,6 +53,25 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
                 onClick = press { if (reading) speech.stop() else speech.read(words) })
         }
         if (actions != null) changes(sheet, actions, live, isolated, ::press)
+        // An agent's words only: Google Play asks every app that shows what an AI wrote for a way to report it in the app.
+        actions?.speech?.let { words ->
+            sheet.row(R.drawable.ic_msg_flag, activity.getString(R.string.chat_message_report_action), onClick = press { report(words) })
+        }
+        sheet.show()
+    }
+
+    private fun report(text: String) {
+        val sheet = Sheet(activity, activity.getString(R.string.chat_message_report_title))
+        val ui = sheet.ui
+        sheet.add(ui.text(activity.getString(R.string.chat_message_report_sends), Ui.Type.META, R.color.subtle).apply {
+            setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8))
+        })
+        for ((reason, label) in REASONS) {
+            sheet.row(null, activity.getString(label), inset = false) {
+                sheet.dismiss()
+                host.report(text, reason)
+            }
+        }
         sheet.show()
     }
 
@@ -105,6 +129,15 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.workspace_derived_text_view_copy_text), text.toString()))
         Toast.makeText(activity, R.string.ui_action_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private companion object {
+        val REASONS = listOf(
+            ReportReason.Offensive to R.string.chat_message_report_offensive,
+            ReportReason.Sexual to R.string.chat_message_report_sexual,
+            ReportReason.Dangerous to R.string.chat_message_report_dangerous,
+            ReportReason.Other to R.string.chat_message_report_other,
+        )
     }
 }
 

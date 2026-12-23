@@ -4,6 +4,7 @@ import { Button, vAction } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
+import { sellsPlans } from "../../app/environments/nativeApp";
 import { useAuth } from "../../client/auth/useAuth";
 import { here, page } from "../../lib/routes/links";
 
@@ -32,12 +33,19 @@ const linkGoogleHere = async (): Promise<void> => {
 
 <template>
     <div class="flex flex-col gap-2 text-left" role="note">
-        <p class="text-xs leading-snug text-muted">{{ t(`setup.setup.needsGoogleDetail`) }}</p>
+        <p class="text-xs leading-snug text-muted">{{ sellsPlans() ? t(`setup.setup.needsGoogleDetail`) : t(`setup.setup.needsGoogleNoPlans`) }}</p>
         <div class="flex flex-wrap gap-2">
             <Button tier="accent" :label="t(`setup.setup.linkGoogle`)" size="small" :loading="linkingGoogle" @click="linkGoogleHere">
                 <template #icon><Icon name="google" /></template>
             </Button>
-            <Button :as="RouterLink" :to="here(page.account(`billing`))" :label="t(`setup.setup.buyMachine`)" size="small" tier="boring">
+            <Button
+                v-if="sellsPlans()"
+                :as="RouterLink"
+                :to="here(page.account(`billing`))"
+                :label="t(`setup.setup.buyMachine`)"
+                size="small"
+                tier="boring"
+            >
                 <template #icon><Icon name="credit-card" /></template>
             </Button>
             <Button v-if="chooseMine" :label="t(`setup.setup.runOnThisComputer`)" size="small" tier="boring" v-action="chooseMine">

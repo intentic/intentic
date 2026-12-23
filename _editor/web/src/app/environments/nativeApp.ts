@@ -101,6 +101,13 @@ let mode: boolean | undefined;
 export const embedded = (): boolean => (mode ??= readEmbed(globalThis.location?.search ?? ``));
 
 /**
+ * Whether this page may sell a hosted plan. Not in the Android app: Google Play takes payment for a digital service only
+ * through its own billing, which the app does not have, so there no page offers a plan or leads to one. A plan bought in
+ * a browser works in the app all the same.
+ */
+export const sellsPlans = (): boolean => !embedded();
+
+/**
  * Whether the app this page is in pairs this phone itself: a phone card's Connect then opens its pairing screen (the
  * app catches the pairing link), and there is no other app to get. False in a browser and in app builds before it.
  */

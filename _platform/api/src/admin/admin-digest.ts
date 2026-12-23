@@ -1,7 +1,7 @@
 import type { Logger } from "pino";
 import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../config.js";
-import { sendMail } from "../mail.js";
+import { operatorEmails, sendMail } from "../mail.js";
 import { adminAttention } from "./admin-attention.js";
 
 // Attention feed pushed once a day rather than waiting to be pulled. Sends only when there is something to say, only to
@@ -27,10 +27,7 @@ export const sendAdminDigest = async (
     now: () => Date = () => new Date(),
     extra: readonly AdminDigestLine[] = [],
 ): Promise<void> => {
-    const admins = config.admin.emails
-        .split(`,`)
-        .map((email) => email.trim())
-        .filter((email) => email !== ``);
+    const admins = operatorEmails(config);
     if (admins.length === 0) {
         return;
     }

@@ -362,6 +362,15 @@
     <string name="chat_chat_fork_cut_no_saved_state">Kein gespeicherter Stand für diese Stelle</string>
     <string name="chat_chat_fork_cut_wait_for_turn">Warten, bis der Zug beendet ist</string>
     <string name="chat_chat_fork_cut_rewind_failed">Konnte nicht zu dieser Nachricht zurückkehren.</string>
+    <string name="chat_message_report_action">Melden</string>
+    <string name="chat_message_report_title">Diese Nachricht melden</string>
+    <string name="chat_message_report_sends">Das Team hinter intentic erhält diese Nachricht und Ihre E-Mail-Adresse.</string>
+    <string name="chat_message_report_offensive">Beleidigend oder hasserfüllt</string>
+    <string name="chat_message_report_sexual">Sexuell</string>
+    <string name="chat_message_report_dangerous">Gefährlich oder illegal</string>
+    <string name="chat_message_report_other">Etwas anderes</string>
+    <string name="chat_message_report_sent">Meldung gesendet</string>
+    <string name="chat_message_report_failed">Die Meldung konnte nicht gesendet werden</string>
     <plurals name="chat_transcript_view_went_back_dropped">
         <item quantity="one">Zurückgegangen: %1$s Nachricht verworfen, Dateien zurückgesetzt.</item>
         <item quantity="other">Zurückgegangen: %1$s Nachrichten verworfen, Dateien zurückgesetzt.</item>

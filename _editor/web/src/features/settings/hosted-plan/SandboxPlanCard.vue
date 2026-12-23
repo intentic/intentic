@@ -3,7 +3,8 @@
      plan now. Running out of memory names the plan with more; a downgrade waiting says when, with Keep; a plan that ended
      offers renewing it; an upgrade under way shows its restart step by step; one that did not finish says why, with Try
      again. Its press is "Change plan", quiet, except where Free is pinching (hours nearly gone, or out of memory): then the
-     next plan up, bright, with its price. Every change goes through the one dialog (PlanDialog.vue). -->
+     next plan up, bright, with its price. Every change goes through the one dialog (PlanDialog.vue). Where no plan can be
+     bought (`offered`: the Android app), it says the plan and nothing that would change what is paid. -->
 <script setup lang="ts">
 import { Button, Card, Notice, toneFill } from "@intentic/ui";
 import { formatCount } from "@intentic/ui/format";
@@ -58,7 +59,7 @@ const memoryLine = computed(() => {
     }
     const ran = t(`settings.plans.ranOutOfMemory`, { count: box.oomsThisWeek, memory: formatCount(sizeOf(box).memoryMb / 1024) }, box.oomsThisWeek);
     const bigger = roomier.value;
-    return bigger === undefined ? ran : `${ran} ${t(`settings.plans.roomier`, { name: bigger.name, memory: formatCount(bigger.machine.memoryMb / 1024) })}`;
+    return bigger === undefined || !offered.value ? ran : `${ran} ${t(`settings.plans.roomier`, { name: bigger.name, memory: formatCount(bigger.machine.memoryMb / 1024) })}`;
 });
 
 // The dialog, opened on the plan the press is about.
@@ -110,13 +111,13 @@ const failure = computed(() => direct.failure.value);
                 <p class="text-xs text-content">
                     {{ t(`settings.plans.scheduledLine`, { name: rungOf(ladder, move.tier).name, date: formatDayShort(move.at), current: plan.name }) }}
                 </p>
-                <Button size="small" tier="boring" :label="t(`settings.plans.act.keep`, { name: plan.name })" :loading="direct.busy.value" @click="press(plan.id)" />
+                <Button v-if="offered" size="small" tier="boring" :label="t(`settings.plans.act.keep`, { name: plan.name })" :loading="direct.busy.value" @click="press(plan.id)" />
             </div>
 
             <p v-if="move.kind === `waiting`" class="text-xs text-content">{{ t(`settings.plans.waitingLine`, { name: rungOf(ladder, move.tier).name }) }}</p>
 
             <p v-if="lapsed" class="rounded-lg px-3 py-2 text-xs text-content" :class="toneFill(`warning`, `strong`)">
-                {{ t(`settings.plans.lapsedLine`, { name: plan.name }) }}
+                {{ offered ? t(`settings.plans.lapsedLine`, { name: plan.name }) : t(`settings.plans.lapsedShort`, { name: plan.name }) }}
             </p>
 
             <div v-if="move.kind === `failed`" class="flex flex-col items-start gap-2 rounded-lg px-3 py-2" :class="toneFill(`danger`, `strong`)" data-plan-failed>
@@ -128,7 +129,7 @@ const failure = computed(() => direct.failure.value);
 
             <Notice v-if="failure" :of="failure" />
 
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div v-if="offered" class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Button
                     v-if="lead.kind === `upgrade`"
                     tier="loud"
@@ -147,6 +148,6 @@ const failure = computed(() => direct.failure.value);
             </div>
         </template>
 
-        <PlanDialog v-model:open="dialogOpen" :sandbox-id="sandboxId" :initial="dialogTier" />
+        <PlanDialog v-if="offered" v-model:open="dialogOpen" :sandbox-id="sandboxId" :initial="dialogTier" />
     </Card>
 </template>
