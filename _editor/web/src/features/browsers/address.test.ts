@@ -14,6 +14,11 @@ describe("toUrl", () => {
         expect(toUrl(`docs.example.com/guide#top`)).toBe(`https://docs.example.com/guide#top`);
         expect(toUrl(`localhost:5173/app`)).toBe(`http://localhost:5173/app`);
         expect(toUrl(`10.0.0.2:8080`)).toBe(`http://10.0.0.2:8080`);
+        expect(toUrl(`app.localhost:5173`)).toBe(`http://app.localhost:5173`);
+        expect(toUrl(`printer.local/status`)).toBe(`http://printer.local/status`);
+        // A public name that only begins or ends like one of those.
+        expect(toUrl(`local.example.com`)).toBe(`https://local.example.com`);
+        expect(toUrl(`test.dev:8443`)).toBe(`https://test.dev:8443`);
     });
 
     test("anything else is a search, spaces included", () => {

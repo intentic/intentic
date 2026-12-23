@@ -1,22 +1,12 @@
 import { oneLine } from "@intentic/base/one-line";
+import { fileNameOf, madeByPage, placeOf, scriptNameOf, textOf as text } from "@intentic/browser/calls";
 import { WEBEXT_TICKET_TOOL, WEBEXT_UPLOAD_TOOL } from "@intentic/sandbox-contract/webext-links";
 import { siteOf } from "./policy.js";
 
-// Tool calls as sentences a person reads in the popup's activity list. Its own module, apart from audit.ts, because
+// Tool calls as sentences a person reads in the popup's activity list; what of a call may be read back at all is
+// @intentic/browser's calls.ts, which Intentic Browser's own list goes by too. Its own module, apart from audit.ts, because
 // the popup renders older entries through it too, and audit.ts reaches the store, whose contract import would pull
 // zod into the popup's bundle.
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-// A URL the agent passed, as a person would say it: host and path, no scheme, no query string.
-const place = (url: string): string => {
-    try {
-        const parsed = new URL(url.includes("://") ? url : `https://${url}`);
-        return oneLine(`${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`, 60);
-    } catch {
-        return oneLine(url, 60);
-    }
-};
 
 // Where a saved file came from, as a person would say it: the ref aimed at, else the address without its query; a
 // blob: or data: address is the page's own and means nothing read out.
@@ -25,11 +15,9 @@ const savedFrom = (args: CallArgs): string => {
     if (url === "") {
         return text(args["ref"]);
     }
-    return /^(?:blob|data):/iu.test(url) ? "a file the page made" : place(url);
+    return madeByPage(url) ? "a file the page made" : placeOf(url);
 };
 
-// The last part of a sandbox path: the file's name, which is what the person is asked about too.
-const fileName = (path: string): string => oneLine(path.split("/").pop() ?? "", 60) || "a file";
 // chatgpt_send's files, by count: their names are asked about on the page, not kept in the list.
 const attachedCount = (args: CallArgs): string => {
     const files = Array.isArray(args["files"]) ? args["files"].length : 0;
@@ -51,10 +39,10 @@ const FIXED = new Map([
     ["script_logs", "Read one of its scripts' logs"],
 ]);
 
-// A script's @name, read from its source the way header.ts does, for a sentence; never more of the source than that.
-const scriptName = (source: string): string => {
-    const name = /^\s*\/\/\s*@name\s+(.+?)\s*$/m.exec(source)?.[1];
-    return name === undefined ? "a script" : `“${oneLine(name, 60)}”`;
+// A script by its @name, for a sentence; never more of its source than that.
+const scriptName = (source: unknown): string => {
+    const name = scriptNameOf(source);
+    return name === "" ? "a script" : `“${name}”`;
 };
 
 type CallArgs = Parameters<typeof describeCall>[1];
@@ -63,12 +51,15 @@ type CallArgs = Parameters<typeof describeCall>[1];
 // reaches the list, and never upload_file's ticket, spent by then and meaningless to a person: the file's name instead,
 // as they were asked about it.
 const ARGUED_CALLS = new Map<string, (args: CallArgs) => string>([
-    ["script_install", (args) => `Asked to install ${scriptName(text(args["source"]))}`],
-    ["script_update", (args) => `Asked to update ${scriptName(text(args["source"]))}`],
+    ["script_install", (args) => `Asked to install ${scriptName(args["source"])}`],
+    ["script_update", (args) => `Asked to update ${scriptName(args["source"])}`],
     ["script_toggle", (args) => (args["on"] === true ? "Turned one of its scripts on" : "Turned one of its scripts off")],
     ["save_media", (args) => `Saved ${savedFrom(args)} into its sandbox`],
-    [WEBEXT_UPLOAD_TOOL, (args) => `Attached “${fileName(text(args["path"]))}” from its sandbox to ${text(args["ref"])}`],
-    ["chatgpt_send", (args) => `Asked ChatGPT${args["mode"] === "image" ? " for an image" : ""}: “${oneLine(text(args["prompt"]), 60)}”${attachedCount(args)}`],
+    [WEBEXT_UPLOAD_TOOL, (args) => `Attached “${fileNameOf(args["path"]) || "a file"}” from its sandbox to ${text(args["ref"])}`],
+    [
+        "chatgpt_send",
+        (args) => `Asked ChatGPT${args["mode"] === "image" ? " for an image" : ""}: “${oneLine(text(args["prompt"]), 60)}”${attachedCount(args)}`,
+    ],
     ["chatgpt_read", () => "Read a ChatGPT chat's latest answer"],
 ]);
 
@@ -83,7 +74,7 @@ export const describeCall = (tool: string, args: Record<string, unknown>): strin
         case "tabs":
             return args["select"] === undefined ? "Listed your tabs" : `Switched to tab ${String(args["select"])}`;
         case "open":
-            return `Opened ${place(text(args["url"]))}${args["tab"] === "new" ? " in a new tab" : ""}`;
+            return `Opened ${placeOf(text(args["url"]))}${args["tab"] === "new" ? " in a new tab" : ""}`;
         case "click":
             return `Clicked ${text(args["ref"])}`;
         case "fill":

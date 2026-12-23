@@ -12,7 +12,6 @@ export const stripTabOf = (tab: LocalBrowserTab, newTab: string): StripTab => ({
     id: String(tab.id),
     label: tab.url === `` ? newTab : (tab.title ?? hostOf(tab.url)),
     note: tab.url === `` ? undefined : hostOf(tab.url),
-    brief: true,
     icon: tab.loading ? `spinner` : tab.url === `` ? `browsers` : `globe`,
     favicon: tab.favicon,
     spin: tab.loading,
@@ -28,6 +27,7 @@ export const pageOf = (tab: LocalBrowserTab, active: number | null): BrowserPage
     url: tab.url,
     active: tab.id === active,
     loading: tab.loading,
+    ...(tab.going === undefined ? {} : { navigation: tab.going }),
     canGoBack: tab.back,
     canGoForward: tab.forward,
     ...(tab.title === undefined ? {} : { title: tab.title }),
@@ -44,7 +44,7 @@ export const closedOf = (tab: LocalBrowserTab): BrowserClosedTab => ({
 
 /** What a key asks: something of the app's tabs, or something this page draws itself. */
 export type Pressed =
-    { readonly act: LocalBrowserAct } | { readonly show: `address` | `history` | `star` | `bookmarksBar` | `window` | `privateWindow` };
+    { readonly act: LocalBrowserAct } | { readonly show: `address` | `history` | `star` | `bookmarksBar` | `dark` | `window` | `privateWindow` };
 
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
@@ -64,13 +64,14 @@ const show =
     (what: Extract<Pressed, { show: unknown }>[`show`]): Answers =>
     () => ({ show: what });
 
-// `mod` is ⌘ on a Mac and Ctrl elsewhere; shift is told apart only with it.
+// `mod` is ⌘ on a Mac and Ctrl elsewhere; shift is told apart only with it or Alt.
 const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`f5`, own(`reload`)],
     [`f6`, show(`address`)],
     [`alt+arrowleft`, own(`back`)],
     [`alt+arrowright`, own(`forward`)],
     [`alt+d`, show(`address`)],
+    [`alt+shift+d`, show(`dark`)],
     [`mod+t`, () => ({ act: { do: `open` } })],
     [`mod+n`, show(`window`)],
     [`mod+w`, own(`close`)],
@@ -92,7 +93,7 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
 /** The chords the app answers while a page has the keyboard (its browser/keys.rs), here while this page has it. */
 export const pressedOf = (event: KeyPress, state: LocalBrowserState): Pressed | undefined => {
     const mod = primaryHeld(event);
-    const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, mod && event.shiftKey ? `shift+` : ``].join(``);
+    const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, (mod || event.altKey) && event.shiftKey ? `shift+` : ``].join(``);
     return CHORDS.get(`${held}${event.key.toLowerCase()}`)?.(state);
 };
 

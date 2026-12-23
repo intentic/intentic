@@ -199,7 +199,9 @@ describe(`an agent on this computer in the person's browser`, () => {
         await say(`browse open {"url":"shop.example"}`);
         const watched = await answering();
         expect(answersOf(watched)[0]).toContain(`paused agents`);
-        expect([cardsIn(watched).length, app.asked.length]).toEqual([0, 1]);
+        expect(cardsIn(watched)).toEqual([]);
+        // The app is asked how things stand and told of the refused call, for the person's list, and nothing else.
+        expect(app.asked.map((body) => body[`do`])).toEqual([`look`, `did`]);
     });
 
     it(`never asks about Intentic's own pages, which no agent may work on`, async () => {

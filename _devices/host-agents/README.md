@@ -59,11 +59,15 @@ flowchart LR
 - **A sandbox's agents in the same browser** (2026-12-22, `sandbox-links.ts`, `sandbox-tools.ts`,
   `sandbox-consent.ts`). For each sandbox the person paired, this process keeps one connection it dialled itself and
   serves the sandbox contract's `webextContract` on it, as the extension does from Chrome: the same tools plus
-  `ask_access`, `connect_site` and `type_ticket` (which the agent's own list never shows). The app holds the tokens and
+  `ask_access`, `connect_site`, `lend_site` and `type_ticket` (which the agent's own list never shows), files both ways
+  (`sandbox-files.ts`), user scripts (`sandbox-scripts.ts`), and whatever site kits the process around this one brings
+  (`createSandboxLinks`' `tools`; [local-files](../local-files) brings ChatGPT). The app holds the tokens and
   hands them over on stdin; this process keeps them in memory and logs none. The switches the sandbox's card pushes
   (read, act, pictures, sign-ins) are held here. A question goes to the app, which asks in the browser: a chat card
   would be in the sandbox. Opening a site nobody allowed is refused, where an agent here is asked about it at once, and
   a tab the person has on such a site is never named to it. A socket closed as revoked makes the app forget the pairing.
+  Every call, from a sandbox or from here, is told to the app as it ends, for the person's list of what agents did
+  (`activity.ts`).
 - **A plan is approved on the plan card.** Claude Code asks for leave to end planning as it asks about any call, with the
   plan in the call rather than in the ask; it is read out of either and raised as the contract's `plan`. A yes goes on in
   the conversation's own posture, and words written with it are said into the turn. A no keeps the agent planning, and
@@ -127,6 +131,7 @@ flowchart LR
 - [src/browser/tools.ts](src/browser/tools.ts) — the browser tools themselves, over the scripts of [browser](../browser).
 - [src/browser/sandbox-links.ts](src/browser/sandbox-links.ts) — the sandboxes this browser is paired with: a code redeemed, a connection each, a pairing forgotten.
 - [src/browser/sandbox-tools.ts](src/browser/sandbox-tools.ts) — what a sandbox's agent may call here, and its card's switches.
+- [src/browser/sandbox-scripts.ts](src/browser/sandbox-scripts.ts) — the user scripts such an agent writes: tried, asked for, and what is said of them that no engine here can promise.
 - [src/engines.ts](src/engines.ts) — how a harness is found in a place, and fetching its adapter.
 - [src/bun.ts](src/bun.ts) — the Bun that fetches an adapter on this computer's own side, and its pins.
 - [src/sign-in.ts](src/sign-in.ts) — the harness's own sign-in, run for a card that only waits.

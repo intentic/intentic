@@ -19,18 +19,25 @@ import type {
 } from "../../app/environments/localHost";
 import BookmarksBar from "../../features/browsers/bookmarks/BookmarksBar.vue";
 import { bookmarksBarShown, toggleBookmarksBar } from "../../features/browsers/bookmarks/bookmarksBar";
+import { useHeldAddress } from "../../features/browsers/heldAddress";
 import BookmarkStar from "../../features/browsers/bookmarks/BookmarkStar.vue";
 import { pageMarks } from "../../features/browsers/bookmarks/bookmarkTree";
+import { provideSiteIcons } from "../../features/browsers/siteInfo/siteIcons";
 import LibraryMenuItems from "../../features/browsers/bookmarks/LibraryMenuItems.vue";
 import BrowserLibrary from "../../features/browsers/history/BrowserLibrary.vue";
 import { useHistoryOverlay } from "../../features/browsers/history/historyOverlay";
+import { engineName, searchUrl } from "../../features/browsers/omnibox/engines";
 import LiveTabStrip from "../../features/browsers/LiveTabStrip.vue";
 import Omnibox from "../../features/browsers/Omnibox.vue";
 import { tabMenu } from "../../features/browsers/pageTabMenu";
 import SiteInfo from "../../features/browsers/siteInfo/SiteInfo.vue";
 import type { StripTab } from "../../features/browsers/stripTab";
-import BrowserAgents from "./BrowserAgents.vue";
+import BrowserAgents from "./agents/BrowserAgents.vue";
+import SendToSandbox from "./agents/SendToSandbox.vue";
+import BrowserBlocker from "./BrowserBlocker.vue";
+import BrowserDark from "./BrowserDark.vue";
 import BrowserExtensions from "./BrowserExtensions.vue";
+import CardAhead from "./CardAhead.vue";
 import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
 import LocalNewTab from "./LocalNewTab.vue";
@@ -38,7 +45,6 @@ import { provideLocalBrowsing } from "./localBrowsing";
 import { closedOf, pageOf, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
 import { usePageSite } from "./usePageSite";
-import SendToSandbox from "./SendToSandbox.vue";
 import { usePageStage } from "./usePageStage";
 
 const { host } = defineProps<{ host: LocalBrowserHost }>();
@@ -46,13 +52,14 @@ const { host } = defineProps<{ host: LocalBrowserHost }>();
 const t = useT();
 const state = shallowRef<LocalBrowserState>();
 const isPrivate = computed(() => state.value?.private === true);
-const { engine, bookmarks } = provideLocalBrowsing(host, () => isPrivate.value);
+const { engine, bookmarks, icons } = provideLocalBrowsing(host, () => isPrivate.value);
 
 const tabs = computed(() => state.value?.tabs ?? []);
 const active = computed(() => tabs.value.find((tab) => tab.id === state.value?.active));
 const pages = computed(() => tabs.value.map((tab) => pageOf(tab, state.value?.active ?? null)));
 const page = computed(() => pages.value.find((listed) => listed.active && listed.url !== ``));
-const marks = computed(() => pageMarks(bookmarks.nodes.value, pages.value));
+const marks = computed(() => pageMarks(bookmarks.nodes.value, pages.value, icons.value));
+provideSiteIcons(computed(() => marks.value.icons));
 const pinned = computed(() => new Set(tabs.value.filter((tab) => tab.pinned === true).map((tab) => String(tab.id))));
 const pageSite = usePageSite(
     host,
@@ -60,19 +67,39 @@ const pageSite = usePageSite(
 );
 const sitePermissions = computed(() => pageSite.site.value?.permissions.map(({ permission }) => permission) ?? []);
 
+// The page's own right-click menu is the engine's to draw, in the words this page knows.
+const menuWords = computed(() => {
+    const names = { engine: engineName(engine.engine.value) };
+    return {
+        openTab: t(`local.browser.pageMenu.openTab`),
+        openWindow: t(`local.browser.pageMenu.openWindow`),
+        openPrivate: t(`local.browser.pageMenu.openPrivate`),
+        openImage: t(`local.browser.pageMenu.openImage`),
+        search: t(`local.browser.pageMenu.search`, { ...names, text: `{text}` }),
+        searchSelection: t(`local.browser.pageMenu.searchSelection`, names),
+        searchAt: searchUrl(engine.engine.value, ``),
+    };
+});
+watch(menuWords, (words) => void host.menuWords(words).catch((error: unknown) => console.warn(`browser: the page menu's words were not taken`, error)), { immediate: true });
+
 const act = (asked: LocalBrowserAct): void => void host.act(asked).catch((error: unknown) => console.warn(`browser: ${asked.do} failed`, error));
 
 const omnibox = useTemplateRef<{ focus: () => void }>(`omnibox`);
 const agents = useTemplateRef<{ open: () => void; sandboxes: readonly LocalBrowserSandbox[] }>(`agents`);
+const dark = useTemplateRef<{ open: () => void }>(`dark`);
+const blocker = useTemplateRef<{ open: () => void }>(`blocker`);
 const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
 const star = useTemplateRef<{ toggle: () => Promise<void> }>(`star`);
 const stage = useTemplateRef<HTMLElement>(`stage`);
 
+// What was typed stays in the bar until its page answers.
+const held = useHeldAddress(computed(() => (active.value === undefined ? undefined : { id: String(active.value.id), url: active.value.url })));
 const go = (url: string, newTab: boolean): void => {
     const tab = active.value;
     if (newTab || tab === undefined) {
         act({ do: `open`, url });
     } else {
+        held.hold(url, String(tab.id));
         act({ do: `navigate`, id: tab.id, url });
     }
 };
@@ -80,13 +107,17 @@ const library = useHistoryOverlay(go);
 // Another tab picked, or an address gone to, is the page wanted back.
 watch([() => state.value?.active, () => active.value?.url], () => library.close());
 
+const hasPage = computed(() => page.value !== undefined && active.value?.crashed !== true && !library.shown.value);
+
 // Come to, the browser has the keyboard: the page in front once it is laid, or a new tab's address bar (the watch below).
 // Never later, when it may be somebody's who is writing in the chat beside it.
 let handing = false;
-const { still } = usePageStage(
+usePageStage(
     host,
     stage,
-    computed(() => page.value !== undefined && active.value?.crashed !== true && !library.shown.value),
+    useTemplateRef<HTMLCanvasElement>(`still`),
+    hasPage,
+    computed(() => active.value?.id),
     () => {
         if (handing) {
             handing = false;
@@ -94,6 +125,23 @@ const { still } = usePageStage(
         }
     },
 );
+// What this page draws where the web page goes, kept until the web page is on screen over it: taken away as History closes,
+// or as a new tab sets out for a site, there is a blank to see until that has something to show.
+const own = computed(() => {
+    if (library.shown.value) {
+        return `library`;
+    }
+    if (page.value === undefined) {
+        return state.value === undefined ? undefined : isPrivate.value ? `private` : `newTab`;
+    }
+    return active.value?.crashed === true ? `crashed` : undefined;
+});
+const drawn = shallowRef(own.value);
+watch([own, () => state.value?.laid], ([here, laid]) => {
+    if (here !== undefined || laid === undefined || laid === state.value?.active) {
+        drawn.value = here;
+    }
+});
 
 const hear = (said: LocalBrowserState): void => {
     if (state.value === undefined) {
@@ -152,7 +200,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         act: {
             reload: () => act({ do: `reload`, id }),
             duplicate: () => act({ do: `open`, url: listed.url }),
-            pin: (held) => act({ do: `pin`, id, pinned: held }),
+            pin: (on) => act({ do: `pin`, id, pinned: on }),
             copyAddress: () => void writeClipboard(listed.url),
             openInSandbox: (agents.value?.sandboxes ?? []).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),
@@ -185,12 +233,13 @@ const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
     }
 };
 
-/* THE KEYBOARD, while this page has it; a web page's own keys are heard by the app, which asks here for the address bar. */
+/* THE KEYBOARD, while this page has it; a web page's own keys are heard by the app, which asks here for what this page draws. */
 const SHOWS = {
     address: () => omnibox.value?.focus(),
     history: () => library.open(),
     star: () => void star.value?.toggle(),
     bookmarksBar: toggleBookmarksBar,
+    dark: () => void host.darkSite().catch((error: unknown) => console.warn(`browser: this page has nothing to turn dark`, error)),
     window: () => void host.newWindow(),
     privateWindow: () => void host.newWindow({ private: true }),
 } as const;
@@ -212,6 +261,14 @@ const onKey = (event: KeyboardEvent): void => {
     }
 };
 
+// The engine's own menu for this page (reload, save as, inspect) says nothing of the browser drawn in it; a field's, which
+// cuts and pastes, is the one that does.
+const quietMenu = (event: MouseEvent): void => {
+    if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+        event.preventDefault();
+    }
+};
+
 /* THE MENU. */
 const menuOpen = ref(false);
 const menuTrigger = useTemplateRef<HTMLElement>(`menuTrigger`);
@@ -220,8 +277,9 @@ const isDefault = ref(true);
 const readDefault = async (): Promise<void> => {
     isDefault.value = await host.isDefault();
 };
+// Asked again as the menu goes, for the next time: a row that comes to a menu already open moves what is being pressed.
 watch(menuOpen, (open) => {
-    if (open) {
+    if (!open) {
         void readDefault();
     }
 });
@@ -243,8 +301,9 @@ const MENU_ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 
 
 let stops: readonly (() => void)[] = [];
 onMounted(async () => {
-    stops = [host.onState(hear), host.onAddress(() => omnibox.value?.focus()), host.onExtensions((list) => (extensions.value = list))];
+    stops = [host.onState(hear), host.onWanted((what) => SHOWS[what]()), host.onExtensions((list) => (extensions.value = list))];
     window.addEventListener(`keydown`, onKey, true);
+    void readDefault();
     hear(await host.state());
     extensions.value = await host.extensions();
 });
@@ -255,7 +314,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div ref="root" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card">
+    <div ref="root" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card" @contextmenu="quietMenu">
         <!-- The strip is the window's title bar where the browser is all there is in it (controlsReserve.ts). -->
         <div data-window-bar class="flex h-(--bar-height) shrink-0 items-end bg-canvas pt-1">
             <LiveTabStrip
@@ -272,13 +331,12 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="view-header flex h-10 shrink-0 items-center gap-0.5 px-2">
-            <!-- `title`, not the kit's tooltip: the system draws it over the web page, which nothing of this page's can be. -->
             <button
                 type="button"
                 :class="ui.iconButton({ size: `md`, round: true })"
                 :disabled="active?.back !== true"
                 :aria-label="t(`browsers.browsers.back`)"
-                :title="t(`browsers.browsers.back`)"
+                v-tooltip.bottom="t(`browsers.browsers.back`)"
                 @click="step(`back`)"
             >
                 <Icon name="arrow-left" class="text-xs" />
@@ -288,7 +346,7 @@ onBeforeUnmount(() => {
                 :class="ui.iconButton({ size: `md`, round: true })"
                 :disabled="active?.forward !== true"
                 :aria-label="t(`browsers.browsers.forward`)"
-                :title="t(`browsers.browsers.forward`)"
+                v-tooltip.bottom="t(`browsers.browsers.forward`)"
                 @click="step(`forward`)"
             >
                 <Icon name="arrow-right" class="text-xs" />
@@ -298,7 +356,7 @@ onBeforeUnmount(() => {
                 :class="ui.iconButton({ size: `md`, round: true })"
                 :disabled="page === undefined"
                 :aria-label="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
-                :title="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
+                v-tooltip.bottom="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
                 @click="step(active?.loading === true ? `stop` : `reload`)"
             >
                 <Icon :name="active?.loading === true ? `times` : `refresh`" class="text-xs" />
@@ -307,7 +365,7 @@ onBeforeUnmount(() => {
             <Omnibox
                 ref="omnibox"
                 editable
-                :value="active?.url ?? ``"
+                :value="held.shown.value ?? active?.url ?? ``"
                 :page="page"
                 :placeholder="t(`browsers.browsers.addressPlaceholder`)"
                 :engine="engine.engine.value"
@@ -315,6 +373,7 @@ onBeforeUnmount(() => {
                 :marks="marks"
                 :offering="false"
                 :site-label="t(`browsers.tools.siteInfo`)"
+                :copy-label="t(`browsers.browsers.copyAddress`)"
                 class="mx-1.5 flex-1"
                 @submit="(url) => go(url, false)"
                 @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
@@ -323,6 +382,23 @@ onBeforeUnmount(() => {
             >
                 <template #end>
                     <BrowserAgents v-if="!isPrivate" ref="agents" :host="host" :url="page?.url" :menu="menuTrigger ?? undefined" />
+                    <BrowserBlocker
+                        v-if="state?.blocker"
+                        ref="blocker"
+                        :host="host"
+                        :url="page?.url"
+                        :state="state.blocker"
+                        :stopped="active?.blocked ?? 0"
+                        :menu="menuTrigger ?? undefined"
+                    />
+                    <BrowserDark
+                        ref="dark"
+                        :host="host"
+                        :url="page?.url"
+                        :look="active?.look"
+                        :when="state?.dark ?? `never`"
+                        :menu="menuTrigger ?? undefined"
+                    />
                     <BookmarkStar ref="star" :page="page" />
                 </template>
             </Omnibox>
@@ -348,7 +424,7 @@ onBeforeUnmount(() => {
                 aria-haspopup="menu"
                 :aria-expanded="menuOpen"
                 :aria-label="t(`browsers.browsers.more`)"
-                :title="menuOpen ? undefined : t(`browsers.browsers.more`)"
+                v-tooltip.bottom="menuOpen ? undefined : t(`browsers.browsers.more`)"
                 @click="menuOpen = !menuOpen"
             >
                 <Icon name="ellipsis" class="rotate-90 text-xs" />
@@ -376,6 +452,14 @@ onBeforeUnmount(() => {
                         <Icon name="download" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
                     </button>
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => blocker?.open())">
+                        <Icon name="shield" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.blocker.title`) }}</span>
+                    </button>
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => dark?.open())">
+                        <Icon name="moon" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.dark.title`) }}</span>
+                    </button>
                     <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
                         <Icon name="robot" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
@@ -401,22 +485,23 @@ onBeforeUnmount(() => {
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
         <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="reviewing !== undefined" @done="reviewing = undefined" />
 
-        <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas">
-            <BrowserLibrary v-if="library.shown.value" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />
+        <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas" :style="{ background: drawn === undefined ? (state?.ground ?? undefined) : undefined }">
+            <BrowserLibrary v-if="drawn === `library`" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />
             <EmptyState
-                v-else-if="isPrivate && page === undefined"
+                v-else-if="drawn === `private`"
                 class="absolute inset-0"
                 icon="eye-slash"
                 :title="t(`local.browser.privateTitle`)"
                 :description="t(`local.browser.privateNote`)"
             />
-            <LocalNewTab v-else-if="state !== undefined && page === undefined" @open="go" />
-            <EmptyState v-else-if="active?.crashed" class="absolute inset-0" :title="t(`local.browser.crashed`)">
+            <LocalNewTab v-else-if="drawn === `newTab`" @open="go" />
+            <EmptyState v-else-if="drawn === `crashed`" class="absolute inset-0" :title="t(`local.browser.crashed`)">
                 <template #actions>
                     <Button size="small" tier="accent" :label="t(`ui.action.reload`)" @click="step(`reload`)" />
                 </template>
             </EmptyState>
-            <img v-if="still" :src="still" alt="" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
+            <CardAhead :covered="hasPage" />
+            <canvas ref="still" hidden aria-hidden="true" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
         </div>
         <SendToSandbox v-if="sending" :host="host" :sandbox="sending.sandbox" :tab="sending.tab" @done="sending = undefined" />
     </div>

@@ -1,14 +1,15 @@
-//! A SITE'S SIGN-IN IN THIS BROWSER, as the cookies it is: read for one reason, to go to a sandbox on the person's own yes
-//! (send.rs). It is what the browser sends that site and never a neighbour's, the rule the browser extension holds itself
-//! to (`_devices/webext`, tools/site-cookies.ts). Nothing here prints one, and a cookie has no way to be printed.
+//! A SITE'S SIGN-IN IN THIS BROWSER, as the cookies it is: read to go to a sandbox, or written as a sandbox lent it, each on
+//! the person's own yes (send.rs). It is what the browser sends that site and never a neighbour's, the rule the browser
+//! extension holds itself to (`_devices/webext`, tools/site-cookies.ts). Nothing here prints one, and a cookie has no way to
+//! be printed.
 //!
 //! The engines keep them, and answer on the thread that draws, like everything asked of a page (pages.rs).
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 use tauri::{Url, Webview};
 
-/// One cookie, in the shape a sandbox takes it (the contract's schemas/webext.ts `WebExtCookieSchema`).
-#[derive(Clone, PartialEq, Serialize)]
+/// One cookie, in the shape a sandbox takes it and gives it (the contract's schemas/webext.ts `WebExtCookieSchema`).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cookie {
     name: String,
@@ -20,11 +21,20 @@ pub struct Cookie {
     secure: bool,
     same_site: SameSite,
     /// Epoch seconds; none for one that ends with the browser.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "seconds",
+        skip_serializing_if = "Option::is_none"
+    )]
     expires: Option<i64>,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize)]
+/// A sandbox's browser counts parts of a second too.
+fn seconds<'a, D: Deserializer<'a>>(from: D) -> Result<Option<i64>, D::Error> {
+    Ok(Option::<f64>::deserialize(from)?.map(|at| at as i64))
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum SameSite {
     Strict,
     Lax,
@@ -58,16 +68,20 @@ fn sent_to(url: &Url, cookie: &Cookie) -> bool {
     there && (url.scheme() == "https" || !cookie.secure)
 }
 
-/// The sign-in for the site at `url`, from the store the page `of` is kept in.
-pub async fn of(page: &Webview, url: &Url) -> Result<Vec<Cookie>, String> {
+async fn everything(page: &Webview) -> Result<Vec<Cookie>, String> {
     let (said, heard) = tokio::sync::oneshot::channel();
     native::all(page, said);
-    let all = tokio::time::timeout(READS, heard)
+    tokio::time::timeout(READS, heard)
         .await
         .ok()
         .and_then(Result::ok)
-        .ok_or("The browser did not say what it keeps for that site.")?;
-    let mut its: Vec<Cookie> = all
+        .ok_or_else(|| "The browser did not say what it keeps for that site.".to_string())
+}
+
+/// The sign-in for the site at `url`, from the store the page `of` is kept in.
+pub async fn of(page: &Webview, url: &Url) -> Result<Vec<Cookie>, String> {
+    let mut its: Vec<Cookie> = everything(page)
+        .await?
         .into_iter()
         .filter(|cookie| sent_to(url, cookie))
         .collect();
@@ -75,12 +89,46 @@ pub async fn of(page: &Webview, url: &Url) -> Result<Vec<Cookie>, String> {
     Ok(its)
 }
 
+/// Whether a cookie a sandbox sends back may be written here: for the host itself, or for a domain the site's own cookies
+/// here (`jar`) use already, a sign-in kept on the parent domain. Any other would sign this browser in somewhere the person
+/// never agreed to. Pure.
+pub fn writable(host: &str, jar: &[Cookie], cookie: &Cookie) -> bool {
+    let (host, domain) = (
+        host.to_ascii_lowercase(),
+        cookie.domain.to_ascii_lowercase(),
+    );
+    domain.strip_prefix('.').unwrap_or(&domain) == host
+        || jar
+            .iter()
+            .any(|own| own.domain.eq_ignore_ascii_case(&domain))
+}
+
+/// Writes `cookies` to the store the page `to` is kept in, each in the place of one of its name there, and how many are in
+/// it then: an engine may take one without a word and keep nothing.
+pub async fn keep(to: &Webview, cookies: Vec<Cookie>) -> Result<usize, String> {
+    let (writing, mut written) = tokio::sync::mpsc::channel(1);
+    native::keep(to, cookies.clone(), writing);
+    // Closed once the engine is through with the last of them.
+    let _ = tokio::time::timeout(READS, written.recv()).await;
+    let there = everything(to).await?;
+    let is_there = |cookie: &&Cookie| {
+        there.iter().any(|kept| {
+            (&kept.name, &kept.value, &kept.path) == (&cookie.name, &cookie.value, &cookie.path)
+                && kept.domain.eq_ignore_ascii_case(&cookie.domain)
+        })
+    };
+    Ok(cookies.iter().filter(is_there).count())
+}
+
+/// Held by every write that is not done yet.
+type Writing = tokio::sync::mpsc::Sender<std::convert::Infallible>;
+
 #[cfg(target_os = "linux")]
 mod native {
     use super::*;
     use gtk::glib;
     use gtk::glib::translate::{FromGlibPtrContainer, ToGlibPtr};
-    use webkit2gtk::{WebViewExt, WebsiteDataManagerExt};
+    use webkit2gtk::{CookieManager, CookieManagerExt, WebViewExt, WebsiteDataManagerExt};
 
     // The binding stops at WebKitGTK 2.40, and the call that lists every cookie came with 2.42. `cookies(uri)`, which it
     // does have, leaves out the site's cookies for its other paths (`/api`), and a sign-in may be one of those.
@@ -134,13 +182,54 @@ mod native {
         })
     }
 
+    fn manager(view: &tauri::webview::PlatformWebview) -> Option<CookieManager> {
+        view.inner().website_data_manager()?.cookie_manager()
+    }
+
+    fn written(cookie: &Cookie) -> soup::Cookie {
+        // -1: with the browser, until told otherwise below.
+        let mut made = soup::Cookie::new(
+            &cookie.name,
+            &cookie.value,
+            &cookie.domain,
+            &cookie.path,
+            -1,
+        );
+        made.set_http_only(cookie.http_only);
+        made.set_secure(cookie.secure);
+        made.set_same_site_policy(match cookie.same_site {
+            SameSite::Strict => soup::SameSitePolicy::Strict,
+            SameSite::Lax => soup::SameSitePolicy::Lax,
+            SameSite::None => soup::SameSitePolicy::None,
+        });
+        if let Some(at) = cookie
+            .expires
+            .and_then(|at| glib::DateTime::from_unix_utc(at).ok())
+        {
+            made.set_expires(&at);
+        }
+        made
+    }
+
+    pub fn keep(page: &Webview, cookies: Vec<Cookie>, writing: Writing) {
+        let _ = page.with_webview(move |view| {
+            let Some(manager) = manager(&view) else {
+                return;
+            };
+            for cookie in &cookies {
+                let writing = writing.clone();
+                manager.add_cookie(
+                    &mut written(cookie),
+                    None::<&gtk::gio::Cancellable>,
+                    move |_| drop(writing),
+                );
+            }
+        });
+    }
+
     pub fn all(page: &Webview, said: Said) {
         let _ = page.with_webview(move |view| {
-            let manager = view
-                .inner()
-                .website_data_manager()
-                .and_then(|data| data.cookie_manager());
-            let Some(manager) = manager else {
+            let Some(manager) = manager(&view) else {
                 return;
             };
             unsafe {
@@ -159,11 +248,12 @@ mod native {
 mod native {
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Cookie, ICoreWebView2_2, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX,
-        COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
+        ICoreWebView2Cookie, ICoreWebView2CookieManager, ICoreWebView2_2,
+        COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+        COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
     };
     use webview2_com::{take_pwstr, GetCookiesCompletedHandler};
-    use windows::core::{Interface, Result, BOOL, PCWSTR, PWSTR};
+    use windows::core::{Interface, Result, BOOL, HSTRING, PCWSTR, PWSTR};
 
     unsafe fn text(read: impl FnOnce(*mut PWSTR) -> Result<()>) -> Result<String> {
         let mut text = PWSTR::null();
@@ -199,14 +289,49 @@ mod native {
         })
     }
 
+    unsafe fn manager(
+        view: &tauri::webview::PlatformWebview,
+    ) -> Result<ICoreWebView2CookieManager> {
+        view.controller()
+            .CoreWebView2()?
+            .cast::<ICoreWebView2_2>()?
+            .CookieManager()
+    }
+
+    unsafe fn write(manager: &ICoreWebView2CookieManager, cookie: &Cookie) -> Result<()> {
+        let made = manager.CreateCookie(
+            &HSTRING::from(&cookie.name),
+            &HSTRING::from(&cookie.value),
+            &HSTRING::from(&cookie.domain),
+            &HSTRING::from(&cookie.path),
+        )?;
+        made.SetIsHttpOnly(cookie.http_only)?;
+        made.SetIsSecure(cookie.secure)?;
+        made.SetSameSite(match cookie.same_site {
+            SameSite::Strict => COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
+            SameSite::Lax => COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX,
+            SameSite::None => COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+        })?;
+        if let Some(at) = cookie.expires {
+            made.SetExpires(at as f64)?;
+        }
+        manager.AddOrUpdateCookie(&made)
+    }
+
+    pub fn keep(page: &Webview, cookies: Vec<Cookie>, writing: Writing) {
+        let _ = page.with_webview(move |view| unsafe {
+            if let Ok(manager) = manager(&view) {
+                for cookie in &cookies {
+                    let _ = write(&manager, cookie);
+                }
+            }
+            drop(writing);
+        });
+    }
+
     pub fn all(page: &Webview, said: Said) {
         let _ = page.with_webview(move |view| unsafe {
-            let manager = view
-                .controller()
-                .CoreWebView2()
-                .and_then(|core| core.cast::<ICoreWebView2_2>())
-                .and_then(|core| core.CookieManager());
-            let Ok(manager) = manager else {
+            let Ok(manager) = manager(&view) else {
                 return;
             };
             // Every address: the engine's own filter by one leaves out the site's cookies for its other paths.
@@ -234,6 +359,8 @@ mod native {
     use super::*;
 
     pub fn all(_page: &Webview, _said: Said) {}
+
+    pub fn keep(_page: &Webview, _cookies: Vec<Cookie>, _writing: Writing) {}
 }
 
 #[cfg(test)]
@@ -284,6 +411,47 @@ mod tests {
         let url = Url::parse("http://a.test/").unwrap();
         assert!(!sent_to(&url, &cookie("a.test", "/", true)));
         assert!(sent_to(&url, &cookie("a.test", "/", false)));
+    }
+
+    /// The sandbox's answer is not trusted to say where a sign-in goes.
+    #[test]
+    fn a_lent_cookie_is_written_for_the_site_alone_or_where_its_own_are_kept() {
+        let jar = [cookie(".example.co.uk", "/", true)];
+        for (domain, fits) in [
+            ("app.example.co.uk", true),
+            (".APP.example.co.uk", true),
+            (".example.co.uk", true),
+            // The parent's own, which the site here keeps nothing on; a neighbour's; everybody's.
+            ("example.co.uk", false),
+            (".mail.example.co.uk", false),
+            (".co.uk", false),
+            ("bank.co.uk", false),
+        ] {
+            assert_eq!(
+                writable("App.example.co.uk", &jar, &cookie(domain, "/", true)),
+                fits,
+                "{domain}"
+            );
+        }
+        assert!(!writable("app.example.co.uk", &[], &jar[0]));
+    }
+
+    #[test]
+    fn a_cookie_is_read_as_a_sandbox_says_it() {
+        let read = |expires: serde_json::Value| {
+            serde_json::from_value::<Cookie>(serde_json::json!({
+                "name": "sid", "value": "a value", "domain": ".a.test", "path": "/",
+                "httpOnly": true, "secure": true, "sameSite": "Strict", "expires": expires
+            }))
+            .ok()
+            .map(|cookie| (cookie.expires, cookie.same_site == SameSite::Strict))
+        };
+        let at = 1_800_000_000;
+        assert_eq!(
+            read(serde_json::json!(1_800_000_000.5)),
+            Some((Some(at), true))
+        );
+        assert_eq!(read(serde_json::Value::Null), Some((None, true)));
     }
 
     #[test]

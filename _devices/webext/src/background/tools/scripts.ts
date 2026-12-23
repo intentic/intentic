@@ -1,20 +1,18 @@
 import { within } from "@intentic/base/async";
+import { type ParsedScript, parseUserScript, triedWords, trySources } from "@intentic/browser/user-scripts";
 import { askPerson } from "../asking.js";
 import { assertRunning, assertScope, RefusedError, siteOf } from "../policy.js";
-import { type ParsedScript, parseUserScript } from "../scripts/header.js";
-import { fieldsOf, type InstalledScript, kept, SCRIPT_DECLINE_HOLD_MS, type ScriptLogEntry, type ScriptRequest, sha256, TRY_HOLD_MS } from "../scripts/kept.js";
 import {
-    availability,
-    cspFor,
-    scriptsApi,
-    stopContext,
-    syncScripts,
-    type TryOutcome,
-    TryOutcomeSchema,
-    trySources,
-    unavailableMessage,
-    whyStopped,
-} from "../scripts/runtime.js";
+    fieldsOf,
+    type InstalledScript,
+    kept,
+    SCRIPT_DECLINE_HOLD_MS,
+    type ScriptLogEntry,
+    type ScriptRequest,
+    sha256,
+    TRY_HOLD_MS,
+} from "../scripts/kept.js";
+import { availability, cspFor, scriptsApi, stopContext, syncScripts, TryOutcomeSchema, unavailableMessage, whyStopped } from "../scripts/runtime.js";
 import { owner } from "../site-grants.js";
 import { type SandboxKey, sandboxKey, sandboxName, store } from "../store.js";
 import { openPanel, refreshBadge } from "./access.js";
@@ -273,19 +271,6 @@ const tryConsent = async (from: SandboxKey, tab: { readonly id: number; readonly
     await kept.allowTries(sandboxKey(from), site, Date.now());
 };
 
-// What a try came to, as the agent reads it: where it ran, how it ended, and what it logged.
-const tryAnswer = (outcome: TryOutcome, where: string): string => {
-    const said = outcome.logs.map((line) => `  ${line.level.padEnd(5)} ${line.text}`);
-    const head = !outcome.parsed
-        ? `The script does not parse, so none of it ran.${said.length === 0 ? " Check its brackets and quotes around where you last changed it." : ""}`
-        : outcome.pending === true
-          ? `It ran on ${where} and was still going after ${TRY_RUN_MS / 1000}s.`
-          : outcome.ok === true
-            ? `It ran on ${where}${outcome.value === undefined ? "." : ` and returned ${outcome.value}`}`
-            : `It threw on ${where}:\n${outcome.error ?? ""}`;
-    return [head, ...(said.length === 0 ? [] : ["What it logged:", ...said])].join("\n");
-};
-
 export const tryScript = async (from: SandboxKey, source: string, settleSeconds: number, tabId?: number): Promise<string> => {
     await gate(from);
     const api = scriptsApi();
@@ -302,7 +287,12 @@ export const tryScript = async (from: SandboxKey, source: string, settleSeconds:
     announce(tab.id, `Your agent is trying a script it is writing`);
     const settleMs = Math.round(Math.min(Math.max(settleSeconds, 0), TRY_SETTLE_LIMIT_S) * 1000);
     const results = await within(
-        api.execute({ target: { tabId: tab.id }, js: trySources(source, TRY_RUN_MS, settleMs), worldId, injectImmediately: true }),
+        api.execute({
+            target: { tabId: tab.id },
+            js: trySources(source, TRY_RUN_MS, settleMs).map((code) => ({ code })),
+            worldId,
+            injectImmediately: true,
+        }),
         TRY_RUN_MS + settleMs + 5000,
         undefined,
     );
@@ -310,7 +300,7 @@ export const tryScript = async (from: SandboxKey, source: string, settleSeconds:
     if (outcome === undefined) {
         throw new RefusedError(`The page did not answer. It may have navigated while the script ran; open it again and retry.`);
     }
-    return tryAnswer(outcome, tab.title === "" ? tab.url : `"${tab.title}"`);
+    return triedWords(outcome, tab.title === "" ? tab.url : `"${tab.title}"`, TRY_RUN_MS);
 };
 
 // --- The person, in the popup ---

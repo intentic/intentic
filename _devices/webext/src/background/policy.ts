@@ -1,9 +1,12 @@
+import { Refused } from "@intentic/browser/files";
 import { type WebExtGrant, type WebExtScopes, type WebExtSwitch, webextSwitchedOff } from "@intentic/sandbox-contract/webext";
 
 // The enforcement point: everything about what may happen in this browser is decided here. Three gates, only one
 // Keep refusal messages as values so callers can explain the required fix.
 
-export class RefusedError extends Error {}
+// The one refusal of every browser a person works in themselves, so what the shared code refuses (@intentic/browser's
+// files.ts) reaches the agent as this extension's own does.
+export { Refused as RefusedError };
 
 // The sandbox's own origin is never a site to work on, even though the extension holds a host permission for it
 // (needed to fetch the enrollment). Left alone, the agent could drive the app driving it: click its own dialogs,
@@ -110,14 +113,14 @@ export const decide = (options: {
 // The kill switch, asked without a tab in hand, for tools whose subject is the browser rather than a page.
 export const assertRunning = (paused: boolean): void => {
     if (paused) {
-        throw new RefusedError(`This browser is paused: its owner stopped the agent in the extension. Ask them to resume it.`);
+        throw new Refused(`This browser is paused: its owner stopped the agent in the extension. Ask them to resume it.`);
     }
 };
 
 // The global switches, for tools not about one page.
 export const assertScope = (scopes: WebExtScopes, scope: WebExtSwitch): void => {
     if (scopes[scope] !== "on") {
-        throw new RefusedError(webextSwitchedOff(scope));
+        throw new Refused(webextSwitchedOff(scope));
     }
 };
 

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import PrimeContextMenu from "primevue/contextmenu";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import type { IconName } from "../../icons/iconSets.js";
 import { browserOwnsClick } from "../../lib/link.js";
 import Icon from "../primitives/Icon.vue";
@@ -18,6 +18,43 @@ const {
     /* Which document the menu opens in, for a caller that draws into one of its own (an iframe). */
     appendTo?: HTMLElement | string;
 }>();
+
+// PrimeVue hears Escape only on its own list, and a press only as the click that follows it: a menu whose list never took
+// the keyboard stayed open through both, and through every other window that came in front of it. While one is open, the
+// first of any of those anywhere closes it.
+let closing: AbortController | undefined;
+const watchForClosing = (): void => {
+    closing?.abort();
+    closing = new AbortController();
+    const { signal } = closing;
+    const hide = (): void => menu.value?.hide();
+    window.addEventListener(`blur`, hide, { signal });
+    window.addEventListener(
+        `keydown`,
+        (event) => {
+            if (event.key === `Escape`) {
+                event.preventDefault();
+                event.stopPropagation();
+                hide();
+            }
+        },
+        { signal, capture: true },
+    );
+    window.addEventListener(
+        `pointerdown`,
+        (event) => {
+            if (!event.composedPath().some((target) => target instanceof Element && target.matches(`[data-area="menu"]`))) {
+                hide();
+            }
+        },
+        { signal, capture: true },
+    );
+};
+const closed = (): void => {
+    closing?.abort();
+    emit(`hide`);
+};
+onBeforeUnmount(() => closing?.abort());
 
 // Forwarded so a caller can drop the state its model is built from: a menu left named keeps rebuilding that model
 // on every unrelated change, and a rebuilt model redraws the closed menu.
@@ -83,7 +120,8 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
         ref="menu"
         :model="model"
         :append-to="appendTo"
-        @hide="emit(`hide`)"
+        @show="watchForClosing"
+        @hide="closed"
         :pt="{
             root: { class: `!text-xs !border-line-subtle`, style: { minWidth: `${minWidth}rem`, maxWidth: `calc(100vw - ${2 * edgeGap}px)` }, 'data-area': `menu` },
             rootList: { class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },

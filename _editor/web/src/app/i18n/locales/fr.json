@@ -1142,7 +1142,7 @@
         },
         "cardMenu": {
             "openIn": "Ouvrir dans {name}",
-            "openInItsSandbox": "Ouvrir dans son sandbox",
+            "openInItsSandbox": "Ouvrir dans sa sandbox",
             "stopAll": "Tout arrêter",
             "stopAllHint": "Son tour, ses fan-outs et chaque agent en dessous",
             "stopWatchingCount": "Arrêter la surveillance ({count})"
@@ -1609,6 +1609,13 @@
                 "microphone": "micro",
                 "useCamera": "Utiliser votre caméra",
                 "useMicrophone": "Utiliser votre micro"
+            },
+            "permissionName": {
+                "notifications": "Notifications",
+                "geolocation": "Position",
+                "clipboard": "Presse-papiers",
+                "camera": "Caméra",
+                "microphone": "Micro"
             },
             "siteWants": "{site} veut",
             "noDevice": "{site} a demandé votre {device}. Le navigateur du bac à sable n'a ni caméra ni micro, la page a donc appris qu'il n'y en a pas.",
@@ -6777,7 +6784,7 @@
             },
             "failed": "Le sandbox de {name} n'a pas été créé",
             "noSync": "{name} ne se synchronise pas avec son sandbox",
-            "copying": "Copie de {name} dans son sandbox",
+            "copying": "Copie de {name} dans sa sandbox",
             "copyingDetail": "Les agents peuvent commencer dès que c'est copié.",
             "opening": "Ouverture du sandbox de {name}",
             "openingDetail": "Son espace de travail se charge, pour être à l'écran dès que vous l'ouvrez.",
@@ -6978,6 +6985,7 @@
             "agentsOff": "Non",
             "agentsRead": "Lire",
             "agentsAct": "Lire et agir",
+            "activity": "Activité",
             "private": "Privée",
             "newPrivateWindow": "Nouvelle fenêtre privée",
             "privateTitle": "Fenêtre privée",
@@ -7022,7 +7030,55 @@
                 "handOver": "La transmettre",
                 "pair": "Laisser entrer les agents de {name} ({host}) ?",
                 "pairMeans": "Ils vous demanderont site par site.",
-                "letIn": "Les laisser entrer"
+                "letIn": "Les laisser entrer",
+                "upload": "{name} demande à joindre « {what} » ({text})",
+                "try": "{name} demande à essayer un script ici",
+                "tryFor": "{name} demande à essayer des scripts ici pendant {count} minute | {name} demande à essayer des scripts ici pendant {count} minutes",
+                "tryMeans": "Un script peut tout presser et tout envoyer ici en votre nom.",
+                "lend": "{name} demande à connecter ce navigateur à {site} en tant que « {account} »",
+                "lendMeans": "Cela remplace ici votre propre connexion à {site}.",
+                "script": "{name} demande à installer « {script} »",
+                "scriptUpdate": "{name} demande à mettre à jour « {script} »",
+                "scriptMeans": "Il modifie les pages de {sites} et peut envoyer n’importe où ce qu’il y voit.",
+                "install": "Installer"
+            },
+            "scripts": {
+                "code": "Lire le code",
+                "changes": "Voir les changements",
+                "offByAgent": "Désactivé par son agent",
+                "siteOff": "{site} n’est pas autorisé",
+                "siteReadOnly": "{site} est en lecture seule"
+            },
+            "did": {
+                "ok": "Fait",
+                "refused": "Pas fait",
+                "describe": "A vérifié ce qui lui est permis ici",
+                "tabs": "A listé les onglets",
+                "open": "A ouvert {what}",
+                "close": "A fermé un onglet",
+                "read": "A lu la page",
+                "screenshot": "A fait une capture d’écran",
+                "click": "A cliqué sur « {what} »",
+                "fill": "A écrit dans « {what} »",
+                "choose": "A choisi dans « {what} »",
+                "key": "A appuyé sur {what}",
+                "scroll": "A fait défiler la page",
+                "wait": "A attendu « {what} »",
+                "askAccess": "A demandé {what}",
+                "connectSite": "A pris votre connexion pour son compte « {what} »",
+                "lendSite": "A connecté ce navigateur en tant que « {what} »",
+                "secret": "A saisi un secret enregistré",
+                "save": "A enregistré {what} dans sa sandbox",
+                "upload": "A joint « {what} »",
+                "scripts": "A listé les scripts",
+                "scriptTry": "A essayé un script",
+                "scriptInstall": "A demandé à installer « {what} »",
+                "scriptUpdate": "A demandé à mettre à jour « {what} »",
+                "scriptToggle": "A activé ou désactivé « {what} »",
+                "scriptRemove": "A retiré « {what} »",
+                "scriptLogs": "A lu le journal de « {what} »",
+                "chatgptSend": "A demandé à ChatGPT « {what} »",
+                "chatgptRead": "A lu une réponse de ChatGPT"
             },
             "sandboxes": {
                 "connect": "Connecter un sandbox",
@@ -7036,6 +7092,39 @@
                 "openIn": "Ouvrir dans {name}",
                 "signIn": "Emporter ma connexion à {site}",
                 "means": "{name} sera connecté à {site} en votre nom."
+            },
+            "pageMenu": {
+                "openTab": "Ouvrir le lien dans un nouvel onglet",
+                "openWindow": "Ouvrir le lien dans une nouvelle fenêtre",
+                "openPrivate": "Ouvrir le lien dans une fenêtre privée",
+                "openImage": "Ouvrir l’image dans un nouvel onglet",
+                "search": "Rechercher « {text} » avec {engine}",
+                "searchSelection": "Rechercher ceci avec {engine}"
+            },
+            "dark": {
+                "title": "Pages sombres",
+                "turnOn": "Afficher ce site en sombre",
+                "turnOff": "Afficher ce site tel quel",
+                "own": "Sombre d’origine",
+                "ours": "Clair d’origine, affiché en sombre",
+                "asMade": "Affiché tel quel",
+                "others": "Autres sites clairs",
+                "all": "Sites clairs",
+                "never": "Tels quels",
+                "app": "Comme Intentic",
+                "always": "Sombres"
+            },
+            "blocker": {
+                "title": "Publicités et traceurs",
+                "here": "Bloquer les publicités et traceurs sur ce site",
+                "label": "Publicités et traceurs sur ce site",
+                "none": "Aucune publicité ni traceur sur cette page",
+                "stopped": "{count} publicité ou traceur bloqué sur cette page | {count} publicités et traceurs bloqués sur cette page",
+                "out": "Les publicités et traceurs sont bloqués",
+                "let": "Les publicités et traceurs sont autorisés",
+                "everywhere": "Sur tous les autres sites",
+                "all": "Sur tous les sites",
+                "notices": "Masquer les avis de cookies"
             }
         }
     },

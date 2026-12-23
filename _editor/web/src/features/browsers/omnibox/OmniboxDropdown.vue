@@ -19,7 +19,7 @@ const emit = defineEmits<{ choose: [row: OmniboxRow]; hover: [index: number]; re
 
 const t = useT();
 
-// A page's slot shows its site's icon once pages carry one; a globe stands in until then.
+// What stands in a row's slot where its site's icon is not known.
 const glyphOf = (row: OmniboxRow): IconName => {
     switch (row.kind) {
         case `history`:

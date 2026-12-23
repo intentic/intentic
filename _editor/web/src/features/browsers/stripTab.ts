@@ -10,12 +10,9 @@ export interface StripTab {
     readonly label: string;
     // The hover's second line: an address, or a state worth a sentence.
     readonly note?: string | undefined;
-    // The hover is the title alone, a line high: the page under this strip is the app's own webview, which hides what hangs
-    // lower than the address bar.
-    readonly brief?: boolean | undefined;
     readonly icon: IconName;
     // The site's own icon, a data: URL the sandbox fetched (so drawing it asks nothing of the site); drawn in place of
-    // the glyph while the tab rests, never while it turns or warns.
+    // the glyph while the tab rests. A tab that turns and has one shows it until the wait is worth a word.
     readonly favicon?: string | undefined;
     // Whether the tab is playing sound, or has had it muted: a speaker after the title that mutes and unmutes it.
     readonly sound?: `playing` | `muted` | undefined;

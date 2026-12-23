@@ -131,6 +131,16 @@ describe("ranking", () => {
         expect(kinds(result.rows)).toEqual([`search https://search.brave.com/search?q=vue`, `tab https://vuejs.org/guide/introduction.html`]);
     });
 
+    test("an address typed whole that a tab already shows is its address and the tab, never one title twice", () => {
+        const open = { url: `https://github.com/`, title: `GitHub` };
+        const tabs = [
+            { session: `browser-own`, pageId: `p2`, ...open },
+            { session: `browser-own`, pageId: `p3`, ...open },
+        ];
+        const { rows } = rankOmnibox(query(`github.com`, { tabs }));
+        expect(kinds(rows).filter((row) => row.endsWith(`https://github.com/`))).toEqual([`address https://github.com/`, `tab https://github.com/`]);
+    });
+
     test("past searches, then the engine's suggestions, none repeated", () => {
         const terms: BrowsingTerm[] = [
             { term: `router login`, count: 2, last: NOW },

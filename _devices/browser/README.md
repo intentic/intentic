@@ -53,6 +53,10 @@ flowchart LR
   logged before, and the newest thousand entries are kept per attached tab. The browser starts with
   `--disable-backgrounding-occluded-windows` and `--disable-renderer-backgrounding`, so a window behind the owner's
   own keeps drawing; no flag touches the GPU.
+- **What the browsers a person works in themselves share** (2026-12-23), the extension and Intentic Browser: a file
+  fetched out of a page or put into one, with what may be kept and every refusal ([`src/files.ts`](src/files.ts)); a
+  user script's header and the texts that run around it ([`src/user-scripts/`](src/user-scripts)); and what of an
+  agent's call may be read back to the person ([`src/calls.ts`](src/calls.ts)). All three were the extension's own.
 - The `./page` entry point has no DOM or Node imports, so the [browser extension](../webext) renders pages with
   the same `renderPage`. An element may carry a `size` ("1672×941"), set on the pictures and videos listed, so the
   extension's `save_media` has a ref to aim at.
@@ -62,6 +66,8 @@ flowchart LR
 - [src/index.ts](src/index.ts) — `browser()`: every page action, over the one tab and session of [src/tab.ts](src/tab.ts).
 - [src/launch.ts](src/launch.ts) — which binary to start, its flags, its profile directory and how its endpoint is recognised.
 - [src/in-page/](src/in-page) — what runs inside the page, here, in the extension and in Intentic Browser: numbering the elements, click, select, fill, typing a stored secret into the field in focus, and what an element is called.
+- [src/files.ts](src/files.ts) — a file between a page and a sandbox: fetched in slices, checked, given to a file input.
+- [src/user-scripts/header.ts](src/user-scripts/header.ts) — reads a `// ==UserScript==` header, and the rules on `@match` and `@connect`.
 - [src/page.ts](src/page.ts) — `PageState`, `renderPage` and ref parsing, shared with the extension.
 - [src/cdp.ts](src/cdp.ts) — the DevTools protocol subset: find tabs, attach, send, hear events.
 - [src/measure.ts](src/measure.ts) — screenshots from the GPU's surface, scripts with deadlines, frame timing.

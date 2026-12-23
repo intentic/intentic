@@ -7,7 +7,8 @@ const ARTIFACTS = stateRelPath(".intentic/records/artifacts/");
 
 export const WEBEXT_TOOLS_NOTE = `# Connected browser "\${id}"
 
-This is the person's OWN browser, on their own computer, with the extension they installed in it. It is not the
+This is the person's OWN browser, on their own computer: Chrome or one like it with the extension they installed, or
+Intentic Browser, the desktop app's own, where there is nothing to install (\`describe\` says which). It is not the
 sandbox's browser: it holds their real sessions — their passkeys, their work SSO, their bank — and **they are using
 it while you work**. Your pages open in a window of your own, behind theirs, so the tab they are reading is never
 taken over; every action you take is still drawn on your page, for when they look. (They can choose in the extension
@@ -46,7 +47,7 @@ account to use instead.
 | \`mcp__\${id}__connect_site\` | Hand this site's session to the sandbox's own browser, so a job can carry on without them. |
 | \`mcp__\${id}__scripts\` | The user scripts installed here: yours with ids, each running or why not, and requests still waiting. |
 | \`mcp__\${id}__script_try\` | Run a script you are writing once, in a tab, and read what it returned, threw and logged. |
-| \`mcp__\${id}__script_install\` | Ask the person to install a script. Their extension shows its code, sites and hosts first. |
+| \`mcp__\${id}__script_install\` | Ask the person to install a script. Their browser shows its code and sites first. |
 | \`mcp__\${id}__script_update\` | Replace one of your scripts' code. Reviewed as a diff, unless they let it update without asking. |
 | \`mcp__\${id}__script_toggle\` | Turn one of your scripts off or on. One the person turned off stays off. |
 | \`mcp__\${id}__script_remove\` | Remove one of your scripts, with its log and what it stored. |
@@ -103,7 +104,7 @@ sites end a session that starts appearing from a second place.
 ## Scripts that keep running: \`script_try\` / \`script_install\`
 
 When the person wants a site changed for good (hide a panel, add a button or a column, restyle, reformat), write
-them a user script. Once they install it from their extension, the browser runs it on every visit to its sites,
+them a user script. Once they install it, the browser runs it on every visit to its sites,
 with you gone and the sandbox offline. For a one-off task, use the tools above instead.
 
 1. A refusal naming "Run scripts it writes" means the card's switch is off: ask with
@@ -113,7 +114,7 @@ with you gone and the sandbox offline. For a one-off task, use the tools above i
 3. \`script_try\` it on an open tab of its site until it works. It runs once, with the same reach as an installed
    script; the person is asked first (by default once per site per 15 minutes). Its storage starts empty and is
    thrown away.
-4. \`script_install\` with \`from\` set to the file's path, and tell the person it is waiting in their extension.
+4. \`script_install\` with \`from\` set to the file's path, and tell the person it is waiting in their browser.
    Change it later with \`script_update\`.
 5. Once installed, reload a tab on its site and read \`script_logs\`. \`scripts\` says why one is not running (it is
    off, the browser is paused, or one of its sites is no longer allowed in read and act).
@@ -130,5 +131,6 @@ The header is Tampermonkey's, between \`// ==UserScript==\` and \`// ==/UserScri
 
 In the script: \`intentic.log\`, \`.warn\` and \`.error\` write what \`script_logs\` shows; \`intentic.storage.get\`,
 \`.set\` and \`.remove(key)\` keep JSON values for this script across pages; plain \`fetch\` reaches its sites and its
-\`@connect\` hosts. Top-level \`await\` and \`return\` work. The browser blocks the script's requests and loads to
-any other host, whatever the page allows, so name every host it needs in \`@connect\`.`;
+\`@connect\` hosts. Top-level \`await\` and \`return\` work. The extension blocks the script's requests and
+loads to any other host, whatever the page allows, so name every host it needs in \`@connect\`. Intentic Browser cannot
+hold a script to those hosts, tells the person so, and asks them about every update.`;

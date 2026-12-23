@@ -1,7 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { BrowserPermission } from "@intentic/sandbox-contract/schemas/browser-tools";
-import type { LocalBrowserAgents, LocalBrowserExtension, LocalBrowserHost, LocalBrowserState } from "@intentic/web/local-host";
+import type {
+    LocalBrowserAgents,
+    LocalBrowserExtension,
+    LocalBrowserHost,
+    LocalBrowserState,
+    LocalBrowserWanted,
+} from "@intentic/web/local-host";
 
 // The browser on this computer, answered by the app (src-tauri/src/browser.rs): each verb is one of its commands, and what
 // it says comes to this webview alone.
@@ -14,9 +20,9 @@ const heard = <Said>(event: string, listener: (said: Said) => void): (() => void
 export const browserHost = (): LocalBrowserHost => ({
     state: () => invoke<LocalBrowserState>(`browser_state`),
     onState: (listener) => heard(`browser://state`, listener),
-    onAddress: (listener) => heard(`browser://ask`, listener),
+    onWanted: (listener) => heard<LocalBrowserWanted>(`browser://ask`, listener),
     act: (act) => invoke(`browser_act`, { act }),
-    place: (place) => invoke(`browser_place`, { place: place ?? null }),
+    place: (place, cuts, tab) => invoke(`browser_place`, { place: place ?? null, cuts, tab: tab ?? null }),
     picture: async () => {
         const bytes = await invoke<ArrayBuffer>(`browser_picture`);
         return bytes.byteLength === 0 ? undefined : new Blob([bytes], { type: `image/jpeg` });
@@ -24,6 +30,8 @@ export const browserHost = (): LocalBrowserHost => ({
     focusPage: () => invoke(`browser_focus_page`),
     history: (since) => invoke(`browser_history`, { since: since ?? null }),
     forget: (what) => invoke(`browser_forget`, { what }),
+    menuWords: (words) => invoke(`browser_menu_words`, { words }),
+    icons: async () => new Map(Object.entries(await invoke<Readonly<Record<string, string>>>(`browser_icons`))),
     bookmarks: () => invoke(`browser_bookmarks`),
     keepBookmarks: (nodes) => invoke(`browser_keep_bookmarks`, { nodes }),
     onBookmarks: (listener) => heard(`browser://bookmarks`, listener),
@@ -34,6 +42,13 @@ export const browserHost = (): LocalBrowserHost => ({
     watchAgents: (on) => invoke(`browser_watch_agents`, { on }),
     onAgentsAsk: (listener) => heard(`browser://agents-ask`, listener),
     answerAgents: (id, answer) => invoke(`browser_answer_agents`, { id, answer }),
+    scriptCode: async (of) => {
+        const { source, previous } = await invoke<{ source: string; previous: string | null }>(`browser_script_code`, of);
+        return previous === null ? { source } : { source, previous };
+    },
+    turnScript: (id, on) => invoke(`browser_script_turn`, { id, on }),
+    removeScript: (id) => invoke(`browser_script_remove`, { id }),
+    clearAgentActivity: () => invoke(`browser_clear_agent_activity`),
     disconnectSandbox: (url) => invoke(`browser_disconnect_sandbox`, { url }),
     connectSandbox: () => invoke(`browser_connect_sandbox`),
     sendTab: (id, sandbox, signIn) => invoke(`browser_send`, { id, sandbox, signIn }),
@@ -48,6 +63,10 @@ export const browserHost = (): LocalBrowserHost => ({
     suggest: (url) => invoke<string>(`browser_suggest`, { url }),
     newWindow: (options) => invoke(`browser_window`, { url: null, private: options?.private === true }),
     answer: (id, reply) => invoke(`browser_answer`, { id, reply }),
+    dark: (when) => invoke(`browser_dark`, { when }),
+    darkSite: (on) => invoke(`browser_dark_site`, { on: on ?? null }),
+    blocker: (on, notices) => invoke(`browser_blocker`, { on, notices }),
+    blockerSite: (on) => invoke(`browser_blocker_site`, { on }),
     permissions: async () => {
         const decided = await invoke<readonly { permission: BrowserPermission; setting: `allow` | `block` | null }[]>(`browser_permissions`);
         return decided.map(({ permission, setting }) => ({ permission, setting: setting ?? `ask` }));

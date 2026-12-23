@@ -6,6 +6,7 @@ import { clickRef, collectPage, describeRef, pressKeyOnPage, readPageText, scrol
 import { type PageElement, renderPage, toPageState } from "@intentic/browser/page";
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
+import { about } from "./activity.js";
 import type { AppBrowser, Look, Tab } from "./app.js";
 import { type Deed, type Leave, NOT_A_PAGE, PAUSED, quoted, Refused } from "./consent.js";
 
@@ -67,7 +68,18 @@ export const tabNamed = (desk: Desk, look: Look, id: number | undefined): Tab =>
             wanted === undefined ? `You have no tab yet: open a page, or name a tab from \`tabs\`.` : `Tab ${wanted} is closed. List the tabs again.`,
         );
     }
+    if (found.site !== null) {
+        about({ site: found.site });
+    }
     return found;
+};
+
+/** The tab with the site its page is on; refused where it holds no page. */
+export const addressed = (tab: Tab): { readonly tab: Tab; readonly site: string } => {
+    if (tab.site === null) {
+        throw new Refused(NOT_A_PAGE);
+    }
+    return { tab, site: tab.site };
 };
 
 const pageOf = async (desk: Desk, tab: Tab, site: string): Promise<string> => {
@@ -93,11 +105,11 @@ interface Aimed {
     readonly open: ReadonlySet<number>;
 }
 
-const idsIn = (look: Look): ReadonlySet<number> => new Set(look.tabs.map((held) => held.id));
+export const idsIn = (look: Look): ReadonlySet<number> => new Set(look.tabs.map((held) => held.id));
 
-// The page after something was done on it, saying where it went if it went anywhere. The yes to the action covers seeing
-// what it did, on the same site.
-const afterwards = async (desk: Desk, { tab: before, site, open }: Pick<Aimed, `tab` | `site` | `open`>, did: string): Promise<Answer> => {
+/** The page after something was done on it, saying where it went if it went anywhere. The yes to the action covers seeing
+ * what it did, on the same site. */
+export const afterwards = async (desk: Desk, { tab: before, site, open }: Pick<Aimed, `tab` | `site` | `open`>, did: string): Promise<Answer> => {
     let now: Tab;
     try {
         now = await desk.browser.settle(before.id);
@@ -120,17 +132,14 @@ const afterwards = async (desk: Desk, { tab: before, site, open }: Pick<Aimed, `
 
 const aim = async (desk: Desk, id: number | undefined, ref: string, wants: (name: string) => Deed, judged: boolean): Promise<Aimed> => {
     const look = await looking(desk);
-    const tab = tabNamed(desk, look, id);
-    if (tab.site === null) {
-        throw new Refused(NOT_A_PAGE);
-    }
-    const { site } = tab;
+    const { tab, site } = addressed(tabNamed(desk, look, id));
     const pin = randomUUID();
     const described = DescribedSchema.parse(await desk.browser.run(tab.id, site, inPage(describeRef, ref, pin)));
     if (!described.ok) {
         throw new Refused(`No element ${ref} on this page: take a new snapshot, the page has changed.`);
     }
     const name = described.name === `` ? ref : described.name;
+    about({ what: name });
     const deed = wants(name);
     if (judged && described.sensitive) {
         await desk.consent.ask(look, { site, need: `act`, deed, about: tab.url, everyTime: true });
@@ -205,6 +214,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         }),
         run: async ({ url, tab: where }, desk: Desk) => {
             const target = addressOf(desk, url);
+            about({ site: target.origin });
             const look = await looking(desk);
             if (!desk.consent.covers(look, target.origin, `read`)) {
                 await desk.consent.ask(look, { site: target.origin, need: `read`, deed: { kind: `open` }, about: target.href });
@@ -290,15 +300,12 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         input: z.object({ key: required, tab }),
         run: async ({ key, tab: id }, desk: Desk) => {
             const look = await looking(desk);
-            const found = tabNamed(desk, look, id);
-            if (found.site === null) {
-                throw new Refused(NOT_A_PAGE);
+            const { tab: found, site } = addressed(tabNamed(desk, look, id));
+            if (!desk.consent.covers(look, site, `act`)) {
+                await desk.consent.ask(look, { site, need: `act`, deed: { kind: `press`, what: key }, about: found.url });
             }
-            if (!desk.consent.covers(look, found.site, `act`)) {
-                await desk.consent.ask(look, { site: found.site, need: `act`, deed: { kind: `press`, what: key }, about: found.url });
-            }
-            done(await desk.browser.run(found.id, found.site, inPage(pressKeyOnPage, key)));
-            return afterwards(desk, { tab: found, site: found.site, open: idsIn(look) }, `Pressed ${key}`);
+            done(await desk.browser.run(found.id, site, inPage(pressKeyOnPage, key)));
+            return afterwards(desk, { tab: found, site, open: idsIn(look) }, `Pressed ${key}`);
         },
     }),
     tool({

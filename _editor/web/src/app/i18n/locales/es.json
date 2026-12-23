@@ -1610,6 +1610,13 @@
                 "useCamera": "Usar tu cámara",
                 "useMicrophone": "Usar tu micrófono"
             },
+            "permissionName": {
+                "notifications": "Notificaciones",
+                "geolocation": "Ubicación",
+                "clipboard": "Portapapeles",
+                "camera": "Cámara",
+                "microphone": "Micrófono"
+            },
             "siteWants": "{site} quiere",
             "noDevice": "{site} pidió tu {device}. El navegador del sandbox no tiene cámara ni micrófono, así que se le dijo a la página que no hay ninguno.",
             "locationNote": "Tu propio navegador te pregunta primero, y la página recibe la ubicación que él indique.",
@@ -6978,6 +6985,7 @@
             "agentsOff": "No",
             "agentsRead": "Leer",
             "agentsAct": "Leer y actuar",
+            "activity": "Actividad",
             "private": "Privada",
             "newPrivateWindow": "Nueva ventana privada",
             "privateTitle": "Ventana privada",
@@ -7022,7 +7030,55 @@
                 "handOver": "Entregarla",
                 "pair": "¿Dejar entrar a los agentes de {name} ({host})?",
                 "pairMeans": "Te preguntarán sitio por sitio.",
-                "letIn": "Dejarlos entrar"
+                "letIn": "Dejarlos entrar",
+                "upload": "{name} pide adjuntar «{what}» ({text})",
+                "try": "{name} pide probar un script aquí",
+                "tryFor": "{name} pide probar scripts aquí durante {count} minuto | {name} pide probar scripts aquí durante {count} minutos",
+                "tryMeans": "Un script puede pulsar y enviar aquí lo que sea en tu nombre.",
+                "lend": "{name} pide iniciar sesión en {site} en este navegador como «{account}»",
+                "lendMeans": "Sustituye aquí tu propia sesión de {site}.",
+                "script": "{name} pide instalar «{script}»",
+                "scriptUpdate": "{name} pide actualizar «{script}»",
+                "scriptMeans": "Cambia las páginas de {sites} y puede enviar a cualquier parte lo que vea allí.",
+                "install": "Instalar"
+            },
+            "scripts": {
+                "code": "Leer el código",
+                "changes": "Ver los cambios",
+                "offByAgent": "Desactivado por su agente",
+                "siteOff": "{site} no está permitido",
+                "siteReadOnly": "{site} es de solo lectura"
+            },
+            "did": {
+                "ok": "Hecho",
+                "refused": "No hecho",
+                "describe": "Consultó lo que puede hacer aquí",
+                "tabs": "Listó las pestañas",
+                "open": "Abrió {what}",
+                "close": "Cerró una pestaña",
+                "read": "Leyó la página",
+                "screenshot": "Hizo una captura",
+                "click": "Hizo clic en «{what}»",
+                "fill": "Escribió en «{what}»",
+                "choose": "Eligió en «{what}»",
+                "key": "Pulsó {what}",
+                "scroll": "Se desplazó por la página",
+                "wait": "Esperó «{what}»",
+                "askAccess": "Pidió {what}",
+                "connectSite": "Llevó tu sesión a su cuenta «{what}»",
+                "lendSite": "Inició sesión aquí como «{what}»",
+                "secret": "Escribió un secreto guardado",
+                "save": "Guardó {what} en su sandbox",
+                "upload": "Adjuntó «{what}»",
+                "scripts": "Listó los scripts",
+                "scriptTry": "Probó un script",
+                "scriptInstall": "Pidió instalar «{what}»",
+                "scriptUpdate": "Pidió actualizar «{what}»",
+                "scriptToggle": "Activó o desactivó «{what}»",
+                "scriptRemove": "Quitó «{what}»",
+                "scriptLogs": "Leyó el registro de «{what}»",
+                "chatgptSend": "Preguntó a ChatGPT «{what}»",
+                "chatgptRead": "Leyó una respuesta de ChatGPT"
             },
             "sandboxes": {
                 "connect": "Conectar un sandbox",
@@ -7036,6 +7092,39 @@
                 "openIn": "Abrir en {name}",
                 "signIn": "Llevar mi sesión de {site}",
                 "means": "{name} tendrá iniciada tu sesión de {site}."
+            },
+            "pageMenu": {
+                "openTab": "Abrir enlace en una pestaña nueva",
+                "openWindow": "Abrir enlace en una ventana nueva",
+                "openPrivate": "Abrir enlace en una ventana privada",
+                "openImage": "Abrir imagen en una pestaña nueva",
+                "search": "Buscar «{text}» en {engine}",
+                "searchSelection": "Buscar esto en {engine}"
+            },
+            "dark": {
+                "title": "Páginas oscuras",
+                "turnOn": "Mostrar este sitio en oscuro",
+                "turnOff": "Mostrar este sitio como es",
+                "own": "Oscuro de por sí",
+                "ours": "Claro de por sí, mostrado en oscuro",
+                "asMade": "Mostrado como es",
+                "others": "Otros sitios claros",
+                "all": "Sitios claros",
+                "never": "Como son",
+                "app": "Como Intentic",
+                "always": "Oscuros"
+            },
+            "blocker": {
+                "title": "Anuncios y rastreadores",
+                "here": "Bloquear anuncios y rastreadores en este sitio",
+                "label": "Anuncios y rastreadores en este sitio",
+                "none": "Sin anuncios ni rastreadores en esta página",
+                "stopped": "{count} anuncio o rastreador bloqueado en esta página | {count} anuncios y rastreadores bloqueados en esta página",
+                "out": "Los anuncios y rastreadores se bloquean",
+                "let": "Los anuncios y rastreadores se permiten",
+                "everywhere": "En todos los demás sitios",
+                "all": "En todos los sitios",
+                "notices": "Ocultar los avisos de cookies"
             }
         }
     },

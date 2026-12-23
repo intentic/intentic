@@ -1,6 +1,6 @@
+import type { ParsedScript, RunAt } from "@intentic/browser/user-scripts";
 import { array, boolean, json, number, object, record, string, type ZodType, enum as zEnum } from "zod";
 import type { SandboxKey } from "../store.js";
-import type { ParsedScript, RunAt } from "./header.js";
 
 // What this extension keeps about user scripts, in chrome.storage.local: the browser keeps registrations too, but
 // clears them whenever the extension updates, so this is the record the registrations are rebuilt from

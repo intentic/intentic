@@ -1,4 +1,11 @@
+export { about } from "./browser/activity.js";
+export { Refused } from "./browser/consent.js";
+export { filesPage } from "./browser/page-files.js";
+export { notAllowed, readOnly, switchedOn } from "./browser/sandbox-consent.js";
+export { collect, saveBytes, saveFrom } from "./browser/sandbox-files.js";
 export { createSandboxLinks, type PairedSandbox, type SandboxLinks } from "./browser/sandbox-links.js";
+export type { SandboxDesk, SandboxTool } from "./browser/sandbox-tools.js";
+export { looking, tabNamed } from "./browser/tools.js";
 export { createHostAgents, type HostAgents } from "./host-agents.js";
 export { type Place, placeKey } from "./place.js";
 export type { HostAgentsOptions, HostFolder } from "./state.js";

@@ -28,6 +28,28 @@
                 "default": "./dist/actions.js"
             }
         },
+        "./calls": {
+            "types": "./dist/calls.d.ts",
+            "import": {
+                "@intentic/src": "./src/calls.ts",
+                "default": "./dist/calls.js"
+            },
+            "require": {
+                "@intentic/src": "./src/calls.ts",
+                "default": "./dist/calls.js"
+            }
+        },
+        "./files": {
+            "types": "./dist/files.d.ts",
+            "import": {
+                "@intentic/src": "./src/files.ts",
+                "default": "./dist/files.js"
+            },
+            "require": {
+                "@intentic/src": "./src/files.ts",
+                "default": "./dist/files.js"
+            }
+        },
         "./in-page": {
             "types": "./dist/in-page/index.d.ts",
             "import": {
@@ -48,6 +70,17 @@
             "require": {
                 "@intentic/src": "./src/page.ts",
                 "default": "./dist/page.js"
+            }
+        },
+        "./user-scripts": {
+            "types": "./dist/user-scripts/index.d.ts",
+            "import": {
+                "@intentic/src": "./src/user-scripts/index.ts",
+                "default": "./dist/user-scripts/index.js"
+            },
+            "require": {
+                "@intentic/src": "./src/user-scripts/index.ts",
+                "default": "./dist/user-scripts/index.js"
             }
         },
         ".": {

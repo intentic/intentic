@@ -193,6 +193,12 @@ pub fn run() {
             browser::browser_focus_page,
             browser::browser_history,
             browser::browser_forget,
+            browser::browser_icons,
+            browser::browser_menu_words,
+            browser::browser_dark,
+            browser::browser_dark_site,
+            browser::browser_blocker,
+            browser::browser_blocker_site,
             browser::browser_bookmarks,
             browser::browser_keep_bookmarks,
             browser::browser_suggest,
@@ -216,6 +222,10 @@ pub fn run() {
             browser::sandboxes::browser_disconnect_sandbox,
             browser::sandboxes::browser_connect_sandbox,
             browser::send::browser_send,
+            browser::browser_script_code,
+            browser::browser_script_turn,
+            browser::browser_script_remove,
+            browser::browser_clear_agent_activity,
             browser::browser_default,
             browser::browser_make_default,
             terminals::terminals_list,
@@ -402,6 +412,7 @@ pub fn run() {
             app.manage(browser::Browser::load(app.handle())?);
             app.manage(browser::sandboxes::Sandboxes::load(app.handle())?);
             app.manage(browser::asking::Asking::default());
+            app.manage(browser::scripts::Scripts::load(app.handle())?);
             app.manage(terminals::Terminals::default());
             app.manage(badge::Badge::default());
             app.manage(notice::Notices::default());

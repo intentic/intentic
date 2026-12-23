@@ -98,7 +98,8 @@ flowchart LR
   `/system/webext/secret` with the page's address, the sandbox's guard judges that host, and the value goes into the
   field (never submitted) and nowhere else: not the tool's answer, not the activity list.
 - **Files between a page and the sandbox** ([`tools/media.ts`](src/background/tools/media.ts),
-  [`tools/media-tools.ts`](src/background/tools/media-tools.ts), [`page/media-driver.ts`](src/page/media-driver.ts)).
+  [`tools/media-tools.ts`](src/background/tools/media-tools.ts)). The work and its rules are
+  [browser](../browser)'s `files.ts` since 2026-12-23, which Intentic Browser goes by too; what is here is Chrome's part.
   `save_media` takes a picture, video, sound or file the agent sees, by `ref` (an img, the button that wraps one, a
   download link, a canvas, a CSS background) or by `url`, and answers with the path it now has in the sandbox. Snapshots
   list content pictures and videos with their size (`[e129] img "Generated image 1" 1672×941`), and up to 20 more past
@@ -277,8 +278,7 @@ flowchart LR
 - [src/page/driver.ts](src/page/driver.ts) — what only this extension runs inside a tab: the document's mark. Everything else run there is [browser](../browser)'s `in-page`, which Intentic Browser runs too.
 - [src/content/intentic-browser.ts](src/content/intentic-browser.ts) — the password offer as Intentic Browser runs it, with no extension: the desktop app builds it into every page and answers it itself.
 - [src/page/waiting.ts](src/page/waiting.ts) and [src/background/tools/page-wait.ts](src/background/tools/page-wait.ts) — `wait_for`: the watch in the page, and the rounds the worker asks it in.
-- [src/page/media-driver.ts](src/page/media-driver.ts) — what runs inside a tab to move a file: a ref resolved to
-  media, a fetched file read out in slices, a file put into an input.
+- [`@intentic/browser`'s files.ts](../browser/src/files.ts) — a file out of a page and into one: what may be kept, and every refusal.
 - [src/background/tools/media.ts](src/background/tools/media.ts) — `saveMediaFromTab`: fetch in the page, check the
   bytes, hand them to the sandbox.
 - [src/background/tools/media-tools.ts](src/background/tools/media-tools.ts) — `save_media` and `upload_file`.
@@ -292,7 +292,7 @@ flowchart LR
 - [src/popup/activity-section.ts](src/popup/activity-section.ts) — the popup's Activity tab, a sentence per call.
 - [src/background/tools/presentation.ts](src/background/tools/presentation.ts) — each paired sandbox's name and logo, read from the sandbox.
 - [src/background/tools/scripts.ts](src/background/tools/scripts.ts) — the script tools, and the person's answers to install and update requests.
-- [src/background/scripts/header.ts](src/background/scripts/header.ts) — reads a `// ==UserScript==` header, and the rules on `@match` and `@connect`.
+- [`@intentic/browser`'s user-scripts/header.ts](../browser/src/user-scripts/header.ts) — reads a `// ==UserScript==` header, and the rules on `@match` and `@connect`.
 - [src/background/scripts/kept.ts](src/background/scripts/kept.ts) — installed scripts, pending requests, logs and each script's storage.
 - [src/background/scripts/runtime.ts](src/background/scripts/runtime.ts) — registrations, each script's world and its policy, and what a script may say to the worker.
 - [src/background/scripts/view.ts](src/background/scripts/view.ts) — the popup's picture of scripts.

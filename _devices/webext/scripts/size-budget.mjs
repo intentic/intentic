@@ -35,7 +35,10 @@ const BUDGETS = {
     // the once-only nudge and its page's commands (passwords/nudge.ts), the browser's own "Save password?"
     // (passwords/browser-saving.ts), the status each hello to Passwords carries and its negotiation (passwords/passwords.ts, passwords/native.ts), and
     // a two-step sign-in's user name (passwords/sign-in-steps.ts). The ceiling again leaves 1.7 kB.
-    "background.js": 358_000,
+    // 2026-12-23: 358.1 kB (up 0.9 kB from 357.2, measured against main's sources) for the file and script code moved to
+    // @intentic/browser and the contract, which Intentic Browser runs too: what it needs to work on both (a page that
+    // is reached by its own means, an error said on WebKit as well as V8). The ceiling leaves 1.9 kB.
+    "background.js": 360_000,
     // Injected into the editor's pages (app.intentic.dev), so it stays a few constants and a listener. 374 bytes before
     // 2026-11-24, when it gained the app-origin check.
     "pair-bridge.js": 4_000,

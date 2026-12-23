@@ -12,6 +12,12 @@
         "allow-browser-focus-page",
         "allow-browser-history",
         "allow-browser-forget",
+        "allow-browser-icons",
+        "allow-browser-menu-words",
+        "allow-browser-dark",
+        "allow-browser-dark-site",
+        "allow-browser-blocker",
+        "allow-browser-blocker-site",
         "allow-browser-bookmarks",
         "allow-browser-keep-bookmarks",
         "allow-browser-suggest",
@@ -35,6 +41,10 @@
         "allow-browser-disconnect-sandbox",
         "allow-browser-connect-sandbox",
         "allow-browser-send",
+        "allow-browser-script-code",
+        "allow-browser-script-turn",
+        "allow-browser-script-remove",
+        "allow-browser-clear-agent-activity",
         "allow-browser-default",
         "allow-browser-make-default"
     ]

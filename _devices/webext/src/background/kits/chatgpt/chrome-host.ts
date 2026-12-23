@@ -1,3 +1,4 @@
+import { attachTo, megabytes, type PageForFiles } from "@intentic/browser/files";
 import type { PageCall, PageStep } from "@intentic/ext-chatgpt/kit";
 import {
     CHATGPT_PAGE,
@@ -11,18 +12,17 @@ import {
     type ReadRequest,
     type SendRequest,
 } from "@intentic/ext-chatgpt/kit/chatgpt";
-import { putFile, receiveFileSlice } from "../../../page/media-driver.js";
+import type { Collected } from "@intentic/sandbox-contract/webext";
 import { agentWindow } from "../../agent-window.js";
 import { askPerson } from "../../asking.js";
 import { assertRunning, assertScope, needsConfirm, RefusedError } from "../../policy.js";
 import { type SandboxKey, sandboxName, store } from "../../store.js";
-import { megabytes, saveBytes, saveMediaFromTab, toBase64 } from "../../tools/media.js";
-import { type Collected, collectFile } from "../../tools/media-tools.js";
+import { saveBytes, saveMediaFromTab } from "../../tools/media.js";
+import { collectFile } from "../../tools/media-tools.js";
 import { announce } from "../../tools/page.js";
 import { targetTab } from "../../tools/tab-access.js";
 import { untilTabLoaded } from "../../tools/tab-loaded.js";
 import { assertSiteAllowed, frontKitTab, injectTolerant, type KitPlace, kitStorage, leaveKitTab, openKitTab, releaseKitTab } from "../kit.js";
-import { pinFileInputStep } from "./file-steps.js";
 
 // THE CHATGPT KIT'S CHROME HOST (2026-11-14): the person's own signed-in Chrome, driven from this worker, for the kit's
 // engine in @intentic/ext-chatgpt, which decides every step and every word the agent reads. What is the extension's own
@@ -82,20 +82,23 @@ const allowFiles = async (from: SandboxKey, page: number, url: string, files: re
     }
 };
 
-// Puts each file into ChatGPT's own file input: the input pinned, the bytes sent in slices, then put into it.
+// ChatGPT's tab as files go into it: a page replaced meanwhile answers nothing, which the caller below says.
+const filesInto = (page: number): PageForFiles => ({
+    run: async <Args extends unknown[], Result>(func: (...args: Args) => Result | Promise<Result>, args: Args): Promise<Result> =>
+        // SAFETY: what an injection answers with is what `func` answered, or nothing at all, which no answer read here is.
+        (await injectTolerant(page, func, args)) as Result,
+    elsewhere: () => Promise.reject(new RefusedError(`ChatGPT's page only takes files here.`)),
+    slice: SLICE_BYTES,
+});
+
+// Puts each file into ChatGPT's own file input.
 const attachFiles = async (page: number, files: readonly Collected[]): Promise<void> => {
     for (const file of files) {
-        const pin = crypto.randomUUID();
-        const pinned = await injectTolerant(page, pinFileInputStep, [CHATGPT_PAGE.fileInput, pin, file.name, file.mimeType]);
-        if (pinned?.ok !== true) {
-            throw new RefusedError(`Nothing was sent: ${pinned?.message ?? "ChatGPT's page did not answer while a file was attached."} If it says the same again, tell the owner the ChatGPT kit needs fixing.`);
-        }
-        for (let offset = 0; offset < file.data.byteLength; offset += SLICE_BYTES) {
-            await injectTolerant(page, receiveFileSlice, [pin, toBase64(file.data.subarray(offset, offset + SLICE_BYTES))]);
-        }
-        const put = await injectTolerant(page, putFile, [pin, file.name, file.mimeType]);
-        if (put?.ok !== true) {
-            throw new RefusedError(`Nothing was sent: ${put?.message ?? `“${file.name}” did not reach ChatGPT's file input.`}`);
+        try {
+            await attachTo(filesInto(page), CHATGPT_PAGE.fileInput, file);
+        } catch (error) {
+            const why = error instanceof RefusedError ? error.message : `ChatGPT's page did not answer while a file was attached.`;
+            throw new RefusedError(`Nothing was sent: ${why} If it says the same again, tell the owner the ChatGPT kit needs fixing.`);
         }
     }
 };

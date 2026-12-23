@@ -359,13 +359,21 @@ const defaultRow = (query: OmniboxQuery, text: string, inline: InlineCompletion 
         : historyRow(known, tokens, text);
 };
 
-const matchedTabs = (tabs: readonly TabCandidate[], tokens: readonly string[]): TabCandidate[] =>
-    tabs
+// The page Enter opens again while a tab already shows it: its address alone, since the tab's own row below carries the
+// title. Two rows with one title and one address would leave a person guessing which of them switches.
+const plainly = (row: OmniboxRow, open: ReadonlySet<string>): OmniboxRow =>
+    row.kind === `history` && open.has(trimSlash(row.url)) ? { kind: `address`, id: row.id, url: row.url, fill: row.fill, address: row.address } : row;
+
+// The open tabs the text finds, one for each address: a page open twice reads the same twice, and either will do.
+const matchedTabs = (tabs: readonly TabCandidate[], tokens: readonly string[]): TabCandidate[] => {
+    const said = new Set<string>();
+    return tabs
         .filter((tab) => {
             const haystack = `${withoutScheme(tab.url)} ${tab.title ?? ``}`.toLowerCase();
-            return tokens.every((token) => haystack.includes(token));
+            return !said.has(trimSlash(tab.url)) && tokens.every((token) => haystack.includes(token)) && said.add(trimSlash(tab.url));
         })
         .slice(0, MAX_TABS);
+};
 
 export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const text = query.text.trim();
@@ -375,7 +383,9 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const lower = text.toLowerCase();
     const tokens = lower.split(/\s+/u);
     const inline = query.complete && query.text === text ? inlineCompletion(text, query.history) : undefined;
-    const first = defaultRow(query, text, inline, tokens);
+    const tabs = matchedTabs(query.tabs, tokens);
+    const openUrls = new Set(tabs.map((tab) => trimSlash(tab.url)));
+    const first = plainly(defaultRow(query, text, inline, tokens), openUrls);
     const searching = first.kind === `search` || first.kind === `keyword`;
 
     // Best few pages, kept in a short sorted list rather than sorting every page that matched.
@@ -389,11 +399,9 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
         top.sort((left, right) => right.score - left.score);
         top.length = Math.min(top.length, MAX_HISTORY + 1);
     }
-    const tabs = matchedTabs(query.tabs, tokens);
-    const openUrls = new Set(tabs.map((tab) => tab.url));
     const taken = new Set([`url` in first ? first.url : ``]);
     const pages = top
-        .filter(({ page }) => !taken.has(page.entry.url) && !openUrls.has(page.entry.url))
+        .filter(({ page }) => !taken.has(page.entry.url) && !openUrls.has(trimSlash(page.entry.url)))
         // A search's history is only what matched it well; an address's is anything that matched.
         .filter(({ score, page }) => !searching || score - page.worth >= 350 * tokens.length)
         .slice(0, searching ? 3 : MAX_HISTORY)

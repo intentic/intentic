@@ -7,7 +7,8 @@
 
 use super::address::{goes, Goes};
 use super::keys::{Held, Key};
-use super::{hear, opened_by_page, pressed, Place, Word};
+use super::stage::{Cut, Place};
+use super::{hear, opened_by_page, pressed, Word};
 use std::path::PathBuf;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Url, Webview, WebviewUrl, Wry};
@@ -108,6 +109,9 @@ fn builder(
         .on_new_window({
             let app = app.clone();
             move |url, features| {
+                if super::blocker::is_advert(&app, id, url.as_str()) {
+                    return NewWindowResponse::Deny;
+                }
                 // A window asked for with a size is a popup, most often a sign-in that answers the page that opened it
                 // (`window.opener`), which only the engine's own window keeps. Anything else is a tab.
                 if features.size().is_some() {
@@ -141,29 +145,39 @@ fn builder(
     page
 }
 
-/// Tab `id`'s page, built in `host`'s window and out of sight until it is placed. On the main thread.
+/// Tab `id`'s page, built in `host`'s window and out of sight until it is placed, as large as it will be there: a page laid
+/// out at another size is laid out twice. On the main thread.
 pub fn build(
     app: &AppHandle,
     host: &Webview,
     id: u32,
     url: Url,
     session: &Session,
+    place: Option<Place>,
 ) -> tauri::Result<Webview> {
+    // The lists are read while the engine makes the page.
+    super::blocker::start(app);
     let window = host.window();
     let profile = {
         use tauri::Manager;
         app.state::<super::Browser>().profile.clone()
     };
+    let size = place.map_or(LogicalSize::new(800.0, 600.0), |place| {
+        LogicalSize::new(place.width, place.height)
+    });
     let page = window.add_child(
         builder(app, id, url, session, profile),
         LogicalPosition::new(0.0, 0.0),
-        LogicalSize::new(800.0, 600.0),
+        size,
     )?;
     let _ = page.hide();
     native::settle(host, &page);
     native::listen(app, &page, id);
+    super::menu::watch(app, &page, Some(id));
     crate::frame::borders(&window, &page);
     let private = matches!(session, Session::Private(_));
+    super::looks::page_up(app, &page, id, private);
+    super::blocker::page_up(app, &page, id, private);
     if let Some(script) = super::passwords::script(app, private) {
         native::with_passwords(app, &page, id, script);
     }
@@ -174,8 +188,33 @@ pub fn build(
     Ok(page)
 }
 
-pub fn draw(host: &Webview, page: &Webview, place: Place) {
-    native::place(host, page, place);
+/// Lays `page` at `place` of `host` with `cuts` out of it; not `seen`, it is there and draws, and is not to be seen yet.
+pub fn draw(host: &Webview, page: &Webview, place: Place, cuts: &[Cut], seen: bool) {
+    native::place(host, page, place, cuts, seen);
+}
+
+/// Answers once the page has drawn what it shows: two frames, once it has a first word or picture of its own or is read to
+/// its end. Before its site has answered there is no page to ask, which it says at once.
+const DRAWN: &str = r#"
+if (location.href === "about:blank") return "blank";
+const frame = () => new Promise((drawn) => requestAnimationFrame(drawn));
+const until = performance.now() + 2000;
+while (performance.now() < until && document.readyState !== "complete" && performance.getEntriesByType("paint").length === 0) await frame();
+await frame();
+await frame();
+return "drawn";
+"#;
+
+/// Whether `page` has something to be seen now. One that never answers is taken to, better seen late than never; one that
+/// went on to another page as it was asked is not, and is asked again as that one comes (`hear`).
+pub async fn has_drawn(page: &Webview) -> bool {
+    let (say, heard) = tokio::sync::oneshot::channel();
+    run(page, DRAWN.to_string(), say);
+    let limit = std::time::Duration::from_millis(2500);
+    match tokio::time::timeout(limit, heard).await {
+        Ok(answer) => matches!(answer, Ok(Ok(said)) if said == "drawn"),
+        Err(_) => true,
+    }
 }
 
 /// How large `host` is drawn, in the window's own pixels; 0 when it does not say.
@@ -204,6 +243,11 @@ pub fn panel(app: &AppHandle, label: &str, url: Url) -> WebviewBuilder<Wry> {
         .browser_extensions_enabled(true)
         .disable_drag_drop_handler()
         .focused(false)
+}
+
+#[cfg(windows)]
+pub fn watch_keys(app: &AppHandle, host: &Webview) {
+    native::watch_keys(app, host);
 }
 
 pub fn step(page: &Webview, step: Step) {
@@ -266,6 +310,9 @@ mod native {
 
     /// The window's own box stacks its children one above another, so the first page puts an overlay where the app's page
     /// was and both in it: the app's page fills it, each tab's lies over it.
+    ///
+    /// The app's page is drawn a second time, over the tab's, in each of the cuts: the one way it can be seen through a page
+    /// that lies over it.
     fn overlay(host: &webkit2gtk::WebView) -> Option<gtk::Overlay> {
         let parent = host.parent()?;
         if let Ok(overlay) = parent.clone().downcast::<gtk::Overlay>() {
@@ -279,11 +326,72 @@ mod native {
         overlay.add(host);
         column.pack_start(&overlay, true, true, 0);
         column.reorder_child(&overlay, at);
+        overlay.connect_local("draw", true, |given| {
+            let overlay = given.first()?.get::<gtk::Overlay>().ok()?;
+            let pen = given.get(1)?.get::<gtk::cairo::Context>().ok()?;
+            let host = overlay.child()?;
+            let cuts = CUTS.with_borrow(|cuts| cuts.get(&overlay.as_ptr().addr()).cloned());
+            for cut in cuts.into_iter().flatten() {
+                if pen.save().is_ok() {
+                    rounded(&pen, cut);
+                    pen.clip();
+                    overlay.propagate_draw(&host, &pen);
+                    let _ = pen.restore();
+                }
+            }
+            Some(false.to_value())
+        });
         // A face put out of sight hides its own widget (frame.rs), which must take the space and the tabs with it.
         host.bind_property("visible", &overlay, "visible")
             .flags(gtk::glib::BindingFlags::SYNC_CREATE)
             .build();
         Some(overlay)
+    }
+
+    thread_local! {
+        /// The cuts in the page over each overlay's own, in the overlay's pixels.
+        static CUTS: std::cell::RefCell<std::collections::HashMap<usize, Vec<Cut>>> =
+            std::cell::RefCell::default();
+    }
+
+    fn rounded(pen: &gtk::cairo::Context, cut: Cut) {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let round = cut
+            .round
+            .min(cut.width / 2.0)
+            .min(cut.height / 2.0)
+            .max(0.0);
+        let (left, top) = (cut.x + round, cut.y + round);
+        let (right, bottom) = (cut.x + cut.width - round, cut.y + cut.height - round);
+        pen.new_path();
+        pen.arc(right, top, round, -FRAC_PI_2, 0.0);
+        pen.arc(right, bottom, round, 0.0, FRAC_PI_2);
+        pen.arc(left, bottom, round, FRAC_PI_2, PI);
+        pen.arc(left, top, round, PI, PI + FRAC_PI_2);
+        pen.close_path();
+    }
+
+    /// The page takes no press where it is cut, which the app's own under it does.
+    fn pressed_through(view: &webkit2gtk::WebView, place: Place, cuts: &[Cut], seen: bool) {
+        use gtk::cairo::{RectangleInt, Region};
+        let Some(window) = view.window() else {
+            return;
+        };
+        let whole = if seen {
+            RectangleInt::new(0, 0, place.width as i32, place.height as i32)
+        } else {
+            RectangleInt::new(0, 0, 0, 0)
+        };
+        let region = Region::create_rectangle(&whole);
+        for cut in cuts {
+            let _ = region.subtract_rectangle(&RectangleInt::new(
+                cut.x as i32,
+                cut.y as i32,
+                cut.width as i32,
+                cut.height as i32,
+            ));
+        }
+        window.input_shape_combine_region(&region, 0, 0);
     }
 
     pub fn settle(host: &Webview, page: &Webview) {
@@ -308,11 +416,13 @@ mod native {
                 // Out of a `show_all` over its window, which would bring every tab up at once.
                 page.set_no_show_all(true);
                 overlay.add_overlay(&page);
+                overlay.set_overlay_pass_through(&page, true);
             });
         });
     }
 
-    pub fn place(_host: &Webview, page: &Webview, place: Place) {
+    pub fn place(_host: &Webview, page: &Webview, place: Place, cuts: &[Cut], seen: bool) {
+        let cuts = cuts.to_vec();
         let _ = page.with_webview(move |view| {
             let view = view.inner();
             // The window's own box, which the overlay both lie in fills: an overlay made a moment ago has no size yet.
@@ -322,7 +432,12 @@ mod native {
                 .map_or((0, 0), |column| {
                     (column.allocated_width(), column.allocated_height())
                 });
-            let place = place.over(f64::from(width));
+            let said = place;
+            let place = said.over(f64::from(width));
+            let cuts: Vec<Cut> = cuts
+                .into_iter()
+                .map(|cut| cut.over(said, f64::from(width)))
+                .collect();
             // Held off all four sides: a web view asks for the width of what it shows, and one given a size to start from
             // is let grow to that, over whatever the app drew beside the page.
             let right = width - (place.x + place.width) as i32;
@@ -331,8 +446,23 @@ mod native {
             view.set_margin_top(place.y as i32);
             view.set_margin_end(right.max(0));
             view.set_margin_bottom(below.max(0));
+            // There and drawing, for what is not to be seen yet: a widget out of sight draws nothing.
+            view.set_opacity(if seen { 1.0 } else { 0.0 });
             // By itself: `show_all`, which Tauri's own `show` calls, passes over a widget settled as this one is.
             view.show();
+            pressed_through(&view, place, &cuts, seen);
+            if let Some(overlay) = view.parent().filter(|_| seen) {
+                let over: Vec<Cut> = cuts
+                    .into_iter()
+                    .map(|cut| Cut {
+                        x: cut.x + place.x,
+                        y: cut.y + place.y,
+                        ..cut
+                    })
+                    .collect();
+                CUTS.with_borrow_mut(|cuts| cuts.insert(overlay.as_ptr().addr(), over));
+                overlay.queue_draw();
+            }
         });
     }
 
@@ -689,6 +819,15 @@ mod native {
                 let app = app.clone();
                 move |_, _| hear(&app, id, Word::Crashed)
             });
+            view.connect_load_changed({
+                let app = app.clone();
+                move |view, event| {
+                    if event == webkit2gtk::LoadEvent::Started {
+                        let to = view.uri().map(|uri| uri.to_string()).unwrap_or_default();
+                        hear(&app, id, Word::Going(to));
+                    }
+                }
+            });
             view.connect_uri_notify(steps.clone());
             view.connect_is_loading_notify({
                 let app = app.clone();
@@ -723,10 +862,12 @@ mod native {
         take_pwstr, AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler,
         CapturePreviewCompletedHandler, DOMContentLoadedEventHandler,
         DevToolsProtocolEventReceivedEventHandler, FaviconChangedEventHandler,
-        GetFaviconCompletedHandler, HistoryChangedEventHandler, PermissionRequestedEventHandler,
-        ProcessFailedEventHandler, SourceChangedEventHandler,
+        FocusChangedEventHandler, GetFaviconCompletedHandler, HistoryChangedEventHandler,
+        NavigationCompletedEventHandler, NavigationStartingEventHandler,
+        PermissionRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler,
     };
     use windows::core::{Interface, BOOL, HSTRING, PWSTR};
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
 
     // SAFETY, for every unsafe block here: calls on the controller this webview owns, on the thread that created it,
@@ -735,13 +876,66 @@ mod native {
     /// Tauri lays each child webview in a window of its own already.
     pub fn settle(_host: &Webview, _page: &Webview) {}
 
-    pub fn place(host: &Webview, page: &Webview, place: Place) {
-        let place = place.over(super::size_of(host).0);
+    pub fn place(host: &Webview, page: &Webview, place: Place, cuts: &[Cut], seen: bool) {
+        let width = super::size_of(host).0;
+        let scale = host.window().scale_factor().unwrap_or(1.0);
+        let cuts: Vec<Cut> = cuts.iter().map(|cut| cut.over(place, width)).collect();
+        let place = place.over(width);
         let _ = page.set_bounds(tauri::Rect {
             position: LogicalPosition::new(place.x, place.y).into(),
             size: LogicalSize::new(place.width, place.height).into(),
         });
+        let _ = page.with_webview(move |view| {
+            let mut window = HWND::default();
+            if unsafe { view.controller().ParentWindow(&mut window) }.is_ok() {
+                shape(window, scale, &cuts, seen);
+            }
+        });
         let _ = page.show();
+    }
+
+    /// Cuts the page's own window: the parts of the host under the cuts are seen through it and take their presses. One not
+    /// to be seen yet is cut away whole, and draws all the same, which a hidden one does not.
+    fn shape(window: HWND, scale: f64, cuts: &[Cut], seen: bool) {
+        use windows::Win32::Graphics::Gdi::{
+            CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF,
+        };
+        let px = |value: f64| (value * scale).round() as i32;
+        // SAFETY: plain window and region calls on the window this webview was given. The system owns a region once a window
+        // has it; each cut's is this function's own to free.
+        unsafe {
+            if seen && cuts.is_empty() {
+                SetWindowRgn(window, None, true);
+                return;
+            }
+            let far = if seen { i32::from(i16::MAX) } else { 0 };
+            let region = CreateRectRgn(0, 0, far, far);
+            for cut in cuts.iter().filter(|_| seen) {
+                let (left, top) = (px(cut.x), px(cut.y));
+                let (right, bottom) = (px(cut.x + cut.width), px(cut.y + cut.height));
+                // One more: a region ends before its right and bottom edges.
+                let round = px(cut.round * 2.0);
+                let hole = CreateRoundRectRgn(left, top, right + 1, bottom + 1, round, round);
+                CombineRgn(Some(region), Some(region), Some(hole), RGN_DIFF);
+                let _ = DeleteObject(hole.into());
+            }
+            SetWindowRgn(window, Some(region), true);
+        }
+    }
+
+    /// Hears whether the keyboard is in the host's own page (browser.rs `keys_came`); each tab's says so itself (`listen`).
+    pub fn watch_keys(app: &AppHandle, host: &Webview) {
+        let (app, label) = (app.clone(), host.label().to_string());
+        let _ = host.with_webview(move |view| unsafe {
+            let mut token = 0i64;
+            let _ = view.controller().add_GotFocus(
+                &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    super::super::keys_came(&app, &label, false);
+                    Ok(())
+                })),
+                &mut token,
+            );
+        });
     }
 
     pub fn step(page: &Webview, step: Step) {
@@ -1079,6 +1273,43 @@ mod native {
             };
             ask_first(&app, &core, id);
             let mut token = 0i64;
+            // Tauri's own events begin with the answer: until it comes, a slow site's link looks as if nothing pressed it.
+            let on_start = app.clone();
+            let _ = core.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut url = PWSTR::null();
+                        args.Uri(&mut url)?;
+                        hear(&on_start, id, Word::Going(take_pwstr(url)));
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+            let on_end = app.clone();
+            let _ = core.add_NavigationCompleted(
+                &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+                    hear(&on_end, id, Word::Loading(false));
+                    Ok(())
+                })),
+                &mut token,
+            );
+            let on_keys = app.clone();
+            let _ = controller.add_GotFocus(
+                &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    let label = {
+                        use tauri::Manager;
+                        on_keys
+                            .state::<super::super::Browser>()
+                            .with_host_of(id, |label, _| label.to_string())
+                    };
+                    if let Some(label) = label {
+                        super::super::keys_came(&on_keys, &label, true);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
             // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
             let on_source = app.clone();
             let _ = core.add_SourceChanged(
@@ -1183,7 +1414,7 @@ mod native {
 mod native {
     use super::*;
     pub fn settle(_host: &Webview, _page: &Webview) {}
-    pub fn place(host: &Webview, page: &Webview, place: Place) {
+    pub fn place(host: &Webview, page: &Webview, place: Place, _cuts: &[Cut], _seen: bool) {
         let place = place.over(super::size_of(host).0);
         let _ = page.set_bounds(tauri::Rect {
             position: LogicalPosition::new(place.x, place.y).into(),

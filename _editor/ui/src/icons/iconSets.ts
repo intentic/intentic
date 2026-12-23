@@ -145,6 +145,7 @@ export const ICONS = {
     send: ACTION_GLYPHS[`send`],
     server: OBJECT_GLYPHS[`server`],
     shield: STATUS_GLYPHS[`shield`],
+    "shield-off": STATUS_GLYPHS[`shield-off`],
     "sign-in": ACTION_GLYPHS[`sign-in`],
     "sign-out": ACTION_GLYPHS[`sign-out`],
     sitemap: NAVIGATION_GLYPHS[`sitemap`],

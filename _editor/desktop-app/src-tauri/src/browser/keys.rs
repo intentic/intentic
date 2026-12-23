@@ -30,11 +30,16 @@ pub enum Chord {
     CloseTab,
     ReopenTab,
     Address,
+    History,
+    Star,
+    BookmarksBar,
     Along(isize),
     Nth(u8),
     Back,
     Forward,
     Reload,
+    /// Show this site in the dark, or as it was made.
+    Dark,
 }
 
 /// What a press asks of the browser, or nothing: then it is the page's.
@@ -49,6 +54,10 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         (Key::Char('l'), true, false, false)
         | (Key::Char('d'), false, false, true)
         | (Key::F6, false, false, false) => Chord::Address,
+        (Key::Char('h'), true, false, false) => Chord::History,
+        (Key::Char('d'), true, false, false) => Chord::Star,
+        (Key::Char('b'), true, true, false) => Chord::BookmarksBar,
+        (Key::Char('d'), false, true, true) => Chord::Dark,
         (Key::Tab | Key::PageDown, true, false, false) => Chord::Along(1),
         (Key::Tab, true, true, false) | (Key::PageUp, true, false, false) => Chord::Along(-1),
         (Key::Char(digit @ '1'..='9'), true, false, false) => Chord::Nth(digit as u8 - b'0'),
@@ -90,7 +99,12 @@ mod tests {
         assert_eq!(chord(Key::Tab, CTRL_SHIFT), Some(Chord::Along(-1)));
         assert_eq!(chord(Key::Char('9'), CTRL), Some(Chord::Nth(9)));
         assert_eq!(chord(Key::Char('d'), ALT), Some(Chord::Address));
+        assert_eq!(chord(Key::Char('d'), CTRL), Some(Chord::Star));
+        assert_eq!(chord(Key::Char('h'), CTRL), Some(Chord::History));
+        assert_eq!(chord(Key::Char('b'), CTRL_SHIFT), Some(Chord::BookmarksBar));
         assert_eq!(chord(Key::F5, Held::default()), Some(Chord::Reload));
+        let alt_shift = Held { shift: true, ..ALT };
+        assert_eq!(chord(Key::Char('d'), alt_shift), Some(Chord::Dark));
     }
 
     /// Typing, a page's own shortcuts, and AltGr (Ctrl+Alt on Windows, how Polish types ł and ą) stay the page's.

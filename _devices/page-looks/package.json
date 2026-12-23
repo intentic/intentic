@@ -1,0 +1,19 @@
+{
+    "name": "@intentic/page-looks",
+    "version": "0.0.0",
+    "private": true,
+    "description": "The script Intentic Browser runs on each web page to show light sites in the dark and to take their adverts out.",
+    "license": "MIT",
+    "type": "module",
+    "scripts": {
+        "typecheck": "bun check -p tsconfig.test.json",
+        "test": "suites",
+        "test:watch": "suites --watch"
+    },
+    "devDependencies": {
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:"
+    }
+}

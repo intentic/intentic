@@ -40,7 +40,9 @@ Five rules follow, and every part of the browser keeps them.
 
 The editor's own parts draw the tab strip, the address bar and the new tab ([`LocalBrowser.vue`](../../_editor/web/src/local/browser/LocalBrowser.vue)). They leave a rectangle and tell the app where it is. The app lays the front tab's webview over it ([`pages.rs`](../../_editor/desktop-app/src-tauri/src/browser/pages.rs)) and keeps the tabs ([`browser.rs`](../../_editor/desktop-app/src-tauri/src/browser.rs)), so a reload of the strip loses none.
 
-No HTML can be drawn over another webview. When a menu or a dialog has to lie over the page, the page's picture takes its place first and the page comes back when the menu closes. A tooltip is too brief for that, so a tab's is one line high and fits above the page.
+No HTML can be drawn over another webview. So a hole is cut in the page where a menu or a card lies over it, once the menu is drawn, and the page goes on around it. A dialog that takes the whole window has a picture of the page behind it. A tooltip is too brief for either, so a tab's is one line high and fits above the page.
+
+Nothing is taken away before there is something in its place ([`stage.rs`](../../_editor/desktop-app/src-tauri/src/browser/stage.rs)). A page comes up out of sight, draws, and only then replaces the page, the new tab or the History before it. A page that needs longer than a moment gets an empty place, in the colour it is about to have. A menu that closes stays drawn, for nobody to press, the two or three frames it takes the page to be back under it ([`leaving.ts`](../../_editor/web/src/local/browser/leaving.ts)). Nothing over a page fades in or out: what is behind it is the empty place, not the page, and Chromium does not say when faded text is on screen, which the cut waits for.
 
 A page asks GTK for room as wide as its own content, and GTK lets it grow to that, over the chat beside it. So on Linux the webview is held off all four sides of the window and has no size of its own to grow from.
 
@@ -72,7 +74,32 @@ On Windows, extensions from the Chrome Web Store and the Edge Add-ons run here. 
 - **An extension's button opens its panel**, a webview of its own under the button. The engine counts every webview as a window, so an extension asking for "the tab in front" would be told of its own panel. A shim in the panel gives it the page behind.
 - **Updates are looked for by the app**, and one that asks for more than before waits for the person.
 
-WebKitGTK runs none. Its content rules could block ads, and nothing more.
+WebKitGTK runs none. The ones most people install first are therefore part of the browser on both systems: Intentic's own tools for [an agent](#agents-in-the-browser), the ad blocker and dark pages.
+
+## Ads and trackers
+
+Kept out from the first page on, in private windows too, and let in on a site with the shield in the address bar. The filter lists are the ones uBlock Origin starts with, plus one for the system's language, read by [adblock-rust](https://github.com/brave/adblock-rust), the engine Brave uses ([`blocker.rs`](../../_editor/desktop-app/src-tauri/src/browser/blocker.rs)).
+
+| | Windows | Linux |
+| - | - | - |
+| A request | the engine asks us about each before it leaves | WebKit holds pages to the lists itself, as rules of its own |
+| What the page is told | that it failed, or a small stand-in where the lists name one | that it failed |
+| How many were stopped | shown on the shield's card | not known |
+
+- **No list is in the app.** Each is its makers' work under their terms, so it is fetched from where they publish it and kept beside the profile ([`lists.rs`](../../_editor/desktop-app/src-tauri/src/browser/blocker/lists.rs)). Until the first fetch ends, nothing is blocked.
+- **A list never runs its own code.** It can only name one of the small functions in [page-looks](../../_devices/page-looks/README.md), which are ours. The rules uBlock Origin keeps for lists it trusts are left out.
+- **Those functions must run before the site's own scripts.** WebView2 takes no new script while a page is on its way, so a tab hands them over as a link is pressed or an address typed, and keeps them for the sites it was on. After a redirect they run the moment the page arrives, which can be after its first line ([`webview2.rs`](../../_editor/desktop-app/src-tauri/src/browser/blocker/webview2.rs)).
+- **A frame is never held back for them.** WebView2 can stop a frame until our scripts are in it, and then stops the workers inside it too, without telling us of them: they never start, and a Cloudflare check or a payment frame hangs. A frame's functions are handed over as it sets out instead, and are there before its site has answered.
+- **The page a person asked for always opens.** The lists stop what it brings along. A window it opens for an advert does not open.
+- **Cookie notices** are hidden only when asked for on the shield's card, because hiding one leaves its question unanswered.
+
+## Dark pages
+
+A site with no dark look of its own is shown in one by an engine of ours ([page-looks](../../_devices/page-looks/README.md)). It gives each colour a new value by what it is for, and never inverts the page or lays a filter over it. The moon in the address bar turns it on for the site in front, and its card says when every other light site is dark: never, always, or while Intentic itself is.
+
+The choice is written into the script each page starts with ([`looks.rs`](../../_editor/desktop-app/src-tauri/src/browser/looks.rs)), so a dark page is dark in its first frame, and a change needs no reload. The place it comes up in is dark before it too. A site that is dark by itself is left alone, and turning the moon off there shows its light look.
+
+A stylesheet from another site is one a page may use and not read. The app fetches it for the engine, without the person's cookies and never from this computer's own network for a page of the internet, so a page learns nothing by it.
 
 ## The engine is the system's
 
@@ -115,6 +142,7 @@ An agent on this computer gets the tools the [browser extension](../../_devices/
 - **Every script names the site it was allowed on.** The app checks the tab and the script checks the page, so a page that moved to another site in between runs nothing, and the agent is not told where it went.
 - **An agent works in tabs of its own.** They open behind the person's, carry a small robot, and take neither the keyboard nor the front. It may work in one of the person's tabs on an allowed site, but never sends it elsewhere or closes it.
 - **The page cannot see the agent's scripts.** They run in a world apart from the page's own variables. Intentic's own pages, and those of a sandbox let in here, are never open to agents at all.
+- **What an agent did is listed in the Agents card**, a sentence a call, the refused ones marked. The file server tells the app of each call as it ends ([`activity.ts`](../../_devices/host-agents/src/browser/activity.ts)), with a button's name or a page's address and never what was typed. The app keeps the newest 200 ([`activity.rs`](../../_editor/desktop-app/src-tauri/src/browser/activity.rs)). The person's own browsing is in no such list, since nothing that writes it listens to a page.
 
 This is consent, not a wall. An agent on this computer runs as the person, so one set on getting round the door could read the browser's files from disk. Work that needs a wall belongs in a sandbox.
 
@@ -141,6 +169,27 @@ A sandbox reaches this browser as it reaches Chrome through the extension, over 
 - **A yes about a site is a standing one**, in the same list as the yeses given to agents here. The card in the sandbox can switch reading, acting, pictures and sign-ins off; it cannot switch off being asked about money, passwords and deletion.
 - **Pause stops these agents too**, and their sandbox is told, so the agent hears why.
 - **Disconnect forgets the token here.** A sandbox that takes the token back is forgotten the same way.
+- **What a sandbox's agent has that one of this computer has not**: files, borrowed sign-ins, scripts and ChatGPT, as below. An agent here has the disk, and its person at the same screen.
+
+### Files, sign-ins and ChatGPT
+
+- **`save_media` puts what a page shows into the sandbox**, by the same rules as the extension ([`files.ts`](../../_devices/browser/src/files.ts)): 50 MB, the bytes checked against the type they claim, and from a bare address only what a site hands out as a file. The page fetches it, with its own sign-in. A file on another site that refuses the page is fetched from a page of that site, if agents may read there.
+- **`upload_file` puts a sandbox's file into a page.** The person is asked every time, with its name and size. The bytes stay out of the page until they say yes.
+- **`lend_site` is `connect_site` the other way round**: an account the sandbox holds signs this browser in to the site in front, so the person can finish a step only they can do. Asked every time, and on that yes the agent's tab comes to the front of its window, the one time it does. Only that one site's cookies are taken, and a cookie the engine did not keep is not counted as moved ([`send.rs`](../../_editor/desktop-app/src-tauri/src/browser/send.rs)). The file server never sees one.
+- **`chatgpt_send` and `chatgpt_read`** run the [ChatGPT kit](../../_extensions/chatgpt) in a tab of the agent's own, as in the sandbox's browser and in the extension. This browser's part is [`host.ts`](../../_devices/local-files/src/chatgpt/host.ts).
+
+### Scripts an agent writes
+
+A sandbox's agent can write a user script and ask for it to be installed. It then runs on every visit to its sites, with the sandbox gone. Only the person's press on Install does it, with the whole code there to read, and every update is asked about again, as a diff ([`scripts.rs`](../../_editor/desktop-app/src-tauri/src/browser/scripts.rs)).
+
+- **It runs only where its agent may read and act.** Take one of its sites back, or pause agents, and it stops from the next page on. A private window runs none.
+- **Each script has a world of its own**, apart from the page and from every other script. It gets a log and a small store, and nothing else.
+- **The card lists each one**: its switch, what stopped it, its last error, its code. One the person turned off stays off until they turn it on.
+
+Two things the extension promises are not to be had here, and the agent is told so in every answer:
+
+- **A script can send what it sees anywhere.** Chrome lets an extension hold each script to the hosts its header names. Neither engine offers that for a world, so the question on the card says "anywhere", and the extension's "update without asking" is left out: it was safe only because of those hosts.
+- **`document-start` is as early as the engine allows**, which can be after the page's own first script.
 
 ### A tab sent to a sandbox
 
@@ -148,11 +197,12 @@ A sandbox reaches this browser as it reaches Chrome through the extension, over 
 
 ## What is not here
 
-- A sandbox's agent has no `lend_site`, `save_media`, `upload_file` or page scripts here. It has them in Chrome or Edge, through the extension.
+- A download that an agent's click starts goes to the person's Downloads and not to the sandbox, as it can through the extension. `save_media` is the way to a file.
 - A sign-in goes to a sandbox as cookies. A site that keeps its session in the page's own storage has to be signed in to again there.
 - Extensions on Linux: WebKitGTK has no such thing.
+- On Linux, a stand-in for a stopped library: WebKit can only refuse a request. A site that insists on one may need to be let through.
 - Two things an extension may do in Chrome and not here: put an item in the page's menu, and show a number on its button.
 - macOS. The engine file has a stub for it.
 - The web app and the phone apps draw no pages of their own: an iframe is refused by most sites. They show a sandbox's browser.
 
-Checked by hand in the built app on Windows 11 and on Linux (2026-12-22): tabs and windows, passwords against a stand-in vault, permission questions, private windows, a crashed page, and a sandbox's agent from pairing to a refused payment. Extensions were checked with uBlock Origin Lite alone. Google's sign-in with a real account has been tried on neither.
+Checked by hand in the built app on Windows 11 and on Linux (2026-12-22): tabs and windows, passwords against a stand-in vault, permission questions, private windows, a crashed page, and a sandbox's agent from pairing to a refused payment. Extensions were checked with uBlock Origin Lite alone. Google's sign-in with a real account has been tried on neither. The blocker, dark pages and the menus and cards over a page were checked on both as well, frame by frame from a recording of the window (2026-12-23), and the extension's tools against a stand-in sandbox. Record it with animations on: a PC that has them off in Windows shows none of what goes wrong with a fade (start the app with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-prefers-no-reduced-motion`).

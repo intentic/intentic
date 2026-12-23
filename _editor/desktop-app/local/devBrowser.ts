@@ -6,9 +6,12 @@ import type {
     LocalBrowserAgents,
     LocalBrowserAsk,
     LocalBrowserAsking,
+    LocalBrowserCut,
     LocalBrowserExtension,
     LocalBrowserPlace,
     LocalBrowserState,
+    LocalBrowserBlocker,
+    LocalBrowserDark,
     LocalBrowserTab,
 } from "@intentic/web/local-host";
 
@@ -40,10 +43,33 @@ const tellExtensions = (now: LocalBrowserExtension[]): void => {
     void emit(`browser://extensions`, extensions);
 };
 const permitted = new Map<string, `allow` | `block`>();
-// `?asks=site|deed|signIn|pair` (several, comma-separated) has a sandbox's agent asking as the page comes up; `?sandboxes=0`
-// has none paired.
+// `?asks=site|deed|upload|try|signIn|lend|script|update|pair` (several, comma-separated) has a sandbox's agent asking as the
+// page comes up; `?sandboxes=0` has none paired, and nothing an agent did or left here.
 const query = new URLSearchParams(window.location.search);
 const FROM = { name: `Bright Harbor`, host: `sandbox-3f2a9c1d7e4b.sbx.intentic.dev` } as const;
+const SOURCE =
+    `// ==UserScript==
+// @name         PR sizes
+// @version      1.2
+// @description  Shows how many lines each pull request changes in the list.
+// @match        https://github.com/*/pulls
+// @connect      api.github.com
+// ==/UserScript==
+
+const rows = document.querySelectorAll("[id^=issue_]");
+for (const row of rows) {
+    const size = await intentic.storage.get(row.id);
+    row.querySelector("a")?.append(` +
+    '` (${size ?? "?"})`' +
+    `);
+}
+`;
+const SCRIPT = {
+    name: `PR sizes`,
+    version: `1.2`,
+    description: `Shows how many lines each pull request changes in the list.`,
+    sites: [`https://github.com`],
+};
 const ASKS: Readonly<Record<string, LocalBrowserAsk>> = {
     site: {
         ...FROM,
@@ -60,13 +86,67 @@ const ASKS: Readonly<Record<string, LocalBrowserAsk>> = {
         about: `https://shop.example/cart`,
         deed: { kind: `click`, what: `Pay €49.00` },
     },
+    upload: {
+        ...FROM,
+        id: 5,
+        kind: `deed`,
+        site: `https://shop.example`,
+        about: `https://shop.example/returns`,
+        deed: { kind: `upload`, what: `receipt.pdf`, text: `1.2 MB` },
+    },
+    try: {
+        ...FROM,
+        id: 6,
+        kind: `deed`,
+        site: `https://github.com`,
+        about: `https://github.com/acme/web/pulls`,
+        deed: { kind: `try`, text: `15` },
+    },
+    lend: { ...FROM, id: 7, kind: `lend`, site: `https://github.com`, account: `bright-harbor-bot` },
+    script: { ...FROM, id: 8, kind: `script`, script: SCRIPT, update: false },
+    update: { ...FROM, id: 9, kind: `script`, script: { ...SCRIPT, version: `1.3` }, update: true },
     signIn: { ...FROM, id: 3, kind: `signIn`, site: `https://github.com`, account: `github` },
     pair: { name: `Quiet Meadow`, host: `sandbox-91b0c2d4e6f8.sbx.intentic.dev`, id: 4, kind: `pair` },
 };
+const MINUTE = 60_000;
+const SHOP = `https://shop.example`;
+const did = (minutes: number, tool: string, parts: { readonly what?: string; readonly site?: string; readonly ok?: boolean } = {}) => ({
+    at: Date.now() - minutes * MINUTE,
+    by: FROM.name,
+    tool,
+    ok: true,
+    ...parts,
+});
+const alone = query.get(`sandboxes`) === `0`;
 let agents: LocalBrowserAgents = {
     paused: false,
     sites: { "https://github.com": `act`, "http://localhost:5173": `read` },
-    sandboxes: query.get(`sandboxes`) === `0` ? [] : [{ ...FROM, url: `https://${FROM.host}`, state: `open` }],
+    sandboxes: alone ? [] : [{ ...FROM, url: `https://${FROM.host}`, state: `open` }],
+    scripts: alone
+        ? []
+        : [
+              { ...SCRIPT, id: `s1`, by: FROM.name, on: true, stopped: null, lastError: null },
+              {
+                  ...SCRIPT,
+                  id: `s2`,
+                  name: `Cheaper elsewhere`,
+                  sites: [SHOP],
+                  by: FROM.name,
+                  on: true,
+                  stopped: { why: `site`, site: SHOP },
+                  lastError: null,
+              },
+          ],
+    activity: alone
+        ? []
+        : [
+              did(1, `script_install`, { what: `PR sizes` }),
+              did(4, `click`, { what: `Pay €49.00`, site: SHOP, ok: false }),
+              did(5, `fill`, { what: `Discount code`, site: SHOP }),
+              did(6, `read`, { site: SHOP }),
+              did(6, `open`, { what: `shop.example/cart`, site: SHOP }),
+              did(180, `save_media`, { what: `receipt.pdf`, site: `https://github.com` }),
+          ],
     asks: (query.get(`asks`) ?? ``).split(`,`).flatMap((kind) => ASKS[kind] ?? []),
 };
 const tellAgents = (change: Partial<LocalBrowserAgents>): void => {
@@ -91,11 +171,21 @@ const steps = new Map<number, { readonly urls: string[]; at: number }>();
 const frame = document.createElement(`iframe`);
 frame.style.cssText = `position:fixed;border:0;z-index:2147483647;display:none;background:white`;
 
-const said = (): LocalBrowserState => ({ tabs: [...state.tabs], active: state.active, closed: [...state.closed], private: isPrivate, asking });
+const said = (): LocalBrowserState => ({
+    tabs: [...state.tabs],
+    active: state.active,
+    closed: [...state.closed],
+    private: isPrivate,
+    dark,
+    blocker,
+    asking,
+});
 
 const pageHtml = (url: string): string =>
     `<body style="margin:0;font:16px system-ui;background:linear-gradient(160deg,#eef,#fff 60%);color:#223"><div style="padding:64px"><h1>${new URL(url).host}</h1><p>${url}</p>${`<p>A page of the web, stood in for on a dev server.</p>`.repeat(12)}</div></body>`;
 
+let dark: LocalBrowserDark = `never`;
+let blocker: LocalBrowserBlocker = { on: true, notices: false, here: true, counts: true };
 let shown = ``;
 const draw = (): void => {
     const tab = state.tabs.find((candidate) => candidate.id === state.active);
@@ -214,10 +304,21 @@ const act = (asked: LocalBrowserAct): void => {
     tell();
 };
 
-const place = (at: LocalBrowserPlace | null): void => {
+// The frame less its cuts, as the app cuts a webview: each an outline of its own that the even-odd rule leaves out.
+const outlineOf = (at: LocalBrowserPlace, cuts: readonly LocalBrowserCut[]): string => {
+    const holes = cuts.map(({ x, y, width, height, round }) => {
+        const r = Math.min(round, width / 2, height / 2);
+        const corner = (dx: number, dy: number): string => `a${r} ${r} 0 0 1 ${dx} ${dy}`;
+        return `M${x - at.x + r} ${y - at.y}h${width - 2 * r}${corner(r, r)}v${height - 2 * r}${corner(-r, r)}h${2 * r - width}${corner(-r, -r)}v${2 * r - height}${corner(r, -r)}z`;
+    });
+    return `path(evenodd, "M0 0h${at.width}v${at.height}h${-at.width}z${holes.join(``)}")`;
+};
+
+const place = (at: LocalBrowserPlace | null, cuts: readonly LocalBrowserCut[]): void => {
     frame.style.display = at === null ? `none` : `block`;
     if (at !== null) {
-        Object.assign(frame.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` });
+        const box = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
+        Object.assign(frame.style, { ...box, clipPath: cuts.length === 0 ? `` : outlineOf(at, cuts) });
     }
 };
 
@@ -235,6 +336,8 @@ const picture = async (): Promise<ArrayBuffer> => {
     }
     return (await canvas.convertToBlob({ type: `image/jpeg` })).arrayBuffer();
 };
+
+const ICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5b5bd6"/></svg>`)}`;
 
 const DAY = 86_400_000;
 const history = () => ({
@@ -260,84 +363,145 @@ const history = () => ({
     profiles: [`_own`],
 });
 
+/** What a command may be given. A type and no interface: only that is held to be one of Tauri's own arguments. */
+type Given = {
+    readonly act: LocalBrowserAct;
+    readonly place: LocalBrowserPlace | null;
+    readonly cuts: readonly LocalBrowserCut[];
+    readonly nodes: unknown;
+    readonly url: string;
+    readonly site: string;
+    readonly mode: `read` | `act` | null;
+    readonly paused: boolean;
+    readonly private: boolean;
+    readonly id: string;
+    readonly reply: `allow` | `once` | `block`;
+    readonly permission: string;
+    readonly setting: `allow` | `block` | null;
+    readonly answer: string;
+    readonly when: LocalBrowserDark;
+    readonly on: boolean | null;
+    readonly notices: boolean;
+    readonly ask: number | undefined;
+};
+
+type Verbs = Readonly<Record<string, () => unknown>>;
+
+/** Dark pages and the blocker. */
+const lookVerbs = (given: Given): Verbs => ({
+    browser_dark: () => {
+        dark = given.when;
+        tell();
+    },
+    browser_dark_site: () => {
+        const tab = state.tabs.find((candidate) => candidate.id === state.active);
+        if (tab !== undefined) {
+            const on = given.on ?? tab.look !== `ours`;
+            put(tab.id, { look: on ? `ours` : `off` });
+            frame.style.filter = on ? `invert(.88) hue-rotate(180deg)` : ``;
+            tell();
+        }
+    },
+    browser_blocker: () => {
+        blocker = { ...blocker, on: given.on === true, notices: given.notices, here: given.on === true };
+        tell();
+    },
+    browser_blocker_site: () => {
+        blocker = { ...blocker, here: given.on === true };
+        tell();
+    },
+});
+
+/** What a site may do. */
+const siteVerbs = (given: Given): Verbs => ({
+    browser_answer: () => {
+        asking?.permissions.forEach((permission) => given.reply !== `once` && permitted.set(permission, given.reply));
+        asking = null;
+        tell();
+    },
+    browser_permissions: () =>
+        [`notifications`, `geolocation`, `camera`, `microphone`].map((permission) => ({
+            permission,
+            setting: permitted.get(permission) ?? null,
+        })),
+    browser_permit: () => {
+        if (given.setting === null) {
+            permitted.delete(given.permission);
+        } else {
+            permitted.set(given.permission, given.setting);
+        }
+    },
+    browser_clear_site: () => permitted.clear(),
+});
+
+/** Extensions. */
+const extensionVerbs = (given: Given): Verbs => ({
+    browser_extensions: () => extensions,
+    browser_extension_offer: () => new Promise((resolve) => setTimeout(() => resolve(offered(given.id)), 700)),
+    browser_extension_add: () => tellExtensions([...extensions.filter((one) => one.id !== given.id), offered(given.id)]),
+    browser_extension_turn: () => tellExtensions(extensions.map((one) => (one.id === given.id ? { ...one, on: given.on === true } : one))),
+    browser_extension_remove: () => tellExtensions(extensions.filter((one) => one.id !== given.id)),
+    browser_extension_open: () => undefined,
+});
+
+/** Sandboxes, and what their agents do and leave here. */
+const agentVerbs = (given: Given): Verbs => ({
+    browser_agents: () => agents,
+    browser_allow_agents: () => {
+        const others = Object.entries(agents.sites).filter(([site]) => site !== given.site);
+        tellAgents({ sites: Object.fromEntries(given.mode === null ? others : [...others, [given.site, given.mode]]) });
+    },
+    browser_pause_agents: () => tellAgents({ paused: given.paused }),
+    browser_watch_agents: () => undefined,
+    browser_answer_agents: () => answered(Number(given.id), given.answer),
+    browser_script_code: () =>
+        given.ask === 9 ? { source: SOURCE.replace(`1.2`, `1.3`).replace(`?? "?"`, `?? 0`), previous: SOURCE } : { source: SOURCE, previous: null },
+    browser_script_turn: () =>
+        tellAgents({
+            scripts: agents.scripts.map((one) =>
+                one.id === given.id ? { ...one, on: given.on === true, stopped: given.on ? null : { why: `person` } } : one,
+            ),
+        }),
+    browser_script_remove: () => tellAgents({ scripts: agents.scripts.filter((one) => one.id !== given.id) }),
+    browser_clear_agent_activity: () => tellAgents({ activity: [] }),
+    browser_disconnect_sandbox: () => tellAgents({ sandboxes: agents.sandboxes.filter((sandbox) => sandbox.url !== given.url) }),
+    browser_connect_sandbox: () => console.warn(`dev: the workspace would come forward on its Connections`),
+});
+
+/** The tabs, the page in front and what is kept of the pages seen. */
+const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
+    browser_state: () => {
+        document.documentElement.append(frame);
+        return said();
+    },
+    browser_act: () => act(given.act),
+    browser_place: () => place(given.place, given.cuts),
+    browser_picture: picture,
+    browser_focus_page: () => undefined,
+    browser_history: history,
+    browser_forget: () => 0,
+    browser_menu_words: () => undefined,
+    browser_icons: () => ({ "github.com": ICON }),
+    browser_bookmarks: () => bookmarks,
+    browser_keep_bookmarks: () => {
+        bookmarks = given.nodes;
+        void emit(`browser://bookmarks`);
+    },
+    browser_suggest: () => JSON.stringify([``, [`weather today`, `weather tomorrow`]]),
+    browser_window: () => void window.open(`${import.meta.env.BASE_URL}browser${given.private ? `?private` : ``}`),
+    browser_passwords: () => undefined,
+    browser_send: () => console.warn(`dev: the workspace would come forward on the page`, args),
+    browser_default: () => isDefault,
+    browser_make_default: () => {
+        isDefault = true;
+    },
+});
+
 /** The answer to one of the browser's commands; undefined for any other command. */
 export const browserVerb = (command: string, args: InvokeArgs | undefined): (() => unknown) | undefined => {
     // SAFETY: the dev server's own calls, each made by src/browser/browserHost.ts with exactly these fields.
-    const given = (args ?? {}) as {
-        readonly act: LocalBrowserAct;
-        readonly place: LocalBrowserPlace | null;
-        readonly nodes: unknown;
-        readonly url: string;
-        readonly site: string;
-        readonly mode: `read` | `act` | null;
-        readonly paused: boolean;
-        readonly private: boolean;
-        readonly id: string;
-        readonly on: boolean;
-        readonly reply: `allow` | `once` | `block`;
-        readonly permission: string;
-        readonly setting: `allow` | `block` | null;
-        readonly answer: string;
-    };
-    const verbs: Readonly<Record<string, () => unknown>> = {
-        browser_state: () => {
-            document.documentElement.append(frame);
-            return said();
-        },
-        browser_act: () => act(given.act),
-        browser_place: () => place(given.place),
-        browser_picture: picture,
-        browser_focus_page: () => undefined,
-        browser_history: history,
-        browser_forget: () => 0,
-        browser_bookmarks: () => bookmarks,
-        browser_keep_bookmarks: () => {
-            bookmarks = given.nodes;
-            void emit(`browser://bookmarks`);
-        },
-        browser_suggest: () => JSON.stringify([``, [`weather today`, `weather tomorrow`]]),
-        browser_window: () => void window.open(`${import.meta.env.BASE_URL}browser${given.private ? `?private` : ``}`),
-        browser_answer: () => {
-            asking?.permissions.forEach((permission) => given.reply !== `once` && permitted.set(permission, given.reply));
-            asking = null;
-            tell();
-        },
-        browser_permissions: () =>
-            [`notifications`, `geolocation`, `camera`, `microphone`].map((permission) => ({
-                permission,
-                setting: permitted.get(permission) ?? null,
-            })),
-        browser_permit: () => {
-            if (given.setting === null) {
-                permitted.delete(given.permission);
-            } else {
-                permitted.set(given.permission, given.setting);
-            }
-        },
-        browser_clear_site: () => permitted.clear(),
-        browser_extensions: () => extensions,
-        browser_extension_offer: () => new Promise((resolve) => setTimeout(() => resolve(offered(given.id)), 700)),
-        browser_extension_add: () => tellExtensions([...extensions.filter((one) => one.id !== given.id), offered(given.id)]),
-        browser_extension_turn: () => tellExtensions(extensions.map((one) => (one.id === given.id ? { ...one, on: given.on } : one))),
-        browser_extension_remove: () => tellExtensions(extensions.filter((one) => one.id !== given.id)),
-        browser_extension_open: () => undefined,
-        browser_passwords: () => undefined,
-        browser_agents: () => agents,
-        browser_allow_agents: () => {
-            const others = Object.entries(agents.sites).filter(([site]) => site !== given.site);
-            tellAgents({ sites: Object.fromEntries(given.mode === null ? others : [...others, [given.site, given.mode]]) });
-        },
-        browser_pause_agents: () => tellAgents({ paused: given.paused }),
-        browser_watch_agents: () => undefined,
-        browser_answer_agents: () => answered(Number(given.id), given.answer),
-        browser_disconnect_sandbox: () => tellAgents({ sandboxes: agents.sandboxes.filter((sandbox) => sandbox.url !== given.url) }),
-        browser_connect_sandbox: () => console.warn(`dev: the workspace would come forward on its Connections`),
-        browser_send: () => console.warn(`dev: the workspace would come forward on the page`, args),
-        browser_default: () => isDefault,
-        browser_make_default: () => {
-            isDefault = true;
-        },
-    };
+    const given = (args ?? {}) as Given;
+    const verbs: Verbs = { ...pageVerbs(given, args), ...lookVerbs(given), ...siteVerbs(given), ...extensionVerbs(given), ...agentVerbs(given) };
     return verbs[command];
 };
 

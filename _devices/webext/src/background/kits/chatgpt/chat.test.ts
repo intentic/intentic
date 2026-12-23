@@ -28,7 +28,7 @@ const FAST: ChatTiming = { capMs: 4000, roundMs: 400, settleMs: 30, readyMs: 300
 const PROJECT = "Intentic · studio";
 const PROJECT_CHAT = `https://chatgpt.com/g/g-p-6a1b2c0-intentic-studio/c/${CHAT_ID}`;
 
-// jsdom has no DataTransfer; putFile (page/media-driver.ts) needs one to hand a file to an input.
+// jsdom has no DataTransfer; putFile (@intentic/browser in-page/media.ts) needs one to hand a file to an input.
 class FakeTransfer {
     readonly files: File[] = [];
     readonly items = { add: (file: File) => this.files.push(file) };

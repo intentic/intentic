@@ -5,6 +5,7 @@
 // checks the bundle against the ceiling in _devices/webext/scripts/size-budget.mjs.
 export { webextContract } from "../contracts/webext.contract.js";
 export * from "../protocol/doors/webext-enroll.js";
+export * from "../protocol/doors/webext-files.js";
 export * from "../protocol/doors/webext-links.js";
 export * from "../protocol/doors/webext-protocol.js";
 export * from "../schemas/webext.js";

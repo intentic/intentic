@@ -31,6 +31,10 @@ flowchart LR
   file work is. _(2026-12-08) Until then no turn started before the app said the reader had turned agents on
   (`--agents-accepted` at the start, an `agents` line on the control channel after). That step is gone: agents here
   are simply on ([host-agents](../host-agents))._
+- **ChatGPT for the sandboxes let into Intentic Browser** (2026-12-23, [`src/chatgpt/`](src/chatgpt)). The
+  [chatgpt](../../_extensions/chatgpt) extension's kit does the work, and this is its host: the tabs, the files and the
+  person's yes, over host-agents. It is here because a device package may import an extension only through `CONSUMERS`,
+  and this process is where host-agents runs.
 - **Three gates before any route.** A loopback port is reachable by every page the user has open, so the Host header
   must name this port (a DNS-rebound page names its own host), a page's Origin must be one of the app's own, and
   the bearer must be a granted token (`server.ts`).
@@ -161,6 +165,7 @@ This process writes:
 - [src/search.ts](src/search.ts) — search and `resolve`: which engine answers, the bounds, the pages.
 - [src/ripgrep.ts](src/ripgrep.ts) — where rg runs for a folder: inside its WSL distro, or this computer's own.
 - [src/paths.ts](src/paths.ts) — where a path may resolve: lexically, then by its real path.
+- [src/chatgpt/host.ts](src/chatgpt/host.ts) — what Intentic Browser does for the ChatGPT kit.
 - [src/tree-verbs.ts](src/tree-verbs.ts) — new folder, move, copy, and the delete that goes to the system's trash.
 
 ## Commands

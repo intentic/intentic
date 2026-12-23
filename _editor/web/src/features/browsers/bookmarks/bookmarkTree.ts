@@ -125,10 +125,11 @@ export interface PageMarks {
 
 export const NO_MARKS: PageMarks = { bookmarks: new Map(), icons: new Map() };
 
-/** The marks for a profile's bookmarks and the pages open now; an open tab's icon wins, being the newest. */
-export const pageMarks = (nodes: readonly BookmarkNode[], pages: readonly BrowserPage[]): PageMarks => {
+/** The marks for a profile's bookmarks and the pages open now, over the icons `remembered` of sites open before; an open
+ *  tab's icon wins, being the newest. */
+export const pageMarks = (nodes: readonly BookmarkNode[], pages: readonly BrowserPage[], remembered: ReadonlyMap<string, string> = new Map()): PageMarks => {
     const bookmarks = new Map<string, { readonly title: string; readonly favicon: string | undefined }>();
-    const icons = new Map<string, string>();
+    const icons = new Map(remembered);
     for (const node of nodes) {
         if (node.kind === `url` && node.url !== undefined && !bookmarks.has(node.url)) {
             bookmarks.set(node.url, { title: node.title, favicon: node.favicon });

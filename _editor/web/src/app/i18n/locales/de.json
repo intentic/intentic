@@ -1610,6 +1610,13 @@
                 "useCamera": "Deine Kamera verwenden",
                 "useMicrophone": "Dein Mikrofon verwenden"
             },
+            "permissionName": {
+                "notifications": "Benachrichtigungen",
+                "geolocation": "Standort",
+                "clipboard": "Zwischenablage",
+                "camera": "Kamera",
+                "microphone": "Mikrofon"
+            },
             "siteWants": "{site} möchte",
             "noDevice": "{site} wollte Zugriff auf: {device}. Der Browser der Sandbox hat weder Kamera noch Mikrofon, deshalb wurde der Seite gesagt, dass keins da ist.",
             "locationNote": "Dein eigener Browser fragt dich zuerst, und die Seite erfährt den Ort, den er nennt.",
@@ -6978,6 +6985,7 @@
             "agentsOff": "Aus",
             "agentsRead": "Lesen",
             "agentsAct": "Lesen und handeln",
+            "activity": "Aktivität",
             "private": "Privat",
             "newPrivateWindow": "Neues privates Fenster",
             "privateTitle": "Privates Fenster",
@@ -7022,7 +7030,55 @@
                 "handOver": "Übergeben",
                 "pair": "Agenten von {name} ({host}) hereinlassen?",
                 "pairMeans": "Sie fragen für jede Website einzeln.",
-                "letIn": "Hereinlassen"
+                "letIn": "Hereinlassen",
+                "upload": "{name} möchte „{what}“ ({text}) anhängen",
+                "try": "{name} möchte hier ein Skript ausprobieren",
+                "tryFor": "{name} möchte hier {count} Minute lang Skripte ausprobieren | {name} möchte hier {count} Minuten lang Skripte ausprobieren",
+                "tryMeans": "Ein Skript kann hier in Ihrem Namen alles anklicken und senden.",
+                "lend": "{name} möchte diesen Browser bei {site} als „{account}“ anmelden",
+                "lendMeans": "Das ersetzt hier Ihre eigene Anmeldung bei {site}.",
+                "script": "{name} möchte „{script}“ installieren",
+                "scriptUpdate": "{name} möchte „{script}“ aktualisieren",
+                "scriptMeans": "Es verändert Seiten auf {sites} und kann überallhin senden, was es dort sieht.",
+                "install": "Installieren"
+            },
+            "scripts": {
+                "code": "Code lesen",
+                "changes": "Änderungen ansehen",
+                "offByAgent": "Vom Agenten ausgeschaltet",
+                "siteOff": "{site} ist nicht erlaubt",
+                "siteReadOnly": "{site} ist nur zum Lesen erlaubt"
+            },
+            "did": {
+                "ok": "Erledigt",
+                "refused": "Nicht ausgeführt",
+                "describe": "Eigene Rechte hier geprüft",
+                "tabs": "Tabs aufgelistet",
+                "open": "{what} geöffnet",
+                "close": "Einen Tab geschlossen",
+                "read": "Die Seite gelesen",
+                "screenshot": "Einen Screenshot gemacht",
+                "click": "Auf „{what}“ geklickt",
+                "fill": "In „{what}“ getippt",
+                "choose": "In „{what}“ ausgewählt",
+                "key": "{what} gedrückt",
+                "scroll": "Gescrollt",
+                "wait": "Auf „{what}“ gewartet",
+                "askAccess": "Um {what} gebeten",
+                "connectSite": "Ihre Anmeldung für das Konto „{what}“ übernommen",
+                "lendSite": "Diesen Browser als „{what}“ angemeldet",
+                "secret": "Ein gespeichertes Geheimnis eingegeben",
+                "save": "{what} in der Sandbox gespeichert",
+                "upload": "„{what}“ angehängt",
+                "scripts": "Skripte aufgelistet",
+                "scriptTry": "Ein Skript ausprobiert",
+                "scriptInstall": "Um Installation von „{what}“ gebeten",
+                "scriptUpdate": "Um Aktualisierung von „{what}“ gebeten",
+                "scriptToggle": "„{what}“ umgeschaltet",
+                "scriptRemove": "„{what}“ entfernt",
+                "scriptLogs": "Protokoll von „{what}“ gelesen",
+                "chatgptSend": "ChatGPT gefragt: „{what}“",
+                "chatgptRead": "Eine Antwort von ChatGPT gelesen"
             },
             "sandboxes": {
                 "connect": "Sandbox verbinden",
@@ -7036,6 +7092,39 @@
                 "openIn": "In {name} öffnen",
                 "signIn": "Meine Anmeldung bei {site} mitnehmen",
                 "means": "{name} ist dann bei {site} in Ihrem Namen angemeldet."
+            },
+            "pageMenu": {
+                "openTab": "Link in neuem Tab öffnen",
+                "openWindow": "Link in neuem Fenster öffnen",
+                "openPrivate": "Link in privatem Fenster öffnen",
+                "openImage": "Bild in neuem Tab öffnen",
+                "search": "Mit {engine} nach „{text}“ suchen",
+                "searchSelection": "Mit {engine} danach suchen"
+            },
+            "dark": {
+                "title": "Dunkle Seiten",
+                "turnOn": "Diese Website dunkel anzeigen",
+                "turnOff": "Diese Website im Original anzeigen",
+                "own": "Von sich aus dunkel",
+                "ours": "Eigentlich hell, dunkel angezeigt",
+                "asMade": "Im Original angezeigt",
+                "others": "Andere helle Websites",
+                "all": "Helle Websites",
+                "never": "Original",
+                "app": "Wie Intentic",
+                "always": "Dunkel"
+            },
+            "blocker": {
+                "title": "Werbung und Tracker",
+                "here": "Werbung und Tracker auf dieser Website blockieren",
+                "label": "Werbung und Tracker auf dieser Website",
+                "none": "Keine Werbung oder Tracker auf dieser Seite",
+                "stopped": "{count} Anzeige oder Tracker auf dieser Seite blockiert | {count} Anzeigen und Tracker auf dieser Seite blockiert",
+                "out": "Werbung und Tracker werden blockiert",
+                "let": "Werbung und Tracker sind erlaubt",
+                "everywhere": "Auf allen anderen Websites",
+                "all": "Auf allen Websites",
+                "notices": "Cookie-Hinweise ausblenden"
             }
         }
     },

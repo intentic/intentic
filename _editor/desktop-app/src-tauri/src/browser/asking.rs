@@ -4,16 +4,19 @@
 //! sign-in. A sandbox that wants in is asked about here too.
 //!
 //! A call waits [`PATIENCE`] for its answer and then says nobody gave one. A question about a site stays on the card past
-//! that, since a yes to it stands and helps the agent's next call. One about a single action goes with the call that asked
-//! it: a yes given later would answer for something no longer being done.
+//! that, since a yes to it stands and helps the agent's next call, and one about a script until it is answered, for there is
+//! code to read first. One about a single action goes with the call that asked it: a yes given later would answer for
+//! something no longer being done.
 //!
 //! Nobody is moved by a question (windows/present.rs). It comes up in the browser they have in front of them, or, with no
 //! browser on their screen, in a notification.
 
 use super::sandboxes::{self, Paired};
+use super::scripts::{self, About, Written};
 use super::{agent_access, refused, Browser, WINDOW};
 use agent_access::{Mode, PAUSED};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -31,7 +34,7 @@ const PATIENCE: Duration = Duration::from_secs(45);
 /// How long a question about a site stays up with no call waiting on it.
 const STAYS: Duration = Duration::from_secs(10 * 60);
 
-/// How long a No to a site answers the same sandbox by itself.
+/// How long a No to a site, or to a script, answers the same sandbox by itself.
 const NO_HOLDS: Duration = Duration::from_secs(15 * 60);
 
 /// The most one sandbox may have open.
@@ -66,6 +69,18 @@ pub enum Question {
     },
     /// To hand the site's sign-in to an account of the sandbox.
     SignIn { site: String, account: String },
+    /// The reverse: to put the sandbox account's sign-in for the site in the place of the person's own here.
+    Lend { site: String, account: String },
+    /// To install a script, or to put it in the place of the installed one `replaces`. Its text is the card's to ask for
+    /// (`browser_script_code`), being up to a megabyte.
+    Script {
+        script: About,
+        update: bool,
+        #[serde(skip)]
+        source: String,
+        #[serde(skip)]
+        replaces: Option<String>,
+    },
     /// To let the sandbox's agents in at all.
     Pair,
 }
@@ -74,6 +89,28 @@ impl Question {
     /// Whether a sandbox's agent asks it, and Pause ends it.
     fn by_agent(&self) -> bool {
         *self != Question::Pair
+    }
+
+    /// Whether `other` is this very question, so that one answer is an answer to both: a site is one yes however often it is
+    /// asked for, and so is the same code. Two payments are two.
+    fn joins(&self, other: &Question) -> bool {
+        match (self, other) {
+            (Question::Site { site, .. }, Question::Site { site: up, .. }) => site == up,
+            (Question::Script { .. }, Question::Script { .. }) => self == other,
+            _ => false,
+        }
+    }
+
+    /// Whether a sandbox that asks this asks no longer what it asked with `up`: the same thing over, by an agent whose own
+    /// client gave up on the call before, or newer code of the same script.
+    fn takes_place_of(&self, up: &Question) -> bool {
+        match (self, up) {
+            (Question::Site { .. }, _) => false,
+            (Question::Script { script, .. }, Question::Script { script: theirs, .. }) => {
+                script.name == theirs.name && !self.joins(up)
+            }
+            _ => self == up,
+        }
     }
 
     fn takes(&self, answer: Answer) -> bool {
@@ -114,7 +151,7 @@ struct Open {
 #[derive(Default)]
 struct Held {
     open: Vec<Open>,
-    /// When a sandbox was told No to a site.
+    /// When a sandbox was told No: to a site, or to a script by its hash.
     refused: HashMap<(String, String), Instant>,
     /// The pages drawing the browser now, which can show a question.
     watching: HashSet<String>,
@@ -135,21 +172,19 @@ impl Asking {
 type Said = watch::Receiver<Option<Answer>>;
 
 impl Held {
-    /// Puts `question` on the card, and whether it is new there: a site asked for again joins the question already up.
+    /// Puts `question` on the card, and whether it is new there: one asked again joins itself, where it may.
     fn ask(
         &mut self,
         id: u32,
         sandbox: &Paired,
         question: Question,
     ) -> Result<(Ask, Said, bool), String> {
-        if let Question::Site { site, .. } = &question {
-            let up = self.open.iter().find(|open| {
-                open.sandbox.url == sandbox.url
-                    && matches!(&open.ask.question, Question::Site { site: up, .. } if up == site)
-            });
-            if let Some(open) = up {
-                return Ok((open.ask.clone(), open.said.subscribe(), false));
-            }
+        let up = self
+            .open
+            .iter()
+            .find(|open| open.sandbox.url == sandbox.url && question.joins(&open.ask.question));
+        if let Some(open) = up {
+            return Ok((open.ask.clone(), open.said.subscribe(), false));
         }
         let its = |open: &Open| open.sandbox.url == sandbox.url && open.ask.question.by_agent();
         if question.by_agent() && self.open.iter().filter(|open| its(open)).count() >= AT_ONCE {
@@ -174,14 +209,10 @@ impl Held {
         Ok((ask, heard, true))
     }
 
-    /// The same thing asked over, by an agent whose own client gave up on the call before: that call's question goes, told
-    /// nobody answered. The two are never joined, or one yes would count for two payments. A site's is, being one yes.
+    /// What this sandbox asked before that `question` takes the place of: its calls are told nobody answered.
     fn asked_over(&mut self, sandbox: &Paired, question: &Question) -> Vec<Open> {
-        if matches!(question, Question::Site { .. }) {
-            return Vec::new();
-        }
         self.settle(None, |open| {
-            open.sandbox.url == sandbox.url && open.ask.question == *question
+            open.sandbox.url == sandbox.url && question.takes_place_of(&open.ask.question)
         })
     }
 
@@ -198,11 +229,12 @@ impl Held {
         settled
     }
 
-    fn said_no(&mut self, sandbox: &str, site: &str, now: Instant) -> bool {
+    /// Whether it was told No to `what` a while ago: a site, or a script's hash.
+    fn said_no(&mut self, sandbox: &str, what: &str, now: Instant) -> bool {
         self.refused
             .retain(|_, at| now.saturating_duration_since(*at) < NO_HOLDS);
         self.refused
-            .contains_key(&(sandbox.to_string(), site.to_string()))
+            .contains_key(&(sandbox.to_string(), what.to_string()))
     }
 }
 
@@ -278,6 +310,63 @@ pub async fn site(
     })
 }
 
+/// May `written` be installed, or put in the place of the installed `replaces`? `yes` once it is, `no`, or `waiting` where
+/// nobody answered yet, which leaves it on the card.
+pub async fn script(
+    app: &AppHandle,
+    sandbox: &Paired,
+    written: Written,
+    replaces: Option<String>,
+) -> Result<&'static str, String> {
+    let Written { about, source } = written;
+    if app
+        .state::<Asking>()
+        .held()
+        .said_no(&sandbox.url, &about.hash, Instant::now())
+    {
+        return Ok("no");
+    }
+    let question = Question::Script {
+        update: replaces.is_some(),
+        script: about,
+        source,
+        replaces,
+    };
+    let (_, said, _) = ask(app, sandbox, question)?;
+    Ok(match heard(app, said).await? {
+        Heard::Said(Answer::No) => "no",
+        Heard::Said(_) => "yes",
+        Heard::Nobody => "waiting",
+    })
+}
+
+/// The scripts this sandbox asks for that nobody answered about yet, as its agent is told of them.
+pub fn scripts_waiting(app: &AppHandle, sandbox: &str) -> Vec<Value> {
+    let asking = app.state::<Asking>();
+    let held = asking.held();
+    let its = held.open.iter().filter(|open| open.sandbox.url == sandbox);
+    its.filter_map(|open| match &open.ask.question {
+        Question::Script { script, update, .. } => {
+            Some(json!({ "name": script.name, "hash": script.hash, "update": update }))
+        }
+        _ => None,
+    })
+    .collect()
+}
+
+/// The code question `id` is about, and what it would take the place of.
+pub fn code_asked(app: &AppHandle, id: u32) -> Option<(String, Option<String>)> {
+    let asking = app.state::<Asking>();
+    let held = asking.held();
+    let open = held.open.iter().find(|open| open.ask.id == id)?;
+    match &open.ask.question {
+        Question::Script {
+            source, replaces, ..
+        } => Some((source.clone(), replaces.clone())),
+        _ => None,
+    }
+}
+
 /// A question that ends with the call asking it: `yes`, `no`, or `waiting` where nobody answered.
 pub async fn once(
     app: &AppHandle,
@@ -316,15 +405,35 @@ fn answered(app: &AppHandle, id: u32, answer: Answer) -> Result<(), String> {
     if !question.takes(answer) {
         return Err("That does not answer the question.".to_string());
     }
-    if let Question::Site { site, .. } = &question {
-        match answer {
-            Answer::Read => agent_access::set(app, site, Some(Mode::Read))?,
-            Answer::Act => agent_access::set(app, site, Some(Mode::Act))?,
-            Answer::Yes | Answer::No => {
-                let said = (sandbox.url.clone(), site.clone());
-                asking.held().refused.insert(said, Instant::now());
-            }
+    let said_no = |what: &str| {
+        let said = (sandbox.url.clone(), what.to_string());
+        asking.held().refused.insert(said, Instant::now());
+    };
+    match (&question, answer) {
+        (Question::Site { site, .. }, Answer::Read) => {
+            agent_access::set(app, site, Some(Mode::Read))?;
         }
+        (Question::Site { site, .. }, Answer::Act) => {
+            agent_access::set(app, site, Some(Mode::Act))?;
+        }
+        (Question::Site { site, .. }, _) => said_no(site),
+        (
+            Question::Script {
+                script,
+                source,
+                replaces,
+                ..
+            },
+            Answer::Yes,
+        ) => {
+            let written = Written {
+                about: script.clone(),
+                source: source.clone(),
+            };
+            scripts::install(app, &sandbox, written, replaces.as_deref());
+        }
+        (Question::Script { script, .. }, _) => said_no(&script.hash),
+        _ => {}
     }
     let settled = asking.held().settle(Some(answer), |open| open.ask.id == id);
     closed(app, &settled);
@@ -341,7 +450,7 @@ pub fn allowed_now(app: &AppHandle, sites: &BTreeMap<String, Mode>) {
     let settled = {
         let mut held = asking.held();
         held.refused
-            .retain(|(_, site), _| !sites.contains_key(site));
+            .retain(|(_, what), _| !sites.contains_key(what));
         held.settle(Some(Answer::Act), |open| {
             matches!(&open.ask.question, Question::Site { site, .. } if sites.get(site) == Some(&Mode::Act))
         })
@@ -440,6 +549,17 @@ fn notice_words(ask: &Ask) -> (String, Option<String>) {
         Question::SignIn { site, .. } => {
             (format!("{who} asks for your {} sign-in", on(site)), None)
         }
+        Question::Lend { site, .. } => (
+            format!("{who} asks to sign this browser in to {}", on(site)),
+            None,
+        ),
+        Question::Script { script, update, .. } => (
+            format!(
+                "{who} asks to {} a script",
+                if *update { "update" } else { "install" }
+            ),
+            Some(script.name.clone()),
+        ),
         Question::Pair => (format!("{who} asks to use Intentic Browser"), None),
     }
 }
@@ -506,7 +626,6 @@ pub async fn browser_answer_agents(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn sandbox(url: &str) -> Paired {
         Paired {
@@ -535,6 +654,61 @@ mod tests {
                 submit: None,
             },
         }
+    }
+
+    fn script(name: &str, code: &str, replaces: Option<&str>) -> Question {
+        Question::Script {
+            script: serde_json::from_value(json!({
+                "name": name, "version": "1.0", "description": "Sizes on the list.",
+                "matches": ["https://x.test/*"], "excludes": [], "sites": ["https://x.test"],
+                "connects": ["https://api.x.test"], "runAt": "document_idle", "hash": code.chars().rev().collect::<String>()
+            }))
+            .unwrap(),
+            update: replaces.is_some(),
+            source: code.into(),
+            replaces: replaces.map(str::to_string),
+        }
+    }
+
+    /// Reading code takes longer than a call: asking again finds the same question, and newer code takes its place.
+    #[test]
+    fn a_script_asked_for_again_joins_itself_and_newer_code_takes_its_place() {
+        let (a, b) = (sandbox("https://a.sbx"), sandbox("https://b.sbx"));
+        let mut held = Held::default();
+        let mut ask = |id: u32, from: &Paired, question: Question| {
+            let gone = held.asked_over(from, &question).len();
+            let (ask, _, new) = held.ask(id, from, question).unwrap();
+            (ask.id, new, gone)
+        };
+        assert_eq!(ask(1, &a, script("Sizes", "one", None)), (1, true, 0));
+        assert_eq!(ask(2, &a, script("Sizes", "one", None)), (1, false, 0));
+        assert_eq!(ask(3, &a, script("Other", "one", None)), (3, true, 0));
+        assert_eq!(ask(4, &b, script("Sizes", "two", None)), (4, true, 0));
+        assert_eq!(ask(5, &a, script("Sizes", "two", None)), (5, true, 1));
+        assert_eq!(held.open.len(), 3);
+    }
+
+    /// The card is told what a script is and never given its code, which it asks for where the person reads it.
+    #[test]
+    fn a_page_is_told_of_a_script_and_not_sent_its_code() {
+        let mut held = Held::default();
+        let asked = script("Sizes", "the code itself", Some("id1"));
+        let (ask, ..) = held.ask(7, &sandbox("https://a.sbx"), asked).unwrap();
+        let shown = serde_json::to_value(&ask).unwrap();
+        assert_eq!(
+            [&shown["kind"], &shown["name"], &shown["script"]["name"]],
+            [&json!("script"), &json!("My sandbox"), &json!("Sizes")]
+        );
+        assert_eq!(shown["update"], json!(true));
+        assert_eq!(shown["script"]["runAt"], json!("document_idle"));
+        assert!(!shown.to_string().contains("the code itself") && shown.get("replaces").is_none());
+        assert_eq!(
+            notice_words(&ask),
+            (
+                "My sandbox asks to update a script".to_string(),
+                Some("Sizes".to_string())
+            )
+        );
     }
 
     #[test]
@@ -626,6 +800,14 @@ mod tests {
             (site("https://x.test"), [true, true, false, true]),
             (deed(), [false, false, true, true]),
             (Question::Pair, [false, false, true, true]),
+            (script("Sizes", "one", None), [false, false, true, true]),
+            (
+                Question::Lend {
+                    site: "https://x.test".into(),
+                    account: "work".into(),
+                },
+                [false, false, true, true],
+            ),
         ] {
             let answers = [Answer::Read, Answer::Act, Answer::Yes, Answer::No];
             assert_eq!(answers.map(|answer| question.takes(answer)), takes);

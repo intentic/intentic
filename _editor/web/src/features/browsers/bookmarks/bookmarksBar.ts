@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref, ref } from "vue";
 import type { BrowserSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { storedValue, storeValue } from "../../../app/storage/browserStorage";
+import { provideSiteIcons } from "../siteInfo/siteIcons";
 import { type PageMarks, pageMarks } from "./bookmarkTree";
 import { useBookmarks } from "./useBookmarks";
 
@@ -17,8 +18,16 @@ export const toggleBookmarksBar = (): void => {
     storeValue(KEY, bookmarksBarShown.value ? `on` : `off`);
 };
 
-/** What the address bar marks pages with: the person's bookmarks, and each site's icon from the tabs open now. */
+/** What the address bar marks pages with: the person's bookmarks, and each site's icon from the tabs open now, which every
+ *  mark of a site under this component has too. */
 export const usePageMarks = (windows: Ref<readonly BrowserSession[]>): ComputedRef<PageMarks> => {
     const { nodes } = useBookmarks();
-    return computed(() => pageMarks(nodes.value, windows.value.flatMap((window) => window.pages)));
+    const marks = computed(() =>
+        pageMarks(
+            nodes.value,
+            windows.value.flatMap((window) => window.pages),
+        ),
+    );
+    provideSiteIcons(computed(() => marks.value.icons));
+    return marks;
 };

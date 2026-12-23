@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import { SOURCE_LIMIT } from "@intentic/browser/user-scripts";
 import { createMcpServer, type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { WEBEXT_TICKET_TOOL } from "@intentic/sandbox-contract/webext";
 // Named imports rather than the `z` namespace: the namespace keeps zod's 60 locales (~250 kB) in this store-shipped
@@ -16,7 +17,6 @@ import { listTabs, selectTab } from "./tools/tabs.js";
 import { describeScripts, installScript, removeScript, scriptLogs, toggleScript, tryScript, updateScript } from "./tools/scripts.js";
 import { typeTicket } from "./tools/ticket.js";
 import { MEDIA_TOOLS } from "./tools/media-tools.js";
-import { SOURCE_LIMIT } from "./scripts/header.js";
 
 /* The peer MCP server dispatches the connected browser's tool surface. */
 

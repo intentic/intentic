@@ -1,14 +1,13 @@
-import { collectPage } from "@intentic/browser/in-page";
-import { dropStaged, findFileInput, mediaOfRef, putFile, readStaged, receiveFileSlice, stageMedia } from "../../page/media-driver.js";
+import { toBase64 } from "@intentic/browser/files";
+import { collectPage, dropStaged, findFileInput, mediaOfRef, putFile, readStaged, receiveFileSlice, stageMedia } from "@intentic/browser/in-page";
 import { askConfirm } from "../../page/overlay.js";
 import { handleMcpMessage } from "../mcp.js";
 import { store } from "../store.js";
-import { keptFromAddress, sniffType, toBase64, verifiedType } from "./media.js";
 import { withCapturedDownloads } from "./media-downloads.js";
 
 // The extension's half of moving files between a page and the sandbox: what is fetched where, what reaches the sandbox's
 // doors and with what, what the person is asked, and what the agent reads. The page is stood in for by which injected
-// function ran with what; the page side itself is page/media-driver.test.ts, the sandbox's doors its own route tests.
+// function ran with what; the page side itself is @intentic/browser's in-page/media.test.ts, what may be kept its files.test.ts, the sandbox's doors its own route tests.
 
 const SANDBOX = "https://sandbox-1.example.dev";
 const PAGE = "https://chatgpt.com/c/1";
@@ -147,19 +146,6 @@ const call = async (name: string, args: Record<string, unknown>) => {
     return { text: result.content.map((block) => block.text).join("\n"), isError: result.isError };
 };
 
-test("the bytes decide what a file is, and a web page or a contradicted claim is refused", () => {
-    expect(sniffType(PNG)).toBe("image/png");
-    expect(sniffType(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
-    expect(sniffType(new TextEncoder().encode("\x00\x00\x00\x18ftypmp42"))).toBe("video/mp4");
-    expect(sniffType(new TextEncoder().encode("RIFF\x00\x00\x00\x00WEBPVP8 "))).toBe("image/webp");
-    expect(sniffType(new TextEncoder().encode("  <!DOCTYPE html><html>"))).toBe("text/html");
-    expect(verifiedType(PNG, "application/octet-stream")).toBe("image/png");
-    expect(verifiedType(new TextEncoder().encode("plain words"), "text/plain; charset=utf-8")).toBe("text/plain");
-    expect(() => verifiedType(new TextEncoder().encode("<html><body>Sign in</body></html>"), "image/png")).toThrow(/web page/);
-    expect(() => verifiedType(new TextEncoder().encode("%PDF-1.7"), "image/png")).toThrow(/its bytes are application\/pdf/);
-    expect(() => verifiedType(new TextEncoder().encode("not a png"), "image/png")).toThrow(/its bytes are not one/);
-});
-
 test("save_media by ref fetches in the page, reads it out, and hands the raw bytes to the sandbox's own door", async () => {
     const saved = await call("save_media", { ref: "e129" });
     expect(saved.isError).toBe(false);
@@ -208,17 +194,6 @@ test("save_media by url needs act on the site, since the address is fetched with
     expect(injected).toEqual([]);
     expect(posted).toEqual([]);
     expect((await call("save_media", { ref: "e129" })).isError).toBe(false);
-});
-
-test("only media, documents, archives and downloads come in from an address: never an API's JSON or a page's text", () => {
-    for (const kept of ["image/png", "video/mp4", "audio/mpeg", "application/pdf", "application/zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]) {
-        expect(() => keptFromAddress(kept, false)).not.toThrow();
-    }
-    for (const refused of ["application/json", "text/plain", "text/csv", "application/javascript", "application/octet-stream", "application/xml"]) {
-        expect(() => keptFromAddress(refused, false)).toThrow(/aim at it by its ref/);
-    }
-    // A file the site itself hands out as a download is whatever it is.
-    expect(() => keptFromAddress("text/csv", true)).not.toThrow();
 });
 
 test("a url answering with JSON saves nothing, a download or a document saves, and a ref may save text it points at", async () => {

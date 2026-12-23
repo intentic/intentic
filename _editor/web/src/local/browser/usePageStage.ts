@@ -1,129 +1,179 @@
 import { within } from "@intentic/base/async";
-import { type ComputedRef, onBeforeUnmount, onMounted, type Ref, ref, type ShallowRef, watch } from "vue";
-import type { LocalBrowserHost, LocalBrowserPlace } from "../../app/environments/localHost";
+import { type ComputedRef, onBeforeUnmount, onMounted, type ShallowRef, watch } from "vue";
+import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace } from "../../app/environments/localHost";
 import { afterPaint } from "../../lib/afterPaint";
-import { useCovered } from "./coverOf";
+import { overlaps, useCovers } from "./coverOf";
+import { useLeaving } from "./leaving";
+import { presented } from "./presented";
 
-// THE RECTANGLE THE WEB PAGE IS LAID OVER: said to the app as this page's layout moves, and taken back while something of
-// this page's needs the room. A menu or a dialog over the page puts the page's own picture in its place first, so what the
-// reader sees does not change under it.
+// THE RECTANGLE THE WEB PAGE IS LAID OVER: said to the app as this page's layout moves, with what of this page's lies over
+// it, and taken back while this page draws there itself. Whatever is said is said so that nobody sees it happen: a part of
+// the page is cut out once what is to be seen there is drawn, and given back the moment it is not (leaving.ts).
 
-// Past this the menu matters more than what is behind it.
+// Past this a dialog matters more than what is behind it.
 const PICTURE_MS = 300;
 
 /** Where `element` is drawn on this page, as the app lays a webview over it. */
 export const placeOf = (element: HTMLElement): LocalBrowserPlace => {
     const { x, y, width, height } = element.getBoundingClientRect();
-    return { x, y, width, height, viewport: window.innerWidth };
+    return { x, y, width, height, viewport: window.innerWidth, tall: window.innerHeight };
 };
 
-const same = (one: LocalBrowserPlace | undefined, other: LocalBrowserPlace | undefined): boolean =>
-    one?.x === other?.x && one?.y === other?.y && one?.width === other?.width && one?.height === other?.height && one?.viewport === other?.viewport;
+const boxOf = ({ x, y, width, height }: LocalBrowserCut): { left: number; top: number; right: number; bottom: number } => ({
+    left: x,
+    top: y,
+    right: x + width,
+    bottom: y + height,
+});
 
-// One that will not draw is left out: the menu is still to be seen.
-const draws = (image: HTMLImageElement): Promise<boolean> =>
-    image.decode().then(
-        () => true,
-        () => false,
-    );
+/** The parts cut out both `before` and `now`: what can be said at once, before the frame that draws the rest of `now`. */
+export const keptCuts = (before: readonly LocalBrowserCut[], now: readonly LocalBrowserCut[]): readonly LocalBrowserCut[] =>
+    now.flatMap((cut) => {
+        const box = boxOf(cut);
+        const old = before.map(boxOf).find((other) => overlaps(other, box));
+        if (old === undefined) {
+            return [];
+        }
+        const [x, y] = [Math.max(old.left, box.left), Math.max(old.top, box.top)];
+        return [{ x, y, width: Math.min(old.right, box.right) - x, height: Math.min(old.bottom, box.bottom) - y, round: cut.round }];
+    });
 
-export interface PageStage {
-    /** The page's picture, while it stands in for the page. */
-    readonly still: Readonly<Ref<string | undefined>>;
+interface Said {
+    readonly place: LocalBrowserPlace | undefined;
+    readonly cuts: readonly LocalBrowserCut[];
+    readonly tab: number | undefined;
 }
 
-export const usePageStage = (
-    host: Pick<LocalBrowserHost, `place` | `picture`>,
-    stage: Readonly<ShallowRef<HTMLElement | null>>,
-    /** Whether there is a page to lay there; a new tab and the history are this page's own. */
-    wanted: ComputedRef<boolean>,
-    /** The page is on screen where it was not. */
-    laid: () => void,
-): PageStage => {
-    const still = ref<string>();
-    const covered = useCovered(stage);
-    let said: LocalBrowserPlace | undefined;
-    // The state asked for last: a picture that comes after the menu has gone is dropped.
-    let turn = 0;
+const same = (one: Said | undefined, other: Said): boolean => JSON.stringify(one) === JSON.stringify(other);
 
-    const say = async (place: LocalBrowserPlace | undefined): Promise<void> => {
-        if (!same(said, place)) {
-            const back = said === undefined;
-            said = place;
-            await host.place(place);
-            if (back) {
-                laid();
-            }
-        }
-    };
-    const drop = (): void => {
-        if (still.value !== undefined) {
-            URL.revokeObjectURL(still.value);
-            still.value = undefined;
-        }
-    };
-    const stillness = async (own: number): Promise<void> => {
-        const picture = await within(host.picture(), PICTURE_MS, undefined);
-        if (own !== turn) {
-            return;
-        }
-        if (picture !== undefined) {
-            const url = URL.createObjectURL(picture);
-            const image = new Image();
-            image.src = url;
-            if (await draws(image)) {
-                drop();
-                still.value = url;
-                await afterPaint();
-            } else {
-                URL.revokeObjectURL(url);
-            }
-        }
-        if (own === turn) {
-            await say(undefined);
-        }
-    };
-    const settle = async (): Promise<void> => {
-        turn += 1;
-        const own = turn;
-        const element = stage.value;
-        if (!wanted.value || element === null) {
-            await say(undefined);
-            drop();
-        } else if (covered.value) {
-            await (said === undefined ? undefined : stillness(own));
-        } else {
-            await say(placeOf(element));
-            // The page is back over its picture before the picture goes.
-            await afterPaint();
-            if (own === turn) {
-                drop();
-            }
-        }
-    };
-    const soon = (): void => void settle().catch((error: unknown) => console.warn(`browser: the page could not be placed`, error));
-    // Moved without a word: only a page that is on screen follows, a still one waits for its menu to go.
-    const moved = (): void => {
-        if (wanted.value && !covered.value) {
-            soon();
-        }
-    };
+const isSame = (one: readonly LocalBrowserCut[], other: readonly LocalBrowserCut[]): boolean => JSON.stringify(one) === JSON.stringify(other);
 
-    watch([wanted, covered], soon, { flush: `post` });
+/** The page's picture, ready to be drawn; none where it is late or will not be read, and the dialog is shown without. */
+const imageOf = async (picture: Promise<Blob | undefined>): Promise<ImageBitmap | undefined> => {
+    try {
+        const taken = await within(picture, PICTURE_MS, undefined);
+        return taken === undefined ? undefined : await createImageBitmap(taken);
+    } catch (error) {
+        console.warn(`browser: the page's picture could not be drawn`, error);
+        return undefined;
+    }
+};
+
+const draw = async (canvas: HTMLCanvasElement, image: ImageBitmap): Promise<void> => {
+    [canvas.width, canvas.height] = [image.width, image.height];
+    canvas.getContext(`2d`)?.drawImage(image, 0, 0);
+    canvas.hidden = false;
+    await afterPaint();
+};
+
+/** Calls `moved` each time `stage` or the window is another size, for as long as the component is up. */
+const useMoves = (stage: Readonly<ShallowRef<HTMLElement | null>>, moved: () => void): void => {
     const sizes = new ResizeObserver(moved);
     onMounted(() => {
         if (stage.value !== null) {
             sizes.observe(stage.value);
         }
         window.addEventListener(`resize`, moved);
-        soon();
     });
     onBeforeUnmount(() => {
-        turn += 1;
         sizes.disconnect();
         window.removeEventListener(`resize`, moved);
-        void say(undefined);
-        drop();
     });
-    return { still };
+};
+
+export const usePageStage = (
+    host: Pick<LocalBrowserHost, `place` | `picture`>,
+    stage: Readonly<ShallowRef<HTMLElement | null>>,
+    /** Where the page's picture is drawn, while a dialog that takes the window stands over it. */
+    still: Readonly<ShallowRef<HTMLCanvasElement | null>>,
+    /** Whether there is a page to lay there; a new tab and the history are this page's own. */
+    wanted: ComputedRef<boolean>,
+    /** The tab in front. */
+    tab: ComputedRef<number | undefined>,
+    /** The page is on screen where it was not. */
+    laid: () => void,
+): void => {
+    const leaving = useLeaving();
+    const covers = useCovers(stage, leaving);
+    let said: Said | undefined;
+    // The state asked for last: what an older one still waits for is dropped.
+    let turn = 0;
+
+    const say = async (place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[] = []): Promise<void> => {
+        const now: Said = { place, cuts, tab: tab.value };
+        const release = leaving.release();
+        if (!same(said, now)) {
+            const back = said?.place === undefined && place !== undefined;
+            said = now;
+            await host.place(place, cuts, now.tab);
+            if (back) {
+                laid();
+            }
+        }
+        void release();
+    };
+    const drop = (): void => {
+        if (still.value !== null) {
+            still.value.hidden = true;
+        }
+    };
+    const stillness = async (own: number): Promise<void> => {
+        const image = await imageOf(host.picture());
+        const canvas = still.value;
+        if (own === turn && image !== undefined && canvas !== null) {
+            await draw(canvas, image);
+        }
+        image?.close();
+        if (own === turn) {
+            await say(undefined);
+        }
+    };
+    // What this page draws there is there before the web page over it goes.
+    const lift = async (own: number, element: HTMLElement | null): Promise<void> => {
+        await (element === null ? afterPaint() : presented(element));
+        if (own === turn) {
+            await say(undefined);
+            drop();
+        }
+    };
+    const lay = async (own: number, element: HTMLElement): Promise<void> => {
+        const { cuts, surfaces } = covers.value;
+        const drawn = Promise.all(surfaces.map(presented));
+        const kept = keptCuts(said?.cuts ?? [], cuts);
+        await say(placeOf(element), kept);
+        if (own !== turn || (isSame(kept, cuts) && still.value?.hidden !== false)) {
+            return;
+        }
+        await drawn;
+        if (own === turn) {
+            await say(placeOf(element), cuts);
+            drop();
+        }
+    };
+    const settle = async (): Promise<void> => {
+        turn += 1;
+        const element = stage.value;
+        if (!wanted.value || element === null) {
+            await lift(turn, element);
+        } else if (!covers.value.whole) {
+            await lay(turn, element);
+        } else if (said?.place !== undefined) {
+            await stillness(turn);
+        }
+    };
+    const soon = (): void => void settle().catch((error: unknown) => console.warn(`browser: the page could not be placed`, error));
+    // Moved without a word: only a page that is on screen follows, a still one waits for its dialog to go.
+    const moved = (): void => {
+        if (wanted.value && !covers.value.whole) {
+            soon();
+        }
+    };
+
+    watch([wanted, covers, tab], soon, { flush: `post` });
+    useMoves(stage, moved);
+    onMounted(soon);
+    onBeforeUnmount(() => {
+        turn += 1;
+        void say(undefined);
+    });
 };

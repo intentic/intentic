@@ -7,6 +7,24 @@ import type { BrowsingForget, BrowsingHistory } from "@intentic/sandbox-contract
    draws the strip, the address bar and the new tab (local/browser/LocalBrowser.vue), in This computer and in a window of
    the browser's own alike. */
 
+/** How a page looks now: dark by itself, made dark by the browser, or as it was made (its browser/looks.rs). */
+export type LocalBrowserLook = `own` | `ours` | `off`;
+
+/** When a light site is shown in the dark: never, while Intentic is dark, or always. */
+export type LocalBrowserDark = `never` | `app` | `always`;
+
+/** Whether adverts and trackers are kept out, as its browser/blocker.rs shows it. */
+export interface LocalBrowserBlocker {
+    /** On a site nothing was said of. */
+    readonly on: boolean;
+    /** Whether cookie notices are hidden with them. */
+    readonly notices: boolean;
+    /** On the site in front. */
+    readonly here: boolean;
+    /** Whether what was kept out is counted: not on Linux, whose engine does not say. */
+    readonly counts: boolean;
+}
+
 export interface LocalBrowserTab {
     readonly id: number;
     /** Empty for a new tab, which this page draws itself. */
@@ -15,8 +33,14 @@ export interface LocalBrowserTab {
     /** The site's icon, as a `data:` URL. */
     readonly favicon?: string;
     readonly loading: boolean;
+    /** Where it set out for, until that address answers, and since when. */
+    readonly going?: { readonly url: string; readonly since: number };
     readonly back: boolean;
     readonly forward: boolean;
+    /** Not known until its page has come. */
+    readonly look?: LocalBrowserLook;
+    /** How much its page asked for and was not let have. */
+    readonly blocked?: number;
     /** Its page's process died: nothing is drawn there until it is reloaded. */
     readonly crashed?: boolean;
     /** An agent opened it. */
@@ -52,6 +76,16 @@ export interface LocalBrowserDeed {
     readonly submit?: boolean;
 }
 
+/** A script an agent wrote, as its header says of itself. */
+export interface LocalBrowserScriptAbout {
+    readonly name: string;
+    /** Either may be empty. */
+    readonly version: string;
+    readonly description: string;
+    /** The sites it runs on, by their origins. */
+    readonly sites: readonly string[];
+}
+
 /** What a sandbox's agents ask the reader, waiting for their press (its browser/asking.rs). */
 export type LocalBrowserAsk = {
     readonly id: number;
@@ -62,9 +96,41 @@ export type LocalBrowserAsk = {
     | { readonly kind: `site`; readonly site: string; readonly why: string }
     | { readonly kind: `deed`; readonly site: string; readonly about: string; readonly deed: LocalBrowserDeed }
     | { readonly kind: `signIn`; readonly site: string; readonly account: string }
+    /** The reverse: that account's sign-in for the site, in the place of the reader's own here. */
+    | { readonly kind: `lend`; readonly site: string; readonly account: string }
+    /** To install a script, or to change one that is installed. Its code is asked for (`scriptCode`). */
+    | { readonly kind: `script`; readonly script: LocalBrowserScriptAbout; readonly update: boolean }
     /** A sandbox that wants its agents let in here. */
     | { readonly kind: `pair` }
 );
+
+/** An installed script (its browser/scripts.rs). */
+export interface LocalBrowserScript extends LocalBrowserScriptAbout {
+    readonly id: string;
+    /** The sandbox whose agent wrote it. */
+    readonly by: string;
+    readonly on: boolean;
+    /** Why it does not run now; the site it is about, for the last two. */
+    readonly stopped: { readonly why: `person` | `agent` | `paused` | `site` | `readOnly`; readonly site?: string } | null;
+    readonly lastError: string | null;
+}
+
+/** Which script's text is wanted: the one a question is about, or an installed one. */
+export type LocalBrowserScriptRef = { readonly ask: number } | { readonly script: string };
+
+/** One call an agent made here, in parts for this page to say (its browser/activity.rs). */
+export interface LocalBrowserDone {
+    /** Epoch milliseconds. */
+    readonly at: number;
+    /** Whose agent: the sandbox, or the harness on this computer. */
+    readonly by: string;
+    readonly tool: string;
+    readonly what?: string;
+    /** By its origin. */
+    readonly site?: string;
+    /** False for one that was refused or failed. */
+    readonly ok: boolean;
+}
 
 /** What agents may do here for good (its browser/agent_access.rs), whose they are, and what they ask now. */
 export interface LocalBrowserAgents {
@@ -74,6 +140,9 @@ export interface LocalBrowserAgents {
     readonly sites: Readonly<Record<string, `read` | `act`>>;
     readonly sandboxes: readonly LocalBrowserSandbox[];
     readonly asks: readonly LocalBrowserAsk[];
+    readonly scripts: readonly LocalBrowserScript[];
+    /** Newest first. */
+    readonly activity: readonly LocalBrowserDone[];
 }
 
 /** Where an extension comes from. */
@@ -106,10 +175,16 @@ export interface LocalBrowserExtension {
 export interface LocalBrowserState {
     readonly tabs: readonly LocalBrowserTab[];
     readonly active: number | null;
+    /** The tab whose page is on screen in its place; what this page drew there is to be seen until it is. */
+    readonly laid?: number | null;
+    /** The colour the page in front comes on, where it is to be shown in the dark. */
+    readonly ground?: string | null;
     /** Closed tabs, newest first, under the ids they had. */
     readonly closed: readonly LocalBrowserTab[];
     /** A private window: nothing of it is kept, and no agent sees it. */
     readonly private?: boolean;
+    readonly dark?: LocalBrowserDark;
+    readonly blocker?: LocalBrowserBlocker;
     readonly asking?: LocalBrowserAsking | null;
 }
 
@@ -127,24 +202,54 @@ export interface LocalBrowserPlace {
     readonly y: number;
     readonly width: number;
     readonly height: number;
-    /** How wide this page is in those pixels, which the app's own may not match. */
+    /** How wide and how high this page is in those pixels, which the app's own may not match. */
     readonly viewport: number;
+    readonly tall: number;
+}
+
+/** A part of that rectangle something of this page's lies over: the web page is cut out there. */
+export interface LocalBrowserCut {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    /** How round its corners are. */
+    readonly round: number;
+}
+
+/** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
+export type LocalBrowserWanted = `address` | `history` | `star` | `bookmarksBar`;
+
+export interface LocalBrowserMenuWords {
+    readonly openTab: string;
+    readonly openWindow: string;
+    readonly openPrivate: string;
+    readonly openImage: string;
+    /** With `{text}` where what is searched for stands, and the same with nothing to name. */
+    readonly search: string;
+    readonly searchSelection: string;
+    /** The search engine's address, up to what is searched for. */
+    readonly searchAt: string;
 }
 
 export interface LocalBrowserHost {
     state(): Promise<LocalBrowserState>;
     onState(listener: (state: LocalBrowserState) => void): () => void;
-    /** The keyboard is wanted in the address bar: Ctrl+L or Ctrl+T pressed while a page had it. */
-    onAddress(listener: () => void): () => void;
+    onWanted(listener: (what: LocalBrowserWanted) => void): () => void;
     act(act: LocalBrowserAct): Promise<void>;
-    /** Where the page in front is laid; nowhere while this page draws something of its own there. */
-    place(place: LocalBrowserPlace | undefined): Promise<void>;
-    /** The page in front as it looks now, drawn in its place while something of this page's lies over it. */
+    /** Where the page in front is laid, less the parts something of this page's lies over; nowhere while this page draws
+     *  there itself. `tab` is the one this page had in front as it said so. */
+    place(place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[], tab: number | undefined): Promise<void>;
+    /** The page in front as it looks now, drawn in its place under a dialog that takes the whole window. */
     picture(): Promise<Blob | undefined>;
     /** The keyboard to the page in front. */
     focusPage(): Promise<void>;
     history(since: string | undefined): Promise<BrowsingHistory>;
     forget(what: BrowsingForget): Promise<number>;
+    /** What a page's right-click menu says of what it can do with a link, a picture or a selection. */
+    menuWords(words: LocalBrowserMenuWords): Promise<void>;
+    /** Each site's icon as an address to draw, by its host without `www.`, for the sites in the history. */
+    icons(): Promise<ReadonlyMap<string, string>>;
     /** The bookmarks as kept, depth first; empty before any were. */
     bookmarks(): Promise<readonly BookmarkNode[]>;
     /** Keeps them whole, and every window of the browser hears of it. */
@@ -161,6 +266,11 @@ export interface LocalBrowserHost {
     onAgentsAsk(listener: () => void): () => void;
     /** `read`, `act` or `no` to a site; `yes` or `no` to anything else. */
     answerAgents(id: number, answer: `read` | `act` | `yes` | `no`): Promise<void>;
+    /** A script's text: of one being asked about, with the one it would replace, or of an installed one. */
+    scriptCode(of: LocalBrowserScriptRef): Promise<{ readonly source: string; readonly previous?: string }>;
+    turnScript(id: string, on: boolean): Promise<void>;
+    removeScript(id: string): Promise<void>;
+    clearAgentActivity(): Promise<void>;
     disconnectSandbox(url: string): Promise<void>;
     /** The workspace, where a sandbox is connected to this browser. */
     connectSandbox(): Promise<void>;
@@ -186,6 +296,14 @@ export interface LocalBrowserHost {
     newWindow(options?: { readonly private: boolean }): Promise<void>;
     /** The reader's answer to `asking`; `once` lasts until the tab leaves the site. */
     answer(id: number, reply: `allow` | `once` | `block`): Promise<void>;
+    /** When light sites are shown in the dark, for every one nothing was said of. */
+    dark(when: LocalBrowserDark): Promise<void>;
+    /** Shows the site in front in the dark, or as it was made; with neither, the other of what it is. */
+    darkSite(on?: boolean): Promise<void>;
+    /** Keeps adverts and trackers out of every site nothing was said of, or of none; and cookie notices with them. */
+    blocker(on: boolean, notices: boolean): Promise<void>;
+    /** Keeps them out of the site in front, or lets it have them, and loads its page again. */
+    blockerSite(on: boolean): Promise<void>;
     /** What the site in front may use of this computer: each thing it can ask for, as decided. */
     permissions(): Promise<readonly { readonly permission: BrowserPermission; readonly setting: PermissionSetting }[]>;
     permit(permission: BrowserPermission, setting: PermissionSetting): Promise<void>;

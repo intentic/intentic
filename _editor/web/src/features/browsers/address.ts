@@ -10,8 +10,9 @@ import { searchUrl } from "./omnibox/engines";
 const SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i;
 // A host, with an optional port and path: `example.com`, `docs.example.com/guide`, `localhost:5173`, `10.0.0.2:8080`.
 const HOST = /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|[\w-]+(?:\.[\w-]+)+)(?::\d{1,5})?(?:[/?#].*)?$/i;
-// Hosts a certificate is not expected on; everything else is asked over https first.
-const PLAIN_HTTP = /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3})(?::|\/|$)/i;
+// Hosts a certificate is not expected on: a machine's own, one on the network at home or at work, and the names kept for
+// those (`app.localhost`, `printer.local`), which no authority signs for. Everything else is asked over https first.
+const PLAIN_HTTP = /^(?:(?:[\w-]+\.)*(?:localhost|local|internal|lan|test|home\.arpa)|(?:\d{1,3}\.){3}\d{1,3})(?:[:/?#]|$)/i;
 
 // The address for typed text that names one, undefined for anything that would be a search.
 export const addressOf = (typed: string): string | undefined => {

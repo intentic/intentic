@@ -12,14 +12,17 @@
 //! and every yes of theirs is one of these, kept for good.
 //!
 //! An agent opens tabs of its own and leaves the person's where they are: it may work in one of theirs on a site they
-//! allowed, and never sends it elsewhere or closes it. Nothing it does takes the keyboard or changes the tab in front.
-//! A private window is not there for it at all.
+//! allowed, and never sends it elsewhere or closes it. Nothing it does takes the keyboard or changes the tab in front,
+//! but for a sign-in the person just agreed to borrow, whose next step is theirs (send.rs). A private
+//! window is not there for it at all.
 
+use super::activity::Done;
 use super::address::origin;
 use super::asking::{self, Question};
 use super::sandboxes::{self, Paired};
+use super::scripts::{self, Written};
 use super::tabs::Tab;
-use super::{address, changed, do_act, draw, history, pages, send, Act, Browser};
+use super::{address, changed, do_act, draw, history, pages, save_soon, send, Act, Browser};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -75,6 +78,10 @@ impl Allowed {
         self.paused
     }
 
+    pub fn mode(&self, site: &str) -> Option<Mode> {
+        self.sites.get(site).copied()
+    }
+
     fn set(&mut self, site: &str, mode: Option<Mode>) -> Result<(), String> {
         let site = origin(site).ok_or("That is not a web page.")?;
         match mode {
@@ -108,13 +115,16 @@ pub fn allowed(app: &AppHandle) -> Allowed {
     app.state::<Browser>().agents().clone()
 }
 
-/// All the Agents card shows: what is allowed, the sandboxes, and what their agents ask now.
+/// All the Agents card shows: what is allowed, the sandboxes, what their agents ask now, the scripts installed from them,
+/// and what every agent did here.
 #[derive(Debug, Clone, Serialize)]
 pub struct Shown {
     #[serde(flatten)]
     allowed: Allowed,
     sandboxes: Vec<sandboxes::Shown>,
     asks: Vec<asking::Ask>,
+    scripts: Vec<scripts::Shown>,
+    activity: Vec<Done>,
 }
 
 pub fn shown(app: &AppHandle) -> Shown {
@@ -122,6 +132,8 @@ pub fn shown(app: &AppHandle) -> Shown {
         allowed: allowed(app),
         sandboxes: sandboxes::shown(app),
         asks: asking::shown(app),
+        scripts: scripts::shown(app),
+        activity: app.state::<Browser>().activity().shown(),
     }
 }
 
@@ -231,6 +243,54 @@ enum Asked {
         on: String,
         account: String,
     },
+    /// The reverse: the account's sign-in for that site lent to this browser, on a yes of its own.
+    LendSite {
+        sandbox: String,
+        tab: u32,
+        on: String,
+        account: String,
+    },
+    /// The scripts installed here, and those `sandbox` waits for an answer about.
+    Scripts {
+        sandbox: String,
+    },
+    /// A script to install, or to put in the place of `replaces`: asked of the person, whose own press does either.
+    AskScript {
+        sandbox: String,
+        script: Written,
+        replaces: Option<String>,
+    },
+    /// What a sandbox's agent does with a script of its own.
+    TurnScript {
+        sandbox: String,
+        id: String,
+        on: bool,
+    },
+    RemoveScript {
+        sandbox: String,
+        id: String,
+    },
+    ScriptLog {
+        sandbox: String,
+        id: String,
+        clear: bool,
+    },
+    /// Runs `sources` one after another on a page standing on `on`: what the last of them, an expression, came to.
+    TryScript {
+        sandbox: String,
+        tab: u32,
+        on: String,
+        sources: Vec<String>,
+    },
+    /// What an agent's call was, now that it ended: a sandbox's, or one of this computer's by its name.
+    Did {
+        sandbox: Option<String>,
+        by: Option<String>,
+        tool: String,
+        what: Option<String>,
+        site: Option<String>,
+        ok: bool,
+    },
     /// A sandbox's code was redeemed, or was not.
     Paired(Paired),
     NotPaired {
@@ -262,6 +322,9 @@ impl Asked {
         !matches!(
             self,
             Asked::Look
+                | Asked::Scripts { .. }
+                | Asked::ScriptLog { .. }
+                | Asked::Did { .. }
                 | Asked::Paired(_)
                 | Asked::NotPaired { .. }
                 | Asked::Unpaired { .. }
@@ -353,6 +416,76 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             let sandbox = sandboxes::find(app, &sandbox)?;
             let message = send::hand_over(app, &sandbox, tab, on, account).await?;
             Ok(json!({ "message": message }))
+        }
+        Asked::LendSite {
+            sandbox,
+            tab,
+            on,
+            account,
+        } => {
+            let sandbox = sandboxes::find(app, &sandbox)?;
+            let message = send::borrow(app, &sandbox, tab, on, account).await?;
+            Ok(json!({ "message": message }))
+        }
+        Asked::Scripts { sandbox } => {
+            let sandbox = sandboxes::find(app, &sandbox)?.url;
+            let waiting = asking::scripts_waiting(app, &sandbox);
+            Ok(json!({ "scripts": scripts::told(app, &sandbox), "waiting": waiting }))
+        }
+        Asked::AskScript {
+            sandbox,
+            script,
+            replaces,
+        } => {
+            let sandbox = sandboxes::find(app, &sandbox)?;
+            if !script.sound() || script.about.sites.iter().any(|site| never(app, site)) {
+                return Err("That script cannot be installed here.".into());
+            }
+            let replaces = replaces
+                .map(|id| scripts::own(app, &sandbox.url, &id))
+                .transpose()?;
+            let answer = asking::script(app, &sandbox, script, replaces).await?;
+            Ok(json!({ "answer": answer }))
+        }
+        Asked::TurnScript { sandbox, id, on } => {
+            let id = scripts::own(app, &sandboxes::find(app, &sandbox)?.url, &id)?;
+            scripts::turn(app, &id, on, scripts::By::Agent).map(|()| Value::Null)
+        }
+        Asked::RemoveScript { sandbox, id } => {
+            let id = scripts::own(app, &sandboxes::find(app, &sandbox)?.url, &id)?;
+            scripts::remove(app, &id).map(|()| Value::Null)
+        }
+        Asked::ScriptLog { sandbox, id, clear } => {
+            let id = scripts::own(app, &sandboxes::find(app, &sandbox)?.url, &id)?;
+            Ok(scripts::log(app, &id, clear))
+        }
+        Asked::TryScript {
+            sandbox,
+            tab,
+            on,
+            sources,
+        } => {
+            let sandbox = sandboxes::find(app, &sandbox)?;
+            try_script(app, &sandbox, tab, &on, sources).await
+        }
+        Asked::Did {
+            sandbox,
+            by,
+            tool,
+            what,
+            site,
+            ok,
+        } => {
+            // One let go of while its last call ran is not on the card any more, and neither is that call.
+            let by = match sandbox {
+                Some(url) => sandboxes::find(app, &url).map(|sandbox| sandbox.called()),
+                None => by.ok_or_else(|| "Nobody said whose call that was.".to_string()),
+            }?;
+            let done = Done::new(super::now(), by, tool, what, site, ok);
+            app.state::<Browser>().activity().add(done);
+            save_soon(app);
+            tell(app);
+            Ok(Value::Null)
         }
         Asked::Paired(enrolled) => sandboxes::paired(app, enrolled).map(|()| Value::Null),
         Asked::NotPaired { url, why } => {
@@ -560,6 +693,31 @@ async fn run(app: &AppHandle, tab: u32, on: &str, script: &str) -> Result<Value,
     let page = page_on(app, tab, on).await?;
     let (say, heard) = tokio::sync::oneshot::channel();
     pages::run(&page, guarded(on, script), say);
+    value_of(heard).await
+}
+
+/// Runs a script a sandbox's agent is writing (scripts.rs), once, on a site allowed to be acted on.
+async fn try_script(
+    app: &AppHandle,
+    sandbox: &Paired,
+    tab: u32,
+    on: &str,
+    mut sources: Vec<String>,
+) -> Result<Value, String> {
+    if allowed(app).mode(on) != Some(Mode::Act) {
+        return Err("A script runs only on a site you may click and type on.".into());
+    }
+    let last = sources.pop().ok_or("There is no script to run.")?;
+    let page = page_on(app, tab, on).await?;
+    let (say, heard) = tokio::sync::oneshot::channel();
+    scripts::try_in(&page, sandbox, on, sources, (guarded(on, &last), say));
+    value_of(heard).await
+}
+
+/// What a page answered, once it did.
+async fn value_of(
+    heard: tokio::sync::oneshot::Receiver<Result<String, String>>,
+) -> Result<Value, String> {
     match tokio::time::timeout(RUNS, heard).await {
         Ok(Ok(answer)) => ran(&answer?),
         Ok(Err(_)) => Err("The page went away before it answered.".into()),
@@ -570,9 +728,7 @@ async fn run(app: &AppHandle, tab: u32, on: &str, script: &str) -> Result<Value,
 async fn picture(app: &AppHandle, tab: u32, on: &str) -> Result<Value, String> {
     let shown = app
         .state::<Browser>()
-        .with_host_of(tab, |_, host| {
-            host.tabs.active() == Some(tab) && host.place.is_some()
-        })
+        .with_host_of(tab, |_, host| host.stage.shows(tab))
         .ok_or(GONE)?;
     if !shown {
         return Err("Only the page in front on the person's screen has a picture, and that tab is behind another. Take a snapshot or read it instead.".into());
@@ -708,6 +864,33 @@ mod tests {
                 id: None
             })
         );
+        let script = json!({
+            "name": "Sizes", "version": "1.0", "description": "", "matches": ["https://a.test/*"], "excludes": [],
+            "sites": ["https://a.test"], "connects": [], "runAt": "document_idle", "source": "1", "hash": "abc"
+        });
+        let install =
+            asked(json!({ "do": "askScript", "sandbox": "https://a.sbx", "script": script }));
+        assert!(install.works());
+        assert!(
+            matches!(install, Asked::AskScript { script, replaces: None, .. } if script.sound())
+        );
+        for work in [
+            json!({ "do": "lendSite", "sandbox": "https://a.sbx", "tab": 1, "on": "https://a.test", "account": "work" }),
+            json!({ "do": "turnScript", "sandbox": "https://a.sbx", "id": "x", "on": false }),
+            json!({ "do": "removeScript", "sandbox": "https://a.sbx", "id": "x" }),
+            json!({ "do": "tryScript", "sandbox": "https://a.sbx", "tab": 1, "on": "https://a.test", "sources": ["1"] }),
+        ] {
+            assert!(asked(work).works());
+        }
+        // Paused, an agent still reads how its scripts stand, and the card still lists what it did.
+        for told in [
+            json!({ "do": "scripts", "sandbox": "https://a.sbx" }),
+            json!({ "do": "scriptLog", "sandbox": "https://a.sbx", "id": "x", "clear": false }),
+            json!({ "do": "did", "sandbox": "https://a.sbx", "tool": "click", "what": "Star", "ok": true }),
+            json!({ "do": "did", "by": "Codex", "tool": "read", "site": "https://a.test", "ok": false }),
+        ] {
+            assert!(!asked(told).works());
+        }
         // A connection keeps reporting how it stands while agents are paused.
         for told in [
             json!({ "do": "link", "url": "https://a.sbx", "state": "connecting" }),

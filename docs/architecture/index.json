@@ -278,7 +278,17 @@
     {
       "dev": false,
       "from": "_devices/local-files",
+      "to": "_devices/browser"
+    },
+    {
+      "dev": false,
+      "from": "_devices/local-files",
       "to": "_devices/host-agents"
+    },
+    {
+      "dev": false,
+      "from": "_devices/local-files",
+      "to": "_extensions/chatgpt"
     },
     {
       "dev": false,
@@ -371,6 +381,16 @@
       "to": "_tools/tsconfig"
     },
     {
+      "dev": true,
+      "from": "_devices/page-looks",
+      "to": "_tools/testing"
+    },
+    {
+      "dev": true,
+      "from": "_devices/page-looks",
+      "to": "_tools/tsconfig"
+    },
+    {
       "dev": false,
       "from": "_devices/webext",
       "to": "_devices/browser"
@@ -399,6 +419,11 @@
       "dev": true,
       "from": "_devices/webext",
       "to": "_tools/tsconfig"
+    },
+    {
+      "dev": true,
+      "from": "_editor/desktop-app",
+      "to": "_devices/browser"
     },
     {
       "dev": true,
@@ -2723,6 +2748,14 @@
           "what": "what runs inside the page, here, in the extension and in Intentic Browser: numbering the elements, click, select, fill, typing a stored secret into the field in focus, and what an element is called."
         },
         {
+          "path": "_devices/browser/src/files.ts",
+          "what": "a file between a page and a sandbox: fetched in slices, checked, given to a file input."
+        },
+        {
+          "path": "_devices/browser/src/user-scripts/header.ts",
+          "what": "reads a // ==UserScript== header, and the rules on @match and @connect."
+        },
+        {
           "path": "_devices/browser/src/page.ts",
           "what": "PageState, renderPage and ref parsing, shared with the extension."
         },
@@ -2738,14 +2771,14 @@
       "behind": 0,
       "component": "devices",
       "dir": "_devices/browser",
-      "files": 30,
+      "files": 41,
       "hasTests": true,
-      "loc": 4597,
+      "loc": 6210,
       "name": "@intentic/browser",
       "oneLiner": "Drives a Chromium-family browser from Node over the DevTools protocol: opens pages, lists what can be clicked as numbered refs, clicks, types, hovers, selects and uploads by ref, answers dialogs,…",
-      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
+      "readmeRev": "44374e972b19fe73942247b2893f29489f72a8bd",
       "stale": false,
-      "updatedAt": 1797967710000
+      "updatedAt": 1798013109000
     },
     {
       "anchors": [
@@ -2865,6 +2898,10 @@
           "what": "what a sandbox's agent may call here, and its card's switches."
         },
         {
+          "path": "_devices/host-agents/src/browser/sandbox-scripts.ts",
+          "what": "the user scripts such an agent writes: tried, asked for, and what is said of them that no engine here can promise."
+        },
+        {
           "path": "_devices/host-agents/src/engines.ts",
           "what": "how a harness is found in a place, and fetching its adapter."
         },
@@ -2880,14 +2917,14 @@
       "behind": 0,
       "component": "devices",
       "dir": "_devices/host-agents",
-      "files": 41,
+      "files": 45,
       "hasTests": true,
-      "loc": 6614,
+      "loc": 7364,
       "name": "@intentic/host-agents",
       "oneLiner": "Coding agents run on the user's own computer, outside every sandbox: each harness is driven over the Agent Client Protocol and served to the editor's chat as the sandbox contract's own turns.",
-      "readmeRev": "a3659a75a02e0ae304ba1a5331176b0b54439ea1",
+      "readmeRev": "44374e972b19fe73942247b2893f29489f72a8bd",
       "stale": false,
-      "updatedAt": 1797975245000
+      "updatedAt": 1798013109000
     },
     {
       "anchors": [],
@@ -2934,7 +2971,7 @@
           "what": "the shapes as text in, lines out; held to the layout fixture ic shares."
         }
       ],
-      "behind": 3,
+      "behind": 4,
       "component": "devices",
       "dir": "_devices/local-agent",
       "files": 20,
@@ -2943,7 +2980,7 @@
       "name": "@intentic/local-agent",
       "oneLiner": "The shared plumbing for intentic CLIs that run on a user's own computer: a private state directory, login autostart, re-launching itself, and one background agent found again by pidfile.",
       "readmeRev": "ec7e2520e6bb0a335892987fd47bee740eb61d72",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796378892000
     },
@@ -2978,6 +3015,10 @@
           "what": "where a path may resolve: lexically, then by its real path."
         },
         {
+          "path": "_devices/local-files/src/chatgpt/host.ts",
+          "what": "what Intentic Browser does for the ChatGPT kit."
+        },
+        {
           "path": "_devices/local-files/src/tree-verbs.ts",
           "what": "new folder, move, copy, and the delete that goes to the system's trash."
         }
@@ -2985,14 +3026,14 @@
       "behind": 0,
       "component": "devices",
       "dir": "_devices/local-files",
-      "files": 44,
+      "files": 47,
       "hasTests": true,
-      "loc": 6601,
+      "loc": 7092,
       "name": "@intentic/local-files",
       "oneLiner": "intentic-files, the desktop app's sidecar: it serves the folders and documents the app opens from the user's own disk to the editor's file views, over loopback, one grant per window.",
-      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
+      "readmeRev": "44374e972b19fe73942247b2893f29489f72a8bd",
       "stale": false,
-      "updatedAt": 1797967710000
+      "updatedAt": 1798013109000
     },
     {
       "anchors": [
@@ -3085,17 +3126,56 @@
           "what": "intentic-machine keyring …; service.ts installs, starts, upgrades and removes intentic-keyring, relay.ts carries the sandbox's keyring calls to its pipe."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "devices",
       "dir": "_devices/machine",
-      "files": 535,
+      "files": 542,
       "hasTests": true,
-      "loc": 97157,
+      "loc": 98517,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on a user's own computer: it lets a paired sandbox work on the device under scopes enforced locally, and mirrors a sandbox's folder and ports onto it.",
-      "readmeRev": "cd87945fcbbb66d6697e3d262f8bcdbc13e95cb7",
+      "readmeRev": "fd9f573a7c51adeb27cfc089c8b84df770e92610",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797983323000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_devices/page-looks/src/page.ts",
+          "what": "the entry: what is said to the app, asked of it and heard from it."
+        },
+        {
+          "path": "_devices/page-looks/src/settings.ts",
+          "what": "the words both sides use, and which site a frame counts as."
+        },
+        {
+          "path": "_devices/page-looks/src/dark/engine.ts",
+          "what": "the dark page from start to stop: which sheets, when again, what is judged."
+        },
+        {
+          "path": "_devices/page-looks/src/dark/curves.ts",
+          "what": "what becomes of a colour, by what it is for."
+        },
+        {
+          "path": "_devices/page-looks/src/blocker/scriptlets.ts",
+          "what": "what a filter list may run on a page, and with which helpers."
+        },
+        {
+          "path": "_devices/page-looks/src/blocker/hiding.ts",
+          "what": "what it may take out of sight."
+        }
+      ],
+      "behind": 0,
+      "dir": "_devices/page-looks",
+      "files": 41,
+      "hasTests": true,
+      "loc": 5831,
+      "name": "@intentic/page-looks",
+      "oneLiner": "The script Intentic Browser runs on every web page: it shows light sites in the dark, takes adverts out of sight, and opens links beside the page.",
+      "readmeRev": "75b17b3d77c3ddfd9721ea343b81c00cbeed2ff5",
       "stale": false,
-      "updatedAt": 1797947185000
+      "updatedAt": 1798013110000
     },
     {
       "anchors": [
@@ -3175,9 +3255,9 @@
       "hasTests": true,
       "loc": 29494,
       "oneLiner": "intentic-remoted, the daemon on one of the owner's computers that serves people's terminals and screens to the editor, and the computer's sound and cameras to the sandbox itself, over an uplink it…",
-      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
+      "readmeRev": "87510363a5ea669c3bc4ba4d137b5e35265b0513",
       "stale": false,
-      "updatedAt": 1797967710000
+      "updatedAt": 1797984229000
     },
     {
       "anchors": [
@@ -3194,14 +3274,15 @@
           "what": "what runs in front, on Linux."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "dir": "_devices/remoted/crates/terminals",
       "files": 9,
       "hasTests": true,
       "loc": 2669,
       "oneLiner": "A person's own shells on a pseudo-terminal, each with a hub that any number of viewers can join and leave, as one Rust crate with no network in it.",
       "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797967710000
     },
     {
@@ -3251,8 +3332,8 @@
           "what": "and src/background/tools/page-wait.ts — waitfor: the watch in the page, and the rounds the worker asks it in."
         },
         {
-          "path": "_devices/webext/src/page/media-driver.ts",
-          "what": "what runs inside a tab to move a file: a ref resolved to"
+          "path": "_devices/browser/src/files.ts",
+          "what": "a file out of a page and into one: what may be kept, and every refusal."
         },
         {
           "path": "_devices/webext/src/background/tools/media.ts",
@@ -3299,7 +3380,7 @@
           "what": "the script tools, and the person's answers to install and update requests."
         },
         {
-          "path": "_devices/webext/src/background/scripts/header.ts",
+          "path": "_devices/browser/src/user-scripts/header.ts",
           "what": "reads a // ==UserScript== header, and the rules on @match and @connect."
         },
         {
@@ -3358,14 +3439,14 @@
       "behind": 0,
       "component": "devices",
       "dir": "_devices/webext",
-      "files": 117,
+      "files": 111,
       "hasTests": true,
-      "loc": 17245,
+      "loc": 15971,
       "name": "@intentic/webext",
       "oneLiner": "The Chrome extension that lets an intentic sandbox work in the user's own signed-in browser, on the sites they allow, over one outbound WebSocket.",
-      "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
+      "readmeRev": "44374e972b19fe73942247b2893f29489f72a8bd",
       "stale": false,
-      "updatedAt": 1797967710000
+      "updatedAt": 1798013109000
     },
     {
       "anchors": [
@@ -3516,18 +3597,17 @@
           "what": "and src/link/LinkCard.vue — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "editor",
       "dir": "_editor/desktop-app",
-      "files": 220,
+      "files": 223,
       "hasTests": true,
-      "loc": 27302,
+      "loc": 27637,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
-      "readmeRev": "a3659a75a02e0ae304ba1a5331176b0b54439ea1",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797975245000
+      "readmeRev": "75b17b3d77c3ddfd9721ea343b81c00cbeed2ff5",
+      "stale": false,
+      "updatedAt": 1798013110000
     },
     {
       "anchors": [],
@@ -3569,14 +3649,14 @@
           "what": "what a local window may call, why its documents cannot, and why the workspace gets nothing."
         }
       ],
-      "behind": 1,
+      "behind": 6,
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 126,
+      "files": 139,
       "hasTests": true,
-      "loc": 80084,
+      "loc": 87318,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "695a93bf972ba3202ce3e37d135518dbc32a2667",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797967710000
     },
@@ -3788,16 +3868,16 @@
           "what": "the <Button> tiers and how each maps onto PrimeVue."
         }
       ],
-      "behind": 1,
+      "behind": 4,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 269,
       "hasTests": false,
-      "loc": 35417,
+      "loc": 35465,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "fcd8f0b3a7d570f80659916e5ba529a1965374ae",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797974347000
     },
@@ -3828,10 +3908,10 @@
           "what": "the persistent shell, split by form factor."
         }
       ],
-      "behind": 3,
+      "behind": 11,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4718,
+      "files": 4735,
       "hasTests": true,
       "inside": {
         "imports": [
@@ -3899,6 +3979,7 @@
           ["parts/fleet", "models/fleet", 26],
           ["features/capabilities", "client", 25],
           ["features/capabilities", "models/sandbox", 25],
+          ["local", "features/browsers", 25],
           ["features/home", "models/sandbox", 24],
           ["shell", "models/home", 24],
           ["shell", "workbench/browsers", 24],
@@ -3912,7 +3993,6 @@
           ["features/home", "client", 20],
           ["features/settings", "client", 20],
           ["models/conversations", "lib", 20],
-          ["local", "features/browsers", 19],
           ["shell", "components", 19],
           ["shell", "models/fleet", 19],
           ["(surface)", "app", 18],
@@ -4056,6 +4136,7 @@
           ["features/run", "models/runs", 6],
           ["features/settings", "models/voice", 6],
           ["features/workspace", "workbench/presence", 6],
+          ["local", "lib", 6],
           ["local", "workbench/commands", 6],
           ["models/browsers", "client", 6],
           ["models/extensions", "client", 6],
@@ -4144,7 +4225,7 @@
           ["features/wallet", "workbench/operations", 4],
           ["features/workspace", "parts/fleet", 4],
           ["local", "components", 4],
-          ["local", "lib", 4],
+          ["local", "features/chat", 4],
           ["local", "models/fleet", 4],
           ["local", "models/home", 4],
           ["models/agent-status", "lib", 4],
@@ -4211,7 +4292,6 @@
           ["features/terminal", "components", 3],
           ["features/terminal", "lib", 3],
           ["features/workspace", "parts/workspace", 3],
-          ["local", "features/chat", 3],
           ["local", "models/sandbox", 3],
           ["models/agent-status", "app", 3],
           ["models/agent-status", "workbench/views", 3],
@@ -4682,8 +4762,8 @@
           ["features/chat", "_shared/sandbox-contract", 96],
           ["features/messages", "_editor/ui", 93],
           ["features/settings", "_editor/ui", 89],
+          ["local", "_editor/ui", 86],
           ["models/conversations", "_shared/sandbox-contract", 78],
-          ["local", "_editor/ui", 74],
           ["features/setup", "_editor/ui", 68],
           ["models/sandbox", "_editor/ui", 68],
           ["components", "_editor/ui", 67],
@@ -4711,12 +4791,12 @@
           ["client", "_editor/ui", 22],
           ["features/sandbox", "_tools/base", 21],
           ["features/organisations", "_editor/ui", 19],
+          ["local", "_tools/base", 18],
           ["workbench/hub", "_editor/ui", 18],
           ["models/workspace", "_shared/extension-api", 17],
           ["features/preview", "_editor/ui", 15],
           ["features/sandbox", "_tools/constants", 15],
           ["features/share-links", "_editor/ui", 15],
-          ["local", "_tools/base", 15],
           ["models/agent-status", "_editor/ui", 15],
           ["models/fleet", "_shared/sandbox-contract", 15],
           ["models/providers", "_editor/ui", 15],
@@ -4980,7 +5060,7 @@
             "files": 668,
             "id": "features/sandbox",
             "layer": "features",
-            "loc": 81041
+            "loc": 81067
           },
           {
             "entries": [
@@ -5004,7 +5084,7 @@
             "files": 368,
             "id": "features/chat",
             "layer": "features",
-            "loc": 44550
+            "loc": 44553
           },
           {
             "entries": [
@@ -5148,7 +5228,7 @@
             "files": 98,
             "id": "models/sandbox",
             "layer": "models",
-            "loc": 11592
+            "loc": 11604
           },
           {
             "entries": [
@@ -5181,10 +5261,10 @@
                 "file": "src/local/LocalRuntime.vue"
               }
             ],
-            "files": 68,
+            "files": 77,
             "id": "local",
             "layer": "composition",
-            "loc": 8482
+            "loc": 9468
           },
           {
             "entries": [
@@ -5249,14 +5329,14 @@
                 "file": "src/features/browsers/Omnibox.vue"
               },
               {
-                "count": 2,
-                "file": "src/features/browsers/activePage.ts"
+                "count": 3,
+                "file": "src/features/browsers/siteInfo/permissionWords.ts"
               }
             ],
-            "files": 66,
+            "files": 67,
             "id": "features/browsers",
             "layer": "features",
-            "loc": 7226
+            "loc": 7339
           },
           {
             "entries": [
@@ -5280,7 +5360,7 @@
             "files": 61,
             "id": "app",
             "layer": "foundation",
-            "loc": 7040
+            "loc": 7165
           },
           {
             "entries": [
@@ -6842,11 +6922,11 @@
           }
         ]
       },
-      "loc": 636694,
+      "loc": 638699,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "930cd71eabffecf816f267078faf8a79ef1200d7",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "11 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797976373000
     },
@@ -7674,6 +7754,10 @@
           "what": "the fix agent any other failing branch gets without a press: which branches are owed one, and what may move that."
         },
         {
+          "path": "_extensions/pipelines/src/server/runner-waits.ts",
+          "what": "a main run the CI runners failed again: its later re-runs, and when it is the owner's."
+        },
+        {
           "path": "_extensions/pipelines/src/server/main-words.ts",
           "what": "what main's fix agent is told: its opening, later failures, being set going again."
         },
@@ -7694,18 +7778,17 @@
           "what": "a view's call to the backend, or to an older daemon's own route, and back to the backend when that route is gone."
         }
       ],
-      "behind": 2,
+      "behind": 0,
       "component": "extensions",
       "dir": "_extensions/pipelines",
-      "files": 103,
+      "files": 105,
       "hasTests": true,
-      "loc": 17632,
+      "loc": 17981,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "The Pipelines rail view and the fix agents it starts by itself: CI runs from the workspace repositories' GitHub and GitLab remotes on one board, a failing main line with the one fix agent this…",
-      "readmeRev": "9677cde6a18d7c73d47af3644aad71238feb7cee",
-      "reason": "2 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797947735000
+      "readmeRev": "fd9f573a7c51adeb27cfc089c8b84df770e92610",
+      "stale": false,
+      "updatedAt": 1797983323000
     },
     {
       "anchors": [
@@ -8237,13 +8320,13 @@
       "behind": 0,
       "component": "hosts",
       "dir": "_hosts/ic",
-      "files": 194,
+      "files": 195,
       "hasTests": true,
-      "loc": 125603,
+      "loc": 126076,
       "oneLiner": "The host-side CLI that starts, updates, diagnoses and removes intentic sandbox containers on the machine that runs them, gets Docker there first, and takes Intentic off it again.",
-      "readmeRev": "442cdc296dced72a0d82ed6aa0243b34dbcf0e57",
+      "readmeRev": "fd9f573a7c51adeb27cfc089c8b84df770e92610",
       "stale": false,
-      "updatedAt": 1797962258000
+      "updatedAt": 1797983323000
     },
     {
       "anchors": [
@@ -9396,10 +9479,10 @@
           "what": "provider and harness adapter selection."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "sandbox",
       "dir": "_sandbox/sandbox",
-      "files": 4944,
+      "files": 4949,
       "hasTests": true,
       "inside": {
         "imports": [
@@ -9409,8 +9492,8 @@
           ["bootstrap", "system", 75],
           ["conversations", "(surface)", 73],
           ["extensions", "capabilities", 69],
+          ["hosts", "(surface)", 52],
           ["agent", "sessions", 50],
-          ["hosts", "(surface)", 50],
           ["agent", "seams", 47],
           ["bootstrap", "agent", 45],
           ["bootstrap", "conversations", 44],
@@ -9431,10 +9514,10 @@
           ["system", "(surface)", 31],
           ["browser", "(surface)", 30],
           ["capabilities", "(surface)", 30],
+          ["bootstrap", "hosts", 29],
           ["secrets", "store", 29],
           ["agent", "system", 28],
           ["git", "store", 28],
-          ["bootstrap", "hosts", 27],
           ["capabilities", "store", 27],
           ["runners", "(surface)", 27],
           ["extensions", "(surface)", 26],
@@ -9457,6 +9540,7 @@
           ["runtimes/claude", "agent", 20],
           ["runtimes/cursor", "agent", 20],
           ["(surface)", "hosts", 19],
+          ["hosts", "store", 19],
           ["usage", "store", 19],
           ["agent", "git", 18],
           ["automations", "(surface)", 18],
@@ -9468,7 +9552,6 @@
           ["agent", "secrets", 17],
           ["bootstrap", "store", 17],
           ["hosts", "peers", 17],
-          ["hosts", "store", 17],
           ["logs", "system", 17],
           ["(surface)", "auth", 16],
           ["bootstrap", "git", 16],
@@ -9655,6 +9738,7 @@
           ["needs", "capabilities", 5],
           ["panels", "workspace", 5],
           ["peers", "extensions", 5],
+          ["peers", "hosts", 5],
           ["runners", "definition", 5],
           ["runtimes/codex", "engines", 5],
           ["runtimes/daemon-tools", "guard", 5],
@@ -9703,6 +9787,7 @@
           ["extensions", "workspace", 4],
           ["history", "store", 4],
           ["hosts", "capabilities", 4],
+          ["hosts", "push", 4],
           ["hosts", "workspace", 4],
           ["hub", "(surface)", 4],
           ["links", "account-routing", 4],
@@ -9714,7 +9799,6 @@
           ["needs", "s2s", 4],
           ["netdisk", "tunnel", 4],
           ["peers", "auth", 4],
-          ["peers", "hosts", 4],
           ["phones", "seams", 4],
           ["portability", "(surface)", 4],
           ["portability", "definition", 4],
@@ -9961,7 +10045,6 @@
           ["hosts", "environment", 2],
           ["hosts", "guardrails", 2],
           ["hosts", "logs", 2],
-          ["hosts", "push", 2],
           ["hosts", "safety", 2],
           ["hosts", "workload", 2],
           ["http", "auth", 2],
@@ -10511,7 +10594,7 @@
           ["agent", "_shared/sandbox-contract", 324],
           ["conversations", "_tools/base", 135],
           ["agent", "_tools/base", 134],
-          ["hosts", "_shared/sandbox-contract", 126],
+          ["hosts", "_shared/sandbox-contract", 129],
           ["conversations", "_shared/sandbox-contract", 107],
           ["s2s", "_shared/sandbox-contract", 95],
           ["git", "_tools/base", 94],
@@ -10601,6 +10684,7 @@
           ["vpn", "_tools/base", 8],
           ["wallet", "_tools/base", 8],
           ["(surface)", "_tools/base", 7],
+          ["bootstrap", "_tools/base", 7],
           ["definition", "_shared/sandbox-contract", 7],
           ["exit", "_tools/base", 7],
           ["extensions", "_shared/extension-api", 7],
@@ -10615,7 +10699,6 @@
           ["agent", "_sandbox/agent-context", 6],
           ["agent", "_tools/constants", 6],
           ["app-state", "_tools/base", 6],
-          ["bootstrap", "_tools/base", 6],
           ["capabilities", "_tools/constants", 6],
           ["conversations", "_tools/constants", 6],
           ["definition", "_tools/base", 6],
@@ -10924,10 +11007,10 @@
                 "file": "src/hosts/host-peer.ts"
               }
             ],
-            "files": 114,
+            "files": 117,
             "id": "hosts",
             "layer": "connections",
-            "loc": 18933
+            "loc": 19227
           },
           {
             "entries": [
@@ -10975,7 +11058,7 @@
             "files": 126,
             "id": "capabilities",
             "layer": "connections",
-            "loc": 16951
+            "loc": 16953
           },
           {
             "entries": [
@@ -11071,7 +11154,7 @@
             "files": 63,
             "id": "extensions",
             "layer": "connections",
-            "loc": 9812
+            "loc": 9819
           },
           {
             "entries": [
@@ -11124,11 +11207,11 @@
           {
             "entries": [
               {
-                "count": 157,
+                "count": 158,
                 "file": "src/store/open-document.ts"
               },
               {
-                "count": 154,
+                "count": 155,
                 "file": "src/store/evolution/documents.ts"
               },
               {
@@ -11143,7 +11226,7 @@
             "files": 68,
             "id": "store",
             "layer": "foundation",
-            "loc": 8107
+            "loc": 8108
           },
           {
             "entries": [
@@ -11395,7 +11478,7 @@
             "files": 29,
             "id": "bootstrap",
             "layer": "composition",
-            "loc": 4382
+            "loc": 4409
           },
           {
             "entries": [
@@ -11560,7 +11643,7 @@
           {
             "entries": [
               {
-                "count": 641,
+                "count": 643,
                 "file": "src/opt.ts"
               },
               {
@@ -11643,7 +11726,7 @@
             "files": 15,
             "id": "peers",
             "layer": "host",
-            "loc": 2619
+            "loc": 2621
           },
           {
             "entries": [
@@ -12224,6 +12307,30 @@
           {
             "entries": [
               {
+                "count": 18,
+                "file": "src/push/push-audience.ts"
+              },
+              {
+                "count": 15,
+                "file": "src/push/notifications.ts"
+              },
+              {
+                "count": 2,
+                "file": "src/push/push-store.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/push/awaiting-detail.ts"
+              }
+            ],
+            "files": 11,
+            "id": "push",
+            "layer": "host",
+            "loc": 1255
+          },
+          {
+            "entries": [
+              {
                 "count": 3,
                 "file": "src/approvals/approval-decisions.ts"
               },
@@ -12260,30 +12367,6 @@
             "id": "runtimes/claude",
             "layer": "agent",
             "loc": 1210
-          },
-          {
-            "entries": [
-              {
-                "count": 17,
-                "file": "src/push/push-audience.ts"
-              },
-              {
-                "count": 14,
-                "file": "src/push/notifications.ts"
-              },
-              {
-                "count": 2,
-                "file": "src/push/push-store.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/push/awaiting-detail.ts"
-              }
-            ],
-            "files": 11,
-            "id": "push",
-            "layer": "host",
-            "loc": 1207
           },
           {
             "entries": [
@@ -12391,7 +12474,7 @@
             "files": 6,
             "id": "runtimes/devin",
             "layer": "agent",
-            "loc": 1028
+            "loc": 1031
           },
           {
             "entries": [
@@ -13073,13 +13156,13 @@
           }
         ]
       },
-      "loc": 802695,
+      "loc": 803601,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
-      "readmeRev": "7737e1e1ad0d1e01e94987346f5900306d6b2c02",
-      "reason": "4 commits have touched this package since its README was written",
+      "readmeRev": "87510363a5ea669c3bc4ba4d137b5e35265b0513",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797974594000
+      "updatedAt": 1797984229000
     },
     {
       "anchors": [
@@ -13642,16 +13725,16 @@
           "what": "a narrow entry point, one of several that keep small bundles off the barrel."
         }
       ],
-      "behind": 12,
+      "behind": 17,
       "component": "shared",
       "dir": "_shared/sandbox-contract",
-      "files": 773,
+      "files": 776,
       "hasTests": true,
-      "loc": 110820,
+      "loc": 111080,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its schemas and its access policy, as one oRPC contract both ends compile against.",
       "readmeRev": "80baaee87e20a53bbd5b2385694f9fc249f851cd",
-      "reason": "12 commits have touched this package since its README was written",
+      "reason": "17 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797957379000
     },
@@ -13678,7 +13761,7 @@
           "what": "coverage, grouping and determinism, checked by walking the contract."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "shared",
       "dir": "_shared/sandbox-openapi",
       "files": 8,
@@ -13687,7 +13770,7 @@
       "name": "@intentic/sandbox-openapi",
       "oneLiner": "Generates the sandbox daemon's wire contract as one OpenAPI 3.1 document, which the site renders as its API reference and serves as openapi.json.",
       "readmeRev": "82d1dd8e45621dfa36c2c911ece24665f03b6e85",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797928427000
     },
@@ -13860,16 +13943,17 @@
           "what": "the account's sandboxes as live state, written by the platform and the machines alike."
         }
       ],
-      "behind": 0,
+      "behind": 2,
       "component": "site",
       "dir": "_site/demo",
       "files": 379,
       "hasTests": false,
-      "loc": 46447,
+      "loc": 46457,
       "name": "@intentic/demo",
       "oneLiner": "The interactive demo at intentic.dev/demo/: the real editor built from @intentic/web source, with its network replaced by an in-browser world of the platform, the sandbox daemons and the services…",
       "readmeRev": "930cd71eabffecf816f267078faf8a79ef1200d7",
-      "stale": false,
+      "reason": "2 commits have touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797976373000
     },
     {
@@ -13903,16 +13987,16 @@
           "what": "the schema, limits and link allowlist for the live document."
         }
       ],
-      "behind": 9,
+      "behind": 10,
       "component": "site",
       "dir": "_site/site",
       "files": 105,
       "hasTests": true,
-      "loc": 13797,
+      "loc": 13800,
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev, prerendered to static pages and served by a Cloudflare Worker that adds redirects, versionless downloads and a live notice.",
       "readmeRev": "6daf5ca730ccc6fe535ffb7115295c5b632f34ab",
-      "reason": "9 commits have touched this package since its README was written",
+      "reason": "10 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797936468000
     },
@@ -14201,16 +14285,16 @@
           "what": "per-assertion deadlines and the failure count."
         }
       ],
-      "behind": 3,
+      "behind": 4,
       "component": "tools",
       "dir": "_tools/desktop-smoke-windows",
       "files": 31,
       "hasTests": true,
-      "loc": 4770,
+      "loc": 4787,
       "name": "@intentic/desktop-smoke-windows",
       "oneLiner": "Installs the shipped NSIS installer on a real Windows machine, holds the installed app to what it shows when intentic is down, runs the sandbox setup it ships, drives one /agents turn, and runs…",
       "readmeRev": "d7cfd500b122a484069efdd9847ba443a5220ffb",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796795326000
     },
@@ -14284,7 +14368,7 @@
           "what": "shared WCAG 2.1 A/AA axe scan and per-rule summaries."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "tools",
       "dir": "_tools/e2e",
       "files": 47,
@@ -14293,7 +14377,7 @@
       "name": "@intentic/e2e",
       "oneLiner": "Playwright harnesses that drive the real web app in Chromium: the sign-in gate, the N-1 check against the released sandbox, the local-stack browser tier, the post-deploy sign-in smoke, the mobile…",
       "readmeRev": "d152e2c9f7223f008f62674a998222e9e7d5f4f4",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797950895000
     },
@@ -14566,7 +14650,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1797981384473,
+  "generatedAt": 1798018278617,
   "orphans": [],
   "repo": "intentic",
   "topics": [
@@ -14698,10 +14782,18 @@
       "packages": [
         {
           "dir": "_editor/desktop-app/src-tauri",
-          "mentions": 12
+          "mentions": 20
         },
         {
           "dir": "_devices/host-agents",
+          "mentions": 3
+        },
+        {
+          "dir": "_devices/browser",
+          "mentions": 2
+        },
+        {
+          "dir": "_devices/page-looks",
           "mentions": 2
         },
         {
@@ -14709,15 +14801,19 @@
           "mentions": 2
         },
         {
-          "dir": "_devices/browser",
-          "mentions": 1
+          "dir": "_editor/web",
+          "mentions": 2
         },
         {
           "dir": "_devices/keyring",
           "mentions": 1
         },
         {
-          "dir": "_editor/web",
+          "dir": "_devices/local-files",
+          "mentions": 1
+        },
+        {
+          "dir": "_extensions/chatgpt",
           "mentions": 1
         }
       ],

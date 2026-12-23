@@ -1088,12 +1088,18 @@ importers:
       '@intentic/base':
         specifier: workspace:*
         version: link:../../_tools/base
+      '@intentic/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@intentic/constants':
         specifier: workspace:*
         version: link:../../_tools/constants
       '@intentic/contract-serve':
         specifier: workspace:*
         version: link:../../_shared/contract-serve
+      '@intentic/ext-chatgpt':
+        specifier: workspace:*
+        version: link:../../_extensions/chatgpt
       '@intentic/ext-onlyoffice':
         specifier: workspace:*
         version: link:../../_extensions/onlyoffice
@@ -1187,6 +1193,21 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  _devices/page-looks:
+    devDependencies:
+      '@intentic/testing':
+        specifier: workspace:*
+        version: link:../../_tools/testing
+      '@intentic/tsconfig':
+        specifier: workspace:*
+        version: link:../../_tools/tsconfig
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.5.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   _devices/webext:
     dependencies:
       '@intentic/base':
@@ -1266,6 +1287,9 @@ importers:
       '@intentic/api-contract':
         specifier: workspace:*
         version: link:../../_shared/api-contract
+      '@intentic/browser':
+        specifier: workspace:*
+        version: link:../../_devices/browser
       '@intentic/constants':
         specifier: workspace:*
         version: link:../../_tools/constants

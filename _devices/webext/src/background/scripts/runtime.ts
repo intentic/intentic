@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
+import { installedSource, openingSource, PARSED_SOURCE, type TryOutcome } from "@intentic/browser/user-scripts";
 import type { WebExtGrant } from "@intentic/sandbox-contract/webext";
-import { array, boolean, object, string, enum as zEnum } from "zod";
+import { array, boolean, object, string, type ZodType, enum as zEnum } from "zod";
 import { siteOf } from "../policy.js";
 import { store } from "../store.js";
 import { currentGrants } from "../tools/tab-access.js";
@@ -117,62 +118,16 @@ export const cspFor = (script: Pick<InstalledScript, "sites" | "connects">): str
     ].join("; ");
 };
 
-// Values as a person reads them in a log line, in the page: strings as they are, errors with their stack, the rest as
-// JSON. Shared by both preambles below.
-const WORDS = `const words = (values) => values.map((value) => {
-    if (typeof value === "string") return value;
-    if (value instanceof Error) return value.stack || String(value);
-    try { const text = JSON.stringify(value); return text === undefined ? String(value) : text; } catch { return String(value); }
-}).join(" ");`;
-
-// First of a script's three sources: `intentic`, the little it gets from the extension, and the listeners that send what
-// goes wrong to its log. The secret travels only inside this world (kept.ts says why).
-const installedPreamble = (script: Pick<InstalledScript, "id" | "secret" | "name" | "version">): string => `(() => {
-const ID = ${JSON.stringify(script.id)};
-const SECRET = ${JSON.stringify(script.secret)};
-${WORDS}
-const say = (op, fields) => chrome.runtime.sendMessage({ script: ID, secret: SECRET, op, ...fields });
-// allow(silent-catch): a line the extension cannot take (it is reloading) has nowhere else to go, and must not throw in the page
-const log = (level) => (...values) => { say("log", { level, text: words(values).slice(0, 2000) }).catch(() => undefined); };
-const ask = async (op, fields) => {
-    const answer = await say(op, fields);
-    if (!answer || answer.ok !== true) throw new Error((answer && answer.message) || "The Intentic extension did not answer.");
-    return answer.value;
+// A script's three sources (@intentic/browser/user-scripts), its messages going to this worker with the secret that travels
+// only inside its own world (kept.ts says why).
+const installedSources = (script: InstalledScript): chrome.UserScriptSource[] => {
+    const say = `(message) => chrome.runtime.sendMessage({ ...message, script: ${JSON.stringify(script.id)}, secret: ${JSON.stringify(script.secret)} })`;
+    return [
+        { code: openingSource(JSON.stringify({ id: script.id, name: script.name, version: script.version }), say) },
+        { code: installedSource(script.source) },
+        { code: PARSED_SOURCE },
+    ];
 };
-globalThis.intentic = Object.freeze({
-    script: Object.freeze({ id: ID, name: ${JSON.stringify(script.name)}, version: ${JSON.stringify(script.version)} }),
-    log: log("log"),
-    warn: log("warn"),
-    error: log("error"),
-    storage: Object.freeze({
-        get: (key) => ask("get", { key: String(key) }),
-        set: (key, value) => ask("set", { key: String(key), value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }),
-        remove: (key) => ask("set", { key: String(key) }),
-    }),
-});
-addEventListener("error", (event) => log("error")("Uncaught " + ((event.error && event.error.stack) || event.message)));
-addEventListener("unhandledrejection", (event) => log("error")("Unhandled rejection: " + words([event.reason])));
-globalThis.__intenticRan = false;
-})();`;
-
-// The script itself, inside an async function, so it may `await` and `return` at its top level as it would in
-// Tampermonkey. The flag is set before its first line: a script that does not parse never sets it. All of that sits on
-// the script's own first line, so a line number in an error's stack is the line in the agent's file.
-const body = (source: string, flag: string, lead: string, tail: string): string => `${flag} = true; ${lead}(async () => {${source}
-})()${tail};`;
-
-const installedSources = (script: InstalledScript): chrome.UserScriptSource[] => [
-    { code: installedPreamble(script) },
-    {
-        code: body(
-            script.source,
-            "globalThis.__intenticRan",
-            "",
-            `.catch((error) => intentic.error("Uncaught " + ((error && error.stack) || String(error))))`,
-        ),
-    },
-    { code: `if (globalThis.__intenticRan !== true) intentic.error("This script did not run: it does not parse. script_try shows why.");` },
-];
 
 const registrationOf = (script: InstalledScript): chrome.RegisteredUserScript => ({
     id: script.id,
@@ -327,8 +282,8 @@ export const listenToScripts = (): void => {
     });
 };
 
-// What the third of script_try's sources answers, as read back in the worker.
-export const TryOutcomeSchema = object({
+// What the last of a try's sources answers, as read back in the worker.
+export const TryOutcomeSchema: ZodType<TryOutcome> = object({
     parsed: boolean(),
     ok: boolean().optional(),
     pending: boolean().optional(),
@@ -336,59 +291,3 @@ export const TryOutcomeSchema = object({
     error: string().optional(),
     logs: array(object({ level: string(), text: string() })).catch([]),
 });
-export type TryOutcome = ReturnType<typeof TryOutcomeSchema.parse>;
-
-// The sources script_try runs once, in a world of its own per sandbox: the same `intentic` as an installed script, but
-// its log comes back in the answer and its storage starts empty and is thrown away. The third source reports from
-// inside the page, since Chrome answers a script that threw or did not parse with a bare null.
-export const trySources = (code: string, waitMs: number, settleMs: number): chrome.UserScriptSource[] => [
-    {
-        code: `(() => {
-${WORDS}
-const logs = [];
-const log = (level) => (...values) => { if (logs.length < 200) logs.push({ level, text: words(values).slice(0, 1000) }); };
-const memory = new Map();
-globalThis.intentic = Object.freeze({
-    script: Object.freeze({ id: "try", name: "(being tried)", version: "" }),
-    log: log("log"),
-    warn: log("warn"),
-    error: log("error"),
-    storage: Object.freeze({
-        get: async (key) => (memory.has(String(key)) ? memory.get(String(key)) : null),
-        set: async (key, value) => { memory.set(String(key), JSON.parse(JSON.stringify(value === undefined ? null : value))); },
-        remove: async (key) => { memory.delete(String(key)); },
-    }),
-});
-globalThis.__intenticTry = { logs, started: false, run: undefined };
-if (!globalThis.__intenticTryListening) {
-    globalThis.__intenticTryListening = true;
-    const note = (text) => { const tried = globalThis.__intenticTry; if (tried && tried.logs.length < 200) tried.logs.push({ level: "error", text: text.slice(0, 1000) }); };
-    addEventListener("error", (event) => note("Uncaught " + ((event.error && event.error.stack) || event.message)));
-    addEventListener("unhandledrejection", (event) => note("Unhandled rejection: " + words([event.reason])));
-}
-})();`,
-    },
-    { code: body(code, "globalThis.__intenticTry.started", "globalThis.__intenticTry.run = ", "") },
-    {
-        code: `(async () => {
-const tried = globalThis.__intenticTry;
-if (!tried || !tried.started) return { parsed: false, logs: tried ? tried.logs : [] };
-const pending = Symbol("pending");
-const text = (value) => {
-    if (value === undefined) return undefined;
-    if (typeof Node !== "undefined" && value instanceof Node) return "<" + String(value.nodeName).toLowerCase() + ">";
-    try { const json = JSON.stringify(value); return json === undefined ? String(value) : json; } catch { return String(value); }
-};
-try {
-    const value = await Promise.race([tried.run, new Promise((resolve) => setTimeout(() => resolve(pending), ${waitMs}))]);
-    // allow(primitive-tiers): this runs in the page, where no import reaches; the settle is a fixed pause.
-    await new Promise((resolve) => setTimeout(resolve, ${settleMs}));
-    if (value === pending) return { parsed: true, ok: true, pending: true, logs: tried.logs };
-    const shown = text(value);
-    return { parsed: true, ok: true, value: shown === undefined ? undefined : shown.slice(0, 8000), logs: tried.logs };
-} catch (error) {
-    return { parsed: true, ok: false, error: String((error && error.stack) || error).slice(0, 4000), logs: tried.logs };
-}
-})()`,
-    },
-];

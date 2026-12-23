@@ -1,0 +1,733 @@
+//! ADVERTS AND TRACKERS, KEPT OUT (2026-12-23, docs/architecture/browser.md), by the filter lists every blocker shares
+//! (blocker/lists.rs), read by Brave's engine. On from the first page, private windows included, and off for a site that
+//! needs them. What a list says is done in four places:
+//!
+//! - ASKED FOR: each request is judged before it leaves (`judged`). One that is an advert's is answered here instead, with
+//!   nothing, or with what the list says keeps the site going (`redirect=`). On Linux WebKit judges them itself, by the
+//!   same lists handed to it as its own rules, and says nothing of what it stopped, so nothing is counted there.
+//! - SHOWN: the page's own script (looks.rs) asks what to hide at its address, then about the classes and ids it meets.
+//! - RUN: a list may switch a site's advert code off with a small function (`+js(…)`), which must be there before the
+//!   site's first script (`before`). They are `@intentic/page-looks`'s own; one a list would have to be trusted for has no
+//!   name here, so nothing a list says is ever run.
+//! - OPENED: a window that is an advert is not (`is_advert`).
+//!
+//! The page itself is always let through: a list stops what a page brings along, never the page a person asked for.
+
+use super::by_site::{site_of, Sites};
+use super::{history, looks, pages, Browser};
+use adblock::request::Request;
+use adblock::resources::Resource;
+use adblock::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+use tauri::{AppHandle, Manager, Webview};
+use tokio::sync::watch;
+
+mod lists;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Chosen {
+    on: bool,
+    /// Whether the notices that ask about cookies are hidden with the adverts.
+    notices: bool,
+    sites: Sites,
+}
+
+impl Default for Chosen {
+    fn default() -> Self {
+        Chosen {
+            on: true,
+            notices: false,
+            sites: Sites::default(),
+        }
+    }
+}
+
+/// What the browser's page shows of it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Shown {
+    /// Whether it blocks, on a site nothing was said of.
+    on: bool,
+    notices: bool,
+    /// Whether it blocks on the site in front.
+    here: bool,
+    /// Whether what it stopped is known (not on Linux, where the engine does not say).
+    counts: bool,
+}
+
+/// What a page was not let have, until its tab is told.
+#[derive(Debug, Default)]
+struct Stopped {
+    count: u32,
+    /// The pictures and frames, which leave a hole where they were to be.
+    holes: Vec<String>,
+}
+
+pub struct Blocker {
+    file: PathBuf,
+    chosen: Chosen,
+    /// What judges, once the lists are read. Said to whoever waits for it, and again as anything else is chosen.
+    engine: watch::Sender<Option<Arc<Engine>>>,
+    stopped: HashMap<u32, Stopped>,
+    /// Says the lists wanted are others now; none before the first page is up.
+    wake: Option<tokio::sync::mpsc::UnboundedSender<()>>,
+}
+
+impl Blocker {
+    pub fn load(file: PathBuf) -> Self {
+        let chosen = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Blocker {
+            file,
+            chosen,
+            engine: watch::Sender::new(None),
+            stopped: HashMap::new(),
+            wake: None,
+        }
+    }
+
+    fn blocks_on(&self, page: &str, private: bool) -> bool {
+        site_of(page).is_some_and(|site| {
+            self.chosen
+                .sites
+                .of(&site, private)
+                .unwrap_or(self.chosen.on)
+        })
+    }
+
+    /// Whether any page may need it at all.
+    fn is_needed(&self) -> bool {
+        self.chosen.on || self.chosen.sites.all(true).values().any(|on| *on)
+    }
+
+    /// What judges the page at `page`, where that is wanted and the lists are read.
+    fn engine_for(&self, page: &str, private: bool) -> Option<Arc<Engine>> {
+        self.engine
+            .borrow()
+            .clone()
+            .filter(|_| self.blocks_on(page, private))
+    }
+
+    pub fn shown(&self, page: Option<&str>, private: bool) -> Shown {
+        Shown {
+            on: self.chosen.on,
+            notices: self.chosen.notices,
+            here: page.is_some_and(|page| self.blocks_on(page, private)),
+            counts: cfg!(windows),
+        }
+    }
+
+    fn keep(&mut self, next: Chosen) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&next).map_err(|error| error.to_string())?;
+        history::save(&self.file, &bytes)
+            .map_err(|error| format!("That could not be saved: {error}"))?;
+        self.choose(next);
+        Ok(())
+    }
+
+    fn choose(&mut self, next: Chosen) {
+        self.chosen = next;
+        self.engine.send_modify(|_| {});
+    }
+
+    /// The last private window closed.
+    pub fn private_gone(&mut self) {
+        self.chosen.sites.private_gone();
+    }
+}
+
+/* WHAT WAS CHOSEN. */
+
+/// Blocks on every site nothing was said of, or on none; and hides cookie notices with it, or not. The page in front is
+/// loaded again by it, as the others are when they next are.
+pub fn choose(app: &AppHandle, label: &str, on: bool, notices: bool) -> Result<(), String> {
+    let browser = app.state::<Browser>();
+    let (is_other, needs_lists) = {
+        let mut blocker = browser.blocker();
+        let next = Chosen {
+            on,
+            notices,
+            sites: blocker.chosen.sites.clone(),
+        };
+        let was = blocker.chosen.clone();
+        blocker.keep(next)?;
+        (was.on != on, was.notices != notices)
+    };
+    if needs_lists {
+        if let Some(wake) = &browser.blocker().wake {
+            let _ = wake.send(());
+        }
+    }
+    turned(app, label, is_other);
+    Ok(())
+}
+
+/// Blocks on the site in front of `label`, or lets it have what it asks for.
+pub fn choose_site(app: &AppHandle, label: &str, on: bool) -> Result<(), String> {
+    let browser = app.state::<Browser>();
+    let front = browser.hosts().get(label).and_then(|host| {
+        let tab = host.tabs.get(host.tabs.active()?)?;
+        Some((tab.url.clone(), host.private.is_some()))
+    });
+    let (address, private) = front.ok_or("There is no page in front.")?;
+    let site = site_of(&address).ok_or("This page is not a site's.")?;
+    {
+        let mut blocker = browser.blocker();
+        let mut next = blocker.chosen.clone();
+        let all = next.on;
+        if next.sites.tell(&site, on, all, private) {
+            blocker.keep(next)?;
+        } else {
+            blocker.choose(next);
+        }
+    }
+    turned(app, label, true);
+    Ok(())
+}
+
+/// Every page is judged from here on as was just chosen, and the one in front, where `is_other` for it, anew.
+fn turned(app: &AppHandle, label: &str, is_other: bool) {
+    let browser = app.state::<Browser>();
+    let is_needed = browser.blocker().is_needed();
+    let tabs: Vec<(u32, bool)> = browser
+        .hosts()
+        .values()
+        .flat_map(|host| {
+            host.tabs
+                .list()
+                .iter()
+                .map(|tab| (tab.id, host.private.is_some()))
+        })
+        .collect();
+    for (id, private) in tabs {
+        if let Some(page) = app.get_webview(&pages::label(id)) {
+            native::watch(app, &page, id, private, is_needed);
+        }
+    }
+    if is_other {
+        let front = browser.hosts().get(label).and_then(|host| {
+            let tab = host.tabs.get(host.tabs.active()?)?;
+            Some((tab.id, tab.url.clone(), host.private.is_some()))
+        });
+        if let Some((id, url, private)) = front {
+            if let Some(page) = app.get_webview(&pages::label(id)) {
+                native::toward(app, &page, id, private, &url);
+                let _ = page.reload();
+            }
+        }
+    }
+    let labels: Vec<String> = browser.hosts().keys().cloned().collect();
+    for label in labels {
+        super::tell(app, &label);
+    }
+}
+
+/* THE LISTS, READ. */
+
+/// How often what is due is looked for, and how soon again where a list has never come.
+const LOOK: Duration = Duration::from_secs(3600);
+const LOOK_AGAIN: Duration = Duration::from_secs(180);
+
+/// Reads what is kept of the lists, asks for what is due, and goes on doing so. Once, as the first page is made: an app
+/// whose browser nobody opens reads and asks for nothing.
+pub fn start(app: &AppHandle) {
+    let (wake, mut woken) = tokio::sync::mpsc::unbounded_channel();
+    {
+        let browser = app.state::<Browser>();
+        let mut blocker = browser.blocker();
+        if blocker.wake.is_some() {
+            return;
+        }
+        blocker.wake = Some(wake);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let folder = {
+            let browser = app.state::<Browser>();
+            let folder = browser.blocker().file.with_extension("");
+            folder
+        };
+        let mut shelf = lists::Shelf::open(folder);
+        let mut made_for = None;
+        loop {
+            let wanted = {
+                let browser = app.state::<Browser>();
+                let blocker = browser.blocker();
+                blocker.is_needed().then(|| lists::Wanted {
+                    notices: blocker.chosen.notices,
+                    languages: lists::languages(),
+                })
+            };
+            if let Some(wanted) = &wanted {
+                // What is kept first, so a page waits for no answer from anywhere.
+                if made_for.as_ref() != Some(wanted) {
+                    shelf = read(&app, shelf, wanted).await;
+                    made_for = Some(wanted.clone());
+                }
+                if shelf.refresh(wanted).await {
+                    shelf = read(&app, shelf, wanted).await;
+                }
+            }
+            let is_ready =
+                wanted.is_none() || app.state::<Browser>().blocker().engine.borrow().is_some();
+            let wait = if is_ready { LOOK } else { LOOK_AGAIN };
+            let _ = tokio::time::timeout(wait, woken.recv()).await;
+        }
+    });
+}
+
+async fn read(app: &AppHandle, shelf: lists::Shelf, wanted: &lists::Wanted) -> lists::Shelf {
+    let resources = resources(app);
+    let wanted = wanted.clone();
+    let made = tauri::async_runtime::spawn_blocking(move || {
+        let built = shelf.build(&wanted, resources);
+        #[cfg(target_os = "linux")]
+        let rules = built
+            .as_ref()
+            .map(|built| (built.key.clone(), built.webkit()));
+        #[cfg(not(target_os = "linux"))]
+        let rules = ();
+        (shelf, built.map(|built| built.engine), rules)
+    });
+    let (shelf, engine, _rules) = match made.await {
+        Ok(made) => made,
+        Err(error) => {
+            eprintln!("browser: the filter lists could not be read: {error}");
+            let folder = app.state::<Browser>().blocker().file.with_extension("");
+            return lists::Shelf::open(folder);
+        }
+    };
+    if let Some(engine) = engine {
+        let judge = Some(Arc::new(engine));
+        app.state::<Browser>().blocker().engine.send_replace(judge);
+        #[cfg(target_os = "linux")]
+        if let Some((key, Some(rules))) = _rules {
+            native::judge_by(app, key, rules);
+        }
+    }
+    shelf
+}
+
+/// The functions and stand-ins a list may name, out of the app's bundle.
+fn resources(app: &AppHandle) -> Vec<Resource> {
+    app.asset_resolver()
+        .get("page/blocker.json".into())
+        .and_then(|asset| serde_json::from_slice(asset.bytes()).ok())
+        .unwrap_or_default()
+}
+
+/* A PAGE. */
+
+/// Tab `id`'s page was made: what it asks for is judged from its first request.
+pub fn page_up(app: &AppHandle, page: &Webview, id: u32, private: bool) {
+    native::put(app, page, id, private);
+    let is_needed = app.state::<Browser>().blocker().is_needed();
+    native::watch(app, page, id, private, is_needed);
+}
+
+/// Tab `id`'s page is about to go to `url`: one whose engine takes nothing new on the way is handed now what runs there.
+pub fn toward(app: &AppHandle, id: u32, private: bool, url: &str) {
+    if let Some(page) = app.get_webview(&pages::label(id)) {
+        native::toward(app, &page, id, private, url);
+    }
+}
+
+/// Tab `id`'s page is another now: what was stopped on the last one is not its.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn begun(app: &AppHandle, id: u32) {
+    let browser = app.state::<Browser>();
+    browser.blocker().stopped.remove(&id);
+    let told = browser.with_host_of(id, |label, host| {
+        let had = host
+            .tabs
+            .get_mut(id)
+            .map(|tab| std::mem::take(&mut tab.blocked));
+        (had != Some(0) && host.tabs.active() == Some(id)).then(|| label.to_string())
+    });
+    if let Some(label) = told.flatten() {
+        super::tell(app, &label);
+    }
+}
+
+/// What one request is for, and whose.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Asked<'a> {
+    url: &'a str,
+    /// The document that asks: the page, or a frame of it.
+    from: &'a str,
+    /// In the engine's words: `script`, `image`, `subdocument` …
+    kind: &'a str,
+    method: &'a str,
+}
+
+/// What is answered instead.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, PartialEq)]
+struct Instead {
+    status: i32,
+    kind: String,
+    body: Vec<u8>,
+}
+
+/// What `asked`, by tab `id` showing `page`, is answered here instead of by its site; none where it may go.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn judged(app: &AppHandle, id: u32, page: &str, private: bool, asked: &Asked) -> Option<Instead> {
+    let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
+    let instead = instead(&engine, asked)?;
+    // Told together: a page of adverts is stopped a hundred times in its first second.
+    let browser = app.state::<Browser>();
+    let is_first = {
+        let mut blocker = browser.blocker();
+        let stopped = blocker.stopped.entry(id).or_default();
+        stopped.count += 1;
+        if matches!(asked.kind, "image" | "subdocument") {
+            stopped.holes.push(asked.url.to_string());
+        }
+        stopped.count == 1
+    };
+    if is_first {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            tell_stopped(&app, id);
+        });
+    }
+    Some(instead)
+}
+
+/// Pure.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn instead(engine: &Engine, asked: &Asked) -> Option<Instead> {
+    let request = Request::new(asked.url, asked.from, asked.kind, asked.method).ok()?;
+    let found = engine.check_network_request(&request);
+    if !found.should_block() {
+        return None;
+    }
+    Some(
+        found
+            .redirect
+            .as_deref()
+            .and_then(stand_in)
+            .unwrap_or_else(|| nothing(asked.kind)),
+    )
+}
+
+/// `data:<kind>;base64,<body>`, as the engine hands a stand-in over. Pure.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn stand_in(address: &str) -> Option<Instead> {
+    use base64::Engine;
+    let (kind, body) = address.strip_prefix("data:")?.split_once(";base64,")?;
+    Some(Instead {
+        status: 200,
+        kind: kind.to_string(),
+        body: base64::engine::general_purpose::STANDARD
+            .decode(body)
+            .ok()?,
+    })
+}
+
+/// A frame is given an empty page, since an engine draws its own over one that says no; all else is told no, which is what
+/// a site's own code is ready for. Pure.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn nothing(kind: &str) -> Instead {
+    if kind == "subdocument" {
+        Instead {
+            status: 200,
+            kind: "text/html".into(),
+            body: b"<!doctype html><title></title>".to_vec(),
+        }
+    } else {
+        Instead {
+            status: 403,
+            kind: "text/plain".into(),
+            body: Vec::new(),
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn tell_stopped(app: &AppHandle, id: u32) {
+    let browser = app.state::<Browser>();
+    let Some(stopped) = browser.blocker().stopped.remove(&id) else {
+        return;
+    };
+    let told = browser.with_host_of(id, |label, host| {
+        let tab = host.tabs.get_mut(id)?;
+        tab.blocked += stopped.count;
+        (host.tabs.active() == Some(id)).then(|| label.to_string())
+    });
+    if let Some(label) = told.flatten() {
+        super::tell(app, &label);
+    }
+    if !stopped.holes.is_empty() {
+        let line = format!(
+            "globalThis.intenticLooksBlocked?.({});",
+            json!(stopped.holes)
+        );
+        looks::say_to(app, id, line);
+    }
+}
+
+/// Whether a window tab `id` was about to open at `url` is an advert.
+pub fn is_advert(app: &AppHandle, id: u32, url: &str) -> bool {
+    let browser = app.state::<Browser>();
+    let from = browser.with_host_of(id, |_, host| {
+        let address = host.tabs.get(id).map(|tab| tab.url.clone());
+        (address.unwrap_or_default(), host.private.is_some())
+    });
+    let Some((page, private)) = from else {
+        return false;
+    };
+    let engine = browser.blocker().engine_for(&page, private);
+    engine.is_some_and(|engine| {
+        let asked = Asked {
+            url,
+            from: &page,
+            kind: "popup",
+            method: "GET",
+        };
+        instead(&engine, &asked).is_some()
+    })
+}
+
+/* WHAT A PAGE'S SCRIPT ASKS (looks.rs hears it). */
+
+/// How long a page's first question is kept for the lists to be read, shorter than it waits (page.ts `PATIENCE_MS`).
+const READING: Duration = Duration::from_secs(8);
+
+/// What to hide in the document at `url`, a page's own or a frame's of the page at `page`, as the package's `Given`. The
+/// first page of a start is up before the lists are read, and is answered once they are.
+pub async fn hidden(app: &AppHandle, page: &str, private: bool, url: String) -> Option<Value> {
+    let browser = app.state::<Browser>();
+    let read = once_read(&browser.blocker, page, private);
+    let engine = tokio::time::timeout(READING, read).await.ok()??;
+    tauri::async_runtime::spawn_blocking(move || given(&engine, &url))
+        .await
+        .ok()
+}
+
+/// What judges the page at `page`, as soon as the lists are read; none once it is let have what it asks for.
+async fn once_read(blocker: &Mutex<Blocker>, page: &str, private: bool) -> Option<Arc<Engine>> {
+    let held = || blocker.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut said = held().engine.subscribe();
+    while held().blocks_on(page, private) {
+        let engine = said.borrow_and_update().clone();
+        if engine.is_some() {
+            return engine;
+        }
+        said.changed().await.ok()?;
+    }
+    None
+}
+
+fn given(engine: &Engine, url: &str) -> Value {
+    let found = engine.url_cosmetic_resources(url);
+    let rules: Vec<Value> = found
+        .procedural_actions
+        .iter()
+        .filter_map(|rule| serde_json::from_str(rule).ok())
+        .collect();
+    json!({
+        "hide": found.hide_selectors,
+        "rules": rules,
+        "generic": !found.generichide,
+        "tells": cfg!(windows),
+    })
+}
+
+/// Which of the `pictures` and `frames` a document at `url` asked for it was not let have: where the engine does not say
+/// what it stopped, a page asks of those it has nothing to show for.
+pub fn stopped(
+    app: &AppHandle,
+    page: &str,
+    private: bool,
+    url: &str,
+    pictures: Vec<String>,
+    frames: Vec<String>,
+) -> Option<Vec<String>> {
+    let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
+    let is_stopped = |asked: &str, kind| {
+        let asked = Asked {
+            url: asked,
+            from: url,
+            kind,
+            method: "GET",
+        };
+        instead(&engine, &asked).is_some()
+    };
+    let pictures = pictures.into_iter().filter(|one| is_stopped(one, "image"));
+    let frames = frames
+        .into_iter()
+        .filter(|one| is_stopped(one, "subdocument"));
+    Some(pictures.chain(frames).collect())
+}
+
+/// Which of the `classes` and `ids` a document at `url` met are adverts on any site, as selectors.
+pub fn hidden_anywhere(
+    app: &AppHandle,
+    page: &str,
+    private: bool,
+    url: &str,
+    classes: &[String],
+    ids: &[String],
+) -> Option<Vec<String>> {
+    let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
+    let but: HashSet<String> = engine.url_cosmetic_resources(url).exceptions;
+    Some(engine.hidden_class_id_selectors(classes, ids, &but))
+}
+
+/// What runs in the document at `url` before its own first script, in its own world; none where no list says anything.
+pub fn before(app: &AppHandle, page: &str, private: bool, url: &str) -> Option<String> {
+    let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
+    let script = engine.url_cosmetic_resources(url).injected_script;
+    // The engine keeps it for each document from here on, a frame of another site's among them.
+    let host = tauri::Url::parse(url).ok()?.host_str()?.to_string();
+    (!script.is_empty()).then(|| {
+        format!(
+            "(() => {{\nif (location.hostname !== {}) return;\n{script}\n}})();",
+            json!(host)
+        )
+    })
+}
+
+#[cfg(windows)]
+#[path = "blocker/webview2.rs"]
+pub mod native;
+
+#[cfg(target_os = "linux")]
+#[path = "blocker/webkit.rs"]
+pub mod native;
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub mod native {
+    use tauri::{AppHandle, Webview};
+
+    pub fn put(_: &AppHandle, _: &Webview, _: u32, _: bool) {}
+    pub fn watch(_: &AppHandle, _: &Webview, _: u32, _: bool, _: bool) {}
+    pub fn toward(_: &AppHandle, _: &Webview, _: u32, _: bool, _: &str) {}
+    pub fn gone(_: u32) {}
+}
+
+/// Tab `id` closed.
+pub fn page_gone(app: &AppHandle, id: u32) {
+    app.state::<Browser>().blocker().stopped.remove(&id);
+    let _ = app.run_on_main_thread(move || native::gone(id));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adblock::lists::{FilterSet, ParseOptions};
+
+    fn engine(list: &str) -> Engine {
+        let mut set = FilterSet::new(false);
+        set.add_filter_list(list.to_string(), ParseOptions::default());
+        Engine::new_with_filter_set(set)
+    }
+
+    fn asked<'a>(url: &'a str, kind: &'a str) -> Asked<'a> {
+        Asked {
+            url,
+            from: "https://site.test/",
+            kind,
+            method: "GET",
+        }
+    }
+
+    #[test]
+    fn an_advert_is_told_no_and_its_frame_is_an_empty_page() {
+        let engine = engine("||ads.test^\n@@||ads.test/ok.js$script\n");
+        let judged = |url, kind| instead(&engine, &asked(url, kind));
+        assert_eq!(
+            judged("https://ads.test/a.js", "script").unwrap().status,
+            403
+        );
+        let frame = judged("https://ads.test/a.html", "subdocument").unwrap();
+        assert_eq!((frame.status, frame.kind.as_str()), (200, "text/html"));
+        assert!(judged("https://ads.test/ok.js", "script").is_none());
+        assert!(judged("https://site.test/a.js", "script").is_none());
+    }
+
+    #[test]
+    fn a_list_may_ask_for_a_stand_in() {
+        let mut engine = engine("||ads.test/lib.js$script,redirect=noopjs\n");
+        engine.use_resources(
+            serde_json::from_str::<Vec<Resource>>(
+                r#"[{"name":"noop.js","aliases":["noopjs"],"kind":{"mime":"application/javascript"},"content":"KCgpPT57fSkoKQ=="}]"#,
+            )
+            .unwrap(),
+        );
+        let found = instead(&engine, &asked("https://ads.test/lib.js", "script")).unwrap();
+        assert_eq!(found.status, 200);
+        assert_eq!(found.kind, "application/javascript");
+        assert_eq!(found.body, b"(()=>{})()");
+    }
+
+    #[test]
+    fn a_window_is_judged_by_what_lists_say_of_windows() {
+        let engine = engine("||pop.test^$popup\n||ads.test^\n");
+        assert!(instead(&engine, &asked("https://pop.test/", "popup")).is_some());
+        assert!(instead(&engine, &asked("https://pop.test/", "script")).is_none());
+        assert!(instead(&engine, &asked("https://ads.test/", "popup")).is_none());
+    }
+
+    #[test]
+    fn a_page_up_before_the_lists_are_read_waits_for_them_or_for_a_no() {
+        let folder =
+            std::env::temp_dir().join(format!("intentic-blocker-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let held = Mutex::new(Blocker::load(folder.join("blocker.json")));
+        let waits = |then: &dyn Fn()| {
+            tauri::async_runtime::block_on(async {
+                let read = once_read(&held, "https://a.test/", false);
+                tokio::pin!(read);
+                tokio::select! {
+                    biased;
+                    _ = &mut read => panic!("answered before anything was known"),
+                    _ = std::future::ready(()) => then(),
+                }
+                tokio::time::timeout(Duration::from_secs(5), read)
+                    .await
+                    .expect("it was told")
+            })
+        };
+        let choose = |on| {
+            let mut blocker = held.lock().unwrap();
+            let next = Chosen {
+                on,
+                ..blocker.chosen.clone()
+            };
+            blocker.keep(next).unwrap();
+        };
+        assert!(waits(&|| choose(false)).is_none());
+        choose(true);
+        let engine = || Some(Arc::new(engine("||ads.test^\n")));
+        let read = waits(&|| drop(held.lock().unwrap().engine.send_replace(engine())));
+        assert!(read.is_some());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn it_blocks_from_the_first_page_and_a_site_let_through_stays_so() {
+        let folder =
+            std::env::temp_dir().join(format!("intentic-blocker-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut blocker = Blocker::load(folder.join("blocker.json"));
+        assert!(blocker.blocks_on("https://a.test/", false));
+        assert!(!blocker.blocks_on("about:blank", false));
+        let mut next = blocker.chosen.clone();
+        next.sites.tell("a.test", false, true, false);
+        blocker.keep(next).unwrap();
+        let again = Blocker::load(folder.join("blocker.json"));
+        assert!(!again.blocks_on("https://www.a.test/page", true));
+        assert!(again.blocks_on("https://b.test/", false));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

@@ -1,5 +1,6 @@
 import { within } from "@intentic/base/async";
 import { oneLine } from "@intentic/base/one-line";
+import { Refused } from "@intentic/browser/files";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Run } from "../run.js";
@@ -15,8 +16,9 @@ import type { AppBrowser, Look, Need, Tab } from "./app.js";
 // A harness gives a tool only so long to answer. A card still open when that time is up stays open: the agent is told to
 // call again, and the same call finds the same card, or the answer given to it meanwhile.
 
-/** A refusal in words the agent can act on. */
-export class Refused extends Error {}
+// The one refusal of every browser a person works in themselves, so what the shared code refuses (@intentic/browser/files)
+// reaches the agent as these do.
+export { Refused };
 
 export const PAUSED = `The person paused agents in Intentic Browser. Nothing works there until they resume them.`;
 export const NOT_A_PAGE = `That tab holds no page you can work on.`;
@@ -31,10 +33,10 @@ const samePage = (a: string, b: string): boolean => a.split(`#`)[0] === b.split(
 // What an agent wants to do on a site, in parts, so whoever asks the person can say it in their own words: a card in a chat
 // as its title, the browser itself in the language it is in.
 export interface Deed {
-    readonly kind: `open` | `read` | `click` | `type` | `choose` | `press` | `secret`;
-    // The element it is done to, or the option or the key.
+    readonly kind: `open` | `read` | `click` | `type` | `choose` | `press` | `secret` | `upload` | `try`;
+    // The element it is done to, the option, the key, or the file.
     readonly what?: string;
-    // What is typed.
+    // What is typed, how large the file is, or how many minutes a yes to trying scripts holds.
     readonly text?: string;
     // Enter is pressed after it.
     readonly submit?: true;
@@ -59,6 +61,10 @@ const wordsOf = ({ kind, what = ``, text = ``, submit }: Deed): string => {
             return `Press ${what} on`;
         case `secret`:
             return `Type a stored secret on`;
+        case `upload`:
+            return `Give the file ${quoted(what)} (${text}) to`;
+        case `try`:
+            return `Run a script it is writing on`;
     }
 };
 

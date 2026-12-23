@@ -1,11 +1,12 @@
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
+import { megabytes } from "@intentic/browser/files";
 // Named imports, as in mcp.ts: the `z` namespace would keep zod's locales in the bundle.
 import { array, literal, looseObject, record, string, unknown } from "zod";
 import { ownWindow } from "../agent-window.js";
 import type { handleMcpMessage } from "../mcp.js";
 import { type SandboxKey, store } from "../store.js";
-import { megabytes, saveMediaFromTab } from "./media.js";
+import { saveMediaFromTab } from "./media.js";
 
 // A file the agent's own click downloads (a site's Download button), copied into the sandbox instead of being left in
 // the person's Downloads folder, where the agent cannot reach it. Behind the optional `downloads` permission, turned on

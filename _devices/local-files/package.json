@@ -24,8 +24,10 @@
     },
     "dependencies": {
         "@intentic/base": "workspace:*",
+        "@intentic/browser": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/contract-serve": "workspace:*",
+        "@intentic/ext-chatgpt": "workspace:*",
         "@intentic/ext-onlyoffice": "workspace:*",
         "@intentic/fileq": "workspace:*",
         "@intentic/host-agents": "workspace:*",

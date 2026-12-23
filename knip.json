@@ -263,6 +263,10 @@
             // The desktop app builds the content script for Intentic Browser (its vite.page.config.ts).
             "entry": ["src/**/*.test.{ts,mts,mjs}", "src/content/intentic-browser.ts"]
         },
+        // Built by the desktop app (its vite.looks.config.ts): the script, and what the filter lists may name.
+        "_devices/page-looks": {
+            "entry": ["src/page.ts", "src/blocker/bundle.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
         "_devices/local-files": {
             "entry": ["src/index.ts", "src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
         },

@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import { errorMessage } from "@intentic/base/errors";
 import { json } from "@intentic/contract-serve";
-import { createMcpServer } from "@intentic/sandbox-contract/peer-mcp-server";
+import { createMcpServer, type McpTool } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { HostState } from "../state.js";
 import { followedRun } from "../turns.js";
-import { appBrowser, type AskApp } from "./app.js";
+import { listed } from "./activity.js";
+import { type AppBrowser, appBrowser, type AskApp } from "./app.js";
 import { type AskingTurn, askedIn, Consent, Refused } from "./consent.js";
 import { BROWSER_SERVER, BROWSER_TOOLS, type Desk, failureWords } from "./tools.js";
 
@@ -33,13 +35,26 @@ export interface BrowserForAgents {
 // minute, the others at least five.
 const patienceOf = (provider: string): number => (provider === `codex` ? 50_000 : 280_000);
 
+// A conversation's desk, and what its harness is called now, which the list of what agents did here says it by.
+interface LocalDesk extends Desk {
+    readonly by: () => string;
+}
+
 // One conversation at the door: what it was let do, and what it works with.
 interface Visitor {
     readonly bearer: string;
-    readonly desk: Desk;
+    readonly desk: LocalDesk;
     // The harness it runs on now.
     provider: string;
 }
+
+// Every tool, each call of it told to the app as it ends.
+const toldTools = (browser: AppBrowser, log: (line: string) => void): readonly McpTool<LocalDesk>[] =>
+    BROWSER_TOOLS.map((entry) =>
+        listed<LocalDesk>(entry, (desk, act) => {
+            void browser.did({ ...act, by: desk.by() }).catch((error: Error) => log(`browser: a call was not listed: ${errorMessage(error)}`));
+        }),
+    );
 
 export const browserForAgents = (state: HostState, options: BrowserOptions): BrowserForAgents => {
     const browser = appBrowser(options.ask);
@@ -47,7 +62,7 @@ export const browserForAgents = (state: HostState, options: BrowserOptions): Bro
     const byConversation = new Map<string, Visitor>();
 
     // A call belongs to the turn running in its conversation now: that is where the person is asked, and whose folder it is.
-    const deskOf = (conversationId: string, patienceMs: () => number): Desk => {
+    const deskOf = (conversationId: string, provider: () => string): LocalDesk => {
         const live = () => {
             const turn = state.live.get(conversationId);
             const record = state.records.get(conversationId);
@@ -69,19 +84,20 @@ export const browserForAgents = (state: HostState, options: BrowserOptions): Bro
         };
         return {
             browser,
-            consent: askedIn(new Consent(browser, patienceMs), asking),
+            consent: askedIn(new Consent(browser, () => patienceOf(provider())), asking),
             sandboxes: options.sandboxes ?? (() => []),
             get folder() {
                 return live().folder;
             },
             mine: new Set(),
             tab: undefined,
+            by: () => state.harnesses.find(({ id }) => id === provider())?.label ?? provider(),
         };
     };
 
-    const respond = createMcpServer<Desk>({
+    const respond = createMcpServer<LocalDesk>({
         serverInfo: () => ({ name: BROWSER_SERVER, version: VERSION }),
-        tools: BROWSER_TOOLS,
+        tools: toldTools(browser, (line) => state.log(line)),
         noSuchTool: (name) => `Intentic Browser has no tool "${name}".`,
         refused: (error) => error instanceof Refused,
         errorMessage: failureWords,
@@ -96,7 +112,7 @@ export const browserForAgents = (state: HostState, options: BrowserOptions): Bro
         }
         const visitor: Visitor = {
             bearer: randomBytes(32).toString(`base64url`),
-            desk: deskOf(conversationId, () => patienceOf(visitor.provider)),
+            desk: deskOf(conversationId, () => visitor.provider),
             provider,
         };
         byConversation.set(conversationId, visitor);

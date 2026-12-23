@@ -452,12 +452,17 @@ flowchart LR
   default unasked. Sites ask before they use the camera, the microphone, the place or notifications
   (`browser/permissions.rs`), and a private window keeps nothing (`browser/tabs.rs`). Passwords fill and save through
   Intentic Passwords, over a link a page cannot reach (`browser/passwords.rs`). Extensions come from the Chrome and Edge
-  stores and work on Windows alone, where the engine takes them (`browser/extensions.rs`). When an engine's process ends
+  stores and work on Windows alone, where the engine takes them (`browser/extensions.rs`). Ads and trackers are kept out
+  by the public filter lists (`browser/blocker.rs`), and a light site is shown in the dark on request
+  (`browser/looks.rs`); both run the script of [page-looks](../../_devices/page-looks) in every page, and what a person
+  chose for one site is kept the same way (`browser/by_site.rs`). When an engine's process ends
   on Windows, the tab says so, and windows the app's own pages were in are built again (`windows/rebuild.rs`). Agents on
   this computer work in it by the person's leave, site by site (`browser/agent_access.rs`),
   and so do those of the sandboxes let in here: the pairings (`browser/sandboxes.rs`), what they ask, drawn on the
-  Agents card (`browser/asking.rs`), and a tab sent to one, with its sign-in only on a yes given that time
-  (`browser/send.rs`, `browser/cookies.rs`).
+  Agents card (`browser/asking.rs`), the scripts they wrote, each installed by the person's own press and run in a world
+  of its own (`browser/scripts.rs`, over the texts `src/browser/userScripts.ts` builds), what they did
+  (`browser/activity.rs`), and a tab sent to one, with its sign-in only on a yes given that time (`browser/send.rs`,
+  `browser/cookies.rs`).
 - **A Terminal on This computer** (2026-12-22, [src-tauri/src/terminals.rs](src-tauri/src/terminals.rs)). The person's
   own shells in the editor's own terminal panel, started in the window's folder, or in the WSL distro that holds it. The
   shells are `intentic-remoted`'s, from a crate both build ([terminals](../../_devices/remoted/crates/terminals)), and a

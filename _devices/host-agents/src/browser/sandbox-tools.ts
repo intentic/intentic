@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { errorMessage } from "@intentic/base/errors";
 import { inPage } from "@intentic/browser/actions";
 import { pinFocusedField, typeSecretInto } from "@intentic/browser/in-page";
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import {
     WEBEXT_TICKET_TOOL,
+    WEBEXT_UPLOAD_TOOL,
+    WEBEXT_USER_SCRIPTS_FEATURE,
     type WebExtFacts,
     type WebExtScopes,
     WebExtSecretAnswerSchema,
@@ -11,14 +14,18 @@ import {
     type WebExtSwitch,
 } from "@intentic/sandbox-contract/webext";
 import { z } from "zod";
+import { listed } from "./activity.js";
 import type { AppForSandboxes } from "./app.js";
 import { PAUSED, Refused, shownSite } from "./consent.js";
 import { switchedOn } from "./sandbox-consent.js";
+import { FILE_TOOLS } from "./sandbox-files.js";
+import { SCRIPT_TOOLS } from "./sandbox-scripts.js";
 import { addressOf, BROWSER_TOOLS, type Desk, looking, tabNamed } from "./tools.js";
 
 // WHAT A SANDBOX'S AGENT CAN DO IN INTENTIC BROWSER: everything an agent of this computer can (tools.ts), under the switches
-// on the sandbox's card, and what the extension's agents have beside it because their person is elsewhere: `describe` says
-// which browser this is and what it may touch, and `ask_access` asks for a site.
+// on the sandbox's card, and what the extension's agents have beside it: `describe` and `ask_access`, since their person is
+// elsewhere, a site's sign-in handed over or lent, files both ways (sandbox-files.ts), scripts (sandbox-scripts.ts), and one
+// site's whole job in a call, which the process around this one brings (SandboxTool).
 
 // What one call from a sandbox works with. One desk per sandbox: its agents share the tabs they open, as they share the
 // extension's window.
@@ -30,6 +37,16 @@ export interface SandboxDesk extends Desk {
     readonly scopes: () => WebExtScopes;
     // `Intentic Browser 1.468 on Windows`.
     readonly called: string;
+    // What the sandbox is called: its own word for it, else the one it was paired under, else its host.
+    readonly name: () => string;
+    // When the person last let its agents try scripts on a site, by site.
+    readonly tries: Map<string, number>;
+}
+
+// A tool of a sandbox's, with the switches it stands behind.
+export interface SandboxTool {
+    readonly tool: McpTool<SandboxDesk>;
+    readonly needs: readonly WebExtSwitch[];
 }
 
 /** What this browser says of itself to a sandbox. */
@@ -40,7 +57,7 @@ export const factsOf = async (desk: SandboxDesk): Promise<WebExtFacts> => {
         tabs: tabs.length,
         grants: Object.entries(sites).map(([site, mode]) => ({ origin: `${site}/*`, mode })),
         paused,
-        features: [],
+        features: [WEBEXT_USER_SCRIPTS_FEATURE],
     };
 };
 
@@ -55,6 +72,10 @@ const described = async (desk: SandboxDesk): Promise<string> => {
         `Your pages open in tabs of your own, behind whatever they have in front. When you need their yes they are asked there, in the browser.`,
         ``,
         ...(sites.length === 0 ? [`You are not allowed on any site yet: ask_access asks for one.`] : [`Sites you may work on:`, ...sites]),
+        // As the extension says it, and only once the card lets it.
+        ...(desk.scopes().scripts === `on`
+            ? [`Scripts: on. You can write user scripts that the person installs here (script_try, script_install; \`scripts\` lists them).`]
+            : []),
     ].join(`\n`);
 };
 
@@ -176,6 +197,22 @@ const OWN_TOOLS: readonly McpTool<SandboxDesk>[] = [
         },
     }),
     tool({
+        name: `lend_site`,
+        description:
+            "Borrow a sandbox account's sign-in for THIS site into this browser, so the owner can finish a step no remote browser can do: a passkey, a hardware security key, an SSO or a bank that checks the device. Needs the owner's click every time, and the same switch as connect_site. Reach for this when you are stuck on such a step, not as a shortcut, and tell them to hand the session back with connect_site when they are done, or the sandbox keeps the older one.",
+        effect: `destructive`,
+        input: z.object({
+            account: required.describe("The connected-browser account in the sandbox whose session should be borrowed."),
+            tab: z.number().int().optional().describe("Which tab, from `tabs`. Omit for the one you opened last."),
+        }),
+        run: async ({ account, tab }, desk: SandboxDesk) => {
+            const look = await looking(desk);
+            const found = tabNamed(desk, look, tab);
+            const on = await desk.consent.read(look, found);
+            return textResult(await desk.app.lendSite({ sandbox: desk.sandbox, tab: found.id, on, account }));
+        },
+    }),
+    tool({
         name: WEBEXT_TICKET_TOOL,
         description:
             "Type a stored secret the sandbox holds into the field in focus in your tab, for a ticket only the sandbox issues: the sandbox's own type_secret calls this, and an agent's mount of this browser never lists it. Answers where it typed, never the value.",
@@ -202,6 +239,15 @@ const NEEDS: Readonly<Record<string, readonly WebExtSwitch[]>> = {
     select_option: [`read`, `act`],
     key: [`read`, `act`],
     connect_site: [`read`, `cookies`],
+    lend_site: [`read`, `cookies`],
+    // By an address rather than a ref it needs `act` as well, which the tool asks for itself.
+    save_media: [`read`],
+    [WEBEXT_UPLOAD_TOOL]: [`read`, `act`],
+    // What turns a script off, removes it or reads its log needs no switch; turning one on again asks for it itself.
+    scripts: [`scripts`],
+    script_try: [`read`, `act`, `scripts`],
+    script_install: [`scripts`],
+    script_update: [`scripts`],
     [WEBEXT_TICKET_TOOL]: [`read`, `act`],
 };
 
@@ -213,11 +259,26 @@ const SAID: Readonly<Record<string, string>> = {
         "A picture of the page, for a tab in front on the person's screen. Needs its own switch on this browser's card, which is off unless the owner turned it on.",
 };
 
-export const SANDBOX_TOOLS: readonly McpTool<SandboxDesk>[] = [...OWN_TOOLS, ...BROWSER_TOOLS].map((entry) => ({
-    ...entry,
-    description: SAID[entry.name] ?? entry.description,
-    call: async (args, desk) => {
-        switchedOn(desk.scopes(), NEEDS[entry.name] ?? []);
-        return entry.call(args, desk);
-    },
+const HELD: readonly SandboxTool[] = [...OWN_TOOLS, ...FILE_TOOLS, ...SCRIPT_TOOLS, ...BROWSER_TOOLS].map((entry) => ({
+    tool: { ...entry, description: SAID[entry.name] ?? entry.description },
+    needs: NEEDS[entry.name] ?? [],
 }));
+
+/** Every tool of a sandbox's agent, `more` among them: behind its switches, and each call of it told to the app. */
+export const sandboxTools = (more: readonly SandboxTool[], log: (line: string) => void): readonly McpTool<SandboxDesk>[] =>
+    [...HELD, ...more].map(({ tool: entry, needs }) =>
+        listed(
+            {
+                ...entry,
+                call: async (args, desk) => {
+                    switchedOn(desk.scopes(), needs);
+                    return entry.call(args, desk);
+                },
+            },
+            (desk, act) => {
+                void desk.browser
+                    .did({ ...act, sandbox: desk.sandbox })
+                    .catch((error: Error) => log(`browser: a call was not listed: ${errorMessage(error)}`));
+            },
+        ),
+    );

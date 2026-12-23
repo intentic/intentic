@@ -1610,6 +1610,13 @@
                 "useCamera": "Use your camera",
                 "useMicrophone": "Use your microphone"
             },
+            "permissionName": {
+                "notifications": "Notifications",
+                "geolocation": "Location",
+                "clipboard": "Clipboard",
+                "camera": "Camera",
+                "microphone": "Microphone"
+            },
             "siteWants": "{site} wants to",
             "noDevice": "{site} asked for your {device}. The sandbox's browser has neither a camera nor a microphone, so the page was told there is none.",
             "locationNote": "Your own browser asks you first, and the page is told where it says you are.",
@@ -6978,6 +6985,7 @@
             "agentsOff": "Off",
             "agentsRead": "Read",
             "agentsAct": "Read and act",
+            "activity": "Activity",
             "private": "Private",
             "newPrivateWindow": "New private window",
             "privateTitle": "Private window",
@@ -7022,7 +7030,55 @@
                 "handOver": "Hand it over",
                 "pair": "Let agents of {name} ({host}) in?",
                 "pairMeans": "They ask you site by site.",
-                "letIn": "Let them in"
+                "letIn": "Let them in",
+                "upload": "{name} asks to attach “{what}” ({text})",
+                "try": "{name} asks to try a script here",
+                "tryFor": "{name} asks to try scripts here for {count} minute | {name} asks to try scripts here for {count} minutes",
+                "tryMeans": "A script can press and send anything here as you.",
+                "lend": "{name} asks to sign this browser in to {site} as “{account}”",
+                "lendMeans": "It replaces your own sign-in for {site} here.",
+                "script": "{name} asks to install “{script}”",
+                "scriptUpdate": "{name} asks to update “{script}”",
+                "scriptMeans": "It changes pages on {sites} and can send what it sees there anywhere.",
+                "install": "Install"
+            },
+            "scripts": {
+                "code": "Read the code",
+                "changes": "See the changes",
+                "offByAgent": "Turned off by its agent",
+                "siteOff": "{site} is not allowed",
+                "siteReadOnly": "{site} is read only"
+            },
+            "did": {
+                "ok": "Done",
+                "refused": "Not done",
+                "describe": "Checked what it may do here",
+                "tabs": "Listed the tabs",
+                "open": "Opened {what}",
+                "close": "Closed a tab",
+                "read": "Read the page",
+                "screenshot": "Took a screenshot",
+                "click": "Clicked “{what}”",
+                "fill": "Typed into “{what}”",
+                "choose": "Chose in “{what}”",
+                "key": "Pressed {what}",
+                "scroll": "Scrolled",
+                "wait": "Waited for “{what}”",
+                "askAccess": "Asked for {what}",
+                "connectSite": "Took your sign-in to its account “{what}”",
+                "lendSite": "Signed this browser in as “{what}”",
+                "secret": "Typed a stored secret",
+                "save": "Saved {what} to its sandbox",
+                "upload": "Attached “{what}”",
+                "scripts": "Listed the scripts",
+                "scriptTry": "Tried a script",
+                "scriptInstall": "Asked to install “{what}”",
+                "scriptUpdate": "Asked to update “{what}”",
+                "scriptToggle": "Switched “{what}”",
+                "scriptRemove": "Removed “{what}”",
+                "scriptLogs": "Read the log of “{what}”",
+                "chatgptSend": "Asked ChatGPT “{what}”",
+                "chatgptRead": "Read an answer from ChatGPT"
             },
             "sandboxes": {
                 "connect": "Connect a sandbox",
@@ -7036,6 +7092,39 @@
                 "openIn": "Open in {name}",
                 "signIn": "Take my {site} sign-in along",
                 "means": "{name} will be signed in to {site} as you."
+            },
+            "pageMenu": {
+                "openTab": "Open link in new tab",
+                "openWindow": "Open link in new window",
+                "openPrivate": "Open link in private window",
+                "openImage": "Open image in new tab",
+                "search": "Search {engine} for “{text}”",
+                "searchSelection": "Search {engine} for this"
+            },
+            "dark": {
+                "title": "Dark pages",
+                "turnOn": "Show this site in the dark",
+                "turnOff": "Show this site as it was made",
+                "own": "Dark by itself",
+                "ours": "Light by itself, shown in the dark",
+                "asMade": "Shown as it was made",
+                "others": "Other light sites",
+                "all": "Light sites",
+                "never": "As made",
+                "app": "With Intentic",
+                "always": "Dark"
+            },
+            "blocker": {
+                "title": "Ads and trackers",
+                "here": "Keep ads and trackers out of this site",
+                "label": "Ads and trackers on this site",
+                "none": "No ads or trackers on this page",
+                "stopped": "{count} ad or tracker kept out of this page | {count} ads and trackers kept out of this page",
+                "out": "Ads and trackers are kept out",
+                "let": "Ads and trackers are let in",
+                "everywhere": "On every other site",
+                "all": "On every site",
+                "notices": "Hide cookie notices"
             }
         }
     },

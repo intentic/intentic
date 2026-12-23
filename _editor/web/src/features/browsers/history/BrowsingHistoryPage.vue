@@ -13,6 +13,7 @@ import { engineName } from "../omnibox/engines";
 import { shownAddress } from "../omnibox/rank";
 import { useSearchEngineChoice } from "../omnibox/searchEngineChoice";
 import { useBrowsingHistory } from "../omnibox/useBrowsingHistory";
+import { useSiteIcon } from "../siteInfo/siteIcons";
 import { CLEAR_SPANS, type ClearSpan, dayName, historyDays } from "./historyDays";
 
 const emit = defineEmits<{ open: [url: string, newTab: boolean]; close: [] }>();
@@ -20,6 +21,7 @@ const emit = defineEmits<{ open: [url: string, newTab: boolean]; close: [] }>();
 const t = useT();
 const profile = ref(OWN_BROWSING_PROFILE);
 const { history, refresh, forget } = useBrowsingHistory(profile);
+const iconOf = useSiteIcon();
 watch(profile, () => void refresh(), { immediate: true });
 
 // The pages shown a screenful at a time: a profile's history is thousands of pages.
@@ -92,11 +94,7 @@ watch(clearOpen, (shown) => {
     }
 });
 
-const root = ref<HTMLElement | undefined>();
-onMounted(() => {
-    now.value = Date.now();
-    root.value?.querySelector<HTMLInputElement>(`input`)?.focus();
-});
+onMounted(() => (now.value = Date.now()));
 
 const onKeydown = (event: KeyboardEvent): void => {
     if (event.key === `Escape` && !event.defaultPrevented && !clearOpen.value) {
@@ -107,7 +105,7 @@ const onKeydown = (event: KeyboardEvent): void => {
 </script>
 
 <template>
-    <section ref="root" class="flex h-full min-h-0 flex-col bg-card" :aria-label="t(`browsers.history.title`)" @keydown="onKeydown">
+    <section class="flex h-full min-h-0 flex-col bg-card" :aria-label="t(`browsers.history.title`)" @keydown="onKeydown">
         <header class="flex shrink-0 flex-col gap-2 border-b border-line px-4 pb-3 pt-3">
             <div class="flex items-center gap-2">
                 <slot name="heading">
@@ -173,9 +171,9 @@ const onKeydown = (event: KeyboardEvent): void => {
                         @auxclick.prevent="openEntry(entry, $event)"
                     >
                         <span class="w-16 shrink-0 whitespace-nowrap tabular-nums text-subtle">{{ formatClock(entry.last) }}</span>
-                        <!-- The favicon's place, a globe until pages carry their site's icon. -->
                         <span class="flex size-4 shrink-0 items-center justify-center text-subtle" aria-hidden="true">
-                            <Icon name="globe" class="text-2xs" />
+                            <img v-if="iconOf(entry.url)" :src="iconOf(entry.url)" alt="" class="size-4 rounded-sm object-contain" />
+                            <Icon v-else name="globe" class="text-2xs" />
                         </span>
                         <span class="flex min-w-0 flex-1 items-baseline gap-2">
                             <span class="truncate text-content">{{ entry.title ?? shownAddress(entry.url) }}</span>

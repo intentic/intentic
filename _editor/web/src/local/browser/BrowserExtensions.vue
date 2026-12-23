@@ -61,7 +61,7 @@ defineExpose({ open });
         aria-haspopup="dialog"
         :aria-expanded="shown"
         :aria-label="t(`local.browser.extensions`)"
-        :title="shown ? undefined : t(`local.browser.extensions`)"
+        v-tooltip.bottom="shown ? undefined : t(`local.browser.extensions`)"
         @click="shown ? (shown = false) : open()"
     >
         <Icon name="extensions" class="text-xs" />
@@ -93,7 +93,7 @@ defineExpose({ open });
                         type="button"
                         :class="ui.iconButton({ size: `sm`, round: true }, `opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100`)"
                         :aria-label="t(`local.browser.extensionSettings`, { name: extension.name })"
-                        :title="t(`local.browser.extensionSettings`, { name: extension.name })"
+                        v-tooltip.bottom="t(`local.browser.extensionSettings`, { name: extension.name })"
                         @click="run(host.openExtension(extension.id, `settings`), true)"
                     >
                         <Icon name="cog" class="text-2xs" />
@@ -102,7 +102,7 @@ defineExpose({ open });
                         type="button"
                         :class="ui.iconButton({ size: `sm`, round: true }, `opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100`)"
                         :aria-label="t(`local.browser.extensionRemove`, { name: extension.name })"
-                        :title="t(`local.browser.extensionRemove`, { name: extension.name })"
+                        v-tooltip.bottom="t(`local.browser.extensionRemove`, { name: extension.name })"
                         @click="run(host.removeExtension(extension.id))"
                     >
                         <Icon name="trash" class="text-2xs" />

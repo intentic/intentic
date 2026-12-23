@@ -75,6 +75,7 @@ pub fn apply_mode(app: &AppHandle, mode: Mode) {
     if !state.remember_ui_mode(mode) {
         return;
     }
+    crate::browser::looks::mode_changed(app);
     // And the system bar's panel, kept for the whole run (os_panel.rs), and the system settings (system_settings.rs).
     for label in [
         CONFIRM_CLOSE,

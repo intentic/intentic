@@ -1,0 +1,44 @@
+import type { Look } from "./dark/engine.js";
+
+/** What the person chose, as the app hands it to every page (`looks.rs`). */
+export interface Settings {
+    readonly dark: {
+        /** Whether light pages are shown in the dark, for a site they said nothing of. */
+        readonly on: boolean;
+        /** The sites they did say it of, by host without `www.`. */
+        readonly sites: Readonly<Record<string, boolean>>;
+    };
+}
+
+/** What a page asks the app, which answers by the number it came with. */
+export type Asked =
+    /** A stylesheet or picture it may show and not read. */
+    | { readonly say: `fetch`; readonly what: `style` | `picture`; readonly url: string }
+    /** What to hide at `url`, its own address. */
+    | { readonly say: `hide`; readonly url: string }
+    /** Which of these classes and ids it met are adverts wherever they are. */
+    | { readonly say: `classes`; readonly url: string; readonly classes: readonly string[]; readonly ids: readonly string[] }
+    /** Which of the pictures and frames it has nothing to show for it was not let have. */
+    | { readonly say: `stopped`; readonly url: string; readonly pictures: readonly string[]; readonly frames: readonly string[] };
+
+/** What a page says to the app. */
+export type Word =
+    | { readonly say: `look`; readonly look: Look }
+    | { readonly say: `open`; readonly url: string; readonly front: boolean }
+    | { readonly say: `toward`; readonly url: string }
+    | (Asked & { readonly id: number });
+
+/** The site whose page this is, for a frame its page's: what is chosen for a site holds for all that it shows. */
+export const siteOf = ({
+    hostname,
+    ancestorOrigins,
+}: {
+    readonly hostname: string;
+    readonly ancestorOrigins?: DOMStringList | undefined;
+}): string => {
+    const top = ancestorOrigins?.item((ancestorOrigins.length ?? 0) - 1);
+    const host = top === undefined || top === null || !URL.canParse(top) ? hostname : new URL(top).hostname;
+    return host.replace(/^www\./, ``);
+};
+
+export const darkFor = ({ dark }: Settings, at: Parameters<typeof siteOf>[0]): boolean => dark.sites[siteOf(at)] ?? dark.on;

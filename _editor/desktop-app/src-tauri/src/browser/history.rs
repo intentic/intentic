@@ -158,6 +158,14 @@ impl History {
         removed
     }
 
+    /// The sites it still knows a page of (icons.rs).
+    pub fn sites(&self) -> std::collections::HashSet<String> {
+        self.entries
+            .iter()
+            .filter_map(|entry| super::icons::site_of(&entry.url))
+            .collect()
+    }
+
     /// The whole index, best first; nothing but the cursor to a reader that holds this revision already.
     pub fn answer(&self, since: Option<&str>, now: u64) -> Answer {
         let cursor = self.revision.to_string();

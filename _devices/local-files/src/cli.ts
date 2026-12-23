@@ -9,6 +9,7 @@ import { createLocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import { createHostAgents, createSandboxLinks, type HostAgentsOptions } from "@intentic/host-agents";
 import { Asks } from "./asks.js";
 import { controlChannel } from "./channel.js";
+import { CHATGPT_TOOLS } from "./chatgpt/tools.js";
 import { controlLine, type ControlEvent } from "./control.js";
 import { DerivedTexts } from "./derived.js";
 import { Grants } from "./grants.js";
@@ -84,7 +85,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
     const rg = tools.native === undefined && tools.linux === undefined ? undefined : ripgrepWith(tools);
     // The app's own browser, asked over the channel: by the agents here, and by those of the sandboxes it is paired with.
     const askBrowser = (body: Readonly<Record<string, unknown>>): Promise<unknown> => asks.ask({ verb: `browser`, body });
-    const sandboxes = createSandboxLinks({ ask: askBrowser, version: VERSION, log: (line) => log(`[agents] ${line}`) });
+    const sandboxes = createSandboxLinks({ ask: askBrowser, version: VERSION, tools: CHATGPT_TOOLS, log: (line) => log(`[agents] ${line}`) });
     // Where this process answers, once it listens.
     const listens: { port?: number | undefined } = {};
     const agents = values[`no-agents`]

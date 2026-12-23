@@ -65,7 +65,20 @@ const EXTENSION = /^@intentic\/ext-[^/]+$/;
 // a sandbox), so it stays there, and this keeps a second host from reaching past that entry or a third from appearing.
 export const CONSUMERS = new Map([
     ["_editor/web", { extensions: new Set(delivered(root, "image").map((name) => `@intentic/ext-${name}`)), specifiers: undefined }],
-    ["_devices/local-files", { extensions: new Set(["@intentic/ext-onlyoffice"]), specifiers: new Set(["@intentic/ext-onlyoffice/local-office"]) }],
+    // The desktop app's file server edits Office documents with onlyoffice's own half for a computer, and runs the ChatGPT
+    // kit's engine in the app's browser, by the same entries as the browser extension below.
+    [
+        "_devices/local-files",
+        {
+            extensions: new Set(["@intentic/ext-chatgpt", "@intentic/ext-onlyoffice"]),
+            specifiers: new Set([
+                "@intentic/ext-chatgpt/kit",
+                "@intentic/ext-chatgpt/kit/chatgpt",
+                "@intentic/ext-chatgpt/kit/chatgpt/testing",
+                "@intentic/ext-onlyoffice/local-office",
+            ]),
+        },
+    ],
     // The desktop app mounts the Passwords app on this computer's own vault, over its Tauri port. The package is no
     // extension any more (no sandbox hosts Passwords), but stays on the extension SDK, and this is its one entry.
     ["_editor/desktop-app", { extensions: new Set(["@intentic/ext-passwords"]), specifiers: new Set(["@intentic/ext-passwords/app"]) }],

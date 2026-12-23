@@ -84,7 +84,10 @@ const rawRows = (oldText: string | undefined, newText: string): DiffRow[] => {
     ];
 };
 
-export const diffRows = (oldText: string | undefined, newText: string): DiffRow[] => cap(collapse(rawRows(oldText, newText)));
+/** Every changed line, however many, with a little around each: for a reader deciding on the change by reading it. */
+export const allDiffRows = (oldText: string | undefined, newText: string): DiffRow[] => collapse(rawRows(oldText, newText));
+
+export const diffRows = (oldText: string | undefined, newText: string): DiffRow[] => cap(allDiffRows(oldText, newText));
 
 // Exact +additions/-deletions for the card header, counted from the uncollapsed, uncapped rows.
 // Remembered by the two texts: the same edit's counts are asked for by its card's header, its icon and its group's

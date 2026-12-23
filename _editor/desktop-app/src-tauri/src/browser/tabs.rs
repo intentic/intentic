@@ -7,6 +7,13 @@ use serde::Serialize;
 /// How many closed tabs are kept to bring back.
 const CLOSED_KEPT: usize = 25;
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Going {
+    pub url: String,
+    /// In milliseconds since 1970, as the host's own clock counts.
+    pub since: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Tab {
@@ -19,8 +26,17 @@ pub struct Tab {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub favicon: Option<String>,
     pub loading: bool,
+    /// Where it set out for, until that address answers: what the address bar says it waits on, and since when.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub going: Option<Going>,
     pub back: bool,
     pub forward: bool,
+    /// Dark by itself, made dark here, or as it was made (looks.rs); not said until its page has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<super::looks::Look>,
+    /// How much its page asked for and was not let have (blocker.rs).
+    #[serde(skip_serializing_if = "is_none")]
+    pub blocked: u32,
     /// Its page's process died: nothing is drawn until it is reloaded.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub crashed: bool,
@@ -33,6 +49,11 @@ pub struct Tab {
     /// Brought back from before (session.rs) and not looked at yet: its page is made when it is.
     #[serde(skip)]
     pub asleep: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_none(count: &u32) -> bool {
+    *count == 0
 }
 
 impl Tab {

@@ -4,7 +4,7 @@ import { AnchoredOverlay, Button, Icon, SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { SiteInfoTools } from "./useSiteInfo";
-import { DECIDED, PERMISSION_ICONS, permissionDoes, siteName } from "./permissionWords";
+import { DECIDED, PERMISSION_ICONS, permissionName, siteName } from "./permissionWords";
 
 // The padlock's popover: whether the page in front travels privately, what its site may do in this window's profile,
 // each changed where it is read, and clearing everything the site keeps here (which signs the person out of it).
@@ -45,12 +45,12 @@ const choices = computed(() => [
                 <div class="flex flex-col gap-1.5">
                     <div v-for="permission in decided" :key="permission" class="flex items-center gap-2">
                         <Icon :name="PERMISSION_ICONS[permission]" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate text-xs text-content">{{ permissionDoes(permission) }}</span>
+                        <span class="min-w-0 flex-1 truncate text-xs text-content">{{ permissionName(permission) }}</span>
                         <SegmentedControl
                             :model-value="settingOf(permission)"
                             :options="choices"
                             size="xs"
-                            :aria-label="permissionDoes(permission)"
+                            :aria-label="permissionName(permission)"
                             @update:model-value="(setting: PermissionSetting) => tools.set(permission, setting)"
                         />
                     </div>

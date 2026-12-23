@@ -89,6 +89,9 @@ tar = { version = "0.4.46", default-features = false }
 # trash spec on Linux, the shell's IFileOperation on Windows). MIT. Default features: `chrono` is what writes the
 # DeletionDate a file manager shows, and `coinit_apartmentthreaded` is the COM mode for the thread the move runs on.
 trash = "5.2.9"
+# What a page asks for judged by filter lists (src/browser/blocker.rs): Brave's engine, which reads the lists uBlock Origin
+# and Adblock Plus do. MPL-2.0, used as published. Without `single-thread`, since requests are judged where they are heard.
+adblock = { version = "0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation", "content-blocking"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "2.5.4", features = ["deep-link"] }
@@ -108,10 +111,12 @@ tauri-plugin-deep-link = "2.6.2"
 windows = { version = "0.62.2", features = [
     "Data_Xml_Dom",
     "UI_Notifications",
+    "Win32_Globalization",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Registry",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Shell_PropertiesSystem",
@@ -168,6 +173,10 @@ glib-macros = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f2
 glib-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
 gobject-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
 gio-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
+
+# Reading a hundred thousand filters takes a build of it that is not made for a debugger half a minute less.
+[profile.dev.package.adblock]
+opt-level = 2
 
 # The immutable out-pointer bug is exposed by optimisation. Keep the regression test meaningful in CI's
 # ordinary `cargo test` as well as release builds without optimising the rest of the desktop app's tests.

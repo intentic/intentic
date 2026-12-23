@@ -39,6 +39,7 @@ export const STATUS_GLYPHS = {
     sparkles: { outline: `M10 3c1 5 3 7 7 8-4 1-6 3-7 8-1-5-3-7-7-8 4-1 6-3 7-8Z M20 3v4 M18 5h4` },
     history: { outline: `M3 3v6h6 M3 9l6-6h6l6 6v6l-6 6H9l-5-5 M12 7v5l4 2` },
     shield: { outline: `m12 3 8 3v7l-3 5-5 3-5-3-3-5V6Z M8 12l3 3 5-6` },
+    "shield-off": { outline: `M8 4.5 12 3l8 3v7l-1.2 2 M16.5 18.3 12 21l-5-3-3-5V6l1-.4 M3 3l18 18` },
     lock: { outline: `M5 11h14v10H5Z M8 11V6a4 4 0 0 1 8 0v5 M12 15v2` },
     unlock: { outline: `M5 11h14v10H5Z M8 11V6a4 4 0 0 1 8 0 M12 15v2` },
     wifi: { outline: `M2 7c6-5 14-5 20 0 M6 12c4-3 8-3 12 0 M9 16c2-1 4-1 6 0`, solid: `m12 19 2 2-2 2-2-2Z` },

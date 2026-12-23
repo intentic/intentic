@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import { SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, onMounted, useTemplateRef, watch } from "vue";
 import BookmarksManager from "../bookmarks/BookmarksManager.vue";
 import BrowsingHistoryPage from "./BrowsingHistoryPage.vue";
 import type { LibraryMode } from "./historyOverlay";
@@ -18,6 +18,13 @@ const tabs = computed(() => [
     { label: t(`browsers.bookmarks.title`), value: `bookmarks` as const, icon: `star` as const },
 ]);
 
+// The keyboard is in the search of whichever page is up, so typing searches it and Escape is heard: the tab pressed to
+// come here went with the page it stood on.
+const root = useTemplateRef<HTMLElement>(`root`);
+const takeKeyboard = (): void => root.value?.querySelector(`input`)?.focus();
+onMounted(takeKeyboard);
+watch(mode, takeKeyboard, { flush: `post` });
+
 const onKeydown = (event: KeyboardEvent): void => {
     if (event.key === `Escape` && !event.defaultPrevented) {
         event.preventDefault();
@@ -27,7 +34,7 @@ const onKeydown = (event: KeyboardEvent): void => {
 </script>
 
 <template>
-    <div class="h-full min-h-0" @keydown="onKeydown">
+    <div ref="root" class="h-full min-h-0" @keydown="onKeydown">
         <component
             :is="mode === `history` ? BrowsingHistoryPage : BookmarksManager"
             class="h-full"

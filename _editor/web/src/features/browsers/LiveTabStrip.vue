@@ -120,12 +120,7 @@ const close = (tab: StripTab): void => {
 
 const items = computed(() => stripItems(tabs));
 
-const hoverOf = ({ label, note, brief }: StripTab): TooltipValue => {
-    if (note === undefined || note === ``) {
-        return undefined;
-    }
-    return brief === true ? label : { title: label, note };
-};
+const hoverOf = ({ label, note }: StripTab): TooltipValue => (note === undefined || note === `` ? undefined : { title: label, note });
 
 // ===== The tab's own menu =====
 
@@ -330,14 +325,26 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
                             <!-- Squeezed, a tab gives up what a browser's does: the selected one its glyph and then its title, keeping
                                  its close; the rest their title, keeping the glyph that still says what each is. -->
                             <!-- The site's own icon, inline from the sandbox: drawing it asks nothing of the site. -->
-                            <img
+                            <span
                                 v-if="item.tab.favicon !== undefined"
-                                :src="item.tab.favicon"
-                                alt=""
-                                draggable="false"
-                                class="size-4 shrink-0 object-contain"
+                                class="relative size-4 shrink-0"
                                 :class="item.tab.id === activeId && item.tab.closable ? '@max-[5.5rem]:hidden' : ''"
-                            />
+                            >
+                                <img
+                                    :src="item.tab.favicon"
+                                    alt=""
+                                    draggable="false"
+                                    class="size-4 object-contain"
+                                    :class="item.tab.spin === true ? 'tab-icon-waits' : ''"
+                                />
+                                <Icon
+                                    v-if="item.tab.spin === true"
+                                    name="spinner"
+                                    spin
+                                    class="tab-spinner absolute inset-0 m-auto text-2xs"
+                                    aria-hidden="true"
+                                />
+                            </span>
                             <Icon
                                 v-else
                                 :name="item.tab.icon"
@@ -511,6 +518,28 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
 .browser-tab:not(:has(+ .browser-tab)) .tab-rule,
 .browser-tab:has(+ [data-seam="true"]) .tab-rule {
     display: none;
+}
+
+/* A page that answers at once has its icon throughout; one that does not turns in its place. */
+.tab-icon-waits {
+    animation: tab-icon-goes 120ms ease 250ms forwards;
+}
+
+.tab-spinner {
+    opacity: 0;
+    animation: tab-spinner-comes 120ms ease 250ms forwards;
+}
+
+@keyframes tab-icon-goes {
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes tab-spinner-comes {
+    to {
+        opacity: 1;
+    }
 }
 
 /* A tab carried along its run rides over its neighbours, which step aside smoothly as it passes them. */

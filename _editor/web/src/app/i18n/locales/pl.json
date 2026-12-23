@@ -1610,6 +1610,13 @@
                 "useCamera": "Używać twojej kamery",
                 "useMicrophone": "Używać twojego mikrofonu"
             },
+            "permissionName": {
+                "notifications": "Powiadomienia",
+                "geolocation": "Lokalizacja",
+                "clipboard": "Schowek",
+                "camera": "Kamera",
+                "microphone": "Mikrofon"
+            },
             "siteWants": "{site} chce",
             "noDevice": "{site} prosiła o dostęp do urządzenia: {device}. Przeglądarka piaskownicy nie ma ani kamery, ani mikrofonu, więc strona usłyszała, że żadnego nie ma.",
             "locationNote": "Najpierw pyta cię twoja własna przeglądarka, a strona dostaje lokalizację, którą ona poda.",
@@ -17314,6 +17321,7 @@
             "agentsOff": "Nie",
             "agentsRead": "Czytanie",
             "agentsAct": "Czytanie i działanie",
+            "activity": "Aktywność",
             "private": "Prywatne",
             "newPrivateWindow": "Nowe okno prywatne",
             "privateTitle": "Okno prywatne",
@@ -17358,7 +17366,55 @@
                 "handOver": "Przekaż",
                 "pair": "Wpuścić agentów z {name} ({host})?",
                 "pairMeans": "O każdą witrynę zapytają osobno.",
-                "letIn": "Wpuść"
+                "letIn": "Wpuść",
+                "upload": "{name} chce załączyć „{what}” ({text})",
+                "try": "{name} chce wypróbować tu skrypt",
+                "tryFor": "{name} chce próbować tu skryptów przez {count} minutę | {name} chce próbować tu skryptów przez {count} minuty | {name} chce próbować tu skryptów przez {count} minut",
+                "tryMeans": "Skrypt może tu wszystko kliknąć i wysłać jako Ty.",
+                "lend": "{name} chce zalogować tę przeglądarkę w {site} jako „{account}”",
+                "lendMeans": "Zastąpi to tutaj Twoje logowanie w {site}.",
+                "script": "{name} chce zainstalować „{script}”",
+                "scriptUpdate": "{name} chce zaktualizować „{script}”",
+                "scriptMeans": "Zmienia strony w {sites} i może wysłać dokądkolwiek to, co tam widzi.",
+                "install": "Zainstaluj"
+            },
+            "scripts": {
+                "code": "Zobacz kod",
+                "changes": "Zobacz zmiany",
+                "offByAgent": "Wyłączony przez agenta",
+                "siteOff": "Brak zgody na {site}",
+                "siteReadOnly": "{site}: tylko czytanie"
+            },
+            "did": {
+                "ok": "Zrobione",
+                "refused": "Niezrobione",
+                "describe": "Sprawdzenie, co tu wolno",
+                "tabs": "Lista kart",
+                "open": "Otwarcie {what}",
+                "close": "Zamknięcie karty",
+                "read": "Odczyt strony",
+                "screenshot": "Zrzut ekranu",
+                "click": "Kliknięcie „{what}”",
+                "fill": "Pisanie w polu „{what}”",
+                "choose": "Wybór w polu „{what}”",
+                "key": "Naciśnięcie {what}",
+                "scroll": "Przewinięcie strony",
+                "wait": "Czekanie na „{what}”",
+                "askAccess": "Prośba o {what}",
+                "connectSite": "Przejęcie logowania dla konta „{what}”",
+                "lendSite": "Zalogowanie tej przeglądarki jako „{what}”",
+                "secret": "Wpisanie zapisanego sekretu",
+                "save": "Zapisanie {what} w sandboksie",
+                "upload": "Załączenie „{what}”",
+                "scripts": "Lista skryptów",
+                "scriptTry": "Próba skryptu",
+                "scriptInstall": "Prośba o instalację „{what}”",
+                "scriptUpdate": "Prośba o aktualizację „{what}”",
+                "scriptToggle": "Przełączenie „{what}”",
+                "scriptRemove": "Usunięcie „{what}”",
+                "scriptLogs": "Odczyt dziennika „{what}”",
+                "chatgptSend": "Pytanie do ChatGPT: „{what}”",
+                "chatgptRead": "Odczyt odpowiedzi ChatGPT"
             },
             "sandboxes": {
                 "connect": "Połącz sandbox",
@@ -17372,6 +17428,39 @@
                 "openIn": "Otwórz w {name}",
                 "signIn": "Zabierz moje logowanie w {site}",
                 "means": "{name} będzie tam zalogowany w {site} jako Ty."
+            },
+            "pageMenu": {
+                "openTab": "Otwórz link w nowej karcie",
+                "openWindow": "Otwórz link w nowym oknie",
+                "openPrivate": "Otwórz link w oknie prywatnym",
+                "openImage": "Otwórz obraz w nowej karcie",
+                "search": "Szukaj „{text}” w {engine}",
+                "searchSelection": "Szukaj tego w {engine}"
+            },
+            "dark": {
+                "title": "Ciemne strony",
+                "turnOn": "Pokaż tę stronę w ciemnych kolorach",
+                "turnOff": "Pokaż tę stronę w jej kolorach",
+                "own": "Ciemna sama z siebie",
+                "ours": "Jasna, pokazana w ciemnych kolorach",
+                "asMade": "Pokazana w swoich kolorach",
+                "others": "Inne jasne strony",
+                "all": "Jasne strony",
+                "never": "Bez zmian",
+                "app": "Jak Intentic",
+                "always": "Ciemne"
+            },
+            "blocker": {
+                "title": "Reklamy i śledzenie",
+                "here": "Blokuj reklamy i śledzenie na tej stronie",
+                "label": "Reklamy i śledzenie na tej stronie",
+                "none": "Brak reklam i śledzenia na tej stronie",
+                "stopped": "Zablokowano {count} reklamę lub element śledzący | Zablokowano {count} reklamy i elementy śledzące | Zablokowano {count} reklam i elementów śledzących",
+                "out": "Reklamy i śledzenie są blokowane",
+                "let": "Reklamy i śledzenie są dozwolone",
+                "everywhere": "Na wszystkich innych stronach",
+                "all": "Na wszystkich stronach",
+                "notices": "Ukrywaj pytania o pliki cookie"
             }
         }
     },

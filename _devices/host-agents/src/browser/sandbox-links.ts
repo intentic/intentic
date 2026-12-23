@@ -18,7 +18,7 @@ import { RPCHandler } from "@orpc/server/websocket";
 import { appBrowser, appForSandboxes, type AskApp } from "./app.js";
 import { Refused } from "./consent.js";
 import { sandboxLeave } from "./sandbox-consent.js";
-import { factsOf, SANDBOX_TOOLS, type SandboxDesk } from "./sandbox-tools.js";
+import { factsOf, type SandboxDesk, type SandboxTool, sandboxTools } from "./sandbox-tools.js";
 import { BROWSER_SERVER, failureWords } from "./tools.js";
 
 // THE SANDBOXES INTENTIC BROWSER IS PAIRED WITH. This process dials each one and answers it as the browser extension does
@@ -37,6 +37,8 @@ export interface SandboxLinksOptions {
     // The app's own version, `1.468.2`.
     readonly version: string;
     readonly log: (line: string) => void;
+    // What its agents can do beside what this package holds: one site's whole job in a call.
+    readonly tools?: readonly SandboxTool[] | undefined;
     // How long a dropped link waits between tries; a test's is shorter.
     readonly backoff?: Parameters<typeof createBackoff>[0] | undefined;
 }
@@ -83,10 +85,10 @@ const sayChanged = (sandbox: PairedSandbox): void => {
     void fetch(webextGrantsChangedUrl(sandbox.url), { method: `POST`, ...asBrowser(sandbox) }).catch(() => undefined);
 };
 
-const respond = (version: string, log: (line: string) => void) =>
+const respond = (version: string, log: (line: string) => void, more: readonly SandboxTool[]) =>
     createMcpServer<SandboxDesk>({
         serverInfo: () => ({ name: BROWSER_SERVER, version }),
-        tools: SANDBOX_TOOLS,
+        tools: sandboxTools(more, log),
         noSuchTool: (name) => `Intentic Browser has no tool "${name}".`,
         refused: (error) => error instanceof Refused,
         errorMessage: failureWords,
@@ -116,10 +118,10 @@ interface Held {
     readonly link: PeerLink;
 }
 
-export const createSandboxLinks = ({ ask, version, log, backoff = PEER_LINK_BACKOFF }: SandboxLinksOptions): SandboxLinks => {
+export const createSandboxLinks = ({ ask, version, log, tools = [], backoff = PEER_LINK_BACKOFF }: SandboxLinksOptions): SandboxLinks => {
     const browser = appBrowser(ask);
     const app = appForSandboxes(ask);
-    const mcp = respond(version, log);
+    const mcp = respond(version, log, tools);
     const held = new Map<string, Held>();
     let paired: readonly PairedSandbox[] = [];
     const origins = (): readonly string[] => paired.map(({ url }) => new URL(url).origin);
@@ -132,12 +134,15 @@ export const createSandboxLinks = ({ ask, version, log, backoff = PEER_LINK_BACK
         const { url, token } = sandbox;
         const scopes = { now: WebExtScopesSchema.parse({}) };
         const mine = new Set<number>();
+        const named = { now: sandbox.name };
         const desk: SandboxDesk = {
             browser,
             app,
             sandbox: url,
             token,
             called: calledOn(version, process.platform),
+            name: () => named.now ?? new URL(url).host,
+            tries: new Map(),
             scopes: () => scopes.now,
             sandboxes: origins,
             consent: sandboxLeave({ sandbox: url, app, scopes: () => scopes.now, mine }),
@@ -153,6 +158,7 @@ export const createSandboxLinks = ({ ask, version, log, backoff = PEER_LINK_BACK
                 socket.addEventListener(`open`, () => {
                     tell(app.link({ url, state: `open` }));
                     void nameOf(sandbox).then((name) => {
+                        named.now = name ?? named.now;
                         if (name !== undefined && isHeld()) {
                             tell(app.link({ url, state: `open`, name }));
                         }

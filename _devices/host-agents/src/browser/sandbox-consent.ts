@@ -10,9 +10,9 @@ import { type Leave, NOT_A_PAGE, type Question, Refused, shownSite, titleOf } fr
 // The switches on the sandbox's card narrow this and never widen it: "never ask" there does not stop this browser from
 // asking about money, passwords and deletion.
 
-const notAllowed = (site: string): string =>
+export const notAllowed = (site: string): string =>
     `Not allowed on ${shownSite(site)}. Call ask_access with a plain reason: the person allows it in their browser, or does not.`;
-const readOnly = (site: string): string =>
+export const readOnly = (site: string): string =>
     `${shownSite(site)} is allowed for reading only. Call ask_access and say what you need to do there: the person can let you click and type as well.`;
 const THEIRS = `You have not been let read that page: it is one the person has open. Ask them which site it is, then call ask_access for it.`;
 const NOBODY = `Nobody answered in Intentic Browser on the person's computer, so nothing was done and the question is gone. Tell them what you are waiting for, and make the call again once they are there.`;

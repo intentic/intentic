@@ -9,7 +9,7 @@ use super::unsaved::{ask_here, ask_page, forget_unsaved, page_started, CloseTurn
 use super::{frame_in_use, raise, swap_in, when_drawn, HOME};
 use crate::setup_link::Source;
 use crate::state::AppState;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{
     AppHandle, LogicalSize, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -201,8 +201,9 @@ pub fn show_files_window(
 }
 
 /// A window that is the browser and nothing else (browser.rs): its own small page of the app's bundle, which needs no
-/// folder, no sidecar and no account, in a window like every other.
-pub fn show_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+/// folder, no sidecar and no account, in a window like every other. Built hidden: [`reveal_browser_window`] puts it on
+/// screen.
+pub fn build_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
     let screen = work_area(app);
     let (size, min) = opening_bounds(screen.map(|screen| screen.size));
     let window = local_page!(
@@ -237,10 +238,20 @@ pub fn show_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindow
         place_in_work_area(&window.as_ref().window(), screen, size);
     }
     arm_frame_fallback(app, label);
+    Ok(window)
+}
+
+/// How long a browser's window waits for its page to draw before it is on screen anyway: past it, an empty window says
+/// more than none does.
+const DRAWS_WITHIN: Duration = Duration::from_millis(600);
+
+/// The browser's window on screen once its strip and address bar are drawn in it, so it never opens as a blank sheet.
+/// Blocks: for the thread that built it.
+pub fn reveal_browser_window(window: &WebviewWindow) {
+    tauri::async_runtime::block_on(super::screen_drawn_within(window.label(), DRAWS_WITHIN));
     let _ = window.show();
     let _ = window.set_focus();
     crate::webview_sync::shown(window.as_ref());
-    Ok(window)
 }
 
 /// The main window: the local face of the frame on `init`'s folder ([`local_page`]), added out of sight and drawn in
