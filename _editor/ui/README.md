@@ -57,7 +57,10 @@ flowchart LR
   action) at the right end of the same line, a description under them, and always the same distance above the body. It
   is the page's first row and scrolls with it. `SplitView` with an index names the screen at the index's head instead,
   a page's padding below the top, and puts its description and `#actions` over the body on that same line, so the
-  controls keep the top-right corner either way. A page of an area (`splitArea.ts`: the Inbox and its sources' boards)
+  controls keep the top-right corner either way. That row stays, a control high, over a page with neither, as `PageHeader`'s
+  does, so every page of an index starts at the same height and no page spaces its own top. A document that heads itself
+  (`detailHeads`) is the one body without it. _2026-12-23: Settings pages with a Simple | Advanced switch started 62px
+  below those without._ A page of an area (`splitArea.ts`: the Inbox and its sources' boards)
   docks the area's places in that column, headed by the area's name, and names itself over its body with `PageHeader`;
   its own index folds above the body. Narrow, it is headed by the area's name with the places folded to one control.
   A pane whose document is read down (adding a contact) is given whole to it with `detailBleeds`: the document pads and

@@ -13,6 +13,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { homePath, insidePath, type LinkQuery, page } from "@intentic/sandbox-contract/app-routes";
 import { forgetOperations, holdOperation, useOperation } from "../operations/operations";
 import { hubWorkKey } from "../operations/hubSection";
+import { useHubHead } from "./hubHead";
 import { hubWorkRunning } from "./hubWork";
 import HubLayout from "./HubLayout.vue";
 
@@ -43,6 +44,15 @@ const Section = defineComponent({
     },
 });
 
+// Stands in for a section with controls for the whole page (its Simple | Advanced switch), handed up to the hub's head.
+const Controlled = defineComponent({
+    name: `Controlled`,
+    setup() {
+        useHubHead(() => h(`span`, { "data-controls": `` }));
+        return () => null;
+    },
+});
+
 let app: App | undefined;
 
 // A row standing for two sections, as Privacy & safety stands for its pages: one row in the index, the sections as tabs.
@@ -57,10 +67,18 @@ const PRIVACY = {
 };
 
 // `listed` is the index as it stands this render — a hub whose sections arrive with a read has fewer of them for as
-// long as the read takes, which is what `ready` is about. `tabbed` adds the row above as a group of its own.
+// long as the read takes, which is what `ready` is about. `tabbed` adds the row above as a group of its own; `controlled`
+// names the one section that has controls for the page's head.
 const mount = async (
     path: string,
-    index: { ready?: boolean; listed?: readonly string[]; tabbed?: boolean; withheld?: readonly string[]; sectionIcons?: boolean } = {},
+    index: {
+        ready?: boolean;
+        listed?: readonly string[];
+        tabbed?: boolean;
+        withheld?: readonly string[];
+        sectionIcons?: boolean;
+        controlled?: string;
+    } = {},
 ): Promise<HTMLElement> => {
     await router.push(path);
     await router.isReady();
@@ -96,7 +114,13 @@ const mount = async (
                         sectionIcons: index.sectionIcons ?? false,
                     },
                     // The marker carries the slug the hub handed its body, which is the section on screen.
-                    { default: ({ slug }: { slug: string }) => [h(`p`, { "data-section": slug }), h(Section)] },
+                    {
+                        default: ({ slug }: { slug: string }) => [
+                            h(`p`, { "data-section": slug }),
+                            h(Section),
+                            slug === index.controlled ? h(Controlled) : null,
+                        ],
+                    },
                 );
         },
     });
@@ -207,7 +231,11 @@ it(`draws a row with parts once, current while any of them is open, with their t
     expect(current(el)).toEqual([`Privacy & safety`]);
     expect(el.querySelector(`a[href="${at(`data-protection`)}"]`)?.textContent).toContain(`Privacy & safety`);
     expect(partTabs(el).map((tab) => tab.textContent?.trim())).toEqual([`Data protection`, `Retention`]);
-    expect(partTabs(el).find((tab) => tab.getAttribute(`aria-selected`) === `true`)?.textContent?.trim()).toBe(`Retention`);
+    expect(
+        partTabs(el)
+            .find((tab) => tab.getAttribute(`aria-selected`) === `true`)
+            ?.textContent?.trim(),
+    ).toBe(`Retention`);
 });
 
 it(`moves between a row's sections by their tabs, at each section's own address`, async () => {
@@ -222,6 +250,21 @@ it(`draws no tabs above a section that is a row of its own`, async () => {
     const el = await mount(at(`devices`), { tabbed: true });
     expect(section(el)).toBe(`devices`);
     expect(partTabs(el)).toHaveLength(0);
+});
+
+// EVERY SECTION STARTS AT ONE HEIGHT: the row a section's controls stand in is the page's, kept under a section that has
+// none, so moving between sections never moves the page under the reader (2026-12-23).
+it(`keeps the head row over a section with no controls of its own`, async () => {
+    const el = await mount(at(`devices`), { controlled: `devices` });
+    await settle();
+    expect(el.querySelectorAll(`.ui-page-header`)).toHaveLength(1);
+    expect(el.querySelector(`.ui-page-header [data-controls]`)).not.toBeNull();
+
+    await router.push(at());
+    await settle();
+    expect(section(el)).toBe(`overview`);
+    expect(el.querySelector(`[data-controls]`)).toBeNull();
+    expect(el.querySelectorAll(`.ui-page-header`)).toHaveLength(1);
 });
 
 // `overview` is a view-section id the icon map knows (`th-large`); a hub whose slugs are its own — the settings

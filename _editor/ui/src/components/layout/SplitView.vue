@@ -108,6 +108,11 @@ provideCompact(computed(() => narrow.value || ownRailFolded.value));
 const scrollport = useScrollportHeight(root);
 const viewport = computed(() => (docked.value && scroll === `page` && scrollport.value !== undefined ? `${scrollport.value}px` : undefined));
 
+// ONE HEAD ROW OVER EVERY BODY. The page keeps it whether or not anything stands in it, docked as PageHeader keeps it
+// undocked, so moving between an index's pages never moves where the page starts. Until 2026-12-23 a docked page drew it
+// only for a description or some `#actions`: in Settings the pages with a Simple | Advanced switch started 62px below the
+// ones without. The one body without it is a document that heads itself.
+const headsItself = computed(() => detailHeads && detailOpen && mobileMode === `swap`);
 const hasDescription = computed(() => description !== undefined && description !== ``);
 </script>
 
@@ -172,14 +177,15 @@ const hasDescription = computed(() => description !== undefined && description !
                 >
                     <!-- What the title row carries besides the title, whose name heads the index: a sentence about what is
                          shown, and the view's controls in the top-right corner every view keeps them in (PageHeader.vue), over
-                         the body they act on, as far above it as PageHeader stands. -->
+                         the body they act on, as far above it as PageHeader stands. Kept, a control high, with neither
+                         (`headsItself`, above). -->
                     <!-- In an area the column names the area, so the page names itself here, as an undocked page does. -->
                     <PageHeader v-if="area !== undefined" :title="title" :description="description">
                         <template v-if="$slots[`info`]" #info><slot name="info" /></template>
                         <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
                     </PageHeader>
                     <header
-                        v-else-if="hasDescription || $slots[`actions`]"
+                        v-else-if="!headsItself"
                         class="ui-page-header mb-6 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
                     >
                         <p v-if="hasDescription" class="min-w-0 max-w-read flex-auto text-sm text-muted">{{ description }}</p>
@@ -206,7 +212,7 @@ const hasDescription = computed(() => description !== undefined && description !
         <Page v-if="!docked" :width="width" class="flex flex-col" :class="[scroll === `panes` ? `min-h-0 flex-1 overflow-hidden` : ``, bleeds ? `!max-w-none !p-0` : ``]">
             <!-- In an area, a pane too narrow for its column is headed as a hub's is: the area's name, then its places folded
                  to the open one on a single control (the area's `compact`), which names the page. -->
-            <PageHeader v-if="!(detailHeads && detailOpen && mobileMode === `swap`)" :title="area?.title ?? title" :description="description">
+            <PageHeader v-if="!headsItself" :title="area?.title ?? title" :description="description">
                 <template v-if="$slots[`info`]" #info><slot name="info" /></template>
                 <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
             </PageHeader>

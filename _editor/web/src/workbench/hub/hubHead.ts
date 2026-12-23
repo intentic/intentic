@@ -4,7 +4,8 @@ import { type Component, inject, type InjectionKey, onBeforeUnmount, provide, ty
 // (HubLayout.vue, SplitView's head row on a desktop, the page title on a phone), so a control that belongs to the whole
 // page (its Simple | Advanced switch, parts/sandbox/pageDetail.ts) is handed up to be drawn there, in the corner every
 // view keeps its controls in. The section registers the component while it is mounted; the layout draws whichever one
-// the section on screen registered, and nothing when it registered none. A section drawn outside a hub (a test, the
+// the section on screen registered, and nothing when it registered none: the row they stand in is the page's and stays
+// (SplitView.vue), so no section reserves room for controls it lacks. A section drawn outside a hub (a test, the
 // design kit) registers into nothing and draws its own.
 
 const HEAD: InjectionKey<ShallowRef<Component | undefined>> = Symbol(`hubHead`);
