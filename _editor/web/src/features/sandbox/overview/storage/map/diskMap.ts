@@ -2,7 +2,7 @@ import type { StorageCategoryId, StorageCategoryUsage, StorageScan } from "@inte
 import { cleanOffer, uncountedBytes } from "../storageView";
 
 // How the Disk card draws a scan as a map (2026-11-24): the whole volume as one bar, the sandbox's own share of it
-// opened into a treemap whose tiles are as big as what they hold, each kind of space a region of its own colour.
+// opened into a treemap whose tiles are as big as what they hold, each kind of space a region of its own tone.
 // Pure, so the card and its tests read the same figures.
 
 // The kinds of space: caches and leftovers the card may clean, the reader's own work (their files, their conversations
@@ -15,20 +15,22 @@ const YOURS: ReadonlySet<StorageCategoryId> = new Set([`workspace`, `conversatio
 export const groupOf = ({ id, cleanability }: Pick<StorageCategoryUsage, "id" | "cleanability">): DiskGroup =>
     cleanability !== `none` ? `free` : YOURS.has(id) ? `yours` : `own`;
 
-// One hue per group, the same on the bar, the map, the legend and a category's page: the chart palette's own, each softened
-// toward white so a map of them sits in the room rather than shouting over it. The tiles wear theirs thinned into the
-// card, which keeps their words in the page's ink. The accent is none of the three: at full strength it marks what can
-// go now (FREEABLE) and nothing else, which on a map of caches in the accent's own tint nobody could tell apart.
-const HUE = {
-    free: `color-mix(in oklab, var(--color-series-2) 68%, white)`,
-    yours: `color-mix(in oklab, var(--color-series-3) 78%, white)`,
-    own: `color-mix(in oklab, var(--color-series-5) 70%, white)`,
+// One tone per group, the same on the bar, the map, the legend and a category's page, each a material the looks are
+// already made of: the look's own accent dulled to raw metal (umber under Sanctum's gold, plain grey under Silver's), the
+// green of old copper, and the page's ink thinned to stone. All three are near-greys, so the map sits in the room; the
+// chart palette's blue, teal and magenta (until 2026-12-23) were the only such colours on the screen. The tiles wear
+// theirs thinned into the card, which keeps their words in the page's ink. The accent itself is none of the three: at
+// full strength it marks what can go now (FREEABLE) and nothing else.
+const TONE = {
+    free: `oklch(from var(--color-primary-600) 62% min(c, 0.075) 68)`,
+    yours: `oklch(66% 0.05 160)`,
+    own: `color-mix(in oklab, var(--color-content) 72%, var(--color-card))`,
 } as const satisfies Record<DiskGroup, string>;
-const TILE_STRENGTH = { free: 52, yours: 56, own: 46 } as const satisfies Record<DiskGroup, number>;
+const TILE_STRENGTH = { free: 42, yours: 40, own: 18 } as const satisfies Record<DiskGroup, number>;
 
-export const groupSwatch = (group: DiskGroup): { readonly backgroundColor: string } => ({ backgroundColor: HUE[group] });
+export const groupSwatch = (group: DiskGroup): { readonly backgroundColor: string } => ({ backgroundColor: TONE[group] });
 export const groupTile = (group: DiskGroup): { readonly backgroundColor: string } => ({
-    backgroundColor: `color-mix(in oklab, ${HUE[group]} ${TILE_STRENGTH[group]}%, var(--color-card))`,
+    backgroundColor: `color-mix(in oklab, ${TONE[group]} ${TILE_STRENGTH[group]}%, var(--color-card))`,
 });
 export const FREEABLE = `bg-primary-fill`;
 
