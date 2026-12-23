@@ -2,7 +2,8 @@
 import type { QuickLookBox } from "./pictureQuickLook";
 
 // The bigger version of a hovered picture, drawn in the region quickLookBox chose. Teleports out of the chat scroller's
-// clipping, and never takes the pointer, so it can't eat the hover that summons it.
+// clipping, and never takes the pointer, so it can't eat the hover that summons it. On the tooltips' tier: the picture it
+// looks at may itself lie in a popover (1000) or a dialog, and the look belongs over whatever that is.
 
 defineProps<{ src: string | undefined; alt: string; box: QuickLookBox | undefined }>();
 
@@ -13,7 +14,7 @@ const FLEX = { start: `flex-start`, center: `center`, end: `flex-end` } as const
     <Teleport to="body">
         <div
             v-if="box && src"
-            class="pointer-events-none fixed z-50 flex"
+            class="pointer-events-none fixed z-[1200] flex"
             :style="{
                 left: `${box.left}px`,
                 right: `${box.right}px`,

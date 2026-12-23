@@ -5287,6 +5287,7 @@
             "renameUnreachable": "Couldn't reach your sandbox to rename that account."
         },
         "chatAttachmentStrip": {
+            "showAll": "Show all {count} attachments",
             "uploadFailed": "Upload failed",
             "sharedFrom": "Shared from {app}"
         },

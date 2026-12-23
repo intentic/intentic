@@ -100,12 +100,18 @@
 .chat-prompt-pinned:not(.chat-prompt-open) .chat-surface {
     max-width: 34rem;
 }
-/* A TITLE CARRIES NO PICTURES. Stacked above the bubble they doubled the band's height, and beside it a thumbnail taller
-   than the one line stood the bubble off-centre in its own band, so every pinned prompt sat in a band of a different
-   size. Shut and stuck, the band is the one-line bubble and the gap around it, whatever the prompt carried; scrolled
-   back to, or opened, the attachments are where they were. */
+/* A TITLE CARRIES ITS PICTURES AT ITS OWN HEIGHT. Stacked above the bubble they doubled the band's height, and beside it a
+   thumbnail taller than the one line stood the bubble off-centre in its own band, so every pinned prompt sat in a band of
+   a different size. Shut and stuck, the band is one line and the gap around it, whatever the prompt carried: the sent
+   attachments give way to tiles exactly that tall (ChatPinnedAttachments). With none drawn at all, a prompt short enough
+   to have no chevron had no way to its picture, and one of only pictures pinned as an empty band (2026-12-23). */
 .chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-attachments {
     display: none;
+}
+/* One line of a prompt, box and all: the bubble's own line and its `py-2.5`, as .chat-prompt-text counts its six. */
+.chat-prompt-tile {
+    width: calc(1lh + 1.25rem);
+    height: calc(1lh + 1.25rem);
 }
 /* Room for the chevron, which centres on that line rather than sitting under it — on a row that HAS one, or a prompt
    short enough to need no chevron pins as a lopsided bubble. */

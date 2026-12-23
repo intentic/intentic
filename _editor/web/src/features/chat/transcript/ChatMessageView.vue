@@ -23,6 +23,7 @@ import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatReadAloud from "../voice/ChatReadAloud.vue";
+import ChatPinnedAttachments from "./attachments/ChatPinnedAttachments.vue";
 import ChatViewingChip from "./attachments/ChatViewingChip.vue";
 import NeedCard from "../../needs/NeedCard.vue";
 import { CARDS } from "./cards/cardComponents";
@@ -354,6 +355,10 @@ const attachmentsAside = computed(
     () => props.message.text.length > 0 && attachmentThumbs.value.length === 1 && attachmentThumbs.value[0]?.previewUrl !== undefined,
 );
 
+// Pinned and shut, the prompt is one line and its attachments are tiles of that line's height (ChatPinnedAttachments);
+// the strips above are hidden by chat.css rather than taken out, so a sound playing in one plays on.
+const tiled = computed(() => pinned.value && !expanded.value && attachmentThumbs.value.length > 0);
+
 // Absolute wall-clock minute label ("14:32"); day is omitted since ChatPane's day markers already show it (full
 // date/time in the tooltip). Undefined with no sentAt.
 const sentClock = computed(() => (props.message.sentAt === undefined ? undefined : formatClock(props.message.sentAt)));
@@ -413,7 +418,8 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <pre class="chat-inset px-2.5 py-1.5 text-2xs leading-relaxed whitespace-pre-wrap">{{ message.text }}</pre>
             </template>
         </ChatAsideLane>
-        <div v-else-if="message.role === 'user'" class="group relative flex max-w-[85%] flex-col items-end gap-1.5">
+        <!-- Tiled, the column may take the strip a prompt leaves free on its left: that is where the tiles stand. -->
+        <div v-else-if="message.role === 'user'" class="group relative flex flex-col items-end gap-1.5" :class="tiled ? `max-w-full` : `max-w-[85%]`">
             <ChatViewingChip v-if="message.editorContext" :context="message.editorContext" />
             <!-- Attachments stack above the prompt when they cannot fit beside it. -->
             <ChatAttachmentStrip
@@ -424,11 +430,12 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             />
             <!-- A stuck prompt is ONE NOWRAP LINE, whose min-content is the whole prompt — and min-content is the floor
                  of `fit-content`, so this row would size itself to the entire message and paint across the pane.
-                 `max-w-full` is the definite clamp that beats that floor (percentages resolve against the 85% column
+                 `max-w-full` is the definite clamp that beats that floor (percentages resolve against the column
                  above); `min-w-0` on the frame is what then lets it shrink to the clamp. Both inert while it wraps. -->
             <div class="flex max-w-full items-center gap-1">
                 <!-- Beside-prompt thumbnail once the panel is wide enough (attachmentsAside gates it): costs only the taller element. -->
                 <ChatAttachmentStrip v-if="attachmentsAside" :attachments="attachmentThumbs" class="chat-prompt-attachments mr-1 hidden shrink-0 self-start @lg:flex" />
+                <ChatPinnedAttachments v-if="tiled" :attachments="attachmentThumbs" class="mr-1" />
                 <!-- The frame owns positioning for the fade and toggle chip. -->
                 <div
                     v-if="message.text"
@@ -464,10 +471,12 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             </div>
             <!-- Words the sandbox has not taken yet (ChatMessage.unsent): said under them, with what a person can do about it. -->
             <ChatUnsentLine v-if="message.unsent" :message-id="message.messageId" />
-            <!-- Sent-time label sits in the margin beside the bubble, visible only on hover, so it costs no row height. -->
+            <!-- Sent-time label sits in the margin beside the bubble, visible only on hover, so it costs no row height. A docked
+                 pane has no margin left beside the tiles, and would cut it off. -->
             <span
                 v-if="sentClock"
                 v-tooltip.top="sentExact"
+                :class="tiled && `@max-lg:hidden`"
                 class="absolute inset-y-0 right-full mr-2 flex items-center text-2xs whitespace-nowrap tabular-nums text-subtle opacity-0 transition-opacity group-hover:opacity-100"
                 >{{ sentClock }}</span
             >

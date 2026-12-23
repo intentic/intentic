@@ -5287,6 +5287,7 @@
             "renameUnreachable": "Ihre Sandbox war nicht erreichbar, um dieses Konto umzubenennen."
         },
         "chatAttachmentStrip": {
+            "showAll": "Alle {count} Anhänge zeigen",
             "uploadFailed": "Hochladen fehlgeschlagen",
             "sharedFrom": "Geteilt aus {app}"
         },

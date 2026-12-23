@@ -5287,6 +5287,7 @@
             "renameUnreachable": "Nie udało się połączyć z Twoim sandboxem, by zmienić nazwę tego konta."
         },
         "chatAttachmentStrip": {
+            "showAll": "Pokaż wszystkie załączniki ({count})",
             "uploadFailed": "Nie udało się przesłać",
             "sharedFrom": "Udostępniono z {app}"
         },

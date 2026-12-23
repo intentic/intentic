@@ -5287,6 +5287,7 @@
             "renameUnreachable": "Impossible de joindre votre sandbox pour renommer ce compte."
         },
         "chatAttachmentStrip": {
+            "showAll": "Afficher les {count} pièces jointes",
             "uploadFailed": "Échec de l'envoi",
             "sharedFrom": "Partagé depuis {app}"
         },

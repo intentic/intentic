@@ -215,6 +215,9 @@ jest.doMock("@intentic/ui", async () => {
                 cancel: () => {},
             };
         },
+        // The kit's own, for the tiles a pinned prompt's attachments are drawn as.
+        useHoverMenu: (await import("../../../../../../ui/src/composables/useHoverMenu")).useHoverMenu,
+        ...(await import("../../../../../../ui/src/icons/fileIcon")),
         SectionHeader: vue.defineComponent({
             props: { label: { type: String, default: undefined } },
             setup: (props) => () => vue.h(`div`, { "data-section": `` }, props.label),
@@ -1372,14 +1375,14 @@ describe(`ChatMessageView pinned band`, () => {
     // grows with the turn.
     // Async because the row's own measurement is a post-flush watcher: it runs, and builds its observers, on the
     // tick after the mount.
-    const mountInTranscript = async (): Promise<{ row: HTMLElement; scroller: HTMLElement; content: HTMLElement }> => {
+    const mountInTranscript = async (subject: ChatMessage = prompt): Promise<{ row: HTMLElement; scroller: HTMLElement; content: HTMLElement }> => {
         box.rowTop = 8;
         const scroller = document.createElement(`div`);
         scroller.className = `chat-scroller`;
         const content = document.createElement(`div`);
         scroller.append(content);
         document.body.append(scroller);
-        app = createApp({ render: () => h(ChatMessageView, { message: prompt, streaming: false }) });
+        app = createApp({ render: () => h(ChatMessageView, { message: subject, streaming: false }) });
         app.use(VueQueryPlugin, { queryClient: new QueryClient() });
         app.component(`Icon`, IconStub);
         app.directive(`tooltip`, {});
@@ -1492,6 +1495,36 @@ describe(`ChatMessageView pinned band`, () => {
         await nextTick();
 
         expect(row.className).not.toContain(`chat-prompt-pinned`);
+    });
+
+    // A pinned prompt hid its attachments outright: one too short for a chevron left no way to its picture, and one of
+    // only pictures pinned as an empty band (2026-12-23).
+    it.each([
+        [`a short prompt`, `fix this`],
+        [`a prompt of only pictures`, ``],
+    ])(`draws the attachments of %s as tiles while it is pinned, and gives them back in flow`, async (_name, text) => {
+        const { row, content } = await mountInTranscript({ ...prompt, text, attachments: [`shots/before.png`, `notes/plan.md`] });
+        const tiles = (): (string | undefined)[] => [...row.querySelectorAll(`.chat-prompt-tile`)].map((tile) => tile.textContent?.trim());
+        expect(tiles()).toEqual([]);
+
+        box.rowTop = -1;
+        resize(content);
+        await nextTick();
+        expect(tiles()).toEqual([`png`, `md`]);
+
+        box.rowTop = 8;
+        resize(content);
+        await nextTick();
+        expect(tiles()).toEqual([]);
+    });
+
+    it(`draws no tiles for a prompt sent with nothing`, async () => {
+        const { row, content } = await mountInTranscript();
+        box.rowTop = -1;
+        resize(content);
+        await nextTick();
+        expect(row.className).toContain(`chat-prompt-pinned`);
+        expect(row.querySelector(`.chat-prompt-tile`)).toBeNull();
     });
 });
 

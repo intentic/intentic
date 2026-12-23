@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { AnchoredOverlay, Button, formatCount, iconForEntry, type Side } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
+import { extensionOf } from "@intentic/ui/file-format";
 import { type ComponentPublicInstance, computed, onBeforeUnmount, ref, useTemplateRef } from "vue";
 import { type FileQuickLook, quickLookLead, quickLookLines, quickLookOmitted } from "../../drafts/fileQuickLook";
 import ChatChip from "./ChatChip.vue";
@@ -18,6 +19,7 @@ const {
     look,
     previewUrl,
     lead = 0,
+    tile = false,
     progress,
     error,
     framed = false,
@@ -32,6 +34,9 @@ const {
     previewUrl?: string;
     // How many of the file's first lines the tile draws itself. 0 in a tight row (the composer), 3 in a transcript.
     lead?: number;
+    // Drawn as one square no taller than a line of prompt: its glyph and its ending (a pinned prompt's row). The look and
+    // the press are the chip's own.
+    tile?: boolean;
     // Upload in flight: 0..1. Undefined once the bytes are on disk.
     progress?: number;
     error?: string;
@@ -170,7 +175,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     >
         <!-- The target, drawn only on approach. -->
         <div
-            v-if="!framed && openable"
+            v-if="!framed && !tile && openable"
             class="pointer-events-none absolute -inset-1.5 rounded-lg bg-overlay/50 opacity-0 transition-opacity group-hover:opacity-100"
         ></div>
         <component
@@ -183,8 +188,15 @@ onBeforeUnmount(() => clearTimeout(timer));
             @focus="onFocus"
             @blur="onBlur"
         >
+            <span
+                v-if="tile"
+                class="chat-prompt-tile flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border border-line bg-canvas/40 transition-colors group-hover:border-line-strong"
+            >
+                <Icon :name="icon" class="text-sm" :class="iconColor" />
+                <span v-if="extensionOf(name)" class="font-mono text-2xs leading-none text-subtle">{{ extensionOf(name).slice(0, 4) }}</span>
+            </span>
             <!-- Caption, not a header bar: one line of naming that sits on the transcript the way the sent-time does. -->
-            <span class="flex min-w-0 items-center gap-1.5">
+            <span v-else class="flex min-w-0 items-center gap-1.5">
                 <!-- A picture stands in for its own glyph; everything else gets its category's. -->
                 <ChatImageThumb v-if="previewUrl" :src="previewUrl" :alt="name" size="h-8 w-8" />
                 <Icon v-else :name="icon" class="shrink-0 text-xs" :class="iconColor" />
