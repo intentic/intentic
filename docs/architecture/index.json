@@ -422,6 +422,16 @@
     },
     {
       "dev": true,
+      "from": "_editor/browser-engine",
+      "to": "_tools/testing"
+    },
+    {
+      "dev": true,
+      "from": "_editor/browser-engine",
+      "to": "_tools/tsconfig"
+    },
+    {
+      "dev": true,
       "from": "_editor/desktop-app",
       "to": "_devices/browser"
     },
@@ -2509,9 +2519,9 @@
       "loc": 665,
       "name": "@intentic/agent-cli",
       "oneLiner": "The process contract, budgeted output and in-process test runner that the agent-facing CLIs fileq and webq share, so a failure never reads as an empty answer.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2548,9 +2558,9 @@
       "loc": 11323,
       "name": "@intentic/fileq",
       "oneLiner": "A CLI that shows an agent the contents of binary workspace files (Office documents, PDFs, images, audio, archives) as markdown cut to a token budget, cached by content, and checks and draws the…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2583,9 +2593,9 @@
       "loc": 2785,
       "name": "@intentic/lsp",
       "oneLiner": "The lsp CLI, which renames a TypeScript symbol across its project and reports compiler diagnostics by running the native TypeScript compiler, or a Vue package's own vue-tsc, once per question.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2614,9 +2624,9 @@
       "loc": 1274,
       "name": "@intentic/text-search",
       "oneLiner": "The searches behind the editor's search box: text in files and file names, each one a ripgrep walk of the tree as it is on disk, with no index to build or keep.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2649,9 +2659,9 @@
       "loc": 2685,
       "name": "@intentic/webq",
       "oneLiner": "A CLI that fetches web pages for an agent as trimmed markdown cut to a token budget, and crawls a site into files, over one shared cache.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2684,9 +2694,9 @@
       "loc": 1373,
       "name": "@intentic/acp-bridge",
       "oneLiner": "A stdio bridge that lets Zed, JetBrains or any Agent Client Protocol editor drive the agents in an intentic sandbox.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2715,17 +2725,18 @@
           "what": ": screenshots, scripts and frame timing."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "web-accounts",
       "dir": "_devices/browser",
       "files": 41,
       "hasTests": true,
-      "loc": 6210,
+      "loc": 6235,
       "name": "@intentic/browser",
       "oneLiner": "Drives a Chrome-family browser on your computer, and holds the page code Intentic's browsers share.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2762,9 +2773,9 @@
       "loc": 10077,
       "name": "@intentic/desktop-automation",
       "oneLiner": "Drives a real desktop on Windows, Linux and macOS: screenshots, pointer, keyboard, windows, their controls and the clipboard.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2801,9 +2812,9 @@
       "loc": 7364,
       "name": "@intentic/host-agents",
       "oneLiner": "Coding agents run on the user's own computer, outside every sandbox: each harness is driven over the Agent Client Protocol and served to the editor's chat as the sandbox contract's own turns.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2840,9 +2851,9 @@
       "loc": 18231,
       "name": "@intentic/keyring",
       "oneLiner": "intentic-keyring, the password vault on your own computer: it types or releases a secret without the agent seeing it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2871,9 +2882,9 @@
       "loc": 3955,
       "name": "@intentic/local-agent",
       "oneLiner": "Shared plumbing for intentic command line tools on your own computer: a private state folder, start at login, and one background process.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2906,9 +2917,9 @@
       "loc": 7092,
       "name": "@intentic/local-files",
       "oneLiner": "intentic-files, the desktop app's sidecar: it serves the folders and documents the app opens from the user's own disk to the editor's file views, over loopback, one grant per window.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2945,9 +2956,9 @@
       "loc": 98516,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on your own computer: it lets a paired sandbox work there, and syncs the sandbox's folder and ports to it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -2980,9 +2991,9 @@
       "loc": 6033,
       "name": "@intentic/page-looks",
       "oneLiner": "The script Intentic Browser runs on every web page: it shows light sites in the dark, takes adverts out of sight, and opens links beside the page.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3018,9 +3029,9 @@
       "hasTests": true,
       "loc": 29494,
       "oneLiner": "intentic-remoted, the daemon on your computer that gives people its screen and terminals in the editor, and lends the sandbox its sound and cameras.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3044,9 +3055,9 @@
       "hasTests": true,
       "loc": 2669,
       "oneLiner": "A person's own shells on a pseudo-terminal, each with a hub that any number of viewers can join and leave, as one Rust crate with no network in it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3083,9 +3094,9 @@
       "loc": 15971,
       "name": "@intentic/webext",
       "oneLiner": "The browser extension that lets a sandbox's agents work in your own signed-in browser, on the sites you allow.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3113,9 +3124,40 @@
       "hasTests": false,
       "loc": 1207,
       "oneLiner": "intentic-launch.exe starts an intentic program on Windows with no console window and its output in a log file.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_editor/browser-engine/scripts/target.ts",
+          "what": ": picks the version and the build settings."
+        },
+        {
+          "path": "_editor/browser-engine/scripts/build.sh",
+          "what": ": the build, in parts that can be stopped."
+        },
+        {
+          "path": "_editor/browser-engine/scripts/check/host.cc",
+          "what": ": the smallest window like the browser's."
+        },
+        {
+          "path": "_editor/browser-engine/scripts/check/drive.ts",
+          "what": ": the questions an engine is asked."
+        }
+      ],
+      "behind": 0,
+      "component": "browser",
+      "dir": "_editor/browser-engine",
+      "files": 6,
+      "hasTests": true,
+      "loc": 460,
+      "name": "@intentic/browser-engine",
+      "oneLiner": "Our own Chromium for Intentic Browser: which version it is, how it is built, and what a build must pass.",
+      "readmeRev": "",
+      "stale": false,
+      "updatedAt": 0
     },
     {
       "anchors": [
@@ -3152,9 +3194,9 @@
       "loc": 27713,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3182,9 +3224,9 @@
       "hasTests": false,
       "loc": 1442,
       "oneLiner": "\"Open with Intentic\" in Windows 11's own context menu, on folders, the empty space inside one, and the document types the app opens.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3216,9 +3258,9 @@
       "hasTests": true,
       "loc": 88316,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3247,9 +3289,9 @@
       "loc": 92,
       "name": "@intentic/ios-app",
       "oneLiner": "The iOS shell around the hosted editor: a Capacitor app that loads app.intentic.dev and adds native push.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3281,9 +3323,9 @@
       "hasTests": true,
       "loc": 32217,
       "oneLiner": "The native mobile client's Rust core: everything the app does that is not drawing or platform APIs.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3316,9 +3358,9 @@
       "loc": 663,
       "name": "@intentic/share-view",
       "oneLiner": "The read-only page a shared conversation is published as, built from the editor's own chat components and served to anyone who has the link.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3351,9 +3393,9 @@
       "loc": 3675,
       "name": "@intentic/share-viewer",
       "oneLiner": "The page a shared link opens on the share host: it takes the key from the link's #fragment, decrypts the copy in the recipient's browser, and shows it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3382,17 +3424,18 @@
           "what": ": the one stylesheet import."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 269,
       "hasTests": false,
-      "loc": 35489,
+      "loc": 35498,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3421,17 +3464,18 @@
           "what": ": build settings, shared with the demo."
         }
       ],
-      "behind": 0,
+      "behind": 7,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4785,
+      "files": 4794,
       "hasTests": true,
-      "loc": 643297,
+      "loc": 643833,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "7 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3460,9 +3504,9 @@
       "loc": 0,
       "name": "@intentic/ext-acp-agents",
       "oneLiner": "A data-only extension that adds connection cards for running OpenCode, Gemini CLI, Pi or any Agent Client Protocol agent as a chat provider.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3495,9 +3539,9 @@
       "loc": 1135,
       "name": "@intentic/ext-activity",
       "oneLiner": "The turns in the Sandbox hub's Activity section, under Records beside the audit log: a read-only record of what woke the agent, which provider calls it made and how each turn went.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3534,9 +3578,9 @@
       "loc": 3882,
       "name": "@intentic/ext-approvals",
       "oneLiner": "The Posts & actions board: everything the agent prepared but may not do unasked, from posts and actions to held automation wakes and workspace hooks, edited, scheduled and looked back on here.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3573,9 +3617,9 @@
       "loc": 10607,
       "name": "@intentic/ext-automations",
       "oneLiner": "The Automations rail view, where the owner creates, edits and watches every automation in the sandbox: the saved ones it fires, and the watches and loops a conversation set on itself, each said by…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3600,9 +3644,9 @@
       "loc": 0,
       "name": "@intentic/ext-browsers",
       "oneLiner": "Adds the Your Chrome and Your Edge connection cards, so agents can work in your own signed-in browser.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3635,9 +3679,9 @@
       "loc": 4050,
       "name": "@intentic/ext-chatgpt",
       "oneLiner": "Lets an agent send ChatGPT a prompt and read the answer, in a sandbox account's browser or in your own.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3666,9 +3710,9 @@
       "loc": 432,
       "name": "@intentic/ext-connectors",
       "oneLiner": "The connection cards for developer and business services, such as GitHub, Sentry, Postgres and Stripe, each with a skill for the agent.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3697,9 +3741,9 @@
       "loc": 0,
       "name": "@intentic/ext-devices",
       "oneLiner": "An extension with no code that adds the \"Windows PC\" and \"Linux PC\" connection cards, which pair the owner's own machine so the agent can work on it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3736,9 +3780,9 @@
       "loc": 3200,
       "name": "@intentic/ext-discord",
       "oneLiner": "Connects Discord: a mention or a direct message starts an agent that answers in a thread, and voice calls can start automations.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3775,9 +3819,9 @@
       "loc": 4289,
       "name": "@intentic/ext-forge-inbox",
       "oneLiner": "A board of the open issues, pull requests and security alerts of your GitHub and GitLab repositories, each with a button that puts an agent on it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3806,9 +3850,9 @@
       "loc": 3102,
       "name": "@intentic/ext-git-history",
       "oneLiner": "The Git tab of a repository's panel: its commit graph across every ref, with branch, tag, stash, merge, rebase and undo actions on it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3841,9 +3885,9 @@
       "loc": 4753,
       "name": "@intentic/ext-google-workspace",
       "oneLiner": "The Google connection: gw, a command for Gmail, Calendar, Drive, Docs, Sheets and Contacts, and a mail watcher.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3876,9 +3920,9 @@
       "loc": 2690,
       "name": "@intentic/ext-imap",
       "oneLiner": "The email connection for any mailbox: the agent's imap command reads and sends, and a watcher reports new mail.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3911,9 +3955,9 @@
       "loc": 3217,
       "name": "@intentic/ext-microsoft-365",
       "oneLiner": "The Microsoft 365 connection: m365, a command for Outlook mail, calendar and OneDrive or SharePoint files.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3950,9 +3994,9 @@
       "loc": 21687,
       "name": "@intentic/ext-network",
       "oneLiner": "A feed that reads and checks RSS, Bluesky, Nostr and Atlas, and publishes this sandbox's own signed records.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -3989,9 +4033,9 @@
       "loc": 13333,
       "name": "@intentic/ext-onlyoffice",
       "oneLiner": "Opens Word, spreadsheet and presentation files from the workspace in an ONLYOFFICE editor, running either in the owner's browser from a bundle the sandbox downloads once, or as a document server…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4024,9 +4068,9 @@
       "loc": 5682,
       "name": "@intentic/ext-passwords",
       "oneLiner": "The screens of Passwords, your password manager, shown in the desktop app under This computer.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4055,9 +4099,9 @@
       "loc": 0,
       "name": "@intentic/ext-phones",
       "oneLiner": "Adds the \"Android phone\" and \"Wear OS watch\" connections, which let an agent work on a person's own phone or watch.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4094,9 +4138,9 @@
       "loc": 17981,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "A board of CI runs from your GitHub and GitLab repositories, with agents that fix failing branches.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4129,9 +4173,9 @@
       "loc": 1168,
       "name": "@intentic/ext-preview",
       "oneLiner": "Adds the Ports and Shared tabs to the Sandbox hub, showing what the sandbox exposes to the internet and letting the owner forward a port, or update and stop anything shared.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4168,9 +4212,9 @@
       "loc": 4419,
       "name": "@intentic/ext-product-health",
       "oneLiner": "A board of what PostHog finds wrong in your product (errors, alerts, health checks, reports), each with a button that puts an agent on it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4203,9 +4247,9 @@
       "loc": 4107,
       "name": "@intentic/ext-repo-apps",
       "oneLiner": "Adds the Tests and Dependencies panels to a repository in the Workspace tree: a repository's tests, with Add app for a monorepo, and a monorepo's package dependency graph, which a backend of its own…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4238,9 +4282,9 @@
       "loc": 3012,
       "name": "@intentic/ext-slack",
       "oneLiner": "Connects Slack: a mention or a direct message starts an agent that answers in a thread.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4281,9 +4325,9 @@
       "loc": 0,
       "name": "@intentic/ext-social",
       "oneLiner": "A data-only extension that adds connection cards for Reddit, X, YouTube, Facebook, Instagram and TikTok, so agents act there as you.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4320,9 +4364,9 @@
       "loc": 2284,
       "name": "@intentic/ext-telegram",
       "oneLiner": "Connects a Telegram bot: a mention, a reply or a private message starts an agent that answers in the chat.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4355,9 +4399,9 @@
       "loc": 10052,
       "name": "@intentic/ext-viewers",
       "oneLiner": "Read-only viewers for the workspace files that are not source text: images (TIFF and HEIC included), SVG, PDF, audio and video, Word, spreadsheets, slides, RTF and EPUB.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4390,9 +4434,9 @@
       "loc": 3268,
       "name": "@intentic/ext-visitor-chat",
       "oneLiner": "A chat widget for your own website, where each visitor's message is answered by an agent.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4425,9 +4469,9 @@
       "loc": 3917,
       "name": "@intentic/ext-whatsapp",
       "oneLiner": "Links the sandbox to a WhatsApp number as a linked device, so an agent can read and answer its chats and groups.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4460,9 +4504,9 @@
       "loc": 1735,
       "name": "@intentic/ext-whatsapp-agent",
       "oneLiner": "Connects WhatsApp's official Agents feature, so you can talk to your sandbox's agent from your own WhatsApp.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4498,9 +4542,9 @@
       "hasTests": true,
       "loc": 128499,
       "oneLiner": "The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4516,9 +4560,9 @@
       "hasTests": false,
       "loc": 493,
       "oneLiner": "Runs a child process with a time limit and keeps everything it printed, for ic and the desktop app.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4542,9 +4586,9 @@
       "hasTests": false,
       "loc": 909,
       "oneLiner": "Reads what Docker's errors mean and where Docker Desktop is installed, the same way for ic and the desktop app.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4576,9 +4620,9 @@
       "hasTests": false,
       "loc": 1322,
       "oneLiner": "The types ic uses to talk to programs, shared by ic and the desktop app.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4598,9 +4642,9 @@
       "hasTests": false,
       "loc": 307,
       "oneLiner": "The few sway IPC messages Intentic OS's desktop needs, shared by ic and the desktop app so a fix reaches both.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4633,9 +4677,9 @@
       "loc": 1478,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4668,9 +4712,9 @@
       "loc": 1102,
       "name": "@intentic/os-image",
       "oneLiner": "The Intentic OS images: bootc images built from Fedora's packages that boot into Docker, ic and a first sandbox.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4695,17 +4739,18 @@
           "what": ": what a payment must pass before it is signed."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "account",
       "dir": "_platform/api",
-      "files": 318,
+      "files": 320,
       "hasTests": true,
-      "loc": 63818,
+      "loc": 63972,
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted machines, billing, the agent wallet and shared links.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4738,9 +4783,9 @@
       "loc": 10579,
       "name": "@intentic/ingress",
       "oneLiner": "The edge every sandbox hostname points at: it terminates TLS and carries browser traffic down the tunnels sandboxes dial.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4765,9 +4810,9 @@
       "loc": 2574,
       "name": "@intentic/prisma",
       "oneLiner": "The platform's Postgres schema, its migration history and the generated client, shared as @intentic/prisma.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4800,9 +4845,9 @@
       "loc": 2495,
       "name": "@intentic/acp-events",
       "oneLiner": "Reads what an Agent Client Protocol agent says into the frames a chat draws, once, for the sandbox daemon's ACP runtime and the agents the desktop app runs on a user's own computer.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4835,9 +4880,9 @@
       "loc": 2971,
       "name": "@intentic/agent-context",
       "oneLiner": "What a coding agent is told as a session opens, and the per-session readings that show whether it helped, read by the sandbox daemon and its benches.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4869,9 +4914,9 @@
       "hasTests": true,
       "loc": 2513,
       "oneLiner": "One browser window's media daemon: a Rust process that captures an X screen and streams picture, sound, pointer, keys and clipboard to viewers on a Unix socket.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4907,9 +4952,9 @@
       "hasTests": true,
       "loc": 21834,
       "oneLiner": "castd's streaming engine without a platform: the media socket, the shared encoder, rate control, tokens and peer connections.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4941,9 +4986,9 @@
       "hasTests": false,
       "loc": 20016,
       "oneLiner": "The Windows side of cast-core: captures each monitor, encodes it on the GPU where it can, and carries input, clipboard and sound.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -4975,9 +5020,9 @@
       "hasTests": true,
       "loc": 4033,
       "oneLiner": "The X11 side of cast-core: screen capture, resizing, input, the cursor and the clipboard, on Xvfb or a real X server.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5006,9 +5051,9 @@
       "loc": 868,
       "name": "@intentic/cli",
       "oneLiner": "The intentic command inside the sandbox image: it prints the sandbox's own docker run line and creates app monorepos.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5033,9 +5078,9 @@
       "loc": 1014,
       "name": "@intentic/gate",
       "oneLiner": "A command, intentic-gate, that lets any CI pipeline wait for a sandbox's release gate or run an agent turn, and exit on the result.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5060,9 +5105,9 @@
       "loc": 490,
       "name": "@intentic/gate-action",
       "oneLiner": "The GitHub Action that connects a workflow step to a sandbox: wait on a release gate, start an automation, or run an agent with a prompt.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5091,9 +5136,9 @@
       "loc": 1290,
       "name": "@intentic/issue-sdk",
       "oneLiner": "The bug reporter a website or app embeds to send crashes and written reports to a sandbox.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5129,9 +5174,9 @@
       "hasTests": false,
       "loc": 0,
       "oneLiner": "The sandbox's network daemon: it owns every port and the ingress tunnel, relays each request, and keeps the Node daemon running.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5155,9 +5200,9 @@
       "hasTests": false,
       "loc": 1642,
       "oneLiner": "Everything a browser sees of a sandbox's netd and of the edge in front of it outside the daemon's oRPC contract: the terminal socket, the browser view socket, netd's vitals, the WebTransport path…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5213,9 +5258,9 @@
       "hasTests": true,
       "loc": 23651,
       "oneLiner": "The binary of the sandbox's network daemon: it owns every port and the ingress tunnel, relays each request to the Node daemon or a preview, and runs Node as its child across restarts.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5239,9 +5284,9 @@
       "hasTests": false,
       "loc": 1010,
       "oneLiner": "The control socket between intentic-netd and the Node daemon: length-prefixed JSON frames over one Unix socket, with netd owning every socket and byte and Node making every decision about them.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5277,9 +5322,9 @@
       "hasTests": false,
       "loc": 1863,
       "oneLiner": "The ingress tunnel's wire as both of its ends speak it: the edge that holds a sandbox's tunnels and the netd that dials them, with one byte stream per exchange carrying plain HTTP/1.1.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5312,9 +5357,9 @@
       "loc": 1626,
       "name": "@intentic/ocr",
       "oneLiner": "Reads the text in an image on this machine, for the privacy shield and the sandbox's ocr command.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5351,9 +5396,9 @@
       "loc": 9152,
       "name": "@intentic/output-cleaners",
       "oneLiner": "Trims a coding agent's Bash output before the model reads it, keeps the raw text retrievable, and ledgers what each cleaner saved.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5390,9 +5435,9 @@
       "loc": 4181,
       "name": "@intentic/privacy-detect",
       "oneLiner": "Finds personal data in any text on this machine, with no model and no network: the privacy shield's detectors, from PESEL and card numbers to Polish and English names.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5421,17 +5466,18 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
-      "files": 4975,
+      "files": 4987,
       "hasTests": true,
-      "loc": 807725,
+      "loc": 808678,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5456,9 +5502,9 @@
       "loc": 612,
       "name": "@intentic/scaffold",
       "oneLiner": "Creates an app monorepo from a template repository, for the intentic command and the sandbox daemon.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5491,9 +5537,9 @@
       "loc": 6289,
       "name": "@intentic/speech",
       "oneLiner": "Dictation, live transcription and spoken replies on this machine, with the owner's voice provider as an option for replies.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5522,15 +5568,19 @@
       "loc": 4380,
       "name": "@intentic/api-contract",
       "oneLiner": "The typed agreement with the platform api: the editor's /rpc procedures, and the plain routes that machines call.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
         {
           "path": "_shared/capability-catalog/src/index.ts",
           "what": "the tile list, categories, contributionEntry and instancesOf."
+        },
+        {
+          "path": "_shared/capability-catalog/src/scope-fields.ts",
+          "what": "the permission switches every device, phone and own-browser card carries."
         },
         {
           "path": "_shared/capability-catalog/src/effects.ts",
@@ -5545,18 +5595,17 @@
           "what": "which effects each kind discloses."
         }
       ],
-      "behind": 21,
+      "behind": 0,
       "component": "extension-kit",
       "dir": "_shared/capability-catalog",
-      "files": 12,
+      "files": 13,
       "hasTests": true,
-      "loc": 2314,
+      "loc": 2388,
       "name": "@intentic/capability-catalog",
       "oneLiner": "The catalog of capability tiles an owner can connect, with each tile's add form and the side effects connecting it has, shared by the editor and the daemon.",
-      "readmeRev": "936dcdd845e48328c67b031f36d95320d943656c",
-      "reason": "21 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1794958579000
+      "readmeRev": "e298eececbc9a2e6935caf19d092ef4696b116f0",
+      "stale": false,
+      "updatedAt": 1798057364000
     },
     {
       "anchors": [
@@ -5593,9 +5642,9 @@
       "loc": 4235,
       "name": "@intentic/connector-runtime",
       "oneLiner": "The shared engine of the chat connector gateways: connecting, passing messages to the daemon, and posting answers.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5620,9 +5669,9 @@
       "loc": 461,
       "name": "@intentic/contract-serve",
       "oneLiner": "Answers sandbox-contract requests from a table of typed handlers, as a fetch handler, for whatever stands in for a sandbox's daemon: the interactive demo's in-page fixture and the desktop app's…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5647,9 +5696,9 @@
       "loc": 751,
       "name": "@intentic/entry-css",
       "oneLiner": "The look shared by intentic.dev and the editor's sign-in and setup screens, in two stylesheets.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5678,17 +5727,18 @@
           "what": ": when each public member arrived."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "extension-kit",
       "dir": "_shared/extension-api",
       "files": 47,
       "hasTests": true,
-      "loc": 8278,
+      "loc": 8285,
       "name": "@intentic/extension-api",
       "oneLiner": "The versioned API an extension compiles against, for its screens in the editor and its backend in the sandbox.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5713,17 +5763,18 @@
           "what": ": what an update newly asks for."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "extension-kit",
       "dir": "_shared/extension-manifest",
-      "files": 44,
+      "files": 46,
       "hasTests": true,
-      "loc": 4778,
+      "loc": 4866,
       "name": "@intentic/extension-manifest",
       "oneLiner": "The schema of intentic-extension.json: what an extension adds and what it may reach.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5752,9 +5803,9 @@
       "loc": 1618,
       "name": "@intentic/extension-ui",
       "oneLiner": "The buttons, rows, icons and other parts extensions draw with, supplied by the running editor.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5787,9 +5838,9 @@
       "loc": 6261,
       "name": "@intentic/network-protocol",
       "oneLiner": "The shared code of intentic-network/4, a protocol for publishing signed records that anyone can check with the author's keys.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5817,9 +5868,9 @@
       "hasTests": true,
       "loc": 813,
       "oneLiner": "The crypto suites' Rust port: hkem/1 to encrypt to a public key with X25519 and ML-KEM-1024 combined, hsig/1 to verify an Ed25519 + ML-DSA-87 signature, and behind the root feature hsig-root/1 to…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5883,9 +5934,9 @@
       "hasTests": false,
       "loc": 815,
       "oneLiner": "How the tunnel's two Rust ends relay HTTP: one body type, one list of what never crosses a hop, one reading of a request's host, one HTTP/1.1 exchange over any byte stream with upgrades spliced, and…",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5914,17 +5965,18 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
-      "files": 781,
+      "files": 783,
       "hasTests": true,
-      "loc": 111577,
+      "loc": 111655,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5957,9 +6009,9 @@
       "loc": 1151,
       "name": "@intentic/sandbox-openapi",
       "oneLiner": "Generates the sandbox daemon's wire contract as one OpenAPI 3.1 document, which the site renders as its API reference and serves as openapi.json.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -5992,9 +6044,9 @@
       "loc": 3608,
       "name": "@intentic/sandbox-run",
       "oneLiner": "How a sandbox container is run: its names, privileges, memory limits, settings carried over, and docker run line.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6019,9 +6071,9 @@
       "loc": 370,
       "name": "@intentic/workspace-ignore",
       "oneLiner": "Decides which paths in a workspace are project files and which are machine noise, so the file tree and search agree.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6086,9 +6138,9 @@
       "loc": 2128,
       "name": "@intentic/astro-integrations",
       "oneLiner": "Build steps for intentic.dev: Markdown copies of pages, llms.txt, the docs search index, share cards, page dates and fetched figures.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6117,17 +6169,18 @@
           "what": ": the sample data."
         }
       ],
-      "behind": 0,
+      "behind": 2,
       "component": "website",
       "dir": "_site/demo",
-      "files": 380,
+      "files": 381,
       "hasTests": false,
-      "loc": 46568,
+      "loc": 46559,
       "name": "@intentic/demo",
       "oneLiner": "The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes faked in your browser.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "2 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6156,7 +6209,7 @@
           "what": ": serving the install links."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "website",
       "dir": "_site/site",
       "files": 103,
@@ -6164,9 +6217,10 @@
       "loc": 13710,
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6195,17 +6249,18 @@
           "what": ": the comparison pages."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "website",
       "dir": "_site/site-content",
       "files": 31,
       "hasTests": false,
-      "loc": 7690,
+      "loc": 7712,
       "name": "@intentic/site-content",
       "oneLiner": "The words, page trees and page metadata of intentic.dev, as typed data apart from the markup.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6242,9 +6297,9 @@
       "loc": 13286,
       "name": "@intentic/base",
       "oneLiner": "Small runtime helpers that the browser, the sandbox and other tiers must run identically: conditions, cleanup, async tools, fuzzy search, formatting, files, SQLite and git.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6277,9 +6332,9 @@
       "loc": 3385,
       "name": "@intentic/castbench",
       "oneLiner": "A benchmark of the live browser stream: what a page costs to encode, how soon it shows, and how fast a keystroke returns.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6344,7 +6399,7 @@
           "what": ": whether there is room to start a command."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "build-test",
       "dir": "_tools/constants",
       "files": 40,
@@ -6352,9 +6407,10 @@
       "loc": 7296,
       "name": "@intentic/constants",
       "oneLiner": "Ports, paths, addresses, limits and prices that several packages must agree on.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6383,9 +6439,9 @@
       "loc": 143,
       "name": "@intentic/desktop-smoke",
       "oneLiner": "A bare Debian image that installs the built Linux desktop app, launches it and clicks an intentic:// link.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6418,9 +6474,9 @@
       "loc": 4827,
       "name": "@intentic/desktop-smoke-windows",
       "oneLiner": "Installs the shipped Windows installer on a real Windows machine and checks what the app does.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6468,17 +6524,18 @@
           "what": ": the released sandbox check."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "build-test",
       "dir": "_tools/e2e",
       "files": 47,
       "hasTests": true,
-      "loc": 5507,
+      "loc": 5506,
       "name": "@intentic/e2e",
       "oneLiner": "Playwright tests that drive the real web app in Chromium, plus screenshots and the promo video.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
-      "stale": false,
-      "updatedAt": 1798056307000
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6511,9 +6568,9 @@
       "loc": 483,
       "name": "intentic-extension-example",
       "oneLiner": "A working intentic extension with one contribution of every kind (rail view, watched file, setting, command, CLI, agent tools, agent skill), built to be copied and reshaped into your own.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6641,9 +6698,9 @@
       "loc": 4055,
       "name": "@intentic/perf",
       "oneLiner": "Performance checks that count work instead of timing it, and two timed labs for a phone and a long chat.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6712,9 +6769,9 @@
       "loc": 3855,
       "name": "@intentic/testing",
       "oneLiner": "Test support every package shares: the suites runner behind each test script, fakes for Fly and Stripe, and helpers bun test lacks.",
-      "readmeRev": "cdb955df0a7f6942c4999820c9f3e01f86a431a1",
+      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
-      "updatedAt": 1798056307000
+      "updatedAt": 1798056570000
     },
     {
       "anchors": [
@@ -6744,7 +6801,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798056324063,
+  "generatedAt": 1798059976067,
   "guides": [
     {
       "id": "autonomous-employees",

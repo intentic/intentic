@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Wed, 23 Dec 2026 20:46:09 +0000
+Subject: [PATCH] Build no H.264 or AAC decoder, and still read the streams
+
+Chromium refuses proprietary_codecs together with ffmpeg_branding=Chromium. With the refusal gone the engine reads MP4
+and hands it to a hardware decoder, or to the FFmpeg library the user has (0002), and carries no decoder of its own.
+scripts/target.ts holds the switch; with "decoders": "built-in" this patch changes nothing.
+---
+ patch/patch.cfg                          |  8 +++++++-
+ patch/patches/intentic_no_decoders.patch | 17 +++++++++++++++++
+ 2 files changed, 24 insertions(+), 1 deletion(-)
+ create mode 100644 patch/patches/intentic_no_decoders.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index f12e6684c..2fede16d1 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -926,5 +926,11 @@ patches = [
+     # https://crrev.com/c/8589742 in 158.0.8127.0.
+     # https://github.com/chromiumembedded/cef/issues/4313
+     'name': 'viz_capture_native_handle_4313',
+-   }
++   },
++  {
++    # Intentic: read H.264 and AAC streams while building no software decoder for
++    # them (ffmpeg_branding=Chromium), so that a hardware decoder or a library the
++    # user has can still play them. Chromium refuses the two settings together.
++    'name': 'intentic_no_decoders',
++  }
+ ]
+diff --git a/patch/patches/intentic_no_decoders.patch b/patch/patches/intentic_no_decoders.patch
+new file mode 100644
+index 000000000..f848c2dac
+--- /dev/null
++++ b/patch/patches/intentic_no_decoders.patch
+@@ -0,0 +1,17 @@
++diff --git media/BUILD.gn media/BUILD.gn
++index 1919962dd18cfa7cc1c0e78e3c427a195284ce41..388ad052ab6830dc98c831002e03b4a5c1db7c00 100644
++--- media/BUILD.gn
+++++ media/BUILD.gn
++@@ -87,12 +87,6 @@ buildflag_header("media_buildflags") {
++   }
++ }
++ 
++-if (proprietary_codecs && media_use_ffmpeg) {
++-  assert(
++-      ffmpeg_branding != "Chromium",
++-      "proprietary codecs and ffmpeg_branding set to Chromium are incompatible")
++-}
++-
++ # Common configuration for targets in the media directory; these must not be
++ # exported since things like USE_NEON have different meanings elsewhere in the
++ # code base.

@@ -85,7 +85,8 @@
                 "Agents are allowed site by site. One press pauses them all."
             ],
             "packages": [
-                "_devices/page-looks"
+                "_devices/page-looks",
+                "_editor/browser-engine"
             ],
             "areas": [
                 "_editor/web/src/features/browsers",

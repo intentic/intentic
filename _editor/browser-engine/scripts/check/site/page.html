@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>page</title>
+<body style="margin: 0; background: #2060d0">
+    <input id="field" />
+    <script>
+        // Set once per load, so a page that was reloaded says so.
+        window.born = Math.random();
+        window.ticks = 0;
+        setInterval(() => ticks++, 100);
+        window.keys = [];
+        addEventListener("keydown", (event) => event.key !== "Control" && keys.push(event.key));
+        window.said = null;
+        addEventListener("message", (event) => (said = event.data));
+        window.signIn = () => window.open("/popup.html", "sign-in", "width=400,height=500");
+        // Frames painted in half a second; 0 where the page is not drawn at all.
+        window.frames500 = () =>
+            new Promise((done) => {
+                let frames = 0;
+                const count = () => {
+                    frames++;
+                    requestAnimationFrame(count);
+                };
+                requestAnimationFrame(count);
+                setTimeout(() => done(frames), 500);
+            });
+    </script>
+</body>

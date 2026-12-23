@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>video</title>
+<video id="video" width="640" height="360" muted playsinline></video>
+<script>
+    const video = document.getElementById("video");
+    // A player that has decoded nothing still "plays", so what counts is pictures that were decoded and differ from black.
+    const watch = async () => {
+        await video.play();
+        await new Promise((done) => setTimeout(done, 1500));
+        const canvas = new OffscreenCanvas(64, 36);
+        const context = canvas.getContext("2d");
+        context.drawImage(video, 0, 0, 64, 36);
+        const drawn = context.getImageData(0, 0, 64, 36).data.some((value, at) => at % 4 !== 3 && value > 32);
+        return drawn && video.getVideoPlaybackQuality().totalVideoFrames > 5;
+    };
+    const attempt = async (how) => {
+        try {
+            await how();
+            return await watch();
+        } catch {
+            return false;
+        }
+    };
+    // H.264 and AAC as a plain file, then the same bytes through MediaSource, which is how YouTube and most players feed it.
+    window.h264File = () => attempt(async () => (video.src = "h264.mp4"));
+    window.h264Stream = () =>
+        attempt(async () => {
+            const source = new MediaSource();
+            video.src = URL.createObjectURL(source);
+            await new Promise((done) => (source.onsourceopen = done));
+            const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.4D401E, mp4a.40.2"');
+            buffer.appendBuffer(await (await fetch("h264.mp4")).arrayBuffer());
+            await new Promise((done) => (buffer.onupdateend = done));
+            source.endOfStream();
+        });
+    // VP9 needs no licence, so every engine must play it. The engine records its own clip.
+    window.vp9 = () =>
+        attempt(async () => {
+            const canvas = document.createElement("canvas");
+            const context = canvas.getContext("2d");
+            const paint = setInterval(() => {
+                context.fillStyle = `hsl(${performance.now() % 360} 90% 60%)`;
+                context.fillRect(0, 0, canvas.width, canvas.height);
+            }, 30);
+            const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: "video/webm; codecs=vp9" });
+            const pieces = [];
+            recorder.ondataavailable = (event) => pieces.push(event.data);
+            recorder.start();
+            await new Promise((done) => setTimeout(done, 2000));
+            recorder.stop();
+            await new Promise((done) => (recorder.onstop = done));
+            clearInterval(paint);
+            video.src = URL.createObjectURL(new Blob(pieces));
+        });
+</script>

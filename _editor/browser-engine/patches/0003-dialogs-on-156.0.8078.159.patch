@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Wed, 23 Dec 2026 20:46:09 +0000
+Subject: [PATCH] Fit CEF's dialog patch to Chromium 156.0.8078.159
+
+A use-after-free fix in 156.0.8078.159 rewrote the function CEF patches. CEF's own update to that version (its pull
+request 4416) says BUILD FAILED. Delete this file once CEF's branch 8078 is on .159 or later: `git am` stops on it then.
+---
+ .../chrome_browser_dialogs_widget.patch       | 40 +++++++++----------
+ 1 file changed, 19 insertions(+), 21 deletions(-)
+
+diff --git a/patch/patches/chrome_browser_dialogs_widget.patch b/patch/patches/chrome_browser_dialogs_widget.patch
+index 235fbc81f..29d730f45 100644
+--- a/patch/patches/chrome_browser_dialogs_widget.patch
++++ b/patch/patches/chrome_browser_dialogs_widget.patch
+@@ -171,33 +171,31 @@ index cd235694d9b25449926daf8b86fad4683035a806..e2dd855d6a39b4f59c8b0ea57fd8e142
+      DCHECK_EQ(parent_view, host->GetHostView());
+      std::unique_ptr<ModalDialogHostObserver> observer =
+ diff --git components/constrained_window/native_web_contents_modal_dialog_manager_views.cc components/constrained_window/native_web_contents_modal_dialog_manager_views.cc
+-index f989d38c439dc3d4c38d1f15bcd2ad13bc2206b2..848baa849a6201274d09fdc9d672ce8ec0050f99 100644
+ --- components/constrained_window/native_web_contents_modal_dialog_manager_views.cc
+ +++ components/constrained_window/native_web_contents_modal_dialog_manager_views.cc
+-@@ -190,9 +190,20 @@ void NativeWebContentsModalDialogManagerViews::HostChanged(
+-   if (host_) {
+-     host_->AddObserver(this);
++@@ -193,9 +193,19 @@
+  
+--    for (views::Widget* widget : observed_widgets_) {
+--      views::Widget::ReparentNativeView(widget->GetNativeView(),
+--                                        host_->GetHostView());
+-+    // |host_view| will be nullptr with CEF windowless rendering.
+-+    if (auto host_view = host_->GetHostView()) {
+-+      for (views::Widget* widget : observed_widgets_) {
++   base::WeakPtr<NativeWebContentsModalDialogManagerViews> weak_this =
++       weak_factory_.GetWeakPtr();
++-  views::Widget::ReparentNativeView(
++-      widget_observation_.GetSource()->GetNativeView(),
++-      new_host->GetHostView());
+++  // |host_view| will be nullptr with CEF windowless rendering.
+++  if (auto host_view = new_host->GetHostView()) {
+++    auto widget_view = widget_observation_.GetSource()->GetNativeView();
+ +#if defined(USE_AURA)
+-+        auto widget_view = widget->GetNativeView();
+-+        // Don't reparent between different root windows. Doing so causes
+-+        // issues with layout of dialogs containing Chrome browsers.
+-+        if (host_view->GetRootWindow() == widget_view->GetRootWindow()) {
+-+          views::Widget::ReparentNativeView(widget_view, host_view);
+-+        }
+++    // Don't reparent between different root windows. Doing so causes
+++    // issues with layout of dialogs containing Chrome browsers.
+++    if (host_view->GetRootWindow() == widget_view->GetRootWindow()) {
+++      views::Widget::ReparentNativeView(widget_view, host_view);
+++    }
+ +#else
+-+        views::Widget::ReparentNativeView(widget->GetNativeView(), host_view);
+++    views::Widget::ReparentNativeView(widget_view, host_view);
+ +#endif
+-+      }
+-     }
+- 
+-     OnPositionRequiresUpdate();
+++  }
++   if (!weak_this || !host_observation_.IsObserving()) {
++     return;
++   }
+ diff --git components/web_modal/modal_dialog_host.h components/web_modal/modal_dialog_host.h
+ index a1410173b87559db21104cc5012f2a28ad760d3c..866e555f39427dc5eca20a072272157ed3d917eb 100644
+ --- components/web_modal/modal_dialog_host.h

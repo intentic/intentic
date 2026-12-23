@@ -1,0 +1,10 @@
+{
+    "manifest_version": 3,
+    "name": "Engine check",
+    "version": "1",
+    "permissions": ["tabs", "declarativeNetRequest"],
+    "host_permissions": ["<all_urls>"],
+    "background": { "service_worker": "background.js" },
+    "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start" }],
+    "declarative_net_request": { "rule_resources": [{ "id": "block", "enabled": true, "path": "rules.json" }] }
+}

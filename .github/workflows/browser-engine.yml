@@ -1,0 +1,178 @@
+# THE ENGINE OF INTENTIC BROWSER: Chromium through CEF, built from source with our patches (_editor/browser-engine).
+#
+# Every day `target` asks which Chromium Chrome's extended channel serves, and a version there is no build of yet is built.
+# Security fixes come out about weekly, so this is what keeps a build at most a few days behind Chrome. A run that finds
+# its build already made ends after `target`.
+#
+# GitHub's own runners, which are free for a public repository. They stop a job at six hours and a build takes longer
+# (another project's Linux builds: 8 to 19), so `build` runs as parts, one after another: each compiles until its time is
+# up, leaves its work folder as the artifact `browser-engine-state`, and the next goes on from it. "Re-run failed jobs"
+# goes on from the last part that left one.
+#
+# The result is an artifact of the run and nothing else: no release and no download page. A build that will not start or
+# fails `check` is a failing run and nobody's browser.
+name: Browser engine
+
+on:
+  schedule:
+    # 04:40 UTC: Chrome's releases come out in the American afternoon.
+    - cron: "40 4 * * *"
+  workflow_dispatch:
+
+# One at a time: two would build the same version.
+concurrency:
+  group: browser-engine
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.made.outputs.build }}
+      name: ${{ steps.target.outputs.name }}
+      chromium: ${{ steps.target.outputs.chromium }}
+      cef-branch: ${{ steps.target.outputs.cefBranch }}
+      cef-commit: ${{ steps.target.outputs.cefCommit }}
+      gn-defines: ${{ steps.target.outputs.gnDefines }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - name: Which engine
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node _editor/browser-engine/scripts/target.ts
+      - name: Is there a build of it
+        id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.target.outputs.name }}
+          CHROMIUM: ${{ steps.target.outputs.chromium }}
+          CEF_CHROMIUM: ${{ steps.target.outputs.cefChromium }}
+        run: |
+          builds="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select(.expired | not)] | length')"
+          if [ "$builds" = 0 ]; then build=true; else build=false; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Chrome serves $CHROMIUM, CEF's branch is on $CEF_CHROMIUM. Building $NAME: $build." >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: target
+    if: needs.target.outputs.build == 'true'
+    # One after another, and a part that fails stops the rest. The first to run fetches the sources, and a part that
+    # finds the engine already packaged does nothing.
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    name: build (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: read
+    env:
+      # A runner has one disk or two. /mnt is the second where there is one, so the work folder and the archive made of it
+      # are apart; where there is not, it is a folder like any other.
+      ENGINE_WORK: /mnt/engine
+      ENGINE_STATE: ${{ github.workspace }}/engine-state
+      ENGINE_OUT: ${{ github.workspace }}/engine-out
+      NAME: ${{ needs.target.outputs.name }}
+      CHROMIUM: ${{ needs.target.outputs.chromium }}
+      CEF_BRANCH: ${{ needs.target.outputs.cef-branch }}
+      CEF_COMMIT: ${{ needs.target.outputs.cef-commit }}
+      GN_DEFINES: ${{ needs.target.outputs.gn-defines }}
+    steps:
+      - name: How far the parts before this one came
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired | not) | .name')"
+          at=nothing
+          if grep -qxF browser-engine-state <<< "$names"; then at=started; fi
+          if grep -qxF "$NAME" <<< "$names"; then at=finished; fi
+          echo "at=$at" >> "$GITHUB_OUTPUT"
+      - if: steps.before.outputs.at != 'finished'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.before.outputs.at != 'finished'
+        run: _editor/browser-engine/scripts/build.sh machine
+      - if: steps.before.outputs.at == 'nothing'
+        run: _editor/browser-engine/scripts/build.sh fetch
+      - if: steps.before.outputs.at == 'started'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-engine-state
+          path: ${{ env.ENGINE_STATE }}
+      - if: steps.before.outputs.at == 'started'
+        run: _editor/browser-engine/scripts/build.sh restore
+      - if: steps.before.outputs.at != 'finished'
+        id: compile
+        run: _editor/browser-engine/scripts/build.sh compile
+      - if: steps.compile.outputs.status == 'running'
+        run: _editor/browser-engine/scripts/build.sh save
+      # Not the retrying action: it takes no compression level, and this is an archive of tens of gigabytes already packed.
+      - if: steps.compile.outputs.status == 'running'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-engine-state
+          path: ${{ env.ENGINE_STATE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+          overwrite: true
+      - if: steps.compile.outputs.status == 'finished'
+        run: _editor/browser-engine/scripts/build.sh package
+      - if: steps.compile.outputs.status == 'finished'
+        uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.ENGINE_OUT }}
+          if-no-files-found: error
+          retention-days: 90
+
+  # The window Intentic Browser needs, on the engine that was just built, on X11 and on Wayland.
+  check:
+    needs: [target, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NAME: ${{ needs.target.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: engine-out
+      # Ubuntu 24.04 lets a program make the namespaces the page sandbox is built from only when an AppArmor profile
+      # says so, and switching the sandbox off would leave out one of the things this checks.
+      - name: Unpack, and allow the page sandbox
+        run: |
+          (cd engine-out && sha256sum --check "$NAME.tar.bz2.sha256")
+          mkdir engine && tar -xjf "engine-out/$NAME.tar.bz2" -C engine --strip-components=1
+          sudo apt-get update -q && sudo apt-get install -y -q weston xvfb
+          printf '%s\n' 'abi <abi/4.0>,' 'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor
+          sudo apparmor_parser --replace engine-check.apparmor
+      - name: Can it carry the browser's window
+        env:
+          ENGINE_CHECK_BUILD: /tmp/engine-check
+        run: _editor/browser-engine/scripts/check/run.sh engine

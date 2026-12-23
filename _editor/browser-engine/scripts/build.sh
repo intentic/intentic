@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# BUILD THE ENGINE, IN PARTS. A build takes longer than the six hours a GitHub job may run, so a part compiles until its
+# time is up, packs everything it has into one archive, and the next part unpacks it and goes on
+# (.github/workflows/browser-engine.yml). The idea is vetra-browser/cef-builds' (MIT, Copyright (c) 2026 Vetra).
+#
+#   build.sh machine     free the disk and install what a build needs (a throwaway machine only)
+#   build.sh patches     CEF's branch with our patches on it, and nothing else: do they still fit?
+#   build.sh fetch       that, with the Chromium named by scripts/target.ts under it, configured
+#   build.sh compile     compile until UNTIL_MINUTE after JOB_START; says status=running or status=finished
+#   build.sh save        pack the work folder into ENGINE_STATE, emptying it as it goes
+#   build.sh restore     the other way round
+#   build.sh package     the engine as an archive in ENGINE_OUT
+#
+# The names scripts/target.ts prints come in as the environment: CHROMIUM, CEF_BRANCH, CEF_COMMIT, GN_DEFINES, NAME.
+set -euo pipefail
+
+package="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+work="${ENGINE_WORK:?the folder to build in}"
+ours="$work/cef-ours"
+src="$work/chromium/src"
+config=Release_GN_x64
+out="$src/out/$config"
+export PATH="$work/depot_tools:$PATH"
+
+say() {
+  echo "$1"
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "$1" >> "$GITHUB_OUTPUT"; fi
+}
+
+fail() {
+  echo "::error::$*" >&2
+  exit 1
+}
+
+machine() {
+  sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+  sudo mkdir -p "$work"
+  sudo chown "$(id -u):$(id -g)" "$work"
+  df -h "$work"
+}
+
+# Chromium's own list of system packages. It comes with the sources, so it runs after them.
+packages() {
+  sudo "$src/build/install-build-deps.sh" --no-prompt --no-chromeos-fonts --no-arm --no-nacl
+}
+
+# Our CEF is CEF's branch with our patches as commits on it, in a repository of its own that CEF's updater clones like
+# any other. A patch that no longer fits stops the build here, before anything large is downloaded.
+patches() {
+  local patch
+  git clone --quiet --branch "${CEF_BRANCH:?}" https://github.com/chromiumembedded/cef.git "$ours"
+  git -C "$ours" checkout --quiet -B "$CEF_BRANCH" "${CEF_COMMIT:?}"
+  for patch in "$package"/patches/*.patch; do
+    git -C "$ours" -c user.name=intentic -c user.email=agent@intentic.dev am --quiet --committer-date-is-author-date "$patch" ||
+      fail "$(basename "$patch") no longer fits CEF $CEF_COMMIT: redo it, or delete it if CEF has the change."
+  done
+}
+
+fetch() {
+  patches
+  python3 "$ours/tools/automate/automate-git.py" \
+    --download-dir="$work" --depot-tools-dir="$work/depot_tools" \
+    --url="$ours" --branch="$CEF_BRANCH" --checkout="$(git -C "$ours" rev-parse HEAD)" \
+    --chromium-checkout="refs/tags/${CHROMIUM:?}" --no-chromium-history --with-pgo-profiles \
+    --x64-build --no-debug-build --no-build --no-distrib
+  packages
+  configure
+}
+
+configure() {
+  (cd "$src/cef" && CEF_ENABLE_AMD64=1 CEF_INSTALL_SYSROOT=amd64 GN_DEFINES="${GN_DEFINES:?}" GN_OUT_CONFIGS="$config" python3 tools/gclient_hook.py)
+  decoders
+}
+
+# What engine.json says about H.264 and AAC, held against what the build is about to compile.
+decoders() {
+  local found
+  found="$(grep -rlE --include='*.ninja' 'libavcodec/(h264dec|aac/aacdec[a-z_]*)\.c' "$out/obj/third_party/ffmpeg" || true)"
+  case "$GN_DEFINES" in
+    *ffmpeg_branding=Chromium*) [[ -z "$found" ]] || fail "an H.264 or AAC decoder would be built, and engine.json says none" ;;
+    *) [[ -n "$found" ]] || fail "no H.264 or AAC decoder would be built, and engine.json asks for them" ;;
+  esac
+}
+
+compile() {
+  local minutes=$((${UNTIL_MINUTE:-285} - ($(date +%s) - ${JOB_START:?}) / 60)) code=0
+  export DEPOT_TOOLS_UPDATE=0
+  if ((minutes < 5)); then
+    say status=running
+    return
+  fi
+  # Ninja stops its own compilers on an interrupt and keeps what is finished.
+  timeout --signal=INT --kill-after=10m "${minutes}m" "$src/third_party/ninja/ninja" -C "$out" cefsimple chrome_sandbox || code=$?
+  case "$code" in
+    0) say status=finished ;;
+    124 | 137) say status=running ;;
+    *) fail "the compile failed ($code)" ;;
+  esac
+}
+
+# File times to the nanosecond (posix), or Ninja would compile everything again. Pieces of 1 GB, each deleted once it is
+# read, so the disk never holds the archive and the folder in full together. What is in the folder is named, not the folder
+# itself: tar removes what it is named, and the folder's parent is not ours to change.
+save() {
+  mkdir -p "${ENGINE_STATE:?}"
+  (cd "$work" && shopt -s dotglob && tar --format=posix --remove-files -cf - -- *) | zstd -q -T0 -3 --long=27 | split -b 1024m - "$ENGINE_STATE/part-"
+  du -sh "$ENGINE_STATE"
+}
+
+restore() {
+  local part
+  mkdir -p "$work"
+  for part in "${ENGINE_STATE:?}"/part-*; do
+    cat "$part"
+    rm -f "$part"
+  done | zstd -q -d --long=27 | tar -C "$work" -xf -
+  [[ ! -f "$src/build/install-build-deps.sh" ]] || packages
+}
+
+package() {
+  local made
+  mkdir -p "${ENGINE_OUT:?}" "$work/distrib"
+  (cd "$src/cef/tools" && CEF_ARCHIVE_FORMAT=tar.bz2 python3 make_distrib.py --output-dir="$work/distrib" --ninja-build --x64-build --minimal --no-symbols --no-docs)
+  made="$(find "$work/distrib" -maxdepth 1 -name '*_minimal.tar.bz2')"
+  [[ -f "$made" ]] || fail "CEF packaged nothing"
+  tar -tjf "$made" | grep -q '/Release/libffmpeg.so$' || fail "libffmpeg.so is not in the engine"
+  mv "$made" "$ENGINE_OUT/${NAME:?}.tar.bz2"
+  cp "$out/args.gn" "$ENGINE_OUT/args.gn"
+  (cd "$ENGINE_OUT" && sha256sum "$NAME.tar.bz2" > "$NAME.tar.bz2.sha256")
+}
+
+case "${1:-}" in
+  machine | patches | fetch | compile | save | restore | package) "$1" ;;
+  *) fail "build.sh machine|patches|fetch|compile|save|restore|package" ;;
+esac

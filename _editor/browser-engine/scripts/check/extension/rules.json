@@ -1,0 +1,1 @@
+[{ "id": 1, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "blocked.js", "resourceTypes": ["script", "xmlhttprequest"] } }]

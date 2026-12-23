@@ -1,0 +1,15 @@
+/* Nothing is emitted: Node runs these files as they are, which takes types that can simply be left out. */
+{
+    "extends": "@intentic/tsconfig/tsconfig.base.json",
+    "compilerOptions": {
+        "types": ["node", "bun"],
+        "lib": ["ES2024", "DOM"],
+        "noEmit": true,
+        "erasableSyntaxOnly": true,
+        "rootDir": ".",
+        "tsBuildInfoFile": "./.cache/tsbuildinfo",
+        "skipLibCheck": true
+    },
+    "include": ["./scripts/**/*.ts"],
+    "exclude": ["./scripts/**/*.test.ts"]
+}

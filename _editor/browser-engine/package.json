@@ -1,0 +1,20 @@
+{
+    "name": "@intentic/browser-engine",
+    "version": "0.0.0",
+    "description": "Our own Chromium for Intentic Browser: which version it should be, how it is built, and what a build must pass",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "typecheck": "bun check -p tsconfig.test.json",
+        "test": "suites",
+        "target": "node scripts/target.ts"
+    },
+    "devDependencies": {
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "typescript": "catalog:"
+    }
+}

@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>strip</title>
+<style>
+    body { margin: 0; height: 44px; background: #1d2330; }
+</style>
+<script>
+    window.ask = (request) => new Promise((done, failed) => hostQuery({ request, onSuccess: done, onFailure: (code, reason) => failed(`${code} ${reason}`) }));
+</script>

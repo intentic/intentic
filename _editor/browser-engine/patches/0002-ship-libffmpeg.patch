@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Wed, 23 Dec 2026 20:46:09 +0000
+Subject: [PATCH] Ship libffmpeg.so with the engine
+
+With is_component_ffmpeg=true the media library is a file of its own, which CEF's packaging does not know about. A file
+of its own can be swapped for one that decodes H.264. From vetra-browser/cef-builds (MIT, Copyright (c) 2026 Vetra).
+---
+ tools/make_distrib.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/tools/make_distrib.py b/tools/make_distrib.py
+index b36054496..b55c845e9 100644
+--- a/tools/make_distrib.py
++++ b/tools/make_distrib.py
+@@ -1489,6 +1489,7 @@ def main(argv=None):
+     binaries = [
+         {'path': 'chrome_sandbox', 'out_path': 'chrome-sandbox'},
+         {'path': libcef_so},
++        {'path': 'libffmpeg.so', 'conditional': True},
+         {'path': 'libvk_swiftshader.so'},
+         {'path': 'libvulkan.so.1'},
+         {'path': 'v8_context_snapshot.bin'},
