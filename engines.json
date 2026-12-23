@@ -31,7 +31,7 @@
     },
     "engines": {
         "claude": {
-            "blessed": "0.3.355",
+            "blessed": "0.3.356",
             "notes": "npm @anthropic-ai/claude-agent-sdk; ships as Claude Code 2.1.x sharing this version's last component, which is the number the API states its floors in."
         },
         "codex": {
@@ -39,7 +39,7 @@
             "notes": "npm @openai/codex, pinned to @openai/codex-sdk's own dependency."
         },
         "cursor": {
-            "blessed": "1.6.1",
+            "blessed": "1.7.0",
             "notes": "npm @cursor/sdk. Never baked into a published image: its licence grants no redistribution."
         },
         "devin": {
