@@ -6,8 +6,11 @@ import { dev } from "astro";
 const sections = ["automations", "access", "tokens", "budgets", "glyphs", "drawings", "tips", "heads", "grounds", "tiles", "stats", "flows"];
 const host = "127.0.0.1";
 const server = await dev({ root: resolve(import.meta.dirname, ".."), logLevel: "error", server: { host, port: 0 } });
+// Ends a server that hangs, and judges no page's speed: the first renders compile the site cold, which on a runner
+// carrying six jobs has taken over 30 s a page, and a script's failure is one the CI gate never re-runs alone.
+const deadline = AbortSignal.timeout(5 * 60_000);
 const render = async (path) => {
-    const response = await fetch(`http://${host}:${server.address.port}${path}`, { signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(`http://${host}:${server.address.port}${path}`, { signal: deadline });
     assert.equal(response.status, 200, `${path} did not load`);
     return response.text();
 };
