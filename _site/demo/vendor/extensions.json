@@ -5,11 +5,11 @@
     },
     "intentic.documentation": {
         "repo": "intentic/extension-documentation",
-        "sha": "ea5e2f9ad804495dc51bb7e04f6e6ae08d6b72ab"
+        "sha": "34d9f6551841c7035bad872e3f333d53f4a23a8e"
     },
     "intentic.maintenance": {
         "repo": "intentic/extension-maintenance",
-        "sha": "39175f9c992f7831bed7e1dc59d19d9f3372ea18"
+        "sha": "a4a940c090fb45c8ca8b7bd082a5ff59267f30ef"
     },
     "intentic.knowledge": {
         "repo": "intentic/extension-knowledge",
