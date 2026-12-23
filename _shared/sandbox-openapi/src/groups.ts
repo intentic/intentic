@@ -215,6 +215,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "What is available and whether each is on, the text of one, and writing, switching or deleting one of your own. The list joins every separate source into a single answer.",
     },
     {
+        name: "notes",
+        shelf: "kit",
+        label: "Notes",
+        summary: "The notes agents look up, and which conversations opened them",
+        description:
+            "One read: the notes each installed extension keeps, by folder, with how many conversations opened each and how long an unopened one stays before it is moved to the trash. A note is a workspace file, so writing, keeping and deleting one are the workspace's own routes.",
+    },
+    {
         name: "extensions",
         shelf: "kit",
         label: "Extensions",
