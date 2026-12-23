@@ -4,8 +4,9 @@ import { Button, Checkbox, Icon, ResponsiveOverlay, Row } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { choiceBytes, cleanChoices } from "./diskMap";
-import { storageCategoryLabel, storageCategoryText } from "./storageCategories";
+import { choiceBytes, cleanChoices, FREEABLE } from "./diskMap";
+import { STORAGE_GLYPH, storageCategoryLabel, storageCategoryText } from "./storageCategories";
+import { diskSpace } from "./storageView";
 
 // Getting space back in one decision (2026-11-24): every category the daemon would clean now, in one list, the safe
 // ones ticked, the ones that cost something unticked beside what they cost. The press that opens the list never
@@ -26,16 +27,22 @@ const choices = computed(() => cleanChoices(scan.categories));
 const safeBytes = computed(() => choiceBytes(choices.value.filter((choice) => !choice.confirm)));
 const askedBytes = computed(() => choiceBytes(choices.value.filter((choice) => choice.confirm)));
 
-// What one press could give back, and what more the reader could choose to.
+// Full enough, and with something to give back, that the clean-up is the step this card asks for: its button is lit.
+const urgent = computed(() => diskSpace(scan)?.near === true && choices.value.length > 0);
+
+const title = computed(() =>
+    choices.value.length === 0 ? t(`sandbox.diskReclaim.nothing`) : t(`sandbox.diskReclaim.title`, { bytes: formatBytes(safeBytes.value + askedBytes.value) }),
+);
+// How much of it goes without a second thought, and how much is worth reading about first.
 const summary = computed(() => {
     if (choices.value.length === 0) {
-        return t(`sandbox.diskReclaim.nothing`);
+        return undefined;
     }
     if (askedBytes.value === 0) {
-        return t(`sandbox.diskReclaim.safe`, { bytes: formatBytes(safeBytes.value) });
+        return t(`sandbox.diskReclaim.safe`);
     }
     if (safeBytes.value === 0) {
-        return t(`sandbox.diskReclaim.asked`, { bytes: formatBytes(askedBytes.value) });
+        return t(`sandbox.diskReclaim.asked`);
     }
     return t(`sandbox.diskReclaim.both`, { safe: formatBytes(safeBytes.value), asked: formatBytes(askedBytes.value) });
 });
@@ -73,12 +80,19 @@ const go = (): void => {
 </script>
 
 <template>
-    <Row :title="t(`sandbox.diskReclaim.title`)" :description="summary" data-disk-reclaim>
+    <Row :description="summary" data-disk-reclaim>
+        <template #title>
+            <span class="flex min-w-0 items-center gap-2">
+                <!-- The full accent the map fills a tile with: this figure is that colour, added up. -->
+                <span v-if="choices.length > 0" class="size-2.5 shrink-0 rounded-xs" :class="FREEABLE" aria-hidden="true" />
+                {{ title }}
+            </span>
+        </template>
         <template #control>
             <span ref="anchor" class="inline-flex">
                 <Button
                     size="small"
-                    tier="boring"
+                    :tier="urgent ? `accent` : `boring`"
                     :label="t(`sandbox.diskReclaim.cleanUp`)"
                     :loading="loading"
                     :disabled="busy || choices.length === 0"
@@ -102,8 +116,9 @@ const go = (): void => {
     >
         <ul class="flex flex-col" data-disk-reclaim-list>
             <li v-for="choice in choices" :key="choice.id" class="border-t border-line-subtle first:border-t-0">
-                <label class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 py-2" :data-disk-choice="choice.id">
+                <label class="grid cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 py-2" :data-disk-choice="choice.id">
                     <Checkbox binary size="small" :model-value="ticked.has(choice.id)" @update:model-value="(on: boolean) => tick(choice.id, on)" />
+                    <Icon :name="STORAGE_GLYPH[choice.id]" class="text-sm text-muted" />
                     <span class="min-w-0 truncate text-sm text-content">{{ storageCategoryLabel(choice.id) }}</span>
                     <span class="text-xs tabular-nums text-muted">{{
                         choice.exact ? formatBytes(choice.bytes) : t(`sandbox.diskReclaim.upTo`, { bytes: formatBytes(choice.bytes) })
@@ -111,7 +126,7 @@ const go = (): void => {
                     <!-- What it costs, said before it is ticked and in the warning ink once it is. -->
                     <span
                         v-if="choice.confirm"
-                        class="col-span-2 col-start-2 text-xs leading-relaxed"
+                        class="col-span-2 col-start-3 text-xs leading-relaxed"
                         :class="ticked.has(choice.id) ? `text-warning` : `text-subtle`"
                         >{{ storageCategoryText({ id: choice.id, cleanability: `confirm` }).warning }}</span
                     >

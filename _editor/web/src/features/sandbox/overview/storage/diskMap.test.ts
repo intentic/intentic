@@ -1,5 +1,5 @@
 import { STORAGE_CLEANABILITY, type StorageCategoryUsage, type StorageScan } from "@intentic/sandbox-contract/schemas/metrics";
-import { cleanChoices, diskSegments, groupOf, mapTiles, squarify } from "./diskMap";
+import { cleanChoices, diskSegments, freeableBytes, groupOf, layRegions, mapRegions, squarify } from "./diskMap";
 
 // What the Disk card's map draws from a scan: which stretch of the bar each group takes, which categories get a tile
 // of their own, how the tiles tile the box, and what the clean-up list offers. Pinned where a wrong figure would let
@@ -35,14 +35,14 @@ describe(`groupOf`, () => {
 });
 
 describe(`diskSegments`, () => {
-    it(`lays each group, then what no category holds, end to end as fractions of the volume`, () => {
+    it(`lays each group, the largest first, then what no category holds, end to end as fractions of the volume`, () => {
         const scan = scanOf([usage({ id: `logs`, bytes: 100 }), usage({ id: `workspace`, bytes: 200 }), usage({ id: `engines`, bytes: 100 })], {
             usedBytes: 600,
             totalBytes: 1000,
         });
         expect(diskSegments(scan)).toEqual([
-            { key: `free`, bytes: 100, start: 0, size: 0.1 },
-            { key: `yours`, bytes: 200, start: 0.1, size: 0.2 },
+            { key: `yours`, bytes: 200, start: 0, size: 0.2 },
+            { key: `free`, bytes: 100, start: 0.2, size: 0.1 },
             { key: `own`, bytes: 100, start: 0.30000000000000004, size: 0.1 },
             { key: `outside`, bytes: 200, start: 0.4, size: 0.2 },
         ]);
@@ -64,26 +64,84 @@ describe(`diskSegments`, () => {
     });
 });
 
-describe(`mapTiles`, () => {
-    it(`gives each category of three hundredths or more its own tile, largest first, and folds the rest into one`, () => {
-        const tiles = mapTiles([
-            usage({ id: `logs`, bytes: 4 }),
+describe(`freeableBytes`, () => {
+    it(`counts what a clean would give back now, a store that names no figure as its whole size, and nothing where nothing may go`, () => {
+        expect(freeableBytes(usage({ id: `docker`, bytes: 900, cleanableBytes: 200 }))).toBe(200);
+        expect(freeableBytes(usage({ id: `packageStores`, bytes: 300 }))).toBe(300);
+        expect(freeableBytes(usage({ id: `scratch`, bytes: 100, cleanableBytes: 0 }))).toBe(0);
+        expect(freeableBytes(usage({ id: `workspace`, bytes: 9000 }))).toBe(0);
+    });
+
+    // The tile is filled by this share of itself, so a figure past its size would fill more than the tile.
+    it(`never counts more than the category holds`, () => {
+        expect(freeableBytes(usage({ id: `docker`, bytes: 100, cleanableBytes: 250 }))).toBe(100);
+    });
+});
+
+describe(`mapRegions`, () => {
+    it(`makes each group a region, the largest first, its categories largest first inside it`, () => {
+        const regions = mapRegions([
+            usage({ id: `engines`, bytes: 100 }),
+            usage({ id: `docker`, bytes: 200, cleanableBytes: 50 }),
+            usage({ id: `workspace`, bytes: 300 }),
+            usage({ id: `conversations`, bytes: 400 }),
+        ]);
+        expect(regions).toEqual([
+            {
+                group: `yours`,
+                bytes: 700,
+                tiles: [
+                    { kind: `category`, id: `conversations`, group: `yours`, bytes: 400, freeable: 0 },
+                    { kind: `category`, id: `workspace`, group: `yours`, bytes: 300, freeable: 0 },
+                ],
+            },
+            { group: `free`, bytes: 200, tiles: [{ kind: `category`, id: `docker`, group: `free`, bytes: 200, freeable: 50 }] },
+            { group: `own`, bytes: 100, tiles: [{ kind: `category`, id: `engines`, group: `own`, bytes: 100, freeable: 0 }] },
+        ]);
+    });
+
+    it(`folds what is under three hundredths of the sandbox into one tile of its own group`, () => {
+        const regions = mapRegions([
             usage({ id: `workspace`, bytes: 900 }),
-            usage({ id: `engines`, bytes: 90 }),
+            usage({ id: `engines`, bytes: 80 }),
             usage({ id: `state`, bytes: 5 }),
-            usage({ id: `scratch`, bytes: 1 }),
+            usage({ id: `indexes`, bytes: 4 }),
+            usage({ id: `logs`, bytes: 6, cleanableBytes: 2 }),
+            usage({ id: `scratch`, bytes: 5, cleanableBytes: 0 }),
             usage({ id: `docker`, bytes: 0 }),
         ]);
-        expect(tiles).toEqual([
-            { kind: `category`, id: `workspace`, group: `yours`, bytes: 900 },
-            { kind: `category`, id: `engines`, group: `own`, bytes: 90 },
-            { kind: `smaller`, ids: [`state`, `logs`, `scratch`], bytes: 10 },
+        expect(regions.map((region) => region.tiles)).toEqual([
+            [{ kind: `category`, id: `workspace`, group: `yours`, bytes: 900, freeable: 0 }],
+            [
+                { kind: `category`, id: `engines`, group: `own`, bytes: 80, freeable: 0 },
+                { kind: `smaller`, ids: [`state`, `indexes`], group: `own`, bytes: 9, freeable: 0 },
+            ],
+            [{ kind: `smaller`, ids: [`logs`, `scratch`], group: `free`, bytes: 11, freeable: 2 }],
         ]);
     });
 
     it(`keeps a lone small category on a tile of its own`, () => {
-        const tiles = mapTiles([usage({ id: `workspace`, bytes: 995 }), usage({ id: `logs`, bytes: 5 })]);
-        expect(tiles.map((tile) => tile.kind)).toEqual([`category`, `category`]);
+        const regions = mapRegions([usage({ id: `workspace`, bytes: 995 }), usage({ id: `logs`, bytes: 5 })]);
+        expect(regions.flatMap((region) => region.tiles.map((tile) => tile.kind))).toEqual([`category`, `category`]);
+    });
+});
+
+describe(`layRegions`, () => {
+    it(`lays every tile inside its own group's patch, as big as what it holds`, () => {
+        const regions = mapRegions([
+            usage({ id: `workspace`, bytes: 40 }),
+            usage({ id: `conversations`, bytes: 20 }),
+            usage({ id: `docker`, bytes: 25 }),
+            usage({ id: `engines`, bytes: 15 }),
+        ]);
+        const tiles = layRegions(regions, 20, 5);
+        for (const tile of tiles) {
+            expect(tile.w * tile.h).toBeCloseTo(tile.bytes, 6);
+        }
+        const right = Math.max(...tiles.filter((tile) => tile.group === `yours`).map((tile) => tile.x + tile.w));
+        for (const tile of tiles.filter((other) => other.group !== `yours`)) {
+            expect(tile.x).toBeGreaterThanOrEqual(right - 1e-9);
+        }
     });
 });
 

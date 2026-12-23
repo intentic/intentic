@@ -30,6 +30,8 @@ export const OBJECT_GLYPHS = {
     waveform: { outline: `M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2` },
     database: { outline: `M3 6c0-4 18-4 18 0s-18 4-18 0Z M3 6v12c0 4 18 4 18 0V6 M3 12c0 4 18 4 18 0` },
     desktop: { outline: `M2 4h15v12H2Z M9 16v4 M5 20h8 M17 9h5v12h-5Z` },
+    // Docker, as a ship under its containers: the kit's own drawing of the idea, not the company's mark.
+    docker: { outline: `M2 13h20c0 4-4 8-9 8H9c-4 0-7-4-7-8Z`, solid: `M4 8h3v3H4Z M8.5 8h3v3h-3Z M13 8h3v3h-3Z M8.5 3.5h3v3h-3Z M13 3.5h3v3h-3Z` },
     envelope: { outline: `M3 5h18v14H3Z M3 5l9 8 9-8` },
     file: { outline: `M4 3h10l6 6v12H4Z M14 3v6h6` },
     "file-edit": { outline: `M4 3h10l6 6v12H4Z M14 3v6h6 M8 13h8 M8 17h5` },

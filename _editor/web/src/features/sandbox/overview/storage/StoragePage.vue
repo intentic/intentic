@@ -3,9 +3,9 @@ import { Button, ConfirmDialog, Icon, Meter, Notice, SectionHeader } from "@inte
 import { formatBytes, formatCount, formatPercent } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { GROUP_SWATCH, groupOf, mapTiles } from "./diskMap";
-import { diskGroupLabel, storageCategoryLabel, storageCategoryText } from "./storageCategories";
-import { SMALLER, type StoragePageKey } from "./storageSide";
+import { groupOf, groupSwatch, mapRegions } from "./diskMap";
+import { diskGroupLabel, STORAGE_GLYPH, storageCategoryLabel, storageCategoryText } from "./storageCategories";
+import { smallerGroup, storagePageLook, type StoragePageKey } from "./storageSide";
 import { cleanOffer, shareOfCounted } from "./storageView";
 import StorageCheckouts from "./StorageCheckouts.vue";
 import { useSandboxStorage } from "./useSandboxStorage";
@@ -29,19 +29,22 @@ const emit = defineEmits<{ open: [category: StoragePageKey] }>();
 
 const storage = useSandboxStorage();
 const scan = computed(() => storage.report.value?.scan);
-const usage = computed(() => (category === SMALLER ? undefined : scan.value?.categories.find((entry) => entry.id === category)));
+const usage = computed(() => scan.value?.categories.find((entry) => entry.id === category));
 const text = computed(() => (usage.value === undefined ? undefined : storageCategoryText(usage.value)));
 const offer = computed(() => (usage.value === undefined ? undefined : cleanOffer(usage.value)));
-const title = computed(() => (category === SMALLER ? t(`sandbox.storagePage.smaller`) : storageCategoryLabel(category)));
+const look = computed(() => storagePageLook(category));
+const title = computed(() => look.value.title);
 
+// The group this page lists the small categories of, when it is a "smaller" tile's page rather than a category's own.
+const folded = computed(() => smallerGroup(category));
 const smaller = computed(() => {
-    if (category !== SMALLER || scan.value === undefined) {
-        return [];
-    }
-    const folded = mapTiles(scan.value.categories).find((tile) => tile.kind === `smaller`);
-    const ids = new Set(folded?.kind === `smaller` ? folded.ids : []);
-    return scan.value.categories.filter((entry) => ids.has(entry.id));
+    const ids = mapRegions(scan.value?.categories ?? [])
+        .filter((region) => region.group === folded.value)
+        .flatMap((region) => region.tiles.flatMap((tile) => (tile.kind === `smaller` ? tile.ids : [])));
+    return ids.flatMap((id) => scan.value?.categories.filter((entry) => entry.id === id) ?? []);
 });
+const group = computed(() => folded.value ?? (usage.value === undefined ? undefined : groupOf(usage.value)));
+const bytes = computed(() => usage.value?.bytes ?? smaller.value.reduce((total, entry) => total + entry.bytes, 0));
 
 const largest = computed(() => Math.max(1, ...(usage.value?.items ?? []).map((item) => item.bytes)));
 const checkouts = computed(() => (category === `checkouts` ? (storage.report.value?.checkouts ?? []) : []));
@@ -84,24 +87,26 @@ const confirm = async (): Promise<void> => {
         <div class="mx-auto flex max-w-3xl flex-col gap-4 transition-opacity" :class="[host === `side` ? `px-5 py-4` : ``, storage.scanning.value ? `opacity-60` : ``]">
             <header class="flex items-start gap-3">
                 <div class="flex min-w-0 flex-1 flex-col gap-1">
-                    <h1 v-if="host === `side`" class="truncate text-lg font-semibold text-content">{{ title }}</h1>
-                    <p v-if="usage && scan" class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-                        <span class="size-2.5 shrink-0 rounded-xs" :class="GROUP_SWATCH[groupOf(usage)]" aria-hidden="true" />
-                        <span>{{ diskGroupLabel(groupOf(usage)) }}</span>
+                    <h1 v-if="host === `side`" class="flex min-w-0 items-center gap-2 text-lg font-semibold text-content">
+                        <Icon :name="look.icon" class="shrink-0 text-base text-muted" aria-hidden="true" /><span class="truncate">{{ title }}</span>
+                    </h1>
+                    <p v-if="group && scan && bytes > 0" class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+                        <span class="size-2.5 shrink-0 rounded-xs" :style="groupSwatch(group)" aria-hidden="true" />
+                        <span>{{ diskGroupLabel(group) }}</span>
                         <span aria-hidden="true">·</span>
-                        <span class="tabular-nums">{{ t(`sandbox.storagePage.share`, { percent: formatPercent(shareOfCounted(usage.bytes, scan)) }) }}</span>
+                        <span class="tabular-nums">{{ t(`sandbox.storagePage.share`, { percent: formatPercent(shareOfCounted(bytes, scan)) }) }}</span>
                         <!-- Docker's engine names images and volumes, not files: it counts none. -->
-                        <template v-if="usage.files > 0">
+                        <template v-if="usage && usage.files > 0">
                             <span aria-hidden="true">·</span>
                             <span class="tabular-nums">{{ t(`sandbox.storagePage.files`, { count: formatCount(usage.files) }, usage.files) }}</span>
                         </template>
                     </p>
                 </div>
-                <span v-if="usage" class="shrink-0 text-lg tabular-nums text-content">{{ formatBytes(usage.bytes) }}</span>
+                <span v-if="bytes > 0" class="shrink-0 text-lg tabular-nums text-content">{{ formatBytes(bytes) }}</span>
             </header>
 
             <p v-if="!scan" class="text-sm text-muted">{{ t(`sandbox.sandboxStorageCard.intro`) }}</p>
-            <p v-else-if="category !== SMALLER && !usage" class="text-sm text-muted">{{ t(`sandbox.storagePage.gone`) }}</p>
+            <p v-else-if="folded === undefined && !usage" class="text-sm text-muted">{{ t(`sandbox.storagePage.gone`) }}</p>
 
             <template v-if="usage && text">
                 <p class="text-sm leading-relaxed text-muted">{{ text.reason }}</p>
@@ -155,7 +160,7 @@ const confirm = async (): Promise<void> => {
                         :data-storage-smaller="entry.id"
                         @click="emit(`open`, entry.id)"
                     >
-                        <span class="size-2.5 shrink-0 rounded-xs" :class="GROUP_SWATCH[groupOf(entry)]" aria-hidden="true" />
+                        <Icon :name="STORAGE_GLYPH[entry.id]" class="shrink-0 text-muted" aria-hidden="true" />
                         <span class="min-w-0 flex-1 truncate">{{ storageCategoryLabel(entry.id) }}</span>
                         <span class="text-xs tabular-nums text-muted">{{ formatBytes(entry.bytes) }}</span>
                         <Icon name="chevron-right" class="text-2xs text-subtle" aria-hidden="true" />

@@ -1384,16 +1384,18 @@ app's window to another face, or sent the workspace to `/setup`.)_
 
 `/repair` (`local/repair/LocalRepair.vue`) is the Repair view in the desktop app's local shell (no rail tile). Copy: `local.repair.*` in `src/app/i18n/locales/en.json`.
 
-The sandbox Disk card (`overview/storage/SandboxStorageCard.vue`, redrawn 2026-11-24) draws the disk to scale
-(`DiskMap.vue`, figures in `diskMap.ts`): the whole volume as a bar, split into what can be cleaned, the reader's own
-work, what runs the sandbox, and what the volume holds outside the sandbox, hatched; under it a treemap of the
-sandbox's share, tiles as big as what they hold, with categories under three hundredths folded into one tile. A tile opens
-its page in the side panel (`StoragePage.vue` through `shell/side/SideStorage.vue`; a sheet on a phone): why the space
-is held, its largest parts, and its clean, which asks first where the daemon says cleaning costs something.
-"Get space back" (`DiskReclaim.vue`) lists every category cleanable now in one checklist, the safe ones ticked, and
-cleans the ticked ones in one run before measuring again. "Kept in check" (`DiskRules.vue`) says the build-output idle
-time, the free-space threshold for cleaning everything idle, and the Rust build settings as sentences with a picker in
-each, saved as picked.
+The sandbox Disk card (`overview/storage/SandboxStorageCard.vue`, redrawn 2026-12-23) leads with what is free, then draws
+the disk to scale (`DiskMap.vue`, figures in `diskMap.ts`): the whole volume as a bar, the sandbox's stretch in three
+colours (caches and leftovers, the reader's own work, the sandbox's system) and every other program's files in grey; under
+it a treemap of the sandbox's share, each kind of space one region, tiles as big as what they hold, with a kind's
+categories under three hundredths folded into one tile of that region. The accent marks only what can be freed now: a
+tile is filled from its foot by that share of itself, and the clean-up row's figure is those fills added up. Every
+category has one glyph (`storageCategories.ts STORAGE_GLYPH`), drawn on its tile, its page and its line of the clean-up
+list; what a tile has room to say is `diskTileText.ts`. A tile opens its page in the side panel (`StoragePage.vue` through
+`shell/side/SideStorage.vue`; a sheet on a phone): why the space is held, its largest parts, and its clean, which asks
+first where the daemon says cleaning costs something. The clean-up row (`DiskReclaim.vue`) lists every category cleanable
+now in one checklist, the safe ones ticked, and cleans the ticked ones in one run before measuring again; its button is
+lit once the disk is nearly full.
 The card warns when the history volume falls below its checkout floor, separately from the workspace volume. It also
 names repositories whose full checkout costs at least 1 GiB and links to Roles → Runs on → Carries. The same cost
 appears beside those repositories in a role's selection controls.

@@ -13,9 +13,8 @@ import DiskMap from "./DiskMap.vue";
 import DiskOutline from "./DiskOutline.vue";
 import DiskReclaim from "./DiskReclaim.vue";
 import { STORAGE_ANCHOR } from "./storageAnchor";
-import { storageCategoryLabel } from "./storageCategories";
 import StoragePage from "./StoragePage.vue";
-import { pageKeyOf, SMALLER, STORAGE_SIDE_VIEW, type StoragePageKey, storageSideInput } from "./storageSide";
+import { pageKeyOf, STORAGE_SIDE_VIEW, type StoragePageKey, storagePageLook, storageSideInput } from "./storageSide";
 import { useSandboxStorage } from "./useSandboxStorage";
 
 // How full this sandbox's disk is, what fills it, and how to get space back (2026-11-24). The disk is drawn to scale
@@ -75,7 +74,7 @@ const cleaning = computed(() => storage.cleaningCategory.value !== undefined);
 
 // The page a phone shows over the card, since it has no side panel to put one in.
 const sheet = ref<StoragePageKey>();
-const sheetTitle = computed(() => (sheet.value === undefined ? undefined : sheet.value === SMALLER ? t(`sandbox.storagePage.smaller`) : storageCategoryLabel(sheet.value)));
+const sheetTitle = computed(() => (sheet.value === undefined ? undefined : storagePageLook(sheet.value).title));
 const open = (key: StoragePageKey): void => {
     if (sideDocked.value && !mobile.value) {
         revealSideView(STORAGE_SIDE_VIEW, storageSideInput(key));
@@ -107,6 +106,14 @@ const openTile = (tile: DiskTile): void => open(pageKeyOf(tile));
                     "
                 >
                     {{ t(`sandbox.sandboxStorageCard.measured`, { when: timeAgo(scan.finishedAt, { now, days: true }) }) }}
+                </span>
+                <!-- A fact about every size below it, so it stands with their age rather than under the last of them. -->
+                <span
+                    v-if="scan?.outcome === `partial` && !scanning"
+                    class="flex min-w-0 items-center gap-1 text-2xs text-warning"
+                    data-storage-partial
+                >
+                    <Icon name="exclamation-circle" class="shrink-0" /><span class="truncate">{{ t(`sandbox.sandboxStorageCard.partial`) }}</span>
                 </span>
             </template>
             <template #actions>
@@ -197,7 +204,6 @@ const openTile = (tile: DiskTile): void => open(pageKeyOf(tile));
                 <RowNote variant="block">
                     <div class="flex flex-col gap-2 transition-opacity" :class="scanning ? `opacity-60` : ``">
                         <DiskMap :scan="scan" @open="openTile" />
-                        <p v-if="scan.outcome === `partial`" class="text-2xs text-warning">{{ t(`sandbox.sandboxStorageCard.partial`) }}</p>
                         <p v-if="scan.unreadable > 0" class="text-2xs text-subtle">
                             {{ t(`sandbox.sandboxStorageCard.unreadable`, { count: scan.unreadable }, scan.unreadable) }}
                         </p>

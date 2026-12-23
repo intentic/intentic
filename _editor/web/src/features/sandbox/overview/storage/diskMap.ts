@@ -2,11 +2,11 @@ import type { StorageCategoryId, StorageCategoryUsage, StorageScan } from "@inte
 import { cleanOffer, uncountedBytes } from "./storageView";
 
 // How the Disk card draws a scan as a map (2026-11-24): the whole volume as one bar, the sandbox's own share of it
-// opened into a treemap whose tiles are as big as what they hold, each coloured by what the reader can do about it.
+// opened into a treemap whose tiles are as big as what they hold, each kind of space a region of its own colour.
 // Pure, so the card and its tests read the same figures.
 
-// What the reader can do about a category: clean it from here, look after it themselves (their files, their
-// conversations and the copies those work in), or leave it to the sandbox, which needs it to run.
+// The kinds of space: caches and leftovers the card may clean, the reader's own work (their files, their conversations
+// and the copies those work in), and the sandbox's system, which it needs to run.
 export type DiskGroup = `free` | `yours` | `own`;
 export const DISK_GROUPS: readonly DiskGroup[] = [`free`, `yours`, `own`];
 
@@ -15,12 +15,36 @@ const YOURS: ReadonlySet<StorageCategoryId> = new Set([`workspace`, `conversatio
 export const groupOf = ({ id, cleanability }: Pick<StorageCategoryUsage, "id" | "cleanability">): DiskGroup =>
     cleanability !== `none` ? `free` : YOURS.has(id) ? `yours` : `own`;
 
-// One colour per group, the same on the bar, the tiles, the legend and a category's page. The cleanable side wears the
-// accent: it is the part of the disk the card can give back.
-export const GROUP_SWATCH = { free: `bg-primary-fill`, yours: `bg-content/25`, own: `bg-content/12` } as const satisfies Record<DiskGroup, string>;
+// One hue per group, the same on the bar, the map, the legend and a category's page: the chart palette's own, each softened
+// toward white so a map of them sits in the room rather than shouting over it. The tiles wear theirs thinned into the
+// card, which keeps their words in the page's ink. The accent is none of the three: at full strength it marks what can
+// go now (FREEABLE) and nothing else, which on a map of caches in the accent's own tint nobody could tell apart.
+const HUE = {
+    free: `color-mix(in oklab, var(--color-series-2) 68%, white)`,
+    yours: `color-mix(in oklab, var(--color-series-3) 78%, white)`,
+    own: `color-mix(in oklab, var(--color-series-5) 70%, white)`,
+} as const satisfies Record<DiskGroup, string>;
+const TILE_STRENGTH = { free: 52, yours: 56, own: 46 } as const satisfies Record<DiskGroup, number>;
+
+export const groupSwatch = (group: DiskGroup): { readonly backgroundColor: string } => ({ backgroundColor: HUE[group] });
+export const groupTile = (group: DiskGroup): { readonly backgroundColor: string } => ({
+    backgroundColor: `color-mix(in oklab, ${HUE[group]} ${TILE_STRENGTH[group]}%, var(--color-card))`,
+});
+export const FREEABLE = `bg-primary-fill`;
 
 export const groupBytes = (categories: readonly StorageCategoryUsage[], group: DiskGroup): number =>
     categories.reduce((total, category) => (groupOf(category) === group ? total + category.bytes : total), 0);
+
+// The groups that hold anything, the largest first: the order the bar, the map and the legend all read in.
+export const groupsBySize = (categories: readonly StorageCategoryUsage[]): readonly DiskGroup[] =>
+    DISK_GROUPS.filter((group) => groupBytes(categories, group) > 0).toSorted((a, b) => groupBytes(categories, b) - groupBytes(categories, a));
+
+// What cleaning a category would give back now. A store whose own tool decides what goes (a package store) names no
+// figure, so it counts as its whole size, a ceiling.
+export const freeableBytes = (category: StorageCategoryUsage): number => {
+    const offer = cleanOffer(category);
+    return offer.kind === `clean` ? Math.min(category.bytes, offer.bytes ?? category.bytes) : 0;
+};
 
 // One stretch of the whole-disk bar, as fractions of the volume: each group the scan counted, then what the volume
 // reports used that no category holds. The free space is the track the bar is drawn on.
@@ -39,7 +63,7 @@ export const diskSegments = (scan: StorageScan): readonly DiskSegment[] | undefi
         return undefined;
     }
     const parts: readonly (readonly [DiskSegment[`key`], number])[] = [
-        ...DISK_GROUPS.map((group) => [group, groupBytes(scan.categories, group)] as const),
+        ...groupsBySize(scan.categories).map((group) => [group, groupBytes(scan.categories, group)] as const),
         [`outside`, uncountedBytes(scan) ?? 0],
     ];
     const segments: DiskSegment[] = [];
@@ -54,27 +78,45 @@ export const diskSegments = (scan: StorageScan): readonly DiskSegment[] | undefi
     return segments;
 };
 
-// A tile of the map: one category, or the categories too small to name folded into one.
+// A tile of the map: one category, or the categories of one group too small to name, folded into one.
 export type DiskTile =
-    | { readonly kind: `category`; readonly id: StorageCategoryId; readonly group: DiskGroup; readonly bytes: number }
-    | { readonly kind: `smaller`; readonly ids: readonly StorageCategoryId[]; readonly bytes: number };
+    | { readonly kind: `category`; readonly id: StorageCategoryId; readonly group: DiskGroup; readonly bytes: number; readonly freeable: number }
+    | { readonly kind: `smaller`; readonly ids: readonly StorageCategoryId[]; readonly group: DiskGroup; readonly bytes: number; readonly freeable: number };
 
-// Under this share of what the scan counted a category folds into the one "smaller" tile. At a hundredth (until
+export interface DiskRegion {
+    readonly group: DiskGroup;
+    readonly bytes: number;
+    readonly tiles: readonly DiskTile[];
+}
+
+// Under this share of what the scan counted a category folds into its group's "smaller" tile. At a hundredth (until
 // 2026-12-16) a card a column wide drew half its tiles as bare figures with no name, which made the map read as noise;
 // at three hundredths what is left is named, and the folded ones are listed on the "smaller" tile's page.
 const SMALL_SHARE = 0.03;
 
-export const mapTiles = (categories: readonly StorageCategoryUsage[]): readonly DiskTile[] => {
-    const counted = categories.reduce((total, category) => total + category.bytes, 0);
-    const sorted = categories.filter((category) => category.bytes > 0).toSorted((a, b) => b.bytes - a.bytes);
-    const small = sorted.filter((category) => category.bytes / counted < SMALL_SHARE);
-    // Folding a single category saves no room and hides its name, so a tail of one keeps its own tile.
-    const named = small.length > 1 ? sorted.filter((category) => !small.includes(category)) : sorted;
-    const tiles: DiskTile[] = named.map((category) => ({ kind: `category`, id: category.id, group: groupOf(category), bytes: category.bytes }));
-    if (small.length > 1) {
-        tiles.push({ kind: `smaller`, ids: small.map((category) => category.id), bytes: small.reduce((total, category) => total + category.bytes, 0) });
-    }
-    return tiles;
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+
+// Folded within its group (2026-12-23): one tile for the small ones of every kind had no colour of its own to wear, so it
+// wore the system's and passed gigabytes of caches off as space nobody could touch.
+export const mapRegions = (categories: readonly StorageCategoryUsage[]): readonly DiskRegion[] => {
+    const counted = sum(categories.map((category) => category.bytes));
+    return groupsBySize(categories).map((group): DiskRegion => {
+        const members = categories.filter((category) => category.bytes > 0 && groupOf(category) === group).toSorted((a, b) => b.bytes - a.bytes);
+        const small = members.filter((category) => category.bytes / counted < SMALL_SHARE);
+        // Folding a single category saves no room and hides its name, so a tail of one keeps its own tile.
+        const folds = small.length > 1;
+        const tiles = members
+            .filter((category) => !folds || !small.includes(category))
+            .map((category): DiskTile => ({ kind: `category`, id: category.id, group, bytes: category.bytes, freeable: freeableBytes(category) }));
+        const smaller: DiskTile = {
+            kind: `smaller`,
+            ids: small.map((category) => category.id),
+            group,
+            bytes: sum(small.map((category) => category.bytes)),
+            freeable: sum(small.map(freeableBytes)),
+        };
+        return { group, bytes: groupBytes(categories, group), tiles: folds ? [...tiles, smaller] : tiles };
+    });
 };
 
 export interface Rect {
@@ -88,7 +130,7 @@ export interface Rect {
 // treemap): items, largest first, go into a row along the shorter side for as long as that keeps the row's worst
 // rectangle closer to a square, and each finished row takes its strip off the room left.
 export const squarify = <T extends { readonly bytes: number }>(items: readonly T[], width: number, height: number): readonly (T & Rect)[] => {
-    const total = items.reduce((sum, item) => sum + Math.max(0, item.bytes), 0);
+    const total = sum(items.map((item) => Math.max(0, item.bytes)));
     if (total <= 0 || width <= 0 || height <= 0) {
         return [];
     }
@@ -100,16 +142,16 @@ export const squarify = <T extends { readonly bytes: number }>(items: readonly T
     let h = height;
     // The worst aspect ratio a row would have laid along a side of this length.
     const worst = (row: readonly { readonly area: number }[], side: number): number => {
-        const sum = row.reduce((acc, cell) => acc + cell.area, 0);
+        const area = row.reduce((acc, cell) => acc + cell.area, 0);
         const largest = Math.max(...row.map((cell) => cell.area));
         const smallest = Math.min(...row.map((cell) => cell.area));
-        return Math.max((side * side * largest) / (sum * sum), (sum * sum) / (side * side * smallest));
+        return Math.max((side * side * largest) / (area * area), (area * area) / (side * side * smallest));
     };
     const lay = (row: readonly { readonly item: T; readonly area: number }[]): void => {
-        const sum = row.reduce((acc, cell) => acc + cell.area, 0);
+        const area = row.reduce((acc, cell) => acc + cell.area, 0);
         if (w >= h) {
             // A column down the left of the room left.
-            const columnWidth = sum / h;
+            const columnWidth = area / h;
             let top = y;
             for (const cell of row) {
                 const cellHeight = cell.area / columnWidth;
@@ -120,7 +162,7 @@ export const squarify = <T extends { readonly bytes: number }>(items: readonly T
             w -= columnWidth;
         } else {
             // A row across the top of the room left.
-            const rowHeight = sum / w;
+            const rowHeight = area / w;
             let left = x;
             for (const cell of row) {
                 const cellWidth = cell.area / rowHeight;
@@ -146,8 +188,14 @@ export const squarify = <T extends { readonly bytes: number }>(items: readonly T
     return out;
 };
 
-// What can be cleaned now, one line each in the clean-up list, the most it would give back first. A store whose own
-// tool decides what goes (a package store) names no figure, so it ranks, and is offered, by its whole size.
+// The map laid out: each group a region as big as what it holds, its tiles laid inside it, so one kind of space is one
+// patch of colour rather than tiles scattered by size.
+export const layRegions = (regions: readonly DiskRegion[], width: number, height: number): readonly (DiskTile & Rect)[] =>
+    squarify(regions, width, height).flatMap((region) =>
+        squarify(region.tiles, region.w, region.h).map((tile) => ({ ...tile, x: region.x + tile.x, y: region.y + tile.y })),
+    );
+
+// What can be cleaned now, one line each in the clean-up list, the most it would give back first.
 export interface CleanChoice {
     readonly id: StorageCategoryId;
     readonly bytes: number;
@@ -162,7 +210,7 @@ export const cleanChoices = (categories: readonly StorageCategoryUsage[]): reado
         .flatMap((category): CleanChoice[] => {
             const offer = cleanOffer(category);
             return offer.kind === `clean`
-                ? [{ id: category.id, bytes: offer.bytes ?? category.bytes, exact: offer.bytes !== undefined, confirm: offer.confirm }]
+                ? [{ id: category.id, bytes: freeableBytes(category), exact: offer.bytes !== undefined, confirm: offer.confirm }]
                 : [];
         })
         .toSorted((a, b) => b.bytes - a.bytes);

@@ -2,6 +2,7 @@ import type { StorageCategoryUsage, StorageCleanResult, StorageScan } from "@int
 import type { NoticeModel } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
+import { NEAR_LIMIT } from "../../../../models/sandbox/liveMetrics";
 import { storageCategoryLabel } from "./storageCategories";
 
 // How the Disk card reads a scan: what the scan could not account for, how full the volume is, and what each
@@ -16,6 +17,20 @@ export const uncountedBytes = (scan: StorageScan): number | undefined => {
     const rest = scan.disk.usedBytes - scan.categories.reduce((total, category) => total + category.bytes, 0);
     return rest > 0 ? rest : undefined;
 };
+
+export interface DiskSpace {
+    readonly totalBytes: number;
+    readonly usedBytes: number;
+    readonly freeBytes: number;
+    /** Full enough that the card asks for a clean-up rather than offering one. */
+    readonly near: boolean;
+}
+
+// The volume's own figures. Absent when it would not say how big it is.
+export const diskSpace = ({ disk }: StorageScan): DiskSpace | undefined =>
+    disk === undefined || disk.totalBytes <= 0
+        ? undefined
+        : { ...disk, freeBytes: Math.max(0, disk.totalBytes - disk.usedBytes), near: disk.usedBytes / disk.totalBytes >= NEAR_LIMIT };
 
 // A category's share of everything the scan counted, in percent: what the sandbox's own space is made of, said on a
 // tile of the map and on the category's page. Measured against the counted total rather than the whole volume, whose
