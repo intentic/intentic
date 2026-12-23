@@ -38,13 +38,16 @@ set -- "-Dorg.gradle.daemon.registry.base=$CACHE/daemons/$key" -Pkotlin.compiler
 # Maven Central and the plugin portal, and on 2026-12-04 the serialization plugin at 2.4.21 "was not found in any of the
 # following sources" though both hosts served it (run 47367879509; the same files built the night before). Only a failure
 # to resolve an artifact is tried again, with --refresh-dependencies so a miss Gradle cached is asked again; a compile
-# error or a failing test fails at once.
+# error or a failing test fails at once. The retry waits first: on 2026-12-23 one made at once met the same outage (run
+# 51452343068).
+RETRY_AFTER="${GRADLE_RETRY_AFTER:-45}"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 status=0
 "$HOME_DIR/bin/gradle" --project-dir "$PROJECT" "$@" 2>&1 | tee "$log" || status=$?
 if [ "$status" -ne 0 ] && grep -Eq "could not resolve plugin artifact|Could not resolve [^ ]+:[^ ]+:|Could not GET '|Could not HEAD '" "$log"; then
-    echo "gradle.sh: a repository did not answer for an artifact; trying once more with --refresh-dependencies" >&2
+    echo "gradle.sh: a repository did not answer for an artifact; trying once more with --refresh-dependencies in ${RETRY_AFTER}s" >&2
+    sleep "$RETRY_AFTER"
     status=0
     "$HOME_DIR/bin/gradle" --project-dir "$PROJECT" --refresh-dependencies "$@" || status=$?
 fi
