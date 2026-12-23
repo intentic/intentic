@@ -581,6 +581,7 @@ pub fn hand_peer(slug: &str, move_id: &str, peer: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    #[cfg_attr(not(unix), allow(unused_mut))] // only unix sets its permissions
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {

@@ -228,6 +228,7 @@ fn trusted(paths: &Paths) -> Vec<String> {
 }
 
 /// The owner's file with this sandbox trusted, or no longer; every other key as it was. Pure.
+#[cfg_attr(not(unix), allow(dead_code))] // called by the unix-only `trust`
 pub fn with_trust(owner: Value, slug: &str, on: bool) -> Value {
     let mut owner = if owner.is_object() { owner } else { json!({}) };
     let mut slugs: Vec<Value> = owner["trusted"].as_array().cloned().unwrap_or_default();
@@ -240,6 +241,7 @@ pub fn with_trust(owner: Value, slug: &str, on: bool) -> Value {
 }
 
 /// `ic os trust <slug> [--off]`.
+#[cfg(unix)]
 pub fn trust(slug: &str, on: bool) -> crate::util::Result<()> {
     #[cfg(target_os = "linux")]
     if on && super::screen::from_an_agent() {
