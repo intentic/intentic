@@ -88,6 +88,7 @@ export const CI_REPORTED = {
     "i18n-literals": "English typed into a template",
     "time-zones": "how a date or cron is written",
     "package-readmes": "documentation presence",
+    "doc-map": "documentation structure: the map's limits, and that it names every package and guide",
     "md-links": "documentation links",
     "metaphor-home": "documentation structure",
     "ignored-imports": "reports while it proves itself; a missing file fails the build that imports it",

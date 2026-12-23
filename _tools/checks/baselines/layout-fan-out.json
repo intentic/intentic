@@ -3,9 +3,5 @@
     "_sandbox/output-cleaners/src": {
         "count": 35,
         "why": "every module the output filter reaches must sit flat in src/: the image copies them in one COPY layer into /usr/local/bin, where relative imports resolve beside the binary (Dockerfile, held by src/tests/agent-output-filter.test.mjs), so each filter stage adds a file here rather than a subfolder"
-    },
-    "_site/site/src/pages/docs": {
-        "count": 31,
-        "why": "one page per docs route; the file name is the public URL, so splitting the folder would move URLs. Grew from 31 to 34 when the docs were re-shelved by reader stage (2026-12-21): five new pages, three merged away"
     }
 }
