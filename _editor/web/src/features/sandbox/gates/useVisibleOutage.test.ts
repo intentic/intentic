@@ -33,6 +33,7 @@ it(`excludes hidden time and waits for a failed reconnect after wake`, async () 
         findings: [],
         passed: [],
         sayAtOnce: false,
+        awaits: `answer`,
     };
     const state = scope.run(() => {
         const outage = useVisibleOutage();

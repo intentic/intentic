@@ -13,24 +13,29 @@ import { useGateHold } from "./switching/gateHold";
 import SandboxConnecting from "./SandboxConnecting.vue";
 import SandboxTooOld from "./SandboxTooOld.vue";
 import SandboxUnauthorized from "./SandboxUnauthorized.vue";
-import SandboxWarming from "./SandboxWarming.vue";
+import { sandboxWait } from "./wait/sandboxWait";
 import { useSandboxGateState } from "./workspaceShown";
 import SandboxMoving from "../placement/SandboxMoving.vue";
 import { useHandover } from "../placement/useSandboxMove";
 
-// The sandbox-readiness gates shared by both shells: denied (403), too old for this app, warming, connecting. Once a
-// sandbox has a cached snapshot, transient failures leave the live view mounted, and only exact unreachability gates
-// it; the account-mismatch nudge and busy pill are conditions drawn in the notification lane instead.
+// The sandbox-readiness gates shared by both shells: denied (403), too old for this app, and not usable yet, from its
+// first dial to the end of its boot. Once a sandbox has a cached snapshot, transient failures leave the live view mounted,
+// and only exact unreachability gates it; the account-mismatch nudge and busy pill are conditions drawn in the
+// notification lane instead.
 
 const { denied, gated, availability, shown: shownSandbox } = useSandboxGateState();
 // Both shells share this gate. Personal settings stay reachable while sandbox setup or recovery is unfinished.
 const route = useRoute();
 const accountPage = computed(() => isAccountRoute(route));
 const shownWorkspace = computed(() => accountPage.value ? undefined : shownSandbox.value);
-// A first connect's own wait (starting, warming, nothing refused) keeps its card back a moment (switching/gateHold.ts), so a
-// switch to a sandbox that answers within a second goes straight from one page to the other.
+// A first connect's own wait (starting, warming, nothing refused) keeps everything but its ground back a moment
+// (switching/gateHold.ts), so a switch to a sandbox that answers within a second goes straight from one page to the other.
+// Not one known to be asleep: that takes seconds whatever happens, and a press answered by nothing for the first of them
+// reads as a press that missed (2026-12-23).
 const { connection } = useSandbox();
-const quietWait = computed(() => (availability.value === `starting` || availability.value === `warming`) && stillWaking(connection.value));
+const quietWait = computed(
+    () => (availability.value === `starting` || availability.value === `warming`) && stillWaking(connection.value) && sandboxWait.value?.wake !== true,
+);
 const held = useGateHold(
     // The gate stands in front of the window's own sandbox, which a switch replaces
     () => (gated.value && !accountPage.value ? (activeSandboxId.value ?? ``) : undefined),
@@ -73,18 +78,21 @@ onUnmounted(() => clearTimeout(saying));
     <div v-else-if="moving" class="flex min-h-0 min-w-0 flex-1 flex-col motion-safe:animate-[ui-fade-in_200ms_ease-out_both]">
         <SandboxMoving :handover="moving" />
     </div>
-    <!-- A first connection with no workspace yet gates; an established one stays mounted with live actions disabled. Held
-         invisible (still mounted, so its clocks run from the switch) while a quick connect may yet make it unnecessary. -->
-    <div
-        v-else-if="gated"
-        class="flex min-h-0 min-w-0 flex-1 flex-col"
-        :class="held ? `invisible` : `motion-safe:animate-[ui-fade-in_200ms_ease-out_both]`"
-        :aria-hidden="held ? true : undefined"
-        :data-gate-held="held ? `` : undefined"
-    >
-        <SandboxWarming v-if="availability === `warming`" />
-        <!-- A gate is for a workspace that never painted, or a cause waiting can't repair. -->
-        <SandboxConnecting v-else />
+    <div v-else class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <FreshnessFrame v-if="!gated" :offline="offline" :lost-at="lostAt"><slot /></FreshnessFrame>
+        <!-- A first connection with no workspace yet gates; an established one stays mounted with live actions disabled. The
+             gate lies over the page rather than in its place, so it lifts from a page already drawn: the ring closes, and the
+             ground it stood on, which is the board's own, gives way to it. Held, only that ground shows. -->
+        <Transition leave-active-class="gate-leaving pointer-events-none transition-opacity ease-out" leave-to-class="opacity-0">
+            <!-- `gate-leaving` closes the ring first (wait/SandboxWait.vue); held, there is none to wait for. -->
+            <div
+                v-if="gated"
+                class="absolute inset-0 z-30 flex min-h-0 min-w-0 flex-col delay-200 duration-300 data-[gate-held]:delay-0 data-[gate-held]:duration-200"
+                :aria-hidden="held ? true : undefined"
+                :data-gate-held="held ? `` : undefined"
+            >
+                <SandboxConnecting ground :held="held" />
+            </div>
+        </Transition>
     </div>
-    <FreshnessFrame v-else :offline="offline" :lost-at="lostAt"><slot /></FreshnessFrame>
 </template>

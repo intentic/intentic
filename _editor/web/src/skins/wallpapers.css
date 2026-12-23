@@ -83,11 +83,13 @@
         --wallpaper-tray: rgb(0 0 0 / 0.32);
     }
 
+    /* Under a sandbox still waking, too (`.gate-ground`, features/sandbox/gates/SandboxConnecting.vue): the same picture in
+       the same place, so when the gate lifts only the cards come in. */
     /* The picture's ground stays under the art (and the canvas colour under that), so the frame before the picture
        decodes already reads as it. The picture is pinned to the window (`fixed`), not to the board: sized against the board, opening the bottom pane
        or a side panel rescaled and re-cropped the whole picture. The scrim's two layers stay on the board's own box,
        since they frame its header row and edges. */
-    [data-wallpaper] .agents-board {
+    [data-wallpaper] :is(.agents-board, .gate-ground) {
         background-color: var(--color-canvas);
         background-image:
             var(--wallpaper-scrim), linear-gradient(var(--wallpaper-veil), var(--wallpaper-veil)), var(--wallpaper-art),

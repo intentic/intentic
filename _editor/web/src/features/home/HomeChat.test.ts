@@ -14,7 +14,6 @@ jest.doMock(`./HomeDetour.vue`, () => stub(`data-home-detour`));
 jest.doMock(`./HomeNoSandbox.vue`, () => stub(`data-home-none`));
 jest.doMock(`../chat/panel/ChatPane.vue`, () => stub(`data-chat-pane`));
 jest.doMock(`../sandbox/gates/SandboxConnecting.vue`, () => stub(`data-connecting`));
-jest.doMock(`../sandbox/gates/SandboxWarming.vue`, () => stub(`data-warming`));
 jest.doMock(`../sandbox/gates/SandboxTooOld.vue`, () => stub(`data-too-old`));
 // The notice has its own place in the app; here it only has to be there, saying what Home goes without.
 jest.doMock(`../../parts/sandbox/SandboxOutdatedNotice.vue`, () => ({
@@ -25,8 +24,9 @@ const box = { id: `box-1`, name: `workspace`, lastSeenAt: `2026-10-27T00:00:00Z`
 const sandboxes = ref([box]);
 const activeSandboxId = ref<string | undefined>(box.id);
 const reachable = ref(true);
+const connection = ref<{ failure?: { kind: string } }>({});
 jest.doMock(`../../client/sandbox/useSandbox`, () => ({
-    useSandbox: () => ({ sandboxes, activeSandboxId, reachable, active: computed(() => box) }),
+    useSandbox: () => ({ sandboxes, activeSandboxId, reachable, connection, active: computed(() => box) }),
 }));
 const home = jest.fn<(input: undefined, options: unknown) => Promise<HomeConversation>>();
 jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { home } } }));
@@ -38,8 +38,6 @@ jest.doMock(`../../models/home/homeChat`, () => ({
 jest.doMock(`../../models/fleet/useAgents-registry`, () => ({ registry: ref([]) }));
 jest.doMock(`../../models/home/homeFacts`, () => ({ workLedger: () => [] }));
 jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ canLandHome: computed(() => true) }) }));
-jest.doMock(`../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => ({ hasSnapshot: ref(true) }) }));
-jest.doMock(`../sandbox/overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => `ready`) }));
 jest.doMock(`../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (id: string) => `/agents?in=${id}` }));
 
 const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");

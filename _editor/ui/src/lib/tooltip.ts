@@ -73,7 +73,8 @@ interface TooltipState {
     // fires after a tap are not a hover, and a box built for one measures the page and then stays up under the finger.
     touched: boolean;
     onPointerEnter: (event: PointerEvent) => void;
-    onMouseEnter: () => void;
+    onMouseEnter: (event: MouseEvent) => void;
+    onPointerDown: (event: PointerEvent) => void;
 }
 
 // Nothing to say is no box: a blank label, a tip with no headline, or no value at all.
@@ -85,6 +86,15 @@ const saidOf = (value: TooltipValue): Said | undefined => {
 };
 
 const states = new WeakMap<HTMLElement, TooltipState>();
+
+// Where the pointer last pressed something with a hint. A press that rearranges what it was made on (a rail whose tiles
+// change places) leaves another anchor under a pointer that never moved, and the browser reports that as entering it: the
+// hint of a thing the reader did not point at, over the answer to their press. It shows once they point at it.
+// allow(module-state): one pointer for the page, whatever it last pressed
+let pressedAt: { readonly x: number; readonly y: number } | undefined;
+// Within a pixel: a press carries fractions of one, the enter that follows it does not.
+const unmoved = (event: MouseEvent): boolean =>
+    pressedAt !== undefined && Math.abs(pressedAt.x - event.clientX) <= 1 && Math.abs(pressedAt.y - event.clientY) <= 1;
 
 /* A HINT YIELDS TO A PANEL THE READER OPENED. A panel came from a press and a hint from a passing pointer, so where both
    would be up the panel wins, and the hint is never drawn rather than drawn over the panel or, where the panel is a
@@ -279,16 +289,22 @@ const attach = (el: HTMLElement, binding: Binding): void => {
             state.touched = event.pointerType === `touch`;
         },
         // A tap's compatibility `mouseenter` arrives after its touch `pointerenter`; a real mouse's after a mouse one.
-        onMouseEnter: () => {
-            if (!state.touched) {
+        onMouseEnter: (event) => {
+            if (!state.touched && !unmoved(event)) {
                 state.show();
             }
+        },
+        // The press and not its click: a click's own handler may take this anchor off the page, and its listeners with it,
+        // before the next of them runs.
+        onPointerDown: (event) => {
+            pressedAt = { x: event.clientX, y: event.clientY };
         },
     };
     states.set(el, state);
     el.addEventListener(`pointerenter`, state.onPointerEnter);
     el.addEventListener(`mouseenter`, state.onMouseEnter);
     el.addEventListener(`mouseleave`, state.hide);
+    el.addEventListener(`pointerdown`, state.onPointerDown);
     el.addEventListener(`click`, state.hide);
     el.addEventListener(`focus`, state.onFocus);
     el.addEventListener(`blur`, state.hide);
@@ -324,6 +340,7 @@ export const vTooltip: Directive<HTMLElement, TooltipValue, Modifier> = {
         el.removeEventListener(`pointerenter`, state.onPointerEnter);
         el.removeEventListener(`mouseenter`, state.onMouseEnter);
         el.removeEventListener(`mouseleave`, state.hide);
+        el.removeEventListener(`pointerdown`, state.onPointerDown);
         el.removeEventListener(`click`, state.hide);
         el.removeEventListener(`focus`, state.onFocus);
         el.removeEventListener(`blur`, state.hide);

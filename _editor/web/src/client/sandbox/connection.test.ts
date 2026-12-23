@@ -78,8 +78,8 @@ describe(`watchdogRecoveryDelay`, () => {
     });
 });
 
-// The wait the loop takes after an attempt: the machine's ladder, stretched for a sandbox that seems alive, and cut to a
-// second while a wake this browser asked for is pending.
+// The wait the loop takes after an attempt: the machine's ladder, stretched for a sandbox that seems alive, and cut short
+// while a wake this browser asked for is pending.
 describe(`nextAttemptDelayMs`, () => {
     const fail = failed();
     // One state per rung, as the machine reaches it over consecutive transient failures.
@@ -96,12 +96,12 @@ describe(`nextAttemptDelayMs`, () => {
         expect(waitsOn({ busy: true, waking: false })).toEqual([10_000, 10_000, 10_000, 10_000]);
     });
 
-    it(`redials after one second within a wake, whichever rung the failures reached`, () => {
-        expect(waitsOn({ busy: false, waking: true })).toEqual([1000, 1000, 1000, 1000]);
+    it(`redials at one quick pace within a wake, whichever rung the failures reached`, () => {
+        expect(waitsOn({ busy: false, waking: true })).toEqual([400, 400, 400, 400]);
     });
 
     it(`ignores the busy stretch within a wake`, () => {
-        expect(waitsOn({ busy: true, waking: true })).toEqual([1000, 1000, 1000, 1000]);
+        expect(waitsOn({ busy: true, waking: true })).toEqual([400, 400, 400, 400]);
     });
 
     it(`keeps a refusal at its ceiling within a wake, since no wake changes one`, () => {
@@ -118,7 +118,7 @@ describe(`nextAttemptDelayMs`, () => {
         openWakeWindow(`sb-ladder`, 0);
         const at = (now: number) => ({ busy: false, waking: wakePendingFor(`sb-ladder`, now) });
         try {
-            expect(nextAttemptDelayMs(rungs[3]!, at(WAKE_FAST_RETRY_MS - 1))).toBe(1000);
+            expect(nextAttemptDelayMs(rungs[3]!, at(WAKE_FAST_RETRY_MS - 1))).toBe(400);
             expect(nextAttemptDelayMs(rungs[3]!, at(WAKE_FAST_RETRY_MS))).toBe(5000);
         } finally {
             closeWakeWindow(`sb-ladder`);

@@ -16,7 +16,10 @@ import SandboxRecovery from "./SandboxRecovery.vue";
 import GateRemoveLink from "./GateRemoveLink.vue";
 import { useDiagnosisNotice, useRecoveryDue, useVisibleOutage } from "./useVisibleOutage";
 import { useOutageDetails } from "../diagnosis/useOutageDetails";
-import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
+import SandboxWait from "./wait/SandboxWait.vue";
+import { useSandboxWait } from "./wait/sandboxWait";
+import { bootLines, type WaitReading } from "./wait/waitReading";
+import { bootSteps } from "../../../client/sandbox/useDaemonBoot";
 import { stalledPaths } from "../../../app/perf/perf";
 import { DEADLINE_MS } from "../../../client/sandbox/sandboxAuthFetch";
 import { useT } from "@intentic/ui/i18n";
@@ -27,13 +30,21 @@ import { nextRung, planLadder, rungOf } from "../../settings/hosted-plan/planLad
 import PlanMoveSteps from "../../settings/hosted-plan/PlanMoveSteps.vue";
 import { planMove } from "../../../models/hosted-plan/planMoves";
 
-// Shown whenever the active sandbox's daemon isn't reachable. What it says is a pure function of the classified
-// failure (connectionNotice), so setup, sign-in and account-mismatch causes each get their own words and action.
-// Flips to the real views the moment the daemon answers.
+// Shown whenever the active sandbox isn't usable, from the first dial to the end of its boot. Two faces. While it is
+// expected by itself, a scene with one title and one ring (wait/SandboxWait.vue), the same one through every stretch of
+// the way, so nothing swaps under the reader. Once there is a cause to act on, a card in its own words with its action: a
+// pure function of the classified failure (connectionNotice). Flips to the real views the moment the sandbox is ready.
+
+const { ground = false, held = false } = defineProps<{
+    /** Stands on the board's own wallpaper, dark while it waits and lit as it wakes: where the board comes next (SandboxGate.vue). */
+    readonly ground?: boolean;
+    /** Only the ground, for the moment a quick connect may yet make anything else unnecessary (switching/gateHold.ts). */
+    readonly held?: boolean;
+}>();
 
 const t = useT();
 
-const { active, connection, activeWakeRefused } = useSandbox();
+const { active, connection, reachable, activeWakeRefused } = useSandbox();
 const { clearCredential } = useGoogleIdentity();
 const { invalidateSession, getSessionToken } = useSandboxSession();
 
@@ -78,7 +89,12 @@ const diagnosed = computed<ConnectionNotice | undefined>(() => {
         return undefined;
     }
     const stalled = found.chain.some((link) => link.id === `sandbox` && link.state === `working`) ? stalledBody(stalledPath.value) : undefined;
-    return { title: found.title, body: stalled ?? found.body, action: undefined, waiting: found.waiting, wait: found.wait };
+    const body = stalled ?? found.body;
+    // Reconnecting, still reaching, waiting for it to reconnect: to a reader who has not been let in yet, all of them are
+    // the opening they asked for.
+    const opening = found.waiting && found.awaits === `answer` && body === undefined;
+    const title = opening ? t(`sandbox.wait.opening`, { name: active.value?.name ?? `` }) : found.title;
+    return { title, body, action: undefined, waiting: found.waiting, wait: found.wait, awaits: found.awaits };
 });
 
 const notice = computed(() =>
@@ -99,8 +115,9 @@ const notice = computed(() =>
 // shows its chain there, so "it's busy" can be seen to be true.
 const recovering = useRecoveryDue(outage, diagnosis);
 const explained = computed(() => notice.value === diagnosed.value && (diagnosis.value?.chain.length ?? 0) > 0);
-// What the sentence was made of, verbatim, behind the wait's "Technical details".
-const details = useOutageDetails(outage);
+// What the wait is made of, verbatim, behind its "Details": the boot's own steps once it has begun, else what was probed.
+const probed = useOutageDetails(outage);
+const details = computed(() => (connection.value.phase === `online` ? bootLines(bootSteps.value) : probed.value));
 
 // OUT OF HOURS, THE OWNER'S WAY ON IS A BIGGER PLAN, pressed here (2026-11-26): the change dialog on the next plan up,
 // for this sandbox, rather than a link to a page about plans. Billing's door stays for a platform that does not list the
@@ -119,6 +136,27 @@ const moving = computed(() => {
     return move?.kind === `moving` && machine !== undefined ? { move, machine } : undefined;
 });
 
+// The scene, for as long as this is a wait; a way back already due, or a machine changing plan, is the card's to show.
+const reading = useSandboxWait(() => notice.value);
+// Up and still here: what it opens on is being read (Home's own chat), so the ring stands closed under the same title.
+const opened = computed<WaitReading | undefined>((before) => (reachable.value ? before : reading.value));
+const scene = computed((): WaitReading | undefined => {
+    if (recovering.value || moving.value !== undefined) {
+        return undefined;
+    }
+    return reachable.value
+        ? { title: opened.value?.title ?? notice.value.title, line: undefined, share: 1, late: false, waking: opened.value?.waking === true }
+        : opened.value;
+});
+// How much of the canvas lies over the ground: none while only the ground shows (it is the board's own light, so a quick
+// switch never flickers), nearly all of it over a sleeper, and less as it wakes.
+const dim = computed(() => {
+    if (held) {
+        return 0;
+    }
+    return scene.value?.waking === true ? 0.78 - 0.68 * (scene.value.share ?? 0) : 0.5;
+});
+
 // Finishes this sandbox's setup on Home, in its tile and page, rather than offering a blank create form.
 const setupTo = computed(() => (active.value === undefined ? ADD_SANDBOX_HOME_PATH : finishOnHome(active.value.id)));
 // Drops both credentials so re-establishing goes through a fresh Google proof with the account chooser.
@@ -131,46 +169,63 @@ const signIn = async (): Promise<void> => {
 </script>
 
 <template>
-    <!-- The spinner follows what the notice says is still expected, not whether there's a button. -->
-    <GateCard icon="box" :title="notice.title" :spinner="notice.waiting">
-        <div v-if="moving" class="flex flex-col gap-2 text-left" data-gate-plan-move>
-            <p class="text-sm font-medium text-content">
-                {{ t(`settings.plans.movingTitle`, { name: moving.machine.name, to: rungOf(planLadderNow, moving.move.tier).name }) }}
-            </p>
-            <PlanMoveSteps :move="moving.move" :from="moving.machine.tier" :comped="planState?.comped === true" :name="moving.machine.name" />
+    <!-- `data-sandbox-gate`: what a browser check reads to tell a gate from the page it stands in front of (_tools/e2e/compat). -->
+    <div class="relative isolate flex h-full w-full flex-col" data-sandbox-gate>
+        <div v-if="ground" class="gate-ground absolute inset-0 -z-10 bg-canvas" aria-hidden="true">
+            <!-- From no veil at all: the lights go down on the page that was here, then come up with the ring. -->
+            <div class="absolute inset-0 bg-canvas transition-opacity duration-700 ease-out starting:opacity-0!" :style="{ opacity: dim }"></div>
         </div>
-        <p v-else class="text-sm text-muted">{{ notice.body }}</p>
-        <ProgressMeter v-if="notice.waiting && notice.wait" :progress="notice.wait" :details="details" class="mt-3" />
-        <template #actions>
-            <Button v-if="notice.action?.kind === `setup`" :as="RouterLink" :to="setupTo" :label="notice.action.label" icon-pos="right" tier="accent">
-                <template #icon><Icon name="arrow-right" /></template>
-            </Button>
-            <Button v-else-if="notice.action?.kind === `signin`" :label="notice.action.label" icon-pos="right" tier="accent" @click="signIn">
-                <template #icon><Icon name="arrow-right" /></template>
-            </Button>
-            <!-- The plan and the free alternative, side by side; the free option must never read as lesser. -->
-            <template v-else-if="notice.action?.kind === `billing`">
-                <Button
-                    v-if="nextPlan && active"
-                    :label="t(`settings.plans.upgradeTo`, { name: nextPlan.name, price: nextPlan.priceUsd })"
-                    tier="loud"
-                    data-gate-upgrade
-                    @click="planOpen = true"
-                />
-                <Button v-else :as="RouterLink" :to="here(page.account(`billing`))" :label="notice.action.label" icon-pos="right" tier="loud">
-                    <template #icon><Icon name="arrow-right" /></template>
-                </Button>
-                <Button :as="RouterLink" :to="setupTo" :label="t(`sandbox.words.runOnMyComputer`)" tier="boring" />
-            </template>
-            <Button v-else-if="notice.action?.kind === `ownComputer`" :as="RouterLink" :to="setupTo" :label="notice.action.label" tier="accent" />
-        </template>
-        <PlanDialog v-if="nextPlan && active" v-model:open="planOpen" :sandbox-id="active.id" :initial="nextPlan.id" />
-        <template v-if="recovering || explained" #below>
-            <div class="flex flex-col gap-3 border-t border-line pt-4">
-                <SandboxRecovery />
-            </div>
-        </template>
-        <!-- Not while it is still expected back by itself: offering to remove a sandbox that is waking reads as "it broke". -->
-        <template v-if="!notice.waiting" #foot><GateRemoveLink /></template>
-    </GateCard>
+        <div v-if="!held" class="flex min-h-0 flex-1 flex-col overflow-auto">
+            <SandboxWait
+                v-if="scene"
+                :reading="scene"
+                :image="active?.image ?? null"
+                :name="active?.name ?? ``"
+                :details="details"
+                :chain="diagnosis?.chain ?? []"
+                class="motion-safe:animate-[ui-fade-in_300ms_ease-out_both]"
+            />
+            <!-- The spinner follows what the notice says is still expected, not whether there's a button. -->
+            <GateCard v-else icon="box" :title="notice.title" :spinner="notice.waiting">
+                <div v-if="moving" class="flex flex-col gap-2 text-left" data-gate-plan-move>
+                    <p class="text-sm font-medium text-content">
+                        {{ t(`settings.plans.movingTitle`, { name: moving.machine.name, to: rungOf(planLadderNow, moving.move.tier).name }) }}
+                    </p>
+                    <PlanMoveSteps :move="moving.move" :from="moving.machine.tier" :comped="planState?.comped === true" :name="moving.machine.name" />
+                </div>
+                <p v-else-if="notice.body" class="text-sm text-muted">{{ notice.body }}</p>
+                <template #actions>
+                    <Button v-if="notice.action?.kind === `setup`" :as="RouterLink" :to="setupTo" :label="notice.action.label" icon-pos="right" tier="accent">
+                        <template #icon><Icon name="arrow-right" /></template>
+                    </Button>
+                    <Button v-else-if="notice.action?.kind === `signin`" :label="notice.action.label" icon-pos="right" tier="accent" @click="signIn">
+                        <template #icon><Icon name="arrow-right" /></template>
+                    </Button>
+                    <!-- The plan and the free alternative, side by side; the free option must never read as lesser. -->
+                    <template v-else-if="notice.action?.kind === `billing`">
+                        <Button
+                            v-if="nextPlan && active"
+                            :label="t(`settings.plans.upgradeTo`, { name: nextPlan.name, price: nextPlan.priceUsd })"
+                            tier="loud"
+                            data-gate-upgrade
+                            @click="planOpen = true"
+                        />
+                        <Button v-else :as="RouterLink" :to="here(page.account(`billing`))" :label="notice.action.label" icon-pos="right" tier="loud">
+                            <template #icon><Icon name="arrow-right" /></template>
+                        </Button>
+                        <Button :as="RouterLink" :to="setupTo" :label="t(`sandbox.words.runOnMyComputer`)" tier="boring" />
+                    </template>
+                    <Button v-else-if="notice.action?.kind === `ownComputer`" :as="RouterLink" :to="setupTo" :label="notice.action.label" tier="accent" />
+                </template>
+                <PlanDialog v-if="nextPlan && active" v-model:open="planOpen" :sandbox-id="active.id" :initial="nextPlan.id" />
+                <template v-if="recovering || explained" #below>
+                    <div class="flex flex-col gap-3 border-t border-line pt-4">
+                        <SandboxRecovery />
+                    </div>
+                </template>
+                <!-- Not while it is still expected back by itself: offering to remove a sandbox that is waking reads as "it broke". -->
+                <template v-if="!notice.waiting" #foot><GateRemoveLink /></template>
+            </GateCard>
+        </div>
+    </div>
 </template>

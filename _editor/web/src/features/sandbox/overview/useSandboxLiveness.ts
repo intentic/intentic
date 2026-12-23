@@ -33,8 +33,8 @@ const WATCHDOG_MS = 10_000;
 // to work through before its first frame. While that holds, a stream is given this long, and a retry waits at least
 // BUSY_RETRY_MS (connection.ts).
 const BUSY_WATCHDOG_MS = 30_000;
-// While a wake is pending (wakeWindow.ts) the loop redials every second, and a platform `sandbox.list` round trip in
-// front of each of those would be most of the wait, so a break asks for the list at most this often. Nothing the list
+// While a wake is pending (wakeWindow.ts) the loop redials a few times a second, and a platform `sandbox.list` round trip
+// in front of each of those would be most of the wait, so a break asks for the list at most this often. Nothing the list
 // says changes that fast during a wake, and the diagnosis reads it on its own cadence for the notice (useDiagnosis.ts
 // PROBE_EVERY_MS, MIRROR_EVERY_MS) (2026-10-19).
 const WAKING_REFRESH_EVERY_MS = 5_000;
@@ -310,7 +310,7 @@ const loop = async (run: AbortSignal): Promise<void> => {
         const signal = attempts.next(run);
         // a reconnect loop is sequential by definition
         await attempt(signal, run);
-        // The ladder, or a second while a wake this browser asked for is pending (connection.ts nextAttemptDelayMs).
+        // The ladder, or a short beat while a wake this browser asked for is pending (connection.ts nextAttemptDelayMs).
         const waitMs = nextAttemptDelayMs(connection.value, { busy: sandboxSeemsAlive(), waking: wakePendingFor(activeSandboxId.value, Date.now()) });
         // ditto: the backoff IS the loop
         await sleep(waitMs, { signal });

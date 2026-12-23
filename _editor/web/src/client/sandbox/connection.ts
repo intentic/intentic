@@ -176,8 +176,9 @@ const BUSY_RETRY_MS = 10_000;
 // The wait between attempts while a wake this browser asked for is pending (wake/wakeWindow.ts). The sandbox is due back
 // any second, and until it is, every attempt is cheap to answer: the edge's 502 with no tunnel, netd's 503 while Node
 // boots. On the ladder, a sandbox already serving again waited on average 2.5 s (up to 5 s, 10 s with the busy rule)
-// for the next attempt, a large share of a wake once its machine starts it in a few seconds (2026-10-19).
-const WAKING_RETRY_MS = 1_000;
+// for the next attempt, a large share of a wake once its machine starts it in a few seconds (2026-10-19). A second between
+// them still cost half of one on average with the sandbox up and nobody asking; at this pace a fifth (2026-12-23).
+const WAKING_RETRY_MS = 400;
 
 // How long the loop waits after an attempt before the next. Outside a wake, the machine's ladder, stretched to
 // BUSY_RETRY_MS while the sandbox seems alive. Inside one, at most WAKING_RETRY_MS for every transient failure, the busy

@@ -62,8 +62,9 @@ describe(`a sandbox that is down`, () => {
 
     it(`says a sleeping sandbox is being woken, and hands the owner the command only once waking has taken too long`, () => {
         const slept = report({ outcome: `healthy`, checks: [], asleep: true });
-        expect(present({ kind: `asleep`, report: slept, patient: true })).toMatchObject({ title: `Waking acme`, waiting: true, action: undefined });
-        expect(present({ kind: `asleep`, report: slept, patient: true }).body).toContain(`rog put it to sleep`);
+        const waking = present({ kind: `asleep`, report: slept, patient: true });
+        expect(waking).toMatchObject({ title: `Waking acme`, waiting: true, awaits: `wake`, action: undefined });
+        expect(waking.body).toBeUndefined();
         expect(present({ kind: `asleep`, report: slept, patient: false })).toMatchObject({ title: `acme is still asleep`, waiting: false, action: `fix` });
         expect(present({ kind: `asleep`, report: slept, patient: false }, { owner: false }).action).toBeUndefined();
     });
@@ -136,6 +137,29 @@ describe(`the machine's own report`, () => {
     });
 });
 
+// A wait with no cause but itself is its title and its clock; one with a cause says it, and says it over a wake too.
+describe(`what a wait waits for`, () => {
+    it(`has no sentence where there is nothing to tell but the wait`, () => {
+        for (const diagnosis of [{ kind: `checking` }, { kind: `restarting`, restarts: 1 }, { kind: `silent`, patient: true }, { kind: `waking`, machine: `starting` }] as const) {
+            const shown = present(diagnosis, { lane: `hosted` });
+            expect(shown.waiting).toBe(true);
+            expect(shown.body).toBeUndefined();
+        }
+    });
+
+    it(`calls a hosted wake what a wake on the reader's own computer is called`, () => {
+        expect(present({ kind: `waking`, machine: `starting` }, { lane: `hosted` })).toMatchObject({ title: `Waking acme`, awaits: `wake` });
+    });
+
+    it(`marks the causes a wake does not explain`, () => {
+        expect(present({ kind: `offline` }).awaits).toBe(`cause`);
+        expect(present({ kind: `platform-down` }).awaits).toBe(`cause`);
+        expect(present({ kind: `unreachable` }).awaits).toBe(`cause`);
+        expect(present({ kind: `machine`, report: report({ stage: `fixing`, checks: [] }), standing: `working` }).awaits).toBe(`cause`);
+        expect(present({ kind: `restarting`, restarts: 1 }).awaits).toBe(`answer`);
+    });
+});
+
 // `ic sandbox wakes` reports a start from sleep in the fix engine's stages; it once read "rog is fixing acme" and "rog
 // fixed acme" between "Waking acme" and the sandbox back.
 describe(`a wake from sleep, in a repair's stages`, () => {
@@ -144,16 +168,16 @@ describe(`a wake from sleep, in a repair's stages`, () => {
 
     it(`says it is waking while its machine starts it, on the asleep notice's clock, never that it is being fixed`, () => {
         const shown = present({ kind: `machine`, report: starting, standing: `working` });
-        expect(shown).toMatchObject({ title: `Waking acme`, waiting: true, tone: `info`, action: undefined, sayAtOnce: true });
-        expect(shown.body).toContain(`rog is starting it now`);
+        expect(shown).toMatchObject({ title: `Waking acme`, waiting: true, awaits: `wake`, tone: `info`, action: undefined, sayAtOnce: true });
+        expect(shown.body).toBeUndefined();
         expect(shown.wait).toEqual({ elapsedMs: 20_000, expectedMs: USUAL_MS.asleep, giveUpMs: undefined });
         expect(shown.chain.map((link) => link.state)).toEqual([`ok`, `ok`, `working`, `unknown`]);
     });
 
     it(`still says waking once its machine has started it, until it dials in or the diagnosis's patience runs out`, () => {
         const shown = present({ kind: `machine`, report: started, standing: `fixed` });
-        expect(shown).toMatchObject({ title: `Waking acme`, waiting: true, action: undefined, sayAtOnce: true });
-        expect(shown.body).toContain(`running again on rog`);
+        expect(shown).toMatchObject({ title: `Waking acme`, waiting: true, awaits: `wake`, action: undefined, sayAtOnce: true });
+        expect(shown.body).toBeUndefined();
         // Reported a minute ago: the rest of FIXED_PATIENCE_MS, from where the outage's clock stands.
         expect(shown.wait).toEqual({ elapsedMs: 20_000, expectedMs: USUAL_MS.asleep, giveUpMs: 20_000 + FIXED_PATIENCE_MS - 60_000 });
         expect(shown.chain.map((link) => link.state)).toEqual([`ok`, `ok`, `ok`, `working`]);

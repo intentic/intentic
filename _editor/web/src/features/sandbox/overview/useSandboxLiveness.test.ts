@@ -209,13 +209,13 @@ test.each([`throws`, `ends`] as const)(`a stream silent past the watchdog is cut
 });
 
 // A wake this browser asked for puts the sandbox back within seconds, and until then every attempt is answered at once
-// (the edge's 502, netd's 503), so the loop redials each second instead of waiting out its rung, busy or not, and asks
+// (the edge's 502, netd's 503), so the loop redials every 400 ms instead of waiting out its rung, busy or not, and asks
 // the platform for the list at most every five seconds. Outside a wake, the rung (here the 5 s ceiling, stretched to
 // 10 s for a sandbox that seems alive) and a list on every break, as before. Each case dials its own sandbox, so the
 // list one case asked for is not the one the next measures from.
 test.each([
-    [`a pending wake`, true, false, { dials: 10, lists: 2 }],
-    [`a pending wake on a sandbox that seems alive`, true, true, { dials: 10, lists: 2 }],
+    [`a pending wake`, true, false, { dials: 24, lists: 2 }],
+    [`a pending wake on a sandbox that seems alive`, true, true, { dials: 24, lists: 2 }],
     [`no wake`, false, false, { dials: 2, lists: 2 }],
     [`no wake on a sandbox that seems alive`, false, true, { dials: 1, lists: 1 }],
 ] as const)(`over 9.5 s of failures with %s, the loop dials and lists as the wake allows`, async (_name, waking, alive, expected) => {
@@ -254,8 +254,8 @@ test(`the loop goes back to its rung once the waking window has passed`, async (
 
     await advanceTimersByTimeAsync(9_500);
 
-    // At 0, 1 and 2 s inside the window; the wait after the third is the rung's 5 s, so the fourth is at 7 s.
-    expect(events).toHaveBeenCalledTimes(4);
+    // Every 400 ms from 0 to 2 s inside the window, six of them; the wait after the last is the rung's 5 s, so the seventh is at 7 s.
+    expect(events).toHaveBeenCalledTimes(7);
 });
 
 // A computer that slept: the stream died while it was away, and the failures since climbed the ladder. Coming back, the

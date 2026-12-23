@@ -34,7 +34,7 @@ describe(`connectionNotice`, () => {
         const fresh = notice(unaddressed, { claimed: true, outageMs: UNADDRESSED_PATIENCE_MS - 1 });
         const late = notice(unaddressed, { claimed: true, outageMs: UNADDRESSED_PATIENCE_MS });
         expect({ title: fresh.title, waiting: fresh.waiting, action: fresh.action }).toEqual({
-            title: `Connecting to "laptop"…`,
+            title: `Opening laptop`,
             waiting: true,
             action: undefined,
         });
@@ -48,7 +48,7 @@ describe(`connectionNotice`, () => {
         const hosted = { hostedMachine: true, justSetUp: true } as const;
         const fresh = notice(unaddressed, { ...hosted, outageMs: JUST_SET_UP_PATIENCE_MS - 1 });
         expect({ title: fresh.title, waiting: fresh.waiting, action: fresh.action }).toEqual({
-            title: `Connecting to "laptop"…`,
+            title: `Opening laptop`,
             waiting: true,
             action: undefined,
         });
@@ -67,13 +67,17 @@ describe(`connectionNotice`, () => {
         expect(shown.body).toContain(`expired`);
     });
 
-    it(`keeps transient timeout and network failures automatic and non-diagnostic`, () => {
-        const timeout = notice(classifyFailure({ watchdog: true, message: `silent` }));
-        const network = notice(classifyFailure({ message: `failed to fetch` }));
-        expect(timeout.title).not.toBe(network.title);
-        expect(timeout.body).not.toContain(`heartbeat`);
-        expect(timeout.action).toBeUndefined();
-        expect(network.action).toBeUndefined();
+    // Three titles once told a timeout, a close and a silence apart, to a reader who could do nothing with the difference.
+    it(`is one wait however the last attempt failed, with nothing to read or press`, () => {
+        for (const failure of [undefined, classifyFailure({ watchdog: true, message: `silent` }), classifyFailure({ closed: true, message: `closed` }), classifyFailure({ message: `failed to fetch` })]) {
+            const shown = notice(failure);
+            expect(shown).toMatchObject({ title: `Opening laptop`, waiting: true });
+            expect([shown.body, shown.action]).toEqual([undefined, undefined]);
+        }
+    });
+
+    it(`keeps a restart's name through the boot that ends it`, () => {
+        expect(notice(undefined, { restart: { title: `Restarting laptop`, detail: `Back in a moment.` } }).title).toBe(`Restarting laptop`);
     });
 
     it(`keeps a mid-restart daemon actionless`, () => {
@@ -219,7 +223,7 @@ describe(`a route that stopped answering`, () => {
     it(`stays a plain wait until the lane's patience is spent, however loud the stall`, () => {
         const shown = notice(silent, { hostedMachine: true, outageMs: HOSTED_STUCK_AFTER_MS - 1, stalledPath: `/x/acme.thing/slow` });
         expect(shown.waiting).toBe(true);
-        expect(shown.body).not.toContain(`acme.thing`);
+        expect(shown.body).toBeUndefined();
     });
 
     it(`yields to the causes that outrank a silence, since a refused wake explains the stall too`, () => {

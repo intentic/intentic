@@ -20,6 +20,7 @@ import { startLocalModelWatch } from "../features/sandbox/models/local/localMode
 import { startVerificationWatch } from "../features/sandbox/models/useAccountVerification";
 import { PEER_DOORS, usePeerConnect } from "../models/sandbox/devices/usePeerConnect";
 import { startChatTabCommands } from "../features/chat/tabs/chatTabCommands";
+import { startSandboxWaits } from "../features/sandbox/gates/wait/sandboxWait";
 import { startRestartWatch } from "../features/sandbox/live/restartWatch";
 import { declareDeviceBatches } from "../features/sandbox/devices/batch/deviceBatchRun";
 import { startAutoUpdateWatch } from "../features/sandbox/overview/version/autoUpdateWatch";
@@ -98,6 +99,9 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     // Follows the runs that end in this sandbox being replaced: the restart reaches the reader wherever they are, so what
     // explains it cannot live on the card that started it.
     { name: `restart-watch`, lifetime: `session`, start: () => startRestartWatch() },
+    // How long the reader has waited for the open sandbox, and whether it is waking: one clock for the gate's scene and the
+    // lane's card, begun by the switch itself.
+    { name: `sandbox-waits`, lifetime: `session`, start: () => startSandboxWaits() },
     // The browser tab tells what needs the reader, what finished while they were away and whether work is under way, in
     // its title, its icon and (when they asked for it) a sound. A popped-out window names itself (FloatingSection.vue).
     { name: `browser-tab`, lifetime: `session`, start: () => startBrowserTab() },

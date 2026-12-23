@@ -10,7 +10,7 @@ import { emitFilesChanged } from "../../../workbench/workspace-events/fileEvents
 import { emitRefsChanged, emitReposChanged } from "../../../workbench/workspace-events/repoEvents";
 import { dropEditBuffers } from "../../../models/workspace/files/useEditBuffers";
 import { desyncAgents } from "../../../models/fleet/useAgents";
-import { agentReviewKeys, applyRosterChanges, auditRoster, refreshAgents, registry, setAgents } from "../../../models/fleet/useAgents-registry";
+import { agentReviewKeys, auditRoster, refreshAgents, registry } from "../../../models/fleet/useAgents-registry";
 import { parentOf } from "../../../models/agent-status/ownership";
 import { capacityReconnected, setAccountUsage, setProviderCapacity, setProviderRefusals } from "../../../models/providers/providerAccounts";
 import { placementsStale } from "../../../models/providers/capacity/daemonPlacement";
@@ -24,8 +24,9 @@ import { setPresenceUsers } from "../../../workbench/presence/usePresence";
 import { landingNow } from "../../../models/changes/landing";
 import { applyTreeChanged, markCheckoutChanged, markDerivedChanged, markWorkspaceChanged, worktreeMovedRecently } from "../../../models/workspace/changes/useWorkspaceLive";
 import { agentScope } from "../../../app/workspaceScope";
+import { dropKeptRoster, rosterAfterBoot, rosterFrame } from "./bootRoster";
 import { daemonRebuilt, dropSandboxLocalState, sandboxQueryPredicate, workspaceReplaced } from "./systemEventRouting";
-import { setDaemonBoot } from "../../../client/sandbox/useDaemonBoot";
+import { daemonReady, setDaemonBoot } from "../../../client/sandbox/useDaemonBoot";
 import { setDaemonRoutesFor, supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { setUploadEncodings } from "../../../client/sandbox/daemon/uploadEncodings";
 import { setVoiceCodecs } from "../../../client/sandbox/daemon/voiceCodecs";
@@ -168,6 +169,7 @@ const applyHello = (event: Extract<SystemEvent, { kind: `hello` }>, sandboxId: s
     setDaemonVersion(event.build, event.surface);
     // Daemon boot state, needed before other daemon queries are allowed to fire this tick.
     setDaemonBoot(event.boot);
+    dropKeptRoster();
     // Drafts written on another device while this browser was away, and this browser's own written while it could not
     // reach the sandbox, meet here.
     draftsMoved();
@@ -259,25 +261,24 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
         case `heartbeat`:
             // A heartbeat means this connection has nothing queued, so the roster reconciles itself against this
             // revision
-            // (auditRoster).
-            auditRoster(event.rev);
+            // (auditRoster). A booting daemon's is not compared: its roster is being kept, not missed (bootRoster.ts).
+            if (daemonReady.value) {
+                auditRoster(event.rev);
+            }
             return;
         case `boot`:
             // Boot frame is a full snapshot, not a diff, like the roster frames.
             setDaemonBoot({ ready: event.ready, startedAt: event.startedAt, steps: event.steps });
+            rosterAfterBoot();
             return;
         case `presence`:
             setPresenceUsers(event.users);
             return;
         case `agents`:
-            // Roster is versioned, not last-frame-wins: it races GET /agents and this browser's own optimistic
-            // archive/restore
-            // (see useAgents.ts).
-            setAgents(event.agents, event.rev, true);
-            return;
         case `agentsChanged`:
-            // Only the cards running turns moved, onto the roster this connection was sent at `since`; a gap is read back.
-            applyRosterChanges(event.agents, event.rev, event.since);
+            // Roster is versioned, not last-frame-wins: it races GET /agents and this browser's own optimistic
+            // archive/restore (see useAgents.ts). Kept while the daemon boots (bootRoster.ts).
+            rosterFrame(event);
             return;
         case `runtimeChanged`:
             // What waits on a domain rather than a cached read (a git run being followed) hears it here.

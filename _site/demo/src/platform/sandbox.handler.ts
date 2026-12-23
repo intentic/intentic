@@ -4,6 +4,7 @@ import { attachRow, createRow, deleteRow, leaveRow, mintSetupCode, pinRow, resto
 import { FREE_TIER } from "@intentic/constants";
 import { buildStatus, building, hashOf, rollBack, startBuild } from "../world/builds";
 import { dropMachine, placeMachine, provisionRefusal, startableAt } from "../world/plan";
+import { isSleeper, wakeSleeper } from "../world/sleepers";
 import { zonesFor } from "../world/zones";
 import { outageMachine, wakeOutage } from "../outage";
 import { type PlatformRouter, refusePlatform } from "./serve";
@@ -74,6 +75,10 @@ export const sandboxAnswers = {
     wake: ({ sandboxId }) => {
         if (sandboxId === DEMO_SANDBOX.id) {
             wakeOutage();
+        }
+        if (isSleeper(sandboxId)) {
+            wakeSleeper(sandboxId);
+            return { ok: true };
         }
         wakeHosted(sandboxId);
         return { ok: true };

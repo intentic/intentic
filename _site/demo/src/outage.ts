@@ -19,8 +19,10 @@ import { type DemoHandler, json } from "./transport";
 //   hosted-asleep  a machine we run, stopped while nobody used it (Fly's `stopped`): the edge holds no tunnel until the page
 //               asks the platform to wake it (sandbox.wake), and answers HOSTED_BOOT_MS after that ask. A visitor coming
 //               back to their cloud sandbox days later meets exactly this.
+//   others-asleep  this sandbox answers and every other one on the rail sleeps (world/sleepers.ts): pick one to watch its
+//               whole wake. With `?mode=home` they are tiles on the rail, the first on a computer, the second in our cloud.
 
-const OUTAGES = [`busy`, `restarting`, `down`, `fixing`, `needs-you`, `fixed`, `hosted`, `asleep`, `hosted-asleep`] as const;
+const OUTAGES = [`busy`, `restarting`, `down`, `fixing`, `needs-you`, `fixed`, `hosted`, `asleep`, `hosted-asleep`, `others-asleep`] as const;
 export type DemoOutage = (typeof OUTAGES)[number];
 
 const STORAGE_KEY = `intentic.demo.outage`;
@@ -171,7 +173,8 @@ const hang = (request: Request): Promise<Response> =>
         request.signal.addEventListener(`abort`, () => reject(new DOMException(`The operation was aborted.`, `AbortError`)), { once: true });
     });
 
-const noTunnel = (): Response =>
+/** What Intentic's edge answers for a sandbox that is not dialled in. */
+export const noTunnel = (): Response =>
     new Response(`sandbox-demo is not connected right now.\n`, { status: 502, headers: { [EDGE_VERDICT_HEADER]: `no-tunnel`, "content-type": `text/plain` } });
 
 // A MOVE OF THE SANDBOX SERVING THE PAGE (daemon/moves/sandboxMoves.handler.ts): from its handover until it starts on the
@@ -200,6 +203,7 @@ export const withOutage =
         }
         switch (demoOutage) {
             case undefined:
+            case `others-asleep`:
                 return daemon(request, url);
             case `busy`:
                 return url.pathname === VITALS_PATH ? json(BUSY_VITALS) : hang(request);

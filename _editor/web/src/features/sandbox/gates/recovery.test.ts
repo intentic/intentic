@@ -17,6 +17,7 @@ const wayBack: DiagnosisNotice = {
     findings: [],
     passed: [],
     sayAtOnce: false,
+    awaits: `answer`,
 };
 
 const quiet: RecoveryInput = {

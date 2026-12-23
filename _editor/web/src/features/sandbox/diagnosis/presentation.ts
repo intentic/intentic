@@ -14,9 +14,11 @@ import {
     SILENT_PATIENCE_MS,
 } from "./diagnose";
 
-// WHAT A DIAGNOSIS SAYS, pure: one title, one sentence, whether anything is still expected to happen by itself, and at
-// most one thing to press, with anything else behind "other options". The words are the reader's: a cause they can do
-// something about, or a wait they can stop worrying about — never a list of commands to choose from.
+// WHAT A DIAGNOSIS SAYS, pure: one title, a sentence where there is a cause to tell, whether anything is still expected
+// to happen by itself, and at most one thing to press, with anything else behind "other options". The words are the
+// reader's: a cause they can do something about, or a wait they can stop worrying about — never a list of commands to
+// choose from. A wait with no cause but itself (a wake, a restart, a reconnect) has a title and no sentence (2026-12-23):
+// "your files are just as you left them" answered a worry nobody had until it was read.
 
 // How long a sandbox may be busy before the reader is offered a restart, which ends the work it is busy with.
 export const BUSY_RESTART_AFTER_MS = 5 * 60_000;
@@ -31,7 +33,8 @@ export const USUAL_MS = {
     checking: 10_000,
     // A daemon its netd restarts is back within half a minute.
     restarting: 30_000,
-    // A hosted machine from the warm pool wakes in about twenty seconds; one built to order pulls its image first.
+    // A hosted machine from the warm pool wakes in about twenty seconds; one built to order pulls its image first. What a
+    // reader is shown of a wake is its own sandbox's pace (gates/wait/wakePace.ts), which starts from these.
     wakingWarm: 20_000,
     wakingCold: 2 * 60_000,
     // Asleep on its own machine (2026-10-19): the machine holds its ask open on the platform and hears a wake within a
@@ -59,9 +62,16 @@ export interface ChainLink {
     readonly state: LinkState;
 }
 
+// WHAT A WAIT WAITS FOR, which decides whether it speaks for itself. The sandbox waking (`wake`); it answering, for no
+// reason worth more than its name (`answer`), which during a known wake IS the wake, seen halfway, and reads as one; or a
+// cause of its own (`cause`), said whatever else is under way: this device's network, its machine mending it, a question
+// asked in that machine's terminal.
+export type Awaits = "wake" | "answer" | "cause";
+
 export interface DiagnosisNotice {
     readonly title: string;
-    readonly body: string;
+    // The cause, or what the reader needs to know to act; absent on a wait that is only itself.
+    readonly body?: string | undefined;
     // Something is expected to happen by itself: the spinner, and the reason nothing is pressed.
     readonly waiting: boolean;
     readonly tone: "info" | "warning";
@@ -78,6 +88,8 @@ export interface DiagnosisNotice {
     // reporting that it is starting it, explains a workspace that shows nothing yet; holding that back for half a
     // minute left the reader looking at what read as an empty or broken workspace until it woke.
     readonly sayAtOnce: boolean;
+    // What a waiting notice waits for (gates/wait/waitReading.ts).
+    readonly awaits: Awaits;
     // A wait's own clock: how long it has run, how long it usually takes, and when it stops being a wait. Absent where
     // nothing is expected to happen by itself, or where it waits on the reader.
     readonly wait?: Progress | undefined;
@@ -161,7 +173,7 @@ const busyReason = (vitals: SandboxVitals | undefined): string | undefined => {
 };
 
 const notice = (
-    fields: Pick<DiagnosisNotice, `title` | `body` | `waiting`> & Partial<Omit<DiagnosisNotice, `title` | `body` | `waiting` | `chain`>>,
+    fields: Pick<DiagnosisNotice, `title` | `waiting`> & Partial<Omit<DiagnosisNotice, `title` | `waiting` | `chain`>>,
     chain: ChainLink[],
 ): DiagnosisNotice => ({
     tone: fields.waiting ? `info` : `warning`,
@@ -170,6 +182,7 @@ const notice = (
     findings: [],
     passed: [],
     sayAtOnce: false,
+    awaits: `answer`,
     wait: undefined,
     ...fields,
     chain,
@@ -225,8 +238,8 @@ const wakeNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, { ki
     return notice(
         {
             title: t(`sandbox.diagnosis.asleepTitle`, { name: input.name }),
-            body: started ? t(`sandbox.diagnosis.wakeStartedBody`, { machine }) : t(`sandbox.diagnosis.wakeStartingBody`, { machine }),
             waiting: true,
+            awaits: `wake`,
             sayAtOnce: true,
             wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.asleep, giveUpMs: started ? input.outageMs + Math.max(0, left) : undefined },
         },
@@ -250,6 +263,7 @@ const machineNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, {
                 ...checks,
                 // The machine's own word, current: it is mending it.
                 sayAtOnce: true,
+                awaits: `cause`,
                 wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.mending },
             },
             chainOf([`ok`, `ok`, `working`, `unknown`], machine),
@@ -273,6 +287,7 @@ const machineNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, {
             title: asking ? t(`sandbox.diagnosis.machineAskingTitle`, { machine }) : t(`sandbox.diagnosis.machineNeedsYouTitle`, { machine, name: input.name }),
             body: asking ? (report.doing ?? t(`sandbox.diagnosis.machineAskingBody`)) : needsYouBody(checks.findings),
             waiting: asking,
+            awaits: `cause`,
             ...checks,
             action: asking || !input.owner ? undefined : `fix`,
         },
@@ -286,7 +301,6 @@ const notDialledNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis
         return notice(
             {
                 title: t(`sandbox.diagnosis.redialTitle`, { name: input.name }),
-                body: t(`sandbox.diagnosis.redialBody`),
                 waiting: true,
                 wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.redial, giveUpMs: OWN_REDIAL_PATIENCE_MS },
             },
@@ -312,8 +326,8 @@ const asleepNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, { 
         return notice(
             {
                 title: t(`sandbox.diagnosis.asleepTitle`, { name: input.name }),
-                body: t(`sandbox.diagnosis.asleepBody`, { machine }),
                 waiting: true,
+                awaits: `wake`,
                 sayAtOnce: true,
                 wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.asleep, giveUpMs: ASLEEP_WAKE_PATIENCE_MS },
             },
@@ -336,7 +350,6 @@ const silentNotice = (input: PresentationInput, patient: boolean, machine: strin
         return notice(
             {
                 title: t(`sandbox.diagnosis.silentTitle`, { name: input.name }),
-                body: t(`sandbox.diagnosis.silentBody`),
                 waiting: true,
                 wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.silent, giveUpMs: SILENT_PATIENCE_MS },
             },
@@ -392,7 +405,6 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
             return notice(
                 {
                     title: t(`sandbox.diagnosis.checkingTitle`, { name }),
-                    body: t(`sandbox.diagnosis.checkingBody`),
                     waiting: true,
                     wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.checking },
                 },
@@ -400,12 +412,12 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
             );
         case `offline`:
             return notice(
-                { title: t(`sandbox.diagnosis.offlineTitle`), body: t(`sandbox.diagnosis.offlineBody`, { name }), waiting: true, wait: network },
+                { title: t(`sandbox.diagnosis.offlineTitle`), body: t(`sandbox.diagnosis.offlineBody`, { name }), waiting: true, awaits: `cause`, wait: network },
                 chainOf([`down`, `unknown`, `unknown`, `unknown`], machine),
             );
         case `platform-down`:
             return notice(
-                { title: t(`sandbox.diagnosis.platformDownTitle`), body: t(`sandbox.diagnosis.platformDownBody`, { name }), waiting: true, wait: network },
+                { title: t(`sandbox.diagnosis.platformDownTitle`), body: t(`sandbox.diagnosis.platformDownBody`, { name }), waiting: true, awaits: `cause`, wait: network },
                 chainOf([`ok`, `down`, `unknown`, `unknown`], machine),
             );
         case `unreachable`:
@@ -414,6 +426,7 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
                     title: t(`sandbox.diagnosis.unreachableTitle`, { name }),
                     body: t(`sandbox.diagnosis.unreachableBody`, { name, host: diagnosis.host ?? INTENTIC_EDGE }),
                     waiting: true,
+                    awaits: `cause`,
                     tone: `warning`,
                     wait: network,
                 },
@@ -425,6 +438,7 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
                     title: t(`sandbox.diagnosis.loopbackDownTitle`, { name }),
                     body: t(`sandbox.diagnosis.loopbackDownBody`, { address: diagnosis.address }),
                     waiting: true,
+                    awaits: `cause`,
                     tone: `warning`,
                     wait: network,
                 },
@@ -436,7 +450,6 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
             return notice(
                 {
                     title: t(`sandbox.diagnosis.restartingTitle`, { name }),
-                    body: t(`sandbox.diagnosis.restartingBody`),
                     waiting: true,
                     wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.restarting, giveUpMs: RESTARTING_PATIENCE_MS },
                 },
@@ -447,9 +460,9 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
         case `waking`:
             return notice(
                 {
-                    title: t(`sandbox.diagnosis.wakingTitle`, { name }),
-                    body: diagnosis.machine === `started` ? t(`sandbox.diagnosis.wakingBooting`) : t(`sandbox.diagnosis.wakingBody`),
+                    title: t(`sandbox.diagnosis.asleepTitle`, { name }),
                     waiting: true,
+                    awaits: `wake`,
                     // Only on the platform's word that its machine is not running, or this page's own wake of it: the edge's
                     // "detached" alone is also what a container restarting for a few seconds looks like, which deserves no
                     // card. A stopped machine reads `started` a second or two after the wake and boots for twenty more,

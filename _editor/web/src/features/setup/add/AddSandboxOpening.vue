@@ -1,7 +1,7 @@
 <!-- THE NEW SANDBOX'S FIRST START, SEEN FROM WHERE IT WAS MADE: the dialog, or Home's page for it. Once it reports in,
      the setup row selects it and the workspace (or Home's chat) behind connects to it, then waits out its boot chain
-     (SandboxGate's "Connecting" and "Starting" pages). Nobody needs to watch those: this keeps the run on screen, says how
-     far the boot has got from the daemon's own declared steps (useDaemonBoot.ts, the ones SandboxWarming lists), and says
+     (SandboxGate's own wait). Nobody needs to watch that one: this keeps the run on screen, says how far the boot has got
+     from the daemon's own declared steps (useDaemonBoot.ts), and says
      `shown` once the workspace is on screen ready to use, or on Home the new sandbox's home conversation
      (models/home/homeChat.ts `homeShownFor`).
      A start that outlasts OPEN_ANYWAY_MS is handed over as it is, so the gate behind can say why. -->
@@ -44,7 +44,7 @@ onUnmounted(() => clearTimeout(anyway));
             {{ t(`setup.addSandbox.gettingReady`, { name }) }}
         </p>
         <template v-if="bootSteps.length > 0">
-            <Meter :value="done / bootSteps.length" :label="t(`sandbox.sandboxWarming.stepsDone`, { done, total: bootSteps.length })" />
+            <Meter :value="done / bootSteps.length" :label="t(`sandbox.wait.stepsDone`, { done, total: bootSteps.length })" />
             <p v-if="running" class="truncate text-2xs text-muted">{{ running.label }}</p>
         </template>
         <p v-else class="text-2xs text-muted">{{ t(`setup.addSandbox.connecting`) }}</p>

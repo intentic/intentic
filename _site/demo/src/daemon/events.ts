@@ -6,6 +6,7 @@ import { watchOwnBrowser } from "../browser";
 import { REPOS } from "../fixture/workspace";
 import { demoMode } from "../mode";
 import { boardAgents, listeners, OWNER, roster, STARTED_AT, TEAMMATE } from "./board/roster";
+import { onSleeperBoot, sleeperBoot, sleeperRosterReady } from "../world/sleepers";
 import { checkoutRouteSurface, onCheckoutResurfaced } from "./checkout/rebuild";
 
 // The /events stream: the boot frame, the board, presence, a heartbeat inside the browser's 10s watchdog, and a
@@ -21,11 +22,11 @@ watchOwnBrowser(() => {
 
 // The stream's first frame. Names no routes, which the editor reads as a sandbox serving everything it knows, except for
 // a checkout-built sandbox behind this page (checkout/rebuild.ts), whose routes and prints say where it is behind.
-const helloFrame = (): Hello => ({
+const helloFrame = (origin?: string): Hello => ({
     kind: `hello`,
     workspaceId: `demo-workspace`,
     build: `demo`,
-    boot: { ready: true, startedAt: STARTED_AT, steps: [] },
+    boot: (origin === undefined ? undefined : sleeperBoot(origin)) ?? { ready: true, startedAt: STARTED_AT, steps: [] },
     ...checkoutRouteSurface(),
 });
 
@@ -49,8 +50,17 @@ export const events = (_input: SandboxHandlerInput<`system`, `events`>, call: Pr
         const listener = (event: SystemEvent): void => sink.emit(event.kind === `agents` ? { ...event, agents: boardAgents(sandbox) } : event);
         listeners.add(listener);
 
-        sink.emit(helloFrame());
-        sink.emit({ kind: `agents`, agents: boardAgents(sandbox), rev: roster.rev });
+        sink.emit(helloFrame(call.url.origin));
+        // A daemon still in its boot chain has no conversations until the chain loads them (world/sleepers.ts).
+        let rosterSent = sleeperRosterReady(call.url.origin);
+        const stopBoot = onSleeperBoot(call.url.origin, (boot) => {
+            sink.emit({ kind: `boot`, ...boot });
+            if (!rosterSent && sleeperRosterReady(call.url.origin)) {
+                rosterSent = true;
+                sink.emit({ kind: `agents`, agents: boardAgents(sandbox), rev: roster.rev });
+            }
+        });
+        sink.emit({ kind: `agents`, agents: rosterSent ? boardAgents(sandbox) : [], rev: rosterSent ? roster.rev : 0 });
         sink.emit({ kind: `reposChanged`, repos: [...REPOS] });
         sink.emit({ kind: `presence`, users: demoMode.teammate ? [OWNER, TEAMMATE] : [OWNER] });
 
@@ -60,6 +70,7 @@ export const events = (_input: SandboxHandlerInput<`system`, `events`>, call: Pr
             RUNTIME_TICK_MS,
         );
         return () => {
+            stopBoot();
             clearInterval(beat);
             clearInterval(runtime);
             listeners.delete(listener);

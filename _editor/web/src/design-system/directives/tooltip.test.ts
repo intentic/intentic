@@ -153,3 +153,19 @@ it(`quiets every hint but the open panel's own while a hold is on`, () => {
     outside.done();
     inside.done();
 });
+
+it(`says nothing of what a press left under a pointer that never moved, until it is pointed at`, () => {
+    const pressed = anchored(`Research`);
+    const under = anchored(`Personal`);
+    const enter = (el: HTMLElement, clientX: number): boolean => el.dispatchEvent(new MouseEvent(`mouseenter`, { clientX, clientY: 123 }));
+    enter(pressed.anchor, 29);
+    expect(box()?.textContent).toBe(`Research`);
+    // The press rearranges the rail: its own tile goes, and the browser reports the next one as entered.
+    pressed.anchor.dispatchEvent(new MouseEvent(`pointerdown`, { clientX: 29.7, clientY: 123.2 }));
+    pressed.done();
+    enter(under.anchor, 29);
+    expect(box()).toBeNull();
+    enter(under.anchor, 34);
+    expect(box()?.textContent).toBe(`Personal`);
+    under.done();
+});

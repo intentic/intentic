@@ -71,6 +71,8 @@ export const questionDraftKey = accountKeys(`intentic.questionDraft.`);
 export const commitMessageKey = sandboxKeys(`intentic.commitMessage.`);
 // How long the last commit messages took to draft, for the field's progress ring (features/workspace/changes/commit/draftPace.ts).
 export const commitDraftPaceKey = accountKey(`intentic.commitDraftPace`);
+// How long each sandbox's last wakes took, for the ring its next one fills (features/sandbox/gates/wait/wakePace.ts).
+export const wakePaceKey = sandboxKeys(`intentic.wakePace.`);
 // Whether this device has offered the account the preferences it holds (app/accountPreferences.ts); sign-out forgets it.
 export const PREFERENCES_OFFERED_KEY = accountKey(`intentic.preferencesOffered`);
 // The reader's own order of the account's sandboxes (models/home/sandboxOrder.ts): ids of the account's sandboxes, which

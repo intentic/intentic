@@ -5,6 +5,7 @@ import { RESTART_PATIENCE_MS } from "../../../models/sandbox/live/sandboxRestart
 import type { RestartQuiet } from "../../../workbench/operations/operations";
 import { t } from "@intentic/ui/i18n";
 import type { Progress } from "../../../components/progress/progress";
+import type { Awaits } from "../diagnosis/presentation";
 
 // What the connecting gate says, as a pure function of the classified failure and what the platform knows, so setup,
 // reconnect, sign-in, removal and blocked causes each get their own words and action instead of one generic screen.
@@ -47,15 +48,19 @@ export type ConnectionAction =
 
 export interface ConnectionNotice {
     readonly title: string;
-    readonly body: string;
+    // Absent on a wait with nothing to tell but itself, which is most of them: the title says what is awaited, the ring
+    // says how far it is, and a sentence promising that it will come by itself is what made the wait feel long.
+    readonly body?: string | undefined;
     // `undefined` means there is nothing for the reader to press; a button would invite fixing what isn't broken.
     readonly action: ConnectionAction | undefined;
     // Whether something is still expected to happen on its own. The spinner reads this and nothing else: a spinner over
     // a sandbox that was deleted is the bug this file exists to end.
     readonly waiting: boolean;
-    // A wait's own clock, drawn under the sentence: how long it has run, how long it usually takes, and when the gate
-    // stops waiting. Only a waiting notice has one.
+    // A wait's own clock: how long it has run, how long it usually takes, and when the gate stops waiting. Only a waiting
+    // notice has one.
     readonly wait?: Progress | undefined;
+    // What a diagnosed wait waits for (diagnosis/presentation.ts); absent on this file's own.
+    readonly awaits?: Awaits | undefined;
 }
 
 export interface ConnectionNoticeInput {
@@ -92,35 +97,14 @@ export interface ConnectionNoticeInput {
     readonly diagnosed?: ConnectionNotice | undefined;
 }
 
-// The patient wait, in the three shapes the browser can observe; split out since the caller now has a decision to
-// make first.
-const waitingNotice = (kind: "timeout" | "closed" | "network" | "detached", name: string, wait: Progress): ConnectionNotice => {
-    if (kind === `timeout`) {
-        return {
-            title: t(`sandbox.connectionNotice.stillOpening`, { name }),
-            body: t(`sandbox.connectionNotice.sandboxTakingLongerThan`),
-            action: undefined,
-            waiting: true,
-            wait,
-        };
-    }
-    if (kind === `closed`) {
-        return {
-            title: t(`sandbox.connectionNotice.opening`, { name }),
-            body: t(`sandbox.connectionNotice.sandboxStillGettingReady`),
-            action: undefined,
-            waiting: true,
-            wait,
-        };
-    }
-    return {
-        title: t(`sandbox.connectionNotice.opening`, { name }),
-        body: t(`sandbox.connectionNotice.waitingSandboxToAnswer`),
-        action: undefined,
-        waiting: true,
-        wait,
-    };
-};
+// The patient wait, one title for every way a first connect can still be on its way. It had three, by how the last attempt
+// failed (timed out, closed, silent), which only this file's reader could tell apart (2026-12-23).
+const openingNotice = (name: string, wait: Progress | undefined): ConnectionNotice => ({
+    title: t(`sandbox.wait.opening`, { name }),
+    action: undefined,
+    waiting: true,
+    wait,
+});
 
 // THE SETUP SCREEN IS THE OWNER'S. Opened on a sandbox the reader does not own, /setup finds no row of theirs to resume
 // and starts a fresh sandbox on their own account (setupArrival.ts `rowToOpen`), in a browser straight onto a machine we
@@ -304,7 +288,7 @@ const networkNotice = (input: ConnectionNoticeInput, kind: "timeout" | "closed" 
     input.diagnosed ??
     detachedNotice(input, name) ??
     stuckNotice(input, name) ??
-    waitingNotice(kind, name, {
+    openingNotice(name, {
         elapsedMs: input.outageMs,
         expectedMs: USUAL_RECONNECT_MS,
         // The edge's verdict on a sandbox of somebody's own machine is spoken sooner than any silence (detachedNotice).
@@ -357,13 +341,10 @@ export const connectionNotice = (input: ConnectionNoticeInput): ConnectionNotice
     if (failure === undefined || (addressComing && input.removed !== true)) {
         // Nothing has failed on a first attempt, so there is no outage to time; an address on its way has one.
         const giveUpMs = input.justSetUp === true ? JUST_SET_UP_PATIENCE_MS : UNADDRESSED_PATIENCE_MS;
-        return {
-            title: t(`sandbox.connectionNotice.connectingTo`, { name }),
-            body: t(`sandbox.connectionNotice.sandboxReportedInOpening`),
-            action: undefined,
-            waiting: true,
-            wait: failure === undefined ? undefined : { elapsedMs: input.outageMs, expectedMs: USUAL_RECONNECT_MS, giveUpMs },
-        };
+        // A restart this browser asked for keeps its name through the boot that ends it.
+        const title = failure === undefined ? input.restart?.title : undefined;
+        const opening = openingNotice(name, failure === undefined ? undefined : { elapsedMs: input.outageMs, expectedMs: USUAL_RECONNECT_MS, giveUpMs });
+        return title === undefined ? opening : { ...opening, title };
     }
     // Ahead of every arm below, including `unaddressed`: a removed sandbox has no address precisely BECAUSE it was
     // removed, and "finish setup" is a thinner answer than the one we have.

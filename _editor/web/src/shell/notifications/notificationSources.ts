@@ -1,10 +1,6 @@
 import { computed, ref, type Ref } from "vue";
-import { useNow } from "@intentic/ui/async";
 import PushQuestionBody from "./PushQuestionBody.vue";
-import SandboxRecovery from "../../features/sandbox/gates/SandboxRecovery.vue";
-import OutageWait from "../../features/sandbox/gates/OutageWait.vue";
-import { useDiagnosisNotice, useRecoveryDue, useVisibleOutage } from "../../features/sandbox/gates/useVisibleOutage";
-import type { DiagnosisNotice } from "../../features/sandbox/diagnosis/presentation";
+import { holdSandboxOutage } from "./sandboxOutage";
 import type { Evidence } from "../../features/sandbox/diagnosis/diagnose";
 import UploadProgressBody from "../../features/workspace/files/upload/UploadProgressBody.vue";
 import { holdReadAloudNotice } from "../../features/chat/voice/readAloud";
@@ -14,19 +10,14 @@ import { useAppUpdate, type AppUpdate } from "../../app/appUpdate";
 import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/analyticsConsent";
 import { hold, type NotificationInput, type NotificationTone } from "../../workbench/notifications/notifications";
 import { onScreen } from "../../workbench/window/onScreen";
-import { type SandboxAvailability, sandboxRequiresGate } from "../../features/sandbox/overview/availability";
-import { RESTART_PATIENCE_MS, RESTART_STORY, restartExpected } from "../../models/sandbox/live/sandboxRestart";
-import type { RestartWork } from "../../workbench/operations/operationRestarts";
 import { useLocalShortcut } from "../../client/endpoint/localShortcut";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { useSandboxAvailability } from "../../features/sandbox/overview/useSandboxAvailability";
 import { useAuth } from "../../client/auth/useAuth";
 import { useGoogleIdentity } from "../../client/auth/useGoogleIdentity";
 import { useSandboxSession } from "../../client/session/sandboxSession";
 import { usePushFlow } from "../../models/changes/usePushFlow";
 import { useUploadQueue } from "../../features/workspace/files/upload/useUploadQueue";
-import { useSandboxEstablished } from "../../features/sandbox/gates/established";
 import { formatBytes, useDevice } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { useRouter } from "vue-router";
@@ -36,7 +27,6 @@ import { directMode } from "../../client/directory/directState";
 import { platformHealth } from "../../lib/platform/platformHealth";
 import { diagnosisEvidence } from "../../features/sandbox/diagnosis/useDiagnosis";
 import { openThisComputersSandboxes, thisComputerOffered } from "../../app/environments/thisComputer";
-import { useHandover } from "../../features/sandbox/placement/useSandboxMove";
 
 // Every standing fact and open question this app floats, declared in one place as pure conditions fed to `hold`;
 // the lane draws them, in this file's registration order. Registered once from the root, above the router and
@@ -160,62 +150,6 @@ export const uploadHeadline = (phase: UploadPhase, state: UploadState): UploadHe
     }
 };
 
-// Every way a sandbox mid-swap looks from here, which is all three of them: the first half minute nobody bothers a
-// reader about, the outage past it, and the edge's own verdict that no tunnel is dialled in — true of a container
-// being replaced, and the one that used to make this card vanish twenty seconds into a restart.
-const QUIET: ReadonlySet<SandboxAvailability> = new Set([`stale`, `busy`, `unreachable`, `detached`]);
-
-// THE SILENCE THIS BROWSER ASKED FOR, said as soon as it starts rather than after the busy threshold. `stale` is
-// invisible by design — a reconnect shorter than 30s isn't worth a card — but that rule is about silence nobody can
-// account for. This is its opposite: the workspace is being interrupted by something the reader pressed, possibly
-// minutes ago, on a screen they have since left. No action, because there is nothing to press: the swap is already
-// under way and the page reconnects itself. Past the patience window it says nothing rather than keep promising half
-// a minute, and the causes that were always here speak again. A restart said from the press (`fromPress`) is up before
-// the silence too, without the outage clock beneath it: nothing is quiet yet, so there is no wait to time.
-export const restartCard = (restart: RestartWork | undefined, availability: SandboxAvailability, outageMs: number): NotificationInput | undefined => {
-    if (restart === undefined || outageMs >= RESTART_PATIENCE_MS) {
-        return undefined;
-    }
-    const { title, detail } = restart.quiet;
-    const card: NotificationInput = { kind: `condition`, tone: `info`, icon: `refresh`, spin: true, title, detail, story: RESTART_STORY };
-    if (QUIET.has(availability)) {
-        return { ...card, body: OutageWait };
-    }
-    return restart.fromPress === true ? card : undefined;
-};
-
-// How long a sandbox the diagnosis saw ALIVE stays quiet in the lane: it is catching up, the switcher's dot already says
-// so, and a card over a workspace that is merely slow was the alarm readers learned to ignore.
-export const BUSY_CARD_AFTER_MS = 90_000;
-
-// THE OUTAGE, over a workspace that stays on screen, in the diagnosis's own words (diagnosis/presentation.ts): a wait
-// with a spinner while something is still expected to happen by itself, a warning with the recovery panel once the
-// diagnosis found a cause with a way back (`due`). Put away for this outage alone; a way back found after that raises it
-// again.
-export const diagnosisCard = (notice: DiagnosisNotice, due: boolean, dismiss: () => void): NotificationInput => {
-    const calm = notice.waiting && !due;
-    const card: NotificationInput = { kind: `condition`, tone: calm ? `info` : `warning`, title: notice.title, detail: notice.body, dismiss };
-    const spinning: NotificationInput = calm ? { ...card, icon: `spinner`, spin: true } : card;
-    if (due || notice.otherActions.length > 0) {
-        return { ...spinning, body: SandboxRecovery, wide: true };
-    }
-    // A wait with a clock says how long it has run and how long it usually takes, not only that it is happening.
-    return calm && notice.wait !== undefined ? { ...spinning, body: OutageWait } : spinning;
-};
-
-// Whether the outage card is up. A way back found is said, and so is a cause established and still a wait (asleep, its
-// machine starting it), at once; otherwise a sandbox alive is quiet for a minute and a half, and one not alive past the
-// half minute every surface gives a reconnect.
-export const outageCardShown = (input: {
-    readonly notice: DiagnosisNotice;
-    readonly due: boolean;
-    readonly availability: SandboxAvailability;
-    readonly elapsedMs: number;
-}): boolean =>
-    input.due ||
-    input.notice.sayAtOnce ||
-    (input.availability === `busy` ? input.elapsedMs >= BUSY_CARD_AFTER_MS : input.availability === `unreachable` || input.availability === `detached`);
-
 // Shown only once every faster address failed AND HTTP/1.1's 6-connection cap made a stream wait: a new sandbox
 // answers on plain HTTP alone for its first minute, and a card about a limit nobody has hit only covers the chat box.
 // Put away for the sandbox it was shown on, for the page's life.
@@ -329,20 +263,6 @@ export const startNotificationSources = (): void => {
     const { activeSandboxId, reachable, connection } = useSandbox();
     const { presentedEmail, invalidateSession, getSessionToken } = useSandboxSession();
     const { clearCredential } = useGoogleIdentity();
-    // The gate's own reading (established.ts): a screen the gate took is its to explain, and every other screen is this
-    // lane's.
-    const established = useSandboxEstablished();
-    const availability = useSandboxAvailability(established);
-    const gated = computed(() => sandboxRequiresGate(reachable.value, established.value, availability.value));
-    // How long this outage has run, on a clock that only ticks while one is running and a restart is what it might
-    // be: the restart card is the only thing here that stops being true with time rather than with state.
-    const timing = computed(() => !reachable.value && restartExpected(activeSandboxId.value) !== undefined);
-    const now = useNow(timing);
-    const outageMs = computed(() => {
-        const since = connection.value.unavailableSince;
-        return since === undefined ? 0 : now.value - since;
-    });
-
     // Drops the Google credential and mints a fresh session token; two cards share this for two different reasons
     // (wrong identity, expired session). Awaited so the button stays busy until the token arrives.
     const signInAgain = async (): Promise<void> => {
@@ -439,49 +359,7 @@ export const startNotificationSources = (): void => {
         };
     });
 
-    // Floats over the live DOM rather than replacing it; a never-painted workspace gets a gate instead. One visible-outage
-    // clock for the diagnosis, the recovery panel's due-ness and the busy card's patience.
-    const outageClock = useVisibleOutage();
-    const diagnosis = useDiagnosisNotice(outageClock);
-    const recovering = useRecoveryDue(outageClock, diagnosis);
-    // The outage the card was put away for, by when it began and whether it had a way back then.
-    const dismissed = ref<string | undefined>(undefined);
-    // A move of this sandbox draws its own calm state over the window (SandboxMoving.vue): its silence is no outage.
-    const moving = useHandover();
-    hold(`sandbox-busy`, () => {
-        if (gated.value || moving.value !== undefined) {
-            return undefined;
-        }
-        // An expired session outranks a restart: it is the one cause here that waiting cannot repair, and it stays on
-        // the threshold it has always had rather than borrowing the restart's earlier one.
-        const needsSignin = connection.value.failure?.kind === `unauthenticated`;
-        if (needsSignin) {
-            return availability.value === `busy` || availability.value === `unreachable`
-                ? {
-                      kind: `condition`,
-                      tone: `info`,
-                      title: t(`shell.notificationSources.sessionNeedsAttention`),
-                      detail: t(`shell.notificationSources.workspaceStillHere`),
-                      actions: [{ label: t(`shell.notificationSources.signInAgain`), tier: `boring` as const, run: signInAgain }],
-                  }
-                : undefined;
-        }
-        const restart = restartCard(restartExpected(activeSandboxId.value), availability.value, outageMs.value);
-        if (restart !== undefined) {
-            return restart;
-        }
-        const notice = diagnosis.value;
-        if (notice === undefined) {
-            return undefined;
-        }
-        const due = recovering.value;
-        const key = `${connection.value.unavailableSince ?? ``}:${due}`;
-        if (dismissed.value === key) {
-            return undefined;
-        }
-        const shown = outageCardShown({ notice, due, availability: availability.value, elapsedMs: outageClock.elapsed.value });
-        return shown ? diagnosisCard(notice, due, () => (dismissed.value = key)) : undefined;
-    });
+    holdSandboxOutage(signInAgain);
 
     // Never acts on its own, no auto-reload or restart, except the desktop build's update-on-quit.
     const { offer, take, dismiss: dismissUpdate } = useAppUpdate(onScreen);

@@ -5,13 +5,14 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { OLDEST_SUPPORTED_DAEMON } from "@intentic/sandbox-contract/state/daemon-floor";
 import { homePath, insidePath, isSandboxPage, page, PAGE_PATTERNS, type PageName } from "@intentic/sandbox-contract/app-routes";
-import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { type App, computed, createApp, defineComponent, effectScope, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
+import { initialConnection } from "../../../client/sandbox/connection";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
 
 const stub = (name: string) => ({ default: defineComponent({ render: () => h(`div`, { "data-gate": name }) }) });
 jest.doMock(`./SandboxTooOld.vue`, () => stub(`too-old`));
 jest.doMock(`./SandboxUnauthorized.vue`, () => stub(`unauthorized`));
-jest.doMock(`./SandboxWarming.vue`, () => stub(`warming`));
 jest.doMock(`./SandboxConnecting.vue`, () => stub(`connecting`));
 
 const connection = ref<{ failure?: { kind: string } }>({});
@@ -23,6 +24,7 @@ jest.doMock(`./established`, () => ({ useSandboxEstablished: () => computed(() =
 jest.doMock(`../overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => availability.value) }));
 
 const { setDaemonVersion } = await import("../../../client/sandbox/daemon/useDaemonVersion");
+const { startSandboxWaits } = await import("./wait/sandboxWait");
 const { default: SandboxGate } = await import("./SandboxGate.vue");
 
 // The shell's pages in both frames, each record saying its frame and page as the real table does.
@@ -151,4 +153,34 @@ it(`says a refusal that gates a first connect at once`, async () => {
     const el = await mount();
     expect(shown(el)).toBe(`connecting`);
     expect(el.querySelector(`[data-gate-held]`)).toBeNull();
+});
+
+// A wake takes seconds whatever happens, so a press on a sleeping sandbox was answered by an empty canvas for the first of
+// them, and only then by a word.
+it(`answers a press on a sleeping sandbox at once, and keeps its scene through the boot`, async () => {
+    reachable.value = false;
+    established.value = false;
+    availability.value = `starting`;
+    const asleep = sandboxSummary({ id: BOX, name: `acme`, sleep: { heardAt: `2026-12-23T10:00:00.000Z`, wakeable: true } });
+    const waits = effectScope();
+    waits.run(() =>
+        startSandboxWaits({
+            active: computed(() => asleep),
+            activeSandboxId: computed(() => (reachable.value ? undefined : BOX)),
+            connection: computed(() => ({ ...initialConnection, phase: `retrying` as const })),
+            reachable: computed(() => reachable.value),
+            activeWakeRefused: computed(() => undefined),
+        }),
+    );
+    const el = await mount();
+    const scene = el.querySelector(`[data-gate=connecting]`);
+    expect(scene).not.toBeNull();
+    expect(el.querySelector(`[data-gate-held]`)).toBeNull();
+    availability.value = `warming`;
+    await nextTick();
+    expect(el.querySelector(`[data-gate=connecting]`)).toBe(scene);
+    expect(el.querySelector(`[data-page]`)).toBeNull();
+    // Usable again, the wait is over and nothing of it is left for the next test.
+    reachable.value = true;
+    waits.stop();
 });

@@ -29,6 +29,7 @@ const stuck: DiagnosisNotice = {
     findings: [],
     passed: [],
     sayAtOnce: false,
+    awaits: `answer`,
 };
 const notice = ref<DiagnosisNotice>(stuck);
 jest.doMock(`./useVisibleOutage`, () => ({ useDiagnosisNotice: () => computed(() => notice.value), useVisibleOutage: () => ({}) }));
