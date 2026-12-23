@@ -1,5 +1,5 @@
 import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
-import { type RawContext, type RawRoutes, refuse } from "@intentic/contract-serve";
+import { type RawContext, type RawRoutes } from "@intentic/contract-serve";
 import { workspaceRoutes } from "./workspace/workspace.routes";
 import { workspaceRaw } from "./workspace/rawFile";
 import { repoAppsBackend } from "./workspace/graph";
