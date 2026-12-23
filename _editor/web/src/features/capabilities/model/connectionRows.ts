@@ -59,6 +59,7 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
         detail: facts,
         state: state.label,
         tone: state.tone,
+        busy: state.busy,
         // Only shown where something is outstanding, so a working connection's row stays quiet.
         note: waitsOnReader(state.rank) ? reason : undefined,
         code: waitsOnReader(state.rank) ? instance.status.code : undefined,

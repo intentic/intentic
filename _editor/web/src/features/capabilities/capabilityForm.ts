@@ -24,7 +24,6 @@ import {
     seedValues,
     shownFields,
     type StoredSecrets,
-    submitAnywayWord,
     submitWord,
 } from "../../models/capabilities/form";
 import { cleanedPaste, containerUrlFix, expandPaste, normalizeFieldValue, summarisesWireguard, wireguardSummary } from "../../models/capabilities/normalize";
@@ -193,6 +192,7 @@ export const useCapabilityForm = (host: FormHost) => {
     const nameCollision = computed(() => nameHeld.value.taken);
     const nameProblem = computed(() => nameError(name.value));
     const values = reactive<FormValues>({});
+    const answers = computed(() => answersKey(values));
     // Credentials this form is keeping; cleared when the form's subject changes (e.g. a FortiClient import).
     const keptSecrets = ref<StoredSecrets>(new Set<string>());
     // Field keys the user has blurred; errors show only after a field has been visited.
@@ -339,7 +339,9 @@ export const useCapabilityForm = (host: FormHost) => {
         advancedOpen,
         probeResult,
         canSubmit,
-        changed: computed(() => answersKey(values) !== seeded.value),
+        // The answers as one comparable string, for telling the ones a service refused from the ones typed since.
+        answers,
+        changed: computed(() => answers.value !== seeded.value),
         finishName,
         finishField,
         onFieldInput,
@@ -388,14 +390,7 @@ export const useCapabilityForm = (host: FormHost) => {
         },
         auditable: computed(() => auditOffered(selected.value?.kind, values)),
         updateFrom: computed(() => replacedPin(selected.value?.kind, editing.value, values)),
-        // After a Test that failed, the press says what it now does: keeps a connection its own service just refused. It
-        // stays a press, since a Test can fail for reasons the connection outlives (a server asleep, a network only the
-        // agent reaches).
-        submitLabel: computed(() =>
-            probeResult.value?.checked === true && !probeResult.value.ok
-                ? submitAnywayWord(editing.value !== undefined)
-                : submitWord(editing.value !== undefined),
-        ),
+        submitLabel: computed(() => submitWord(selected.value?.kind, editing.value === undefined ? `new` : answers.value === seeded.value ? `again` : `changed`)),
         // Every box counts as visited from a submit on; a refusal past this point is one the reader is shown.
         touchAll: (): void => {
             touched.add(`name`);
@@ -418,6 +413,8 @@ export const useCapabilityForm = (host: FormHost) => {
                 shaking.value = true;
             });
         },
+        // The connection as it is now, over whatever the boxes hold: a save this form did not make has changed it.
+        reseed: seed,
         ...presser(pressedAs, nameEdited),
         // The service has named the account: a name nobody typed yet follows it (`github-ada`, not `github-2`).
         heardWho: (entry: CapabilityCatalogEntry, who: string): void => {

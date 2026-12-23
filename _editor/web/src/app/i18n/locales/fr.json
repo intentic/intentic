@@ -1752,8 +1752,6 @@
             "test": "Tester",
             "whatAgentCallConnection": "Le nom sous lequel votre agent connaîtra cette connexion.",
             "workspaceAsksFor": "{count} connexion que votre espace de travail demande | {count} connexions que votre espace de travail demande",
-            "savingWhat": "Enregistrement de la connexion. Si elle installe quelque chose, cela peut prendre quelques minutes, et ses commandes s'ouvrent dans un terminal.",
-            "testingWhat": "Vérification que cela fonctionne avec ce que vous avez saisi.",
             "relayExplainer": {
                 "title": "Transmet les événements de cette connexion à votre agent",
                 "connection": "Connexion",
@@ -1835,6 +1833,20 @@
             "newConnection": "Nouvelle connexion",
             "notAddedYet": "pas encore ajoutée"
         },
+        "connectSteps": {
+            "checking": "Vérification auprès de {service}…",
+            "accepted": "Accepté par {service}",
+            "acceptedAs": "Accepté par {service} en tant que {who}",
+            "setUpHere": "Mettre en place dans ce sandbox",
+            "settingUp": "Mise en place dans ce sandbox…",
+            "saving": "Enregistrement…",
+            "connecting": "Connexion…",
+            "connected": "Connecté",
+            "connectedAs": "Connecté en tant que {who}",
+            "saved": "Enregistré",
+            "couldNotConnect": "Connexion à {service} impossible",
+            "showCommands": "Voir les commandes"
+        },
         "capabilityInstanceRow": {
             "finishSetup": "{detail} : Terminer l'installation →",
             "customAccess": "Accès personnalisé",
@@ -1860,6 +1872,7 @@
             "gpuDisable": "Retirer la demande d’accès au GPU",
             "gpuHosted": "L’accès au GPU n’est pas disponible sur les sandboxes hébergées. Utilisez une sandbox locale ou auto-hébergée avec un GPU NVIDIA.",
             "adding": "Ajout de {name}",
+            "connecting": "Connexion de {name}",
             "saving": "Enregistrement de {name}",
             "couldNotAdd": "Impossible d'ajouter la connexion.",
             "couldNotSave": "Impossible d'enregistrer cette connexion.",
@@ -1885,6 +1898,7 @@
             "answersWhileAppOpen": "ne répond que lorsque son application est ouverte",
             "needsPairing": "association requise",
             "needsSetup": "nécessite une installation",
+            "settingUp": "mise en place",
             "needsSignIn": "connexion requise",
             "nothingUntilSwitch": "rien tant que vous n'activez pas un interrupteur",
             "offline": "hors ligne",
@@ -2293,7 +2307,7 @@
             "apps": "Ouvrir des apps"
         },
         "words": {
-            "addAnyway": "Ajouter quand même",
+            "connectAnyway": "Connecter quand même",
             "needsSandboxRebuild": "Nécessite une reconstruction du sandbox",
             "hideValue": "Masquer la valeur",
             "connect": "Connecter {id}",
@@ -2974,7 +2988,10 @@
             "couldNotRename": "Impossible de renommer cette connexion.",
             "disconnecting": "Déconnexion de {machine}",
             "removing": "Retrait de {name}",
-            "renaming": "Renommage de {name} en {to}"
+            "renaming": "Renommage de {name} en {to}",
+            "removingNow": "Retrait…",
+            "disconnectingNow": "Déconnexion…",
+            "removed": "{name} a été retiré."
         },
         "form": {
             "advanced": "Avancé",
@@ -2984,7 +3001,7 @@
             "invalidPort": "Saisissez un numéro de port valide (1–65535).",
             "invalidTokens": "Saisissez un nombre entier de tokens ({min}–{max}).",
             "invalidUrl": "Saisissez une URL valide (p. ex. https://…).",
-            "keepStored": "•••••••••••• déjà défini, laissez vide pour le conserver",
+            "keepStored": "•••• déjà défini, vide le conserve",
             "nameNoLatin": "Ce nom ne contient aucune lettre latine ni aucun chiffre utilisable. Essayez un nom romanisé.",
             "nameRequired": "Le nom est obligatoire.",
             "saveChanges": "Enregistrer les modifications"

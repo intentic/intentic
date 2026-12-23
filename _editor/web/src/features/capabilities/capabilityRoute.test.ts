@@ -113,6 +113,44 @@ const pageAt = (entry: string, query: Record<string, string> = {}, settled = tru
     return { route, router, state, page };
 };
 
+// The list as it is read, changed and emptied while the page is open.
+describe(`a tile whose list is moving`, () => {
+    const tileOf = (query: Record<string, string>, read: boolean, emptied: boolean) => {
+        const route = reactive<PageRoute>({ meta: FROM.meta, params: { sandbox: BOX, entry: `vpn` }, query });
+        const router = { push: jest.fn(), replace: jest.fn() };
+        const state = { capabilities: ref<CapabilitySummary[]>([]), read: ref(read), emptied: ref(emptied) };
+        const scope = effectScope();
+        scopes.push(scope);
+        const page = scope.run(() => useCapabilityRoute({ route, router, entries: ref([catalogEntry(`vpn`)]), settled: ref(true), ...state }))!;
+        return { router, state, page };
+    };
+
+    it(`opens a new connection's row over an empty list only once the list has been read`, () => {
+        const { state, page } = tileOf({}, false, false);
+        expect(page.adding.value).toBe(false);
+        state.read.value = true;
+        expect(page.adding.value).toBe(true);
+    });
+
+    it(`opens none by itself where the last connection was just taken away, until Add is pressed`, () => {
+        expect(tileOf({}, true, true).page.adding.value).toBe(false);
+        expect(tileOf({ new: `1` }, true, true).page.adding.value).toBe(true);
+    });
+
+    // A new connection of the same name used to open as the settings of the one just removed, half way through being made.
+    it(`lets go of the open row's name once its connection is gone`, async () => {
+        const { router, state, page } = tileOf({ edit: `office` }, true, false);
+        state.capabilities.value = [instance(`office`, `vpn`, { provider: `wireguard` })];
+        await nextTick();
+        expect([page.editing.value?.id, router.replace.mock.calls.length]).toEqual([`office`, 0]);
+
+        state.capabilities.value = [];
+        await nextTick();
+        expect(router.replace).toHaveBeenCalledTimes(1);
+        expect(String(router.replace.mock.calls[0]?.[0])).not.toContain(`edit=`);
+    });
+});
+
 describe(`what the page reads off its URL`, () => {
     it(`opens the tile the path names, over the connection the query names`, () => {
         const { page } = pageAt(`vpn`, { edit: `home` });

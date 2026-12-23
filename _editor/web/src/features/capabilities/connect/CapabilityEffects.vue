@@ -8,7 +8,13 @@ import { grantList } from "../../../models/capabilities/grants";
 
 const t = useT();
 
-const { effects, compact = false } = defineProps<{ effects: readonly CapabilityEffect[]; compact?: boolean }>();
+const { effects, compact = false, inline = false } = defineProps<{
+    effects: readonly CapabilityEffect[];
+    /** Glyphs alone, on a grid tile. */
+    compact?: boolean;
+    /** Lines of the form that applies them, read on the way to its press, in place of the panel beside it. */
+    inline?: boolean;
+}>();
 
 interface EffectRow {
     readonly icon: IconName;
@@ -165,9 +171,11 @@ const rows = computed<readonly EffectRow[]>(() => effects.map(describe));
         </span>
     </div>
     <!-- Full panel shares the same tile and heading tier as <CredentialGuide>, since both live in the same reference column read beside the form. -->
-    <div v-else-if="rows.length > 0" class="ui-card">
-        <div class="mb-3 text-sm font-semibold text-content">{{ t(`capabilities.capabilityEffects.addToSandbox`) }}</div>
-        <ul class="flex flex-col gap-2">
+    <div v-else-if="rows.length > 0" :class="inline ? `` : `ui-card`">
+        <div :class="inline ? `mb-1.5 text-xs text-muted` : `mb-3 text-sm font-semibold text-content`">
+            {{ t(`capabilities.capabilityEffects.addToSandbox`) }}
+        </div>
+        <ul class="flex flex-col" :class="inline ? `gap-1` : `gap-2`">
             <li
                 v-for="(row, index) in rows"
                 :key="index"

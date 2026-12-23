@@ -362,7 +362,7 @@ test(`promises a kept credential in the empty box, and the tile's own placeholde
     const password = { key: `password`, label: `Password`, secret: true, placeholder: `your VPN password` };
     const stored = new Set([`password`]);
 
-    expect(placeholderFor(password, ``, stored)).toBe(`•••••••••••• already set, leave blank to keep it`);
+    expect(placeholderFor(password, ``, stored)).toBe(`•••• already set, blank keeps it`);
     // Typing replaces it, and an add has nothing to keep.
     expect(placeholderFor(password, `hunter2`, stored)).toBe(`your VPN password`);
     expect(placeholderFor(password, ``, new Set())).toBe(`your VPN password`);
@@ -398,12 +398,14 @@ test(`names the fold and the submit in the tile's own words`, () => {
     expect(advancedLabel(tile([], { kind: `browser` }))).toBe(`Let the agent sign in for you (optional)`);
     expect(advancedLabel(tile([]))).toBe(`Advanced`);
 
-    // Editing leads: a pre-filled form over a live connection must not offer to "Add" it.
-    expect(submitWord(true)).toBe(`Save changes`);
-    expect(submitWord(false)).toBe(`Add`);
-    // After a Test that failed, the same press in words that own it.
+    // A service is connected; what is installed into the sandbox is added. A pre-filled form over a live one offers neither.
+    expect(submitWord(`cli`, `new`)).toBe(`Connect`);
+    expect(submitWord(`extension`, `new`)).toBe(`Add`);
+    expect(submitWord(`cli`, `changed`)).toBe(`Save changes`);
+    expect(submitWord(`cli`, `again`)).toBe(`Try again`);
+    // After the service said no, the same press in words that own it.
     expect(submitAnywayWord(true)).toBe(`Save anyway`);
-    expect(submitAnywayWord(false)).toBe(`Add anyway`);
+    expect(submitAnywayWord(false)).toBe(`Connect anyway`);
 });
 
 // A copied token can carry what no one sees: a header refuses it and the service never hears the request.

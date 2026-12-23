@@ -24,6 +24,8 @@ export interface CapabilityConnection {
     /** The state in the reader's words ("ready", "offline", "needs sign-in"), and the tint it earns. */
     readonly state: string;
     readonly tone: StatusVariant;
+    /** It is moving by itself: a start, a download, an add still running. */
+    readonly busy?: boolean;
     /** What is still missing, when something is: the daemon's own sentence, already written for a reader. Hover holds it. */
     readonly note?: string;
     /** A code to type on another device to finish this connection. */
@@ -41,8 +43,9 @@ export interface CapabilityConnectionGroup {
 </script>
 
 <script setup lang="ts">
-import { ListFill, Section, StatusBadge, toneDot } from "@intentic/ui";
+import { ListFill, Section, StatusBadge } from "@intentic/ui";
 import CatalogTile from "../../../../components/catalog/CatalogTile.vue";
+import StateDot from "../../../../parts/capabilities/StateDot.vue";
 import { capitalized } from "../secrets/secretFacts";
 
 const { icons = new Map() } = defineProps<{
@@ -63,7 +66,8 @@ const SPANS = [
 const WIDEST = SPANS[3];
 const spanOf = (group: CapabilityConnectionGroup): (typeof SPANS)[number] => (group.attention ? WIDEST : (SPANS[group.rows.length - 1] ?? WIDEST));
 
-// Off or asleep: the tile goes quiet and says so first, since that is what tells it from its working neighbours.
+// Off or asleep: the tile goes quiet and says so first, since that is what tells it from its working neighbours. One
+// still being set up says so first too.
 const resting = (row: CapabilityConnection): boolean => row.tone === `neutral`;
 
 // An address without its scheme: the tile has one short line, and eight characters of it said nothing.
@@ -73,7 +77,7 @@ const joined = (...parts: readonly (string | undefined)[]): string => parts.filt
 // The one line under the name, where nothing waits on the reader. A note here is a fact about a working machine (it only
 // syncs). What needs attention draws its state as a signal instead, with at most one fact beside it.
 const lineOf = (row: CapabilityConnection): string =>
-    joined(resting(row) ? capitalized(row.state) : ``, joined(row.tile, row.note, bare(row.detail)) || row.about);
+    joined(resting(row) || row.busy === true ? capitalized(row.state) : ``, joined(row.tile, row.note, bare(row.detail)) || row.about);
 </script>
 
 <template>
@@ -95,12 +99,7 @@ const lineOf = (row: CapabilityConnection): string =>
                         >
                             <!-- A dot for the state, as the connection's own row on its tile wears it; its word shows only where it is not fine. -->
                             <template v-if="!group.attention" #marks>
-                                <span
-                                    :class="toneDot(row.tone, `h-1.5 w-1.5 shrink-0 rounded-full`)"
-                                    role="img"
-                                    :aria-label="row.state"
-                                    v-tooltip.top="capitalized(row.state)"
-                                />
+                                <StateDot :tone="row.tone" :label="capitalized(row.state)" :busy="row.busy" />
                             </template>
                             <template #description>
                                 <!-- One line, so a tile that waits is as tall as one that works: the daemon's sentence is on hover. -->

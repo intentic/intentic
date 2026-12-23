@@ -131,30 +131,32 @@ const write = (row: CapabilitySummary, replacing: boolean): void => {
     held = replacing ? connections().map((candidate) => (candidate.id === row.id ? row : candidate)) : [...connections(), row];
 };
 
-/** POST /capabilities: writes the connection at once (pending while it applies), then streams the apply a line at a
- *  time, ending on the result line with the row in the state the apply left it. */
+/** POST /capabilities: streams the apply a line at a time, stores the connection once it succeeded, and answers a step
+ *  later, after what follows a store (the image's recompose, the listeners), as the daemon's add does
+ *  (hub/connection-install.ts): between the two, the list holds a connection whose add has not ended. */
 export const addCapability = (capability: Capability): Frames<IntenticLine> => {
     const before = connections().find((row) => row.id === capability.id);
     const { summary, credential } = summarize(capability, statusAfterApply(capability));
     // An edit leaving a credential alone keeps the names it already held.
     summary.secrets = [...new Set([...(before?.secrets ?? []), ...summary.secrets])];
-    write({ ...summary, status: { state: `pending`, detail: `applying`, settling: true } }, before !== undefined);
-    if (summary.secrets.length > 0) {
-        vaultConnection(summary.id, credential);
-    }
-    pushRuntime(`capabilities`);
     const lines = applyLines(capability, before !== undefined);
     return new Frames((sink) => {
         let step = 0;
         const timer = setInterval(() => {
             const line = lines[step];
+            step += 1;
             if (line !== undefined) {
                 sink.emit({ kind: `log`, message: line });
-                step += 1;
                 return;
             }
-            write(summary, true);
-            pushRuntime(`capabilities`);
+            if (step === lines.length + 1) {
+                write(summary, connections().some((row) => row.id === summary.id));
+                if (summary.secrets.length > 0) {
+                    vaultConnection(summary.id, credential);
+                }
+                pushRuntime(`capabilities`);
+                return;
+            }
             sink.emit({ kind: `result`, ok: true });
             sink.close();
         }, APPLY_STEP_MS);
@@ -235,17 +237,26 @@ export const dismissRecommendation = (entry: string): void => {
     dismissed.add(entry);
 };
 
-// A probe answers as the service would: a credential that looks like one passes, a blank one is the service's refusal.
-export const probeCapability = (capability: Capability): CapabilityProbe => {
-    if (capability.kind !== `cli` && capability.kind !== `ssh` && capability.kind !== `mcp`) {
-        return { checked: false, ok: false, message: `There is no test for a ${capability.kind} connection; it is checked when it is applied.` };
+// How long a service takes to answer, so the check a connect opens with can be watched.
+const PROBE_MS = 700;
+// The kinds the daemon can ask before saving: a connector whose manifest says how, and the two it speaks to itself.
+const PROBED: ReadonlySet<Capability[`kind`]> = new Set([`cli`, `mcp`, `endpoint`]);
+
+// A probe answers as the service would, in the daemon's words (capabilities/probe.ts): a credential passes, unless it is
+// blank or says itself that it is a wrong one ("bad", "wrong", "expired"), so the refusal can be watched too.
+export const probeCapability = async (capability: Capability): Promise<CapabilityProbe> => {
+    if (!PROBED.has(capability.kind)) {
+        return { checked: false, ok: false, message: `This one can't be tested from here: add it, and its entry will tell you where it stands.` };
     }
+    await new Promise((resolve) => setTimeout(resolve, PROBE_MS));
     const { credential, summary } = summarize(capability, { state: `active` });
     const keeping = Object.values(capability.config).some((value) => typeof value === `string` && value.startsWith(`VAULTED`));
-    if (summary.secrets.length > 0 && credential === undefined && !keeping) {
-        return { checked: true, ok: false, message: `401 Unauthorized: the service refused an empty credential.` };
+    const service = String(summary.config[`provider`] ?? capability.id);
+    const refused = (summary.secrets.length > 0 && credential === undefined && !keeping) || /bad|wrong|expired/iu.test(credential ?? ``);
+    if (refused) {
+        return { checked: true, ok: false, message: `${service} answered 401: the credential was refused.` };
     }
-    return { checked: true, ok: true, message: `The service answered as itself and accepted the credential.`, who: `acme` };
+    return { checked: true, ok: true, message: `Reached ${service}, authenticated as acme.`, who: `acme` };
 };
 
 // The agent's sign-in runs in a terminal of its own, named the way the daemon names a capability's job session.

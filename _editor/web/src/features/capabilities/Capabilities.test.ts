@@ -29,6 +29,7 @@ jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
         recommendationFor: () => undefined,
         capabilities: ref([]),
         error: ref(undefined),
+        loaded: ref({ state: `ready` }),
         add: jest.fn(),
         remove: { mutateAsync: jest.fn(), isPending: ref(false) },
         rename: { mutateAsync: jest.fn(), isPending: ref(false) },

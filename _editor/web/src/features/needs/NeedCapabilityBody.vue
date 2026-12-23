@@ -11,8 +11,10 @@ import CapabilityFieldRow from "../../parts/capabilities/CapabilityFieldRow.vue"
 import { slotsOf } from "../capabilities/kinds/kindSlots";
 import { guideParts, guideTokenUrl } from "../../models/capabilities/credentialGuide";
 import SecretField from "../../parts/capabilities/SecretField.vue";
-import { useCapabilities } from "../../models/capabilities/useCapabilities";
-import { buildConfig, cleanName, fieldError, formComplete, inlineField, nameError, seedValues, shownFields, type StoredSecrets } from "../../models/capabilities/form";
+import { type ConnectRun, followApply } from "../../models/capabilities/connect/connectRun";
+import ConnectRunSteps from "../../parts/capabilities/ConnectRunSteps.vue";
+import { probeCapability, useCapabilities } from "../../models/capabilities/useCapabilities";
+import { buildConfig, cleanName, fieldError, formComplete, inlineField, nameError, seedValues, shownFields, type StoredSecrets, submitAnywayWord } from "../../models/capabilities/form";
 import FieldStandIn from "../capabilities/connect/FieldStandIn.vue";
 import { useFieldStandIns } from "../capabilities/model/fieldStandIns";
 import { catalogEntries, suggestName } from "../../models/capabilities/tiles";
@@ -23,7 +25,7 @@ import NeedChangeFacts from "./NeedChangeFacts.vue";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 import { here, page } from "../../lib/routes/links";
-import { connectNeed, heard, prepareNeedSignIn } from "./capability/needConnection";
+import { connectNeed, prepareNeedSignIn } from "./capability/needConnection";
 import { foldNames, inView, isSignIn } from "./needForm";
 
 const t = useT();
@@ -31,7 +33,7 @@ const t = useT();
 const props = defineProps<{ need: Need; subject: CapabilityNeed }>();
 
 const { capabilities, add, remove } = useCapabilities();
-const { enabled } = useExtensions();
+const { enabled, contributionOf } = useExtensions();
 const needs = useNeeds();
 const entry = computed<CapabilityCatalogEntry | undefined>(() =>
     catalogEntries(enabled.value, capabilities.value).find((candidate) => candidate.id === props.subject.entry),
@@ -108,8 +110,13 @@ const consequences = computed<string[]>(() => {
 // The answer is the need's, not this card's (needAnswer.ts): an install can take minutes, and after the accept the need
 // reads `working` on the daemon, so a refused add has to outlive the card or the need stays working with nobody told
 // why; and a change pressed again over one still applying is refused by the daemon.
-const { busy, notice, lines, answer } = useNeedAnswer(props.need);
-const lastLine = computed(() => lines.value.at(-1));
+const { busy, notice, run, meter, refused, answer } = useNeedAnswer(props.need);
+// The answers the service said no to: over the same ones, saving them all the same is the reader's call.
+const refusedWith = ref<string>();
+const answersNow = computed(() => JSON.stringify(values));
+const offersAnyway = computed(() => refused.value && refusedWith.value === answersNow.value);
+// A write with no question first: a change to a connection that exists, the fleet's own token.
+const writing = (id: string, adding: boolean): ConnectRun => ({ id, adding, service: props.subject.name, checks: false, step: `apply` });
 
 // What `applyNow` reads and sends for one need.
 const applyDeps = (id: string) => ({
@@ -132,11 +139,14 @@ const connection = () => {
         accept: () => needs.answer.mutateAsync({ id, answer: { kind: `accept` } }),
         add,
         apply: () => applyNow(applyDeps(id), true),
+        contribution: entry.value === undefined ? undefined : contributionOf(entry.value.kind, entry.value.id),
+        ask: probeCapability,
     };
 };
-const connect = async (): Promise<void> => {
+const connect = async (anyway = false): Promise<void> => {
     const forget = standIns.forgetSignIns;
-    if (await connectNeed(connection())) {
+    refusedWith.value = answersNow.value;
+    if (await connectNeed({ ...connection(), anyway })) {
         forget?.();
     }
 };
@@ -165,9 +175,10 @@ const change = async (): Promise<void> => {
     await answer({
         what: t(`needs.capability.applying`, { id: connection.id }),
         tag: `change`,
+        progress: writing(connection.id, false),
         failed: t(`needs.capability.couldNotApply`),
         task: async (report) => {
-            await add(input, heard(report));
+            await add(input, followApply(report, writing(connection.id, false)));
             await applyNow(applyDeps(id));
         },
     });
@@ -180,10 +191,11 @@ const allowFleet = async (input: AddCapabilityInput): Promise<void> => {
     const ended = await answer({
         what: t(`needs.capability.connecting`, { name: props.subject.name }),
         tag: `connect`,
+        progress: writing(input.id, true),
         failed: t(`needs.capability.couldNotConnect`),
         task: async (report) => {
             await needs.answer.mutateAsync({ id, answer: { kind: `accept` } });
-            await add(input, heard(report));
+            await add(input, followApply(report, writing(input.id, true)));
             await applyNow(applyDeps(id), true);
         },
     });
@@ -234,6 +246,8 @@ const fixed = async (): Promise<void> => {
     });
 };
 
+// The form draws its own refusal, over its own button.
+const formShown = computed(() => props.subject.mode === `connect` && inline.value && entry.value !== undefined && selfAdd.value === undefined);
 const setupAt = computed(() => here(page.capabilities(props.subject.entry, { query: { need: props.need.id } })));
 
 // Where the credential comes from, folded: the provider's token page first, then the catalog's own steps.
@@ -261,57 +275,64 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
 
         <!-- A new connection whose form finishes it, asking only for what is missing: a sign-in that is the whole setup,
              or the credential, with what the agent filled in and what rarely changes folded under More settings. -->
-        <form v-else-if="subject.mode === `connect` && inline && entry" class="flex flex-col gap-3" @submit.prevent="connect">
-            <!-- Where the credential comes from, for a card that is pasted into; a sign-in says what it opens itself. -->
-            <details v-if="!lead && (tokenUrl || guideSteps.length > 0)" class="text-2xs text-muted">
-                <summary class="cursor-pointer text-xs text-link">{{ t(`needs.capability.howToGet`) }}</summary>
-                <div class="mt-1.5 flex flex-col gap-1.5">
-                    <a v-if="tokenUrl" :href="tokenUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 text-link hover:underline">
-                        {{ entry.guide?.linkLabel ?? t(`needs.capability.createToken`) }} <Icon name="external-link" />
-                    </a>
-                    <ol v-if="guideSteps.length > 0" class="flex list-decimal flex-col gap-1 pl-4 leading-relaxed break-words marker:text-subtle">
-                        <li v-for="(step, index) in guideSteps" :key="index">
-                            <span v-for="(part, partIndex) in guideParts(step)" :key="partIndex" :class="part.literal ? `font-medium text-content` : ``">{{ part.text }}</span>
-                        </li>
-                    </ol>
-                </div>
-            </details>
-            <template v-for="field in shownHere" :key="field.key">
-                <!-- A box answered by doing rather than typing: a sign-in (the card's lead), a key the sandbox makes. -->
-                <FieldStandIn v-if="standIns.of(field)" v-bind="standIns.of(field)!" :lead="field === lead" @paste="standIns.paste()" />
-                <SecretField v-else-if="field.secret" v-model="values[field.key]" :secret-key="field.label" :multiline="field.multiline === true" collect no-hint />
-                <CapabilityFieldRow v-else :field="field" :values="values" :inline="inlineField(field)" :alarm="values[field.key] ? fieldError(field, values[field.key]) : undefined" />
-            </template>
-            <details v-if="foldLabels.length > 0" :open="foldOpen" @toggle="foldOpen = ($event.target as HTMLDetailsElement).open">
-                <summary class="cursor-pointer text-xs text-muted">
-                    <span class="text-content">{{ t(`needs.capability.moreSettings`) }}</span>
-                    <span v-if="!foldOpen" class="text-subtle"> · {{ foldLine.more > 0 ? t(`needs.capability.foldMore`, { names: foldLine.named, count: foldLine.more }) : foldLine.named }}</span>
-                </summary>
-                <div class="mt-2 flex flex-col gap-3">
-                    <!-- A singleton has no name to choose: its one connection is the entry itself. -->
-                    <label v-if="entry.singleton !== true" class="ui-field">
-                        <span class="ui-field-label">{{ t(`needs.capability.name`) }}</span>
-                        <input v-model="name" :class="ui.input('w-full font-mono')" autocapitalize="off" spellcheck="false" />
-                        <span v-if="nameError(name)" class="text-2xs text-warning">{{ nameError(name) }}</span>
-                        <span v-else-if="namePreview" class="text-2xs text-muted">
-                            {{ t(`capabilities.capabilities.saved`) }} <span class="font-mono text-content">{{ namePreview }}</span>
-                        </span>
-                    </label>
-                    <template v-for="field in folded" :key="field.key">
-                        <FieldStandIn v-if="standIns.of(field)" v-bind="standIns.of(field)!" @paste="standIns.paste()" />
-                        <SecretField v-else-if="field.secret" v-model="values[field.key]" :secret-key="field.label" :multiline="field.multiline === true" collect no-hint />
-                        <CapabilityFieldRow v-else :field="field" :values="values" :inline="inlineField(field)" :alarm="values[field.key] ? fieldError(field, values[field.key]) : undefined" />
-                    </template>
-                    <div>
-                        <ChatDecisionButton tone="quiet" icon="external-link" :to="setupAt">{{ t(`needs.capability.fullForm`) }}</ChatDecisionButton>
+        <form v-else-if="subject.mode === `connect` && inline && entry" class="flex flex-col gap-3" :aria-busy="run !== undefined" @submit.prevent="connect()">
+            <!-- Held while it is being connected: a box that still takes typing says the save will take it too. -->
+            <fieldset :disabled="run !== undefined" class="flex min-w-0 flex-col gap-3 transition-opacity" :class="run ? `opacity-60` : ``">
+                <!-- Where the credential comes from, for a card that is pasted into; a sign-in says what it opens itself. -->
+                <details v-if="!lead && (tokenUrl || guideSteps.length > 0)" class="text-2xs text-muted">
+                    <summary class="cursor-pointer text-xs text-link">{{ t(`needs.capability.howToGet`) }}</summary>
+                    <div class="mt-1.5 flex flex-col gap-1.5">
+                        <a v-if="tokenUrl" :href="tokenUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 text-link hover:underline">
+                            {{ entry.guide?.linkLabel ?? t(`needs.capability.createToken`) }} <Icon name="external-link" />
+                        </a>
+                        <ol v-if="guideSteps.length > 0" class="flex list-decimal flex-col gap-1 pl-4 leading-relaxed break-words marker:text-subtle">
+                            <li v-for="(step, index) in guideSteps" :key="index">
+                                <span v-for="(part, partIndex) in guideParts(step)" :key="partIndex" :class="part.literal ? `font-medium text-content` : ``">{{ part.text }}</span>
+                            </li>
+                        </ol>
                     </div>
-                </div>
-            </details>
-            <div class="flex flex-wrap items-center gap-2">
+                </details>
+                <template v-for="field in shownHere" :key="field.key">
+                    <!-- A box answered by doing rather than typing: a sign-in (the card's lead), a key the sandbox makes. -->
+                    <FieldStandIn v-if="standIns.of(field)" v-bind="standIns.of(field)!" :lead="field === lead" @paste="standIns.paste()" />
+                    <SecretField v-else-if="field.secret" v-model="values[field.key]" :secret-key="field.label" :multiline="field.multiline === true" collect no-hint />
+                    <CapabilityFieldRow v-else :field="field" :values="values" :inline="inlineField(field)" :alarm="values[field.key] ? fieldError(field, values[field.key]) : undefined" />
+                </template>
+                <details v-if="foldLabels.length > 0" :open="foldOpen" @toggle="foldOpen = ($event.target as HTMLDetailsElement).open">
+                    <summary class="cursor-pointer text-xs text-muted">
+                        <span class="text-content">{{ t(`needs.capability.moreSettings`) }}</span>
+                        <span v-if="!foldOpen" class="text-subtle"> · {{ foldLine.more > 0 ? t(`needs.capability.foldMore`, { names: foldLine.named, count: foldLine.more }) : foldLine.named }}</span>
+                    </summary>
+                    <div class="mt-2 flex flex-col gap-3">
+                        <!-- A singleton has no name to choose: its one connection is the entry itself. -->
+                        <label v-if="entry.singleton !== true" class="ui-field">
+                            <span class="ui-field-label">{{ t(`needs.capability.name`) }}</span>
+                            <input v-model="name" :class="ui.input('w-full font-mono')" autocapitalize="off" spellcheck="false" />
+                            <span v-if="nameError(name)" class="text-2xs text-warning">{{ nameError(name) }}</span>
+                            <span v-else-if="namePreview" class="text-2xs text-muted">
+                                {{ t(`capabilities.capabilities.saved`) }} <span class="font-mono text-content">{{ namePreview }}</span>
+                            </span>
+                        </label>
+                        <template v-for="field in folded" :key="field.key">
+                            <FieldStandIn v-if="standIns.of(field)" v-bind="standIns.of(field)!" @paste="standIns.paste()" />
+                            <SecretField v-else-if="field.secret" v-model="values[field.key]" :secret-key="field.label" :multiline="field.multiline === true" collect no-hint />
+                            <CapabilityFieldRow v-else :field="field" :values="values" :inline="inlineField(field)" :alarm="values[field.key] ? fieldError(field, values[field.key]) : undefined" />
+                        </template>
+                        <div>
+                            <ChatDecisionButton tone="quiet" icon="external-link" :to="setupAt">{{ t(`needs.capability.fullForm`) }}</ChatDecisionButton>
+                        </div>
+                    </div>
+                </details>
+            </fieldset>
+            <!-- Why it did not go through, right over the press that can go again. -->
+            <Notice v-if="notice && !run" :of="notice" />
+            <ConnectRunSteps v-if="run" :run="run" :meter="meter" />
+            <div v-else class="flex flex-wrap items-center gap-2">
                 <!-- Under a sign-in, the press comes only once it landed: the retry of a connect that did not go through. -->
                 <ChatDecisionButton v-if="!lead || leadDone" tone="primary" icon="bolt" type="submit" :disabled="!complete || busy">{{
                     t(`needs.capability.connect`, { name: subject.name })
                 }}</ChatDecisionButton>
+                <ChatDecisionButton v-if="offersAnyway" tone="secondary" :disabled="busy" @click="connect(true)">{{ submitAnywayWord(false) }}</ChatDecisionButton>
                 <ChatDecisionButton v-if="foldLabels.length === 0" tone="secondary" icon="external-link" :to="setupAt">{{ t(`needs.capability.fullForm`) }}</ChatDecisionButton>
                 <slot name="decline" />
             </div>
@@ -345,7 +366,8 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
             <div class="flex flex-col gap-1 text-xs">
                 <NeedChangeFacts :subject="subject" :current="instance.config" />
             </div>
-            <div class="flex flex-wrap items-center gap-2">
+            <ConnectRunSteps v-if="run" :run="run" :meter="meter" />
+            <div v-else class="flex flex-wrap items-center gap-2">
                 <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="change">{{ t(`needs.capability.apply`) }}</ChatDecisionButton>
                 <slot name="decline" />
             </div>
@@ -360,7 +382,6 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
             </div>
         </div>
 
-        <p v-if="busy && lastLine" class="truncate font-mono text-2xs text-subtle" v-tooltip.top.overflow="lastLine">{{ lastLine }}</p>
-        <Notice v-if="notice" :of="notice" />
+        <Notice v-if="notice && !formShown" :of="notice" />
     </div>
 </template>

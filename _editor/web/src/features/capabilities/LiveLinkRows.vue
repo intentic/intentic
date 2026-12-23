@@ -19,6 +19,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useOperations } from "../../workbench/operations/operations";
 import { here, page } from "../../lib/routes/links";
+import type { RowWork } from "./connectionActions";
 import { type LinkKind, type LinkOf, useLiveLinks } from "../../models/sandbox/devices/useLiveLinks";
 
 // Rows come from the capability list, not the live read, which can lag or fail on its own: a row exists before its link.
@@ -31,6 +32,10 @@ const props = defineProps<{
     instances: readonly CapabilitySummary[];
     /** The one whose settings are open under it (the page's `edit`); the `settings` slot is what they are. */
     openId?: string | undefined;
+    /** What the page is doing to one now, what just landed on it, and why one it was asked to remove is still here. */
+    workOf?: (id: string) => RowWork | undefined;
+    landedOn?: (id: string) => string | undefined;
+    troubleOf?: (id: string) => NoticeModel | undefined;
 }>();
 
 const emit = defineEmits<{ toggle: [id: string, open: boolean]; rename: [id: string]; remove: [id: string] }>();
@@ -190,6 +195,9 @@ interface LinkRow {
     readonly note: `rebuild` | `drifted` | `auto` | undefined;
     /** Undefined until the live read answers for this one. */
     readonly link: LinkOf[K] | undefined;
+    readonly work: RowWork | undefined;
+    readonly landed: string | undefined;
+    readonly trouble: NoticeModel | undefined;
 }
 
 const noteOf = (link: LinkOf[K] | undefined): LinkRow[`note`] => {
@@ -209,7 +217,15 @@ const rows = computed<LinkRow[]>(() =>
     props.instances.map((instance) => {
         const link = links.value.find((candidate) => candidate.id === instance.id);
         const facts = spec.value.facts(instance, link).filter((fact): fact is string => fact !== undefined && fact !== ``);
-        return { id: instance.id, facts: facts.join(` · `), note: noteOf(link), link };
+        return {
+            id: instance.id,
+            facts: facts.join(` · `),
+            note: noteOf(link),
+            link,
+            work: props.workOf?.(instance.id),
+            landed: props.landedOn?.(instance.id),
+            trouble: props.troubleOf?.(instance.id),
+        };
     }),
 );
 
@@ -257,10 +273,24 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
         <Notice v-if="listNotice" :of="listNotice" class="m-4" />
         <!-- A link being added, as the open row it will become, above the ones that exist. -->
         <slot name="draft" />
-        <div v-for="row in rows" :key="row.id">
+        <!-- One on its way out answers nothing: a press on it would act on what is being taken down. -->
+        <div
+            v-for="row in rows"
+            :key="row.id"
+            :inert="row.work?.kind === `remove` || undefined"
+            class="transition-opacity"
+            :class="row.work?.kind === `remove` ? `opacity-60` : ``"
+            :aria-busy="row.work !== undefined"
+        >
             <DisclosureRow body="drawer" :icon="spec.icon(row.link)" :open="openId === row.id" @update:open="emit(`toggle`, row.id, $event)">
                 <template #title>
-                    <span class="block min-w-0 truncate">{{ row.id }}</span>
+                    <span class="flex min-w-0 items-center gap-2">
+                        <span class="min-w-0 truncate">{{ row.id }}</span>
+                        <span v-if="row.work" class="flex shrink-0 items-center gap-1 text-2xs font-normal text-muted" role="status">
+                            <Icon name="spinner" spin class="text-info" />{{ row.work.words }}
+                        </span>
+                        <StatusBadge v-else-if="row.landed" size="xs" variant="success" icon="check" :label="row.landed" class="ui-enter-fade shrink-0" role="status" />
+                    </span>
                 </template>
                 <!-- Status rides the row's line after its facts, as elsewhere in the app, not beside the controls, which have the
                      least space to spare. The facts ellipsise rather than wrap, or three routes would push it under the row's button. -->
@@ -294,16 +324,25 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
                 <template #below>
                     <slot name="settings" :id="row.id" />
                     <div class="mt-4 flex flex-wrap items-center gap-1 border-t border-line-subtle pt-3">
-                        <Button :label="t(`ui.action.renameEllipsis`)" size="small" tier="quiet" @click="emit(`rename`, row.id)">
+                        <Button :label="t(`ui.action.renameEllipsis`)" size="small" tier="quiet" :disabled="row.work !== undefined" @click="emit(`rename`, row.id)">
                             <template #icon><Icon name="pencil" /></template>
                         </Button>
-                        <Button class="ml-auto" :label="t(`ui.action.remove`)" size="small" tier="quiet" tone="danger" @click="emit(`remove`, row.id)">
+                        <Button
+                            class="ml-auto"
+                            :label="t(`ui.action.remove`)"
+                            size="small"
+                            tier="quiet"
+                            tone="danger"
+                            :disabled="row.work !== undefined"
+                            @click="emit(`remove`, row.id)"
+                        >
                             <template #icon><Icon name="trash" /></template>
                         </Button>
                     </div>
                 </template>
             </DisclosureRow>
 
+            <div v-if="row.trouble && !row.work" class="border-t border-line-subtle bg-canvas px-3 py-2.5"><Notice :of="row.trouble" /></div>
             <!-- What the link is doing or refused, under it whether or not it is open: recessed, a step on the row. -->
             <div
                 v-if="row.note !== undefined || progressOf(row.id) || failureOf(row.id) || otpFor === row.id || wantsCode(row.id)"

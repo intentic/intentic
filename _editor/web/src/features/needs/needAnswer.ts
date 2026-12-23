@@ -1,7 +1,9 @@
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { t } from "@intentic/ui/i18n";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
-import { type OperationReport, useOperations } from "../../workbench/operations/operations";
+import type { NoticeModel } from "@intentic/ui";
+import type { ConnectRun } from "../../models/capabilities/connect/connectRun";
+import { type OperationReport, useOperationProgress, useOperations } from "../../workbench/operations/operations";
 
 // A NEED IS ANSWERED ONCE, WHEREVER IT IS DRAWN. Its chat card and the inbox's detail draw the same answer and the daemon
 // takes the first, so the answer in flight and how it ended belong to the need, in the operations ledger under its id,
@@ -12,18 +14,23 @@ import { type OperationReport, useOperations } from "../../workbench/operations/
 /** The kind's yes, or the decline beside it. */
 export type NeedAct = `answer` | `decline`;
 
+/** What a running yes tells its card: its output, and for one that connects something, which step it is on. */
+export type NeedReport = OperationReport<ConnectRun>;
+
 export interface NeedAnswerOptions {
-    readonly failed: string;
-    readonly task: (report: OperationReport) => Promise<unknown>;
+    readonly failed: string | ((caught: unknown) => NoticeModel);
+    readonly task: (report: NeedReport) => Promise<unknown>;
     /** Present tense for the receipt if it ends unwatched; the need's own title by default. */
     readonly what?: string;
     /** Which yes, where a kind offers several. */
     readonly tag?: string;
+    /** The connection a yes makes or changes, as the first step it is on. */
+    readonly progress?: ConnectRun;
 }
 
 export const useNeedAnswer = (need: MaybeRefOrGetter<Pick<Need, `id` | `title`>>) => {
-    const ops = useOperations(() => `needs/${toValue(need).id}`);
-    const run = (act: NeedAct, { failed, task, what, tag }: NeedAnswerOptions) =>
+    const ops = useOperations<void, NoticeModel, ConnectRun>(() => `needs/${toValue(need).id}`);
+    const run = (act: NeedAct, { failed, task, what, tag, progress }: NeedAnswerOptions) =>
         ops.run(act, {
             what:
                 what ??
@@ -32,6 +39,7 @@ export const useNeedAnswer = (need: MaybeRefOrGetter<Pick<Need, `id` | `title`>>
                     : t(`needs.card.answering`, { title: toValue(need).title })),
             failed,
             tag,
+            progress,
             task: async (report) => {
                 await task(report);
             },
@@ -41,10 +49,16 @@ export const useNeedAnswer = (need: MaybeRefOrGetter<Pick<Need, `id` | `title`>>
         busy: ops.busy,
         /** Why the yes was refused, until it is pressed again. */
         notice: computed(() => ops.at(`answer`)?.failure),
-        /** What the yes has printed so far, while it runs. */
-        lines: computed(() => {
+        /** The connection a yes is making, as the step it is on, while it runs. */
+        run: computed(() => {
             const operation = ops.at(`answer`);
-            return operation?.state === `running` ? operation.lines : [];
+            return operation?.state === `running` ? operation.progress : undefined;
+        }),
+        meter: useOperationProgress(() => ops.at(`answer`)),
+        /** The service was asked and said no, so nothing was accepted or saved: the yes can still go through without asking. */
+        refused: computed(() => {
+            const operation = ops.at(`answer`);
+            return operation?.state === `failed` && operation.progress?.step === `check`;
         }),
         declineNotice: computed(() => ops.at(`decline`)?.failure),
         answer: (options: NeedAnswerOptions) => run(`answer`, options),

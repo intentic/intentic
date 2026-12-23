@@ -12,6 +12,10 @@ import type { CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabi
 // A status the contract calls `settling` (a start, a download, a code waiting to be typed) moves on its own and is still
 // probed behind every read; any other one moves only by a person or by a change something announces, and such an
 // announcement (`moved`) makes every held answer due at once.
+//
+// 2026-12-23: what a write just did is probed before it is answered (`forget`). Saving a connection again under the same
+// settings answered from before the save, so a git token added again to clear "git access needs a re-add" landed under
+// that same warning, and corrected itself a moment later.
 
 // The shortest gap between two probes of one connection behind a held answer, counted from when the last one settled.
 export const REPROBE_AFTER_MS = 60_000;
@@ -20,9 +24,9 @@ export interface StatusCache {
     // The held status, or the first probe's when none is held; the probe behind a held answer runs at most once at a time,
     // and only once it is due.
     readonly status: (id: string, config: unknown, probe: () => Promise<CapabilityStatus>) => Promise<CapabilityStatus>;
-    // Makes one connection's held answer due, for a change this side made to it without editing its settings (a re-run
-    // apply): the next read still answers at once, and probes behind it.
-    readonly due: (id: string) => void;
+    // Drops one connection's held answer, for a change this side just made to it (a save, a new secret, a rename): the next
+    // read waits for a probe of it as it is now, and a probe already on its way answers nobody.
+    readonly forget: (id: string) => void;
     // Drops every held status whose id is not in `ids`: a removed connection's answer is never asked for again.
     readonly keepOnly: (ids: ReadonlySet<string>) => void;
 }
@@ -46,8 +50,6 @@ interface Held {
     // When the last probe settled, and the `moved` count it started under.
     checkedAt: number;
     seen: number;
-    // Made due by `due` since the last probe started.
-    asked: boolean;
 }
 
 export const createStatusCache = ({
@@ -58,29 +60,35 @@ export const createStatusCache = ({
     now = Date.now,
 }: StatusCacheOptions): StatusCache => {
     const held = new Map<string, Held>();
+    // How often each connection was forgotten, so a first probe that began before one keeps its answer to itself.
+    const forgotten = new Map<string, number>();
     const isDue = (entry: Held): boolean =>
-        entry.asked || entry.status.settling === true || entry.seen !== moved() || now() - entry.checkedAt >= reprobeAfterMs;
+        entry.status.settling === true || entry.seen !== moved() || now() - entry.checkedAt >= reprobeAfterMs;
     return {
         status: async (id, config, probe) => {
             const settings = JSON.stringify(config);
             const entry = held.get(id);
             if (entry === undefined || entry.config !== settings) {
                 const seen = moved();
+                const before = forgotten.get(id);
                 const status = await probe();
-                held.set(id, { config: settings, status, probing: false, checkedAt: now(), seen, asked: false });
+                if (forgotten.get(id) === before) {
+                    held.set(id, { config: settings, status, probing: false, checkedAt: now(), seen });
+                }
                 return status;
             }
             if (!entry.probing && isDue(entry)) {
                 entry.probing = true;
-                // Taken as the probe starts: a change announced or asked for while it runs may be one it did not see.
+                // Taken as the probe starts: a change announced while it runs may be one it did not see.
                 entry.seen = moved();
-                entry.asked = false;
                 void probe().then(
                     (status) => {
                         entry.probing = false;
                         entry.checkedAt = now();
-                        if (!isDeepStrictEqual(status, entry.status)) {
-                            entry.status = status;
+                        const differs = !isDeepStrictEqual(status, entry.status);
+                        entry.status = status;
+                        // One forgotten meanwhile is no longer what anybody is answered from.
+                        if (differs && held.get(id) === entry) {
                             changed();
                         }
                     },
@@ -93,16 +101,19 @@ export const createStatusCache = ({
             }
             return entry.status;
         },
-        due: (id) => {
-            const entry = held.get(id);
-            if (entry !== undefined) {
-                entry.asked = true;
-            }
+        forget: (id) => {
+            held.delete(id);
+            forgotten.set(id, (forgotten.get(id) ?? 0) + 1);
         },
         keepOnly: (ids) => {
             for (const id of held.keys()) {
                 if (!ids.has(id)) {
                     held.delete(id);
+                }
+            }
+            for (const id of forgotten.keys()) {
+                if (!ids.has(id)) {
+                    forgotten.delete(id);
                 }
             }
         },

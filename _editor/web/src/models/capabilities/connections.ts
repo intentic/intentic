@@ -113,6 +113,8 @@ export interface ConnectionState {
     readonly note?: string;
     /** The label names no particular step, so a line holding one more fact gives the daemon's reason rather than who it is. */
     readonly vague?: boolean;
+    /** It is moving by itself: drawn as under way, never as something to do. */
+    readonly busy?: boolean;
 }
 
 // State in the reader's words, since the daemon's active/pending/error/inactive answers the wrong question (whether
@@ -130,6 +132,11 @@ const needsSignIn = (): ConnectionState => ({ label: t(`capabilities.connections
 // The two setups with a name of their own, so a tile can say what is left in two words (2026-12-22).
 const needsRebuild = (): ConnectionState => ({ label: t(`capabilities.capabilityFieldRow.needsRebuild`), tone: `warning`, rank: 1 });
 const needsPairing = (): ConnectionState => ({ label: t(`capabilities.connections.needsPairing`), tone: `warning`, rank: 1 });
+// (2026-12-23) On its way by itself: a gateway starting, a model downloading. It asks for nothing, so it is neither amber
+// nor listed with what needs attention, where a start of two seconds read as a connection that had broken.
+const settingUp = (): ConnectionState => ({ label: t(`capabilities.connections.settingUp`), tone: `info`, rank: 2, vague: true, busy: true });
+// A code held out to be typed elsewhere is waiting on the reader, though the daemon calls it settling so it is re-read.
+const movesByItself = ({ status }: CapabilitySummary): boolean => status.state === `pending` && status.settling === true && status.code === undefined;
 const online = (): ConnectionState => ({ label: t(`capabilities.connections.online`), tone: `success`, rank: 3 });
 const offline = (): ConnectionState => ({ label: t(`capabilities.connections.offline`), tone: `neutral`, rank: 2 });
 
@@ -191,6 +198,9 @@ export const signsInByHand = (kind: CapabilityKind | undefined): boolean => trai
 // while the machine answered read as "needs setup" beside a Devices page acting on it (2026-10-13). Only when nothing
 // of it answers does the status say which way: offline once it has connected, or still to be paired.
 export const connectionState = (kind: CapabilityKind, instance: CapabilitySummary, presence?: MachinePresence): ConnectionState => {
+    if (movesByItself(instance)) {
+        return settingUp();
+    }
     // An MCP server is pending for one reason only: its sign-in is missing, or its server no longer accepts it
     // (mcp.handler.ts). Unreachable is its `error`, a different row.
     if ((signsInByHand(kind) && awaitingLogin(instance)) || (kind === `mcp` && instance.status.state === `pending`)) {

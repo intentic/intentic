@@ -29,6 +29,8 @@ const { field, values } = defineProps<{
     note?: string | undefined;
     /** What a config blob was read as (WireGuard), warning when it is recognisably broken. */
     summary?: ConfSummary | undefined;
+    /** Where what this box takes is made, on a pane too narrow for the column that otherwise says it (above @3xl it is hidden). */
+    link?: { readonly url: string; readonly label: string } | undefined;
 }>();
 
 const emit = defineEmits<{ edited: []; pasted: [event: ClipboardEvent]; left: []; fix: [] }>();
@@ -90,6 +92,15 @@ const pickConnection = (event: Event): void => {
             <!-- The check marks a value that passed the field's validation rule. -->
             <Icon v-if="checked" name="check-circle" class="ml-1 text-2xs text-success" />
             <FieldHint v-if="field.hint" :label="field.label" :text="field.hint" />
+            <a
+                v-if="link"
+                :href="link.url"
+                target="_blank"
+                rel="noreferrer"
+                class="float-right inline-flex items-center gap-1 font-normal text-link hover:underline @3xl:hidden"
+            >
+                {{ link.label }} <Icon name="external-link" class="text-2xs" />
+            </a>
         </span>
         <!-- Another connection, picked by name; with none to pick, the line below says so instead of an empty list. -->
         <template v-if="field.connection">

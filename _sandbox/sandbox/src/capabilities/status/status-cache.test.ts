@@ -124,28 +124,50 @@ describe(`capability status cache`, () => {
         expect(laptop.calls()).toBe(2);
     });
 
-    it(`probes a connection made due behind its answer, even when the ask arrives while a probe is running`, async () => {
-        const clock = world();
-        const cache = createStatusCache({ changed: () => undefined, onProbeError: () => undefined, now: clock.now, moved: clock.moved });
-        const vpn = probed({ state: `error`, detail: `refused` });
-        await cache.status(`vpn`, {}, vpn.probe);
-        cache.due(`vpn`);
+    it(`answers a connection saved again from a probe of it as it is now, never from before the save`, async () => {
+        const pushes: number[] = [];
+        const cache = createStatusCache({ changed: () => pushes.push(1), onProbeError: () => undefined });
+        const github = probed({ state: `pending`, detail: `git access needs a re-add` });
+        await cache.status(`github`, { token: `ghp_1` }, github.probe);
+        github.answer({ state: `active` });
+        cache.forget(`github`);
+        expect(await cache.status(`github`, { token: `ghp_1` }, github.probe)).toEqual({ state: `active` });
+        expect(pushes).toEqual([]);
+    });
+
+    it(`keeps nothing of a first probe that was still running when its connection was saved`, async () => {
+        const cache = createStatusCache({ changed: () => undefined, onProbeError: () => undefined });
         let release: () => void = () => undefined;
-        const slow = async (): Promise<CapabilityStatus> => {
+        const early = cache.status(`github`, {}, async () => {
             await new Promise<void>((resolve) => {
                 release = resolve;
             });
-            return vpn.probe();
-        };
-        await cache.status(`vpn`, {}, slow);
-        // Asked again while that probe runs: it may have read the connection before the change.
-        cache.due(`vpn`);
+            return { state: `pending`, detail: `git access needs a re-add` };
+        });
+        cache.forget(`github`);
         release();
-        await waitFor(() => expect(vpn.calls()).toBe(2));
-        vpn.answer({ state: `active` });
-        await cache.status(`vpn`, {}, vpn.probe);
-        await waitFor(() => expect(vpn.calls()).toBe(3));
-        expect(await cache.status(`vpn`, {}, vpn.probe)).toEqual({ state: `active` });
-        expect(vpn.calls()).toBe(3);
+        await early;
+        expect(await cache.status(`github`, {}, async () => ({ state: `active` }))).toEqual({ state: `active` });
+    });
+
+    it(`pushes nothing for a probe behind an answer that was forgotten while it ran`, async () => {
+        const pushes: number[] = [];
+        const cache = createStatusCache({ changed: () => pushes.push(1), onProbeError: () => undefined, reprobeAfterMs: 0 });
+        await cache.status(`vpn`, {}, async () => ({ state: `active` }));
+        let release: () => void = () => undefined;
+        const settled = Promise.withResolvers<void>();
+        await cache.status(`vpn`, {}, async () => {
+            await new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            settled.resolve();
+            return { state: `error`, detail: `refused` };
+        });
+        cache.forget(`vpn`);
+        release();
+        await settled.promise;
+        await Promise.resolve();
+        expect(await cache.status(`vpn`, {}, async () => ({ state: `active` }))).toEqual({ state: `active` });
+        expect(pushes).toEqual([]);
     });
 });

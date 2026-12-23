@@ -1,5 +1,5 @@
-// Pins the form's Test: what it asks the daemon to dial, that a second press while one is in flight does nothing, that
-// the service naming the account renames a name nobody chose, and that "no test exists" retires the button.
+// Pins the form's Test: what it asks the daemon to dial, that a second press while one is in flight does nothing, that it
+// is offered over a stored connection whose service can be asked, and that "no test exists" retires the button.
 import "@intentic/testing/dom";
 import type { CapabilityProbe, CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { CAPABILITY_CATALOG, type CapabilityCatalogEntry } from "@intentic/capability-catalog";
@@ -20,6 +20,9 @@ const { useCapabilityProbe } = await import("./capabilityProbe");
 const { forgetOperations } = await import("../../workbench/operations/operations");
 
 const SSH = CAPABILITY_CATALOG.find((entry) => entry.id === `ssh`)!;
+const MCP = CAPABILITY_CATALOG.find((entry) => entry.id === `custom`)!;
+const STORED: CapabilitySummary = { id: `tools`, kind: `mcp`, status: { state: `active` }, config: { url: `https://mcp.acme.dev/mcp` }, secrets: [] };
+const ANSWERED: CapabilityProbe = { checked: true, ok: true, message: `Reached it.` };
 
 const scopes: EffectScope[] = [];
 afterEach(() => {
@@ -31,11 +34,11 @@ afterEach(() => {
 });
 
 // The Test over a real form on the SSH tile, answered by `answer`.
-const testOn = (entry: CapabilityCatalogEntry | undefined, answer: () => Promise<CapabilityProbe>) => {
+const testOn = (entry: CapabilityCatalogEntry | undefined, answer: () => Promise<CapabilityProbe>, editing?: CapabilitySummary) => {
     probe.mockImplementation(answer);
     const state = {
         selected: ref(entry),
-        editing: ref<CapabilitySummary | undefined>(),
+        editing: ref(editing),
         instances: ref<readonly CapabilitySummary[]>([]),
         capabilities: ref<readonly CapabilitySummary[]>([]),
         device: ref(``),
@@ -47,7 +50,7 @@ const testOn = (entry: CapabilityCatalogEntry | undefined, answer: () => Promise
     scopes.push(scope);
     return scope.run(() => {
         const form = useCapabilityForm(state);
-        return { state, form, test: useCapabilityProbe({ selected: state.selected, form }), scope };
+        return { state, form, test: useCapabilityProbe({ selected: state.selected, form, editing: state.editing }), scope };
     })!;
 };
 
@@ -87,36 +90,27 @@ describe(`the Test`, () => {
         expect([test.probing.value, form.probeResult.value?.message]).toEqual([false, `Connected.`]);
     });
 
-    it(`renames a name nobody chose after the account the service named`, async () => {
-        const { form, test } = testOn(SSH, async () => ({ checked: true, ok: true, message: `Signed in as Ada.`, who: `Ada` }));
-        expect(form.name.value).toBe(`ssh`);
-
-        await test.runProbe();
-
-        expect(form.name.value).toBe(`ssh`);
-        // The first connection keeps the bare id; the account names the next one.
-        const second = testOn(SSH, async () => ({ checked: true, ok: true, message: `Signed in as Ada.`, who: `Ada` }));
-        // Held on this tile, and so among every tile's connections, which the name is kept clear of (capabilityForm.ts).
-        const first: CapabilitySummary = { id: `ssh`, kind: `ssh`, status: { state: `active` }, config: {}, secrets: [] };
-        second.state.instances.value = [first];
-        second.state.capabilities.value = [first];
-        await second.test.runProbe();
-        expect(second.form.name.value).toBe(`ssh-ada`);
-    });
-
-    it(`goes away once the tile says no test exists for it, and is not offered without a tile`, async () => {
-        const { test } = testOn(SSH, async () => ({ checked: false, ok: false, message: `Nothing to test for this connection.` }));
+    it(`is offered over a stored connection whose service can be asked, until it says no test exists`, async () => {
+        const { test } = testOn(MCP, async () => ({ checked: false, ok: false, message: `Nothing to test for this connection.` }), STORED);
         expect(test.canProbe.value).toBe(true);
 
         await test.runProbe();
         expect(test.canProbe.value).toBe(false);
-        expect(testOn(undefined, async () => ({ checked: true, ok: true, message: `` })).test.canProbe.value).toBe(false);
+
+        // A new connection is asked about by the press that adds it; an SSH host has nothing to be asked with.
+        expect(testOn(MCP, async () => ANSWERED).test.canProbe.value).toBe(false);
+        expect(testOn(SSH, async () => ANSWERED, { ...STORED, kind: `ssh` }).test.canProbe.value).toBe(false);
+        expect(testOn(undefined, async () => ANSWERED).test.canProbe.value).toBe(false);
     });
 
     it(`says it could not test when the daemon refuses, and is ready to try again`, async () => {
-        const { test } = testOn(SSH, async () => {
-            throw new Error(`sandbox unreachable`);
-        });
+        const { test } = testOn(
+            MCP,
+            async () => {
+                throw new Error(`sandbox unreachable`);
+            },
+            STORED,
+        );
 
         await test.runProbe();
 

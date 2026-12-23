@@ -171,3 +171,15 @@ test(`states a browser's grant in its tile's words`, () => {
     expect(browserGrants(own({ platform: `chrome`, act: `off`, screenshot: `on` }))).toBe(`read the pages you allow, take screenshots`);
     expect(browserGrants(own({ platform: `chrome`, read: `off`, act: `off` }))).toBe(`nothing until you turn a switch on`);
 });
+
+describe(`a connection on its way by itself`, () => {
+    it(`is being set up, neither amber nor asking for anything`, () => {
+        expect(connectionState(`cli`, instance({ state: `pending`, settling: true }))).toMatchObject({ tone: `info`, busy: true });
+        expect(connectionState(`browser`, instance({ state: `pending`, settling: true }))).toMatchObject({ tone: `info`, busy: true });
+    });
+
+    it(`still waits on the reader where a code is held out to be typed elsewhere`, () => {
+        const state = connectionState(`cli`, instance({ state: `pending`, settling: true, code: `ABCDEFGH` }));
+        expect([state.tone, state.busy]).toEqual([`warning`, undefined]);
+    });
+});

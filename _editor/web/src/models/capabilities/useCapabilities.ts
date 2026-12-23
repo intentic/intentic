@@ -1,7 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import type { AddCapabilityInput } from "@intentic/capability-catalog";
 import type { RemoteRefs } from "@intentic/sandbox-contract/schemas/git/remote-refs";
-import type { CapabilityProbe, CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { CapabilityKind, CapabilityProbe, CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Marketplace } from "@intentic/sandbox-contract/schemas/marketplace";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import type { Loaded } from "@intentic/extension-api";
@@ -12,6 +12,7 @@ import { type ProcedureInput, sandboxRpc } from "../../client/sandbox/sandboxRpc
 import { ENVIRONMENT, rpcKey } from "../../lib/queryKeys";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { useTier } from "../../client/sandbox/useTier";
+import { isExtensionKind } from "./connections";
 
 // The sandbox's unified capability manifest (.intentic/config/capabilities.json), read/written via the daemon's
 // /capabilities routes. `add` streams its apply, like the provision flow.
@@ -103,15 +104,18 @@ export function useCapabilities() {
     // platform capability also scaffolds rail panels, so refresh those as well. An extension is a capability too, and
     // the extension list is those capabilities resolved to manifests: without its refresh an install from Browse left
     // the card offering Install and the Installed list a row short until a page reload.
-    const invalidate = async (): Promise<void> => {
-        // Disjoint caches, no ordering, refetch them concurrently.
+    // Only the list the write shows up in is waited for (2026-12-23): the button stayed busy for as long as the slowest of
+    // the four took to be read again, and the environment's is a build plan.
+    const refresh = async (kind: CapabilityKind | undefined): Promise<void> => {
+        const extensions = queryClient.invalidateQueries({ queryKey: rpcKey(`extensions.list`) });
+        void queryClient.invalidateQueries({ queryKey: ENVIRONMENT.of() });
+        void queryClient.invalidateQueries({ queryKey: rpcKey(`panels.list`) });
         await Promise.all([
             queryClient.invalidateQueries({ queryKey: capabilitiesKey }),
-            queryClient.invalidateQueries({ queryKey: rpcKey(`extensions.list`) }),
-            queryClient.invalidateQueries({ queryKey: ENVIRONMENT.of() }),
-            queryClient.invalidateQueries({ queryKey: rpcKey(`panels.list`) }),
+            ...(kind !== undefined && isExtensionKind(kind) ? [extensions] : []),
         ]);
     };
+    const kindOf = (id: string): CapabilityKind | undefined => query.data.value?.capabilities.find((capability) => capability.id === id)?.kind;
 
     // Reads the streamed apply, calling onLine per frame and throwing on an error frame or an end with no result; refreshes
     // the lists once it settles, failed or not, since an apply that failed part way may already have changed what they show.
@@ -122,20 +126,20 @@ export function useCapabilities() {
         try {
             await untilResult(lines, { failed: () => t(`capabilities.useCapabilities.applyFailed`), onLine });
         } finally {
-            await invalidate();
+            await refresh(input.kind);
         }
     };
 
     const remove = useMutation({
         mutationFn: (id: string) => sandboxRpc.capabilities.remove({ id }),
-        onSuccess: invalidate,
+        onSuccess: (_removed, id) => refresh(kindOf(id)),
     });
 
-    // Renames a connection; the daemon carries what the old name keyed and re-derives the rest, so a full invalidate
-    // applies (a rename rewrites skills/env the same way an add does, and moves an extension's panels).
+    // Renames a connection; the daemon carries what the old name keyed and re-derives the rest, so the same lists
+    // are read again (a rename rewrites skills/env the same way an add does, and moves an extension's panels).
     const rename = useMutation({
         mutationFn: ({ id, to }: { id: string; to: string }) => sandboxRpc.capabilities.rename({ id, to }),
-        onSuccess: invalidate,
+        onSuccess: (_renamed, { id }) => refresh(kindOf(id)),
     });
 
     // "Not needed": stops suggesting this tile until the workspace evidence changes; only the capability list

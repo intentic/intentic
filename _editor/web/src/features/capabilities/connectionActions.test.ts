@@ -1,9 +1,9 @@
-// Pins what a row confirms before it acts: a removal and a disconnect close their dialog whether or not the daemon took
-// them (the refusal goes to the page's notice), a rename stays open on its own refusal, and a disconnect re-reads the
-// device list either way. Each act is the connection's, in the operations ledger, so a page opened again mid-act finds
+// Pins what a row confirms before it acts: a yes to a removal or a disconnect closes its dialog at once and the row says
+// the rest, a refusal is said on the row it is about (on the page when that row is not on screen) with the press that
+// tries again, a rename stays open on its own refusal, and a disconnect re-reads the device list either way. Each act is the connection's, in the operations ledger, so a page opened again mid-act finds
 // it still running.
 import "@intentic/testing/dom";
-import { effectScope, type EffectScope } from "vue";
+import { effectScope, type EffectScope, ref } from "vue";
 import * as actualUseDevices from "../../models/sandbox/devices/useDevices";
 import type { DeviceConnection } from "./model/deviceConnections";
 
@@ -37,8 +37,12 @@ afterEach(() => {
     forgetOperations();
 });
 
-const actionsOn = () => {
+const actionsOn = (rows: readonly string[] = []) => {
     const state = {
+        rows: ref(rows.map((id) => ({ id }))),
+        leaving: jest.fn(),
+        stayed: jest.fn(),
+        renamed: jest.fn(),
         remove: { mutateAsync: jest.fn<(id: string) => Promise<unknown>>(async () => undefined) },
         rename: { mutateAsync: jest.fn<(input: { id: string; to: string }) => Promise<unknown>>(async () => undefined) },
         refetchFleet: jest.fn(),
@@ -76,6 +80,41 @@ describe(`removing a connection`, () => {
         expect(actions.failure.value).toEqual({ tone: `danger`, title: `Could not remove the connection.`, detail: `in use by a running turn` });
     });
 
+    it(`closes the question on the yes and says on the row that it is going, for as long as the daemon takes`, async () => {
+        const { state, actions } = actionsOn([`office`]);
+        let done: () => void = () => undefined;
+        state.remove.mutateAsync.mockImplementationOnce(() => new Promise((resolve) => (done = () => resolve(undefined))));
+        actions.confirmRemoveId.value = `office`;
+
+        const pending = actions.confirmRemove();
+        expect([actions.confirmRemoveId.value, actions.removalOf(`office`), actions.removalOf(`hq`)]).toEqual([
+            undefined,
+            { kind: `remove`, words: `Removing…` },
+            undefined,
+        ]);
+        expect([state.leaving.mock.calls, state.stayed.mock.calls]).toEqual([[[`office`]], []]);
+
+        done();
+        await pending;
+        expect([actions.removalOf(`office`), state.stayed.mock.calls]).toEqual([undefined, []]);
+    });
+
+    it(`says a refusal on the row it is about rather than on the page, with the press that tries again`, async () => {
+        const { state, actions } = actionsOn([`office`]);
+        actions.confirmRemoveId.value = `office`;
+        state.remove.mutateAsync.mockRejectedValueOnce(new Error(`in use by a running turn`));
+
+        await actions.confirmRemove();
+        const trouble = actions.troubleOf(`office`);
+        expect([trouble?.title, trouble?.detail, trouble?.action?.label]).toEqual([`Could not remove the connection.`, `in use by a running turn`, `Try again`]);
+        expect([actions.failure.value, state.stayed.mock.calls]).toEqual([undefined, [[`office`]]]);
+
+        trouble?.action?.run();
+        await Promise.resolve();
+        expect(state.remove.mutateAsync.mock.calls).toEqual([[`office`], [`office`]]);
+        expect(actions.troubleOf(`office`)).toBeUndefined();
+    });
+
     it(`is still removing on a page opened again mid-removal, and refuses to send it twice`, async () => {
         const first = actionsOn();
         let done: () => void = () => undefined;
@@ -86,12 +125,12 @@ describe(`removing a connection`, () => {
 
         const again = actionsOn();
         again.actions.confirmRemoveId.value = `office`;
-        expect(again.actions.removing.value).toBe(true);
+        expect(again.actions.removalOf(`office`)?.kind).toBe(`remove`);
         await again.actions.confirmRemove();
         expect(again.state.remove.mutateAsync.mock.calls).toEqual([]);
         done();
         await pending;
-        expect(again.actions.removing.value).toBe(false);
+        expect(again.actions.removalOf(`office`)).toBeUndefined();
     });
 });
 
@@ -109,6 +148,8 @@ describe(`renaming a connection`, () => {
         expect(actions.renameError.value).toBeUndefined();
         await actions.confirmRename(`hq`);
         expect([state.rename.mutateAsync.mock.calls.at(-1), actions.renameId.value]).toEqual([[{ id: `office`, to: `hq` }], undefined]);
+        // The row it was pressed in is open under the old name, which nothing has any more.
+        expect(state.renamed.mock.calls).toEqual([[`hq`]]);
     });
 
     it(`stays open with the refusal beside the name still in the field`, async () => {
@@ -139,11 +180,12 @@ describe(`disconnecting a machine that only syncs`, () => {
         actions.disconnecting.value = ROG;
 
         const pending = actions.confirmDisconnectDevice();
-        expect([actions.disconnectingDevice.value, revokeSyncDevice.mock.calls]).toEqual([true, [[`rog`]]]);
+        expect(actions.disconnecting.value).toBeUndefined();
+        expect([actions.disconnectingAt(`rog`), revokeSyncDevice.mock.calls]).toEqual([true, [[`rog`]]]);
         done();
         await pending;
 
-        expect([actions.disconnectingDevice.value, state.refetchFleet.mock.calls.length]).toEqual([false, 1]);
+        expect([actions.disconnectingAt(`rog`), state.refetchFleet.mock.calls.length]).toEqual([false, 1]);
         expect(actions.disconnecting.value).toBeUndefined();
     });
 
@@ -154,7 +196,7 @@ describe(`disconnecting a machine that only syncs`, () => {
 
         await actions.confirmDisconnectDevice();
         expect(actions.failure.value).toEqual({ tone: `danger`, title: `Could not disconnect that machine.`, detail: `owner only` });
-        expect([actions.disconnectingDevice.value, state.refetchFleet.mock.calls.length]).toEqual([false, 1]);
+        expect([actions.disconnectingAt(`rog`), state.refetchFleet.mock.calls.length]).toEqual([false, 1]);
         expect(actions.disconnecting.value).toBeUndefined();
     });
 

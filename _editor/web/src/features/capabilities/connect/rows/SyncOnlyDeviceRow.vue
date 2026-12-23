@@ -1,20 +1,27 @@
 <!-- A machine this sandbox already reaches, listed on the tile that would give it the door it lacks. -->
 <script setup lang="ts">
 import { Button, Row, StatusBadge } from "@intentic/ui";
-import type { DeviceConnection } from "../model/deviceConnections";
+import type { DeviceConnection } from "../../model/deviceConnections";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-defineProps<{ device: DeviceConnection }>();
+defineProps<{
+    device: DeviceConnection;
+    /** Its sync is being cut off. */
+    leaving?: boolean;
+}>();
 const emit = defineEmits<{ connect: []; disconnect: [] }>();
 </script>
 
 <template>
-    <Row>
+    <Row :inert="leaving || undefined" class="transition-opacity" :class="leaving ? `opacity-60` : ``" :aria-busy="leaving">
         <template #title>
             <!-- Mono, and the machine's own name: the string its tools and skills are named after. -->
-            <span class="block min-w-0 truncate font-mono">{{ device.title }}</span>
+            <span class="flex min-w-0 items-baseline gap-2">
+                <span class="min-w-0 truncate font-mono">{{ device.title }}</span>
+                <span v-if="leaving" class="shrink-0 text-2xs font-normal text-muted" role="status">{{ t(`capabilities.connectionActions.disconnectingNow`) }}</span>
+            </span>
         </template>
         <template #description>
             <span class="flex min-w-0 items-center gap-x-3">

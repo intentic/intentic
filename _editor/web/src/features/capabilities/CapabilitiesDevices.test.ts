@@ -30,6 +30,7 @@ jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
         recommendationFor: () => undefined,
         capabilities: ref([]),
         error: ref(undefined),
+        loaded: ref({ state: `ready` }),
         add: jest.fn(),
         remove: { mutateAsync: jest.fn(), isPending: ref(false) },
         rename: { mutateAsync: jest.fn(), isPending: ref(false) },
@@ -161,7 +162,8 @@ it(`carries the machine's own name into the form that connects it`, async () => 
     const el = mount();
     await nextTick();
 
-    const connect = [...(connectionsGroup(el)?.querySelectorAll(`button`) ?? [])].find((button) => button.textContent?.includes(`Connect`));
+    // Last, not first: the form over it, for a machine not listed here, ends in the same word.
+    const connect = [...(connectionsGroup(el)?.querySelectorAll(`button`) ?? [])].findLast((button) => button.textContent?.includes(`Connect`));
     connect?.click();
     await nextTick();
 

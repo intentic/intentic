@@ -59,7 +59,7 @@ it(`names a working connection by what tells it apart, its state a dot alone`, (
     const { text, dot } = tileOf(connection({ detail: `https://ops.acme.dev · deploy` }));
     expect(text).toContain(`SSH · ops.acme.dev · deploy`);
     expect(text).not.toContain(`eady`);
-    expect(dot).toBe(`ready`);
+    expect(dot).toBe(`Ready`);
 });
 
 it(`says what its kind does where the connection has nothing of its own to say`, () => {

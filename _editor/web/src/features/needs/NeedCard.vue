@@ -9,6 +9,7 @@ import NeedAnswer from "./NeedAnswer.vue";
 import NeedOutcome from "./NeedOutcome.vue";
 import { NEED_ICONS, needStatus, workingLine } from "../../models/needs/needStatus";
 import { useNeeds } from "../../models/needs/useNeeds";
+import { operationAt } from "../../workbench/operations/operations";
 import { useNeedReach } from "./needReach";
 
 const t = useT();
@@ -25,11 +26,15 @@ const open = computed(() => need.value !== undefined && isOpenNeed(need.value));
 const { mayAnswer, waiter } = useNeedReach();
 const release = computed(() => need.value?.subject.kind === `release`);
 const answerable = computed(() => need.value !== undefined && (release.value || mayAnswer(need.value)));
+// A connection pressed for in this window draws its own steps where the button was.
+const stepping = computed(() => {
+    const answer = operationAt(`needs/${props.needId}/answer`);
+    return answer?.state === `running` && answer.progress !== undefined;
+});
 // An environment need's body says where its approved change stands and offers the step that brings it in, so the line
 // here would say it twice, with a spinner over a card that is waiting on its reader rather than working.
-const working = computed(() =>
-    need.value === undefined || (answerable.value && need.value.subject.kind === `environment`) ? undefined : workingLine(need.value),
-);
+const saidBelow = computed(() => stepping.value || need.value?.subject.kind === `environment`);
+const working = computed(() => (need.value === undefined || (answerable.value && saidBelow.value) ? undefined : workingLine(need.value)));
 const unattended = computed(() => need.value?.unattended === true && answerable.value);
 // Anything to say above the kind's own answer: the agent's case first, since the decision rests on it.
 const lead = computed(() => Boolean(need.value?.why) || unattended.value || !answerable.value || working.value !== undefined);

@@ -1,12 +1,14 @@
 // Pins the form's submit: what a saved form does next (hand over a pending step, close the row it was in, walk on), that a
-// second press while a write is in flight does nothing, the install's own terminal, and the wallet's second write to
-// the platform, whose refusal is said rather than swallowed. The write is the tile's, in the operations ledger, so a page
+// second press while a write is in flight does nothing, that the service is asked before anything is saved, that the
+// setup's terminal is offered and never opened, and the wallet's second write to the platform, whose refusal is said
+// rather than swallowed. The write is the tile's, in the operations ledger, so a page
 // opened again mid-install finds it still busy rather than offering a second write the daemon would refuse.
 import "@intentic/testing/dom";
 import type { CapabilityRecommendation, CapabilityStatus, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type AddCapabilityInput, CAPABILITY_CATALOG, type CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { NoticeModel } from "@intentic/ui";
-import { effectScope, type EffectScope, ref } from "vue";
+import { waitFor } from "@intentic/testing/bun";
+import { effectScope, type EffectScope, nextTick, ref } from "vue";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import * as actualWalletPolicy from "./model/walletPolicy";
 
@@ -99,8 +101,9 @@ const submitOn = (
     scopes.push(scope);
     return scope.run(() => {
         const form = useCapabilityForm(state);
-        const { submit, submitting, failure } = useCapabilitySubmit({ ...state, form, add, ...hands, ownsSandbox: ref(ownsSandbox), ...gpu });
-        return { state, form, add, submit, submitting, failure, scope, ...hands };
+        const connected = jest.fn();
+        const saving = useCapabilitySubmit({ ...state, form, add, ...hands, connected, ownsSandbox: ref(ownsSandbox), ...gpu });
+        return { state, form, add, connected, saving, submit: saving.submit, submitting: saving.submitting, failure: saving.failure, scope, ...hands };
     })!;
 };
 
@@ -150,7 +153,7 @@ describe(`a press of submit`, () => {
 });
 
 describe(`an add`, () => {
-    it(`sends the form under the name it would be saved as, opens the install's terminal, and moves on to the walk's next tile`, async () => {
+    it(`sends the form under the name it would be saved as and moves on to the walk's next tile`, async () => {
         const { form, add, submit, walk, handOff } = submitOn(SSH, { state: `active` });
         Object.assign(form.values, { host: ` ops.acme.dev `, user: `ada`, auth: `key`, privateKey: `KEY` });
         form.name.value = `Ops Box`;
@@ -162,7 +165,6 @@ describe(`an add`, () => {
             kind: `ssh`,
             config: { host: `ops.acme.dev`, port: `22`, user: `ada`, auth: `key`, privateKey: `KEY`, adminPasswordOf: `user` },
         });
-        expect(useTerminalPanel().requested.value).toEqual({ name: `install-Ops-Box` });
         // Where the walk goes was decided against the queue before the add took the tile out of it.
         expect([walk.onwardFrom.mock.calls, walk.leaveTile.mock.calls, handOff.mock.calls]).toEqual([[[SSH]], [[`docker`]], []]);
         expect(pushWalletPolicy).toHaveBeenCalledTimes(0);
@@ -232,6 +234,109 @@ describe(`an add`, () => {
         await submit();
 
         expect(form.nameCollision.value).toBe(true);
+    });
+});
+
+// 2026-12-23: a wrong token was stored and read "ready" until an agent's first call with it; the press now asks first.
+describe(`asking the service before saving`, () => {
+    const MCP = catalogEntry(`custom`);
+    const ANSWERS = { url: `https://mcp.acme.dev/mcp`, token: `tok-1` };
+    const asking = (preflight: () => Promise<{ checked: boolean; ok: boolean; message: string; who?: string }>, editing?: CapabilitySummary) => {
+        const on = submitOn(MCP, { state: `active` }, editing, true, { preflight }, false);
+        Object.assign(on.form.values, ANSWERS);
+        return on;
+    };
+
+    it(`saves nothing the service refused, says so in its words, and forgets it once an answer changes`, async () => {
+        const { form, add, submit, saving, stopEditing, connected } = asking(async () => ({ checked: true, ok: false, message: `mcp.acme.dev answered 401.` }));
+
+        await submit();
+
+        expect([add.mock.calls, stopEditing.mock.calls, connected.mock.calls]).toEqual([[], [], []]);
+        expect(saving.failedHere.value).toEqual({ tone: `danger`, title: `Couldn't connect to mcp.acme.dev`, detail: `mcp.acme.dev answered 401.` });
+        expect([saving.refused.value, saving.locking.value, form.nameCollision.value]).toEqual([true, false, false]);
+
+        form.values[`token`] = `tok-2`;
+        await nextTick();
+        expect([saving.refused.value, saving.failure.value]).toEqual([false, undefined]);
+    });
+
+    it(`saves without asking again when the reader connects anyway`, async () => {
+        const preflight = jest.fn(async () => ({ checked: true, ok: false, message: `nothing is listening there.` }));
+        const { add, submit, saving } = asking(preflight);
+
+        await submit();
+        await submit({ anyway: true });
+
+        expect([preflight.mock.calls.length, add.mock.calls.length, saving.failure.value]).toEqual([1, 1, undefined]);
+    });
+
+    it(`goes on when the service could not be asked, and drops the step`, async () => {
+        const { add, submit, connected } = asking(async () => {
+            throw new Error(`sandbox unreachable`);
+        });
+
+        await submit();
+
+        expect(add.mock.calls.length).toBe(1);
+        expect(connected.mock.calls).toEqual([[expect.objectContaining({ checks: false, step: `apply`, who: undefined })]]);
+    });
+
+    it(`says which step it is on, whom it asked and who that is, holding the form until it lands`, async () => {
+        let answer: () => void = () => undefined;
+        let land: () => void = () => undefined;
+        const { add, submit, saving, connected } = asking(
+            () => new Promise((resolve) => (answer = () => resolve({ checked: true, ok: true, message: `Reached it.`, who: `ada` }))),
+        );
+        add.mockImplementationOnce(async (_input, onLine) => {
+            onLine?.({ kind: `terminal`, session: `cap-custom` });
+            onLine?.({ kind: `log`, message: `Registered it.` });
+            await new Promise<void>((resolve) => (land = resolve));
+        });
+
+        const pressed = submit();
+        expect([saving.locking.value, saving.run.value]).toEqual([true, expect.objectContaining({ checks: true, step: `check`, service: `mcp.acme.dev` })]);
+
+        answer();
+        await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+        // The terminal its commands run in is offered, never opened over what the reader is looking at.
+        expect(saving.run.value).toEqual(expect.objectContaining({ step: `apply`, who: `ada`, session: `cap-custom` }));
+        expect(useTerminalPanel().requested.value).toBeUndefined();
+
+        land();
+        await pressed;
+        expect([saving.locking.value, saving.run.value, connected.mock.calls.length]).toEqual([false, undefined, 1]);
+    });
+
+    // The first connection keeps the tile's bare id; the account the service named tells the next one apart.
+    it(`names a connection nobody named after the account the service named`, async () => {
+        const { form, add, submit, state } = asking(async () => ({ checked: true, ok: true, message: `Reached it.`, who: `Ada` }));
+        state.capabilities.value = [connection(`custom`, `mcp`, {}, { state: `active` })];
+        await nextTick();
+        expect(form.name.value).toBe(`custom-2`);
+
+        await submit();
+
+        expect(add.mock.calls[0]?.[0].id).toBe(`custom-ada`);
+    });
+
+    it(`draws no form over a save it did not press, and fills it from what that save left`, async () => {
+        const stored: CapabilitySummary = { ...connection(`tools`, `mcp`, { url: `https://old.acme.dev/mcp` }, { state: `active` }) };
+        const first = asking(async () => ({ checked: false, ok: false, message: `` }), stored);
+        let land: () => void = () => undefined;
+        first.add.mockImplementationOnce(() => new Promise<void>((resolve) => (land = resolve)));
+        const pressed = first.submit();
+        await waitFor(() => expect(first.add).toHaveBeenCalledTimes(1));
+        first.scope.stop();
+
+        const again = submitOn(MCP, { state: `active` }, stored);
+        expect([again.saving.unseen.value, again.saving.locking.value, again.form.values[`url`]]).toEqual([true, false, `https://old.acme.dev/mcp`]);
+
+        again.state.editing.value = { ...stored, config: { url: `https://mcp.acme.dev/mcp` } };
+        land();
+        await pressed;
+        await nextTick();
+        expect([again.saving.unseen.value, again.form.values[`url`]]).toEqual([false, `https://mcp.acme.dev/mcp`]);
     });
 });
 

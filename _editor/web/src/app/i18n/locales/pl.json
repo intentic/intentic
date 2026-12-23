@@ -1752,8 +1752,6 @@
             "test": "Testuj",
             "whatAgentCallConnection": "Tak Twój agent będzie nazywał to połączenie.",
             "workspaceAsksFor": "{count} połączenie, o które prosi Twoja przestrzeń robocza | {count} połączenia, o które prosi Twoja przestrzeń robocza | {count} połączeń, o które prosi Twoja przestrzeń robocza",
-            "savingWhat": "Zapisywanie połączenia. Jeśli coś instaluje, może to potrwać kilka minut, a jego polecenia otwierają się w terminalu.",
-            "testingWhat": "Sprawdzanie, czy działa z tym, co podano.",
             "relayExplainer": {
                 "title": "Przekazuje zdarzenia tego połączenia do Twojego agenta",
                 "connection": "Połączenie",
@@ -1835,6 +1833,20 @@
             "newConnection": "Nowe połączenie",
             "notAddedYet": "jeszcze niedodane"
         },
+        "connectSteps": {
+            "checking": "Sprawdzanie w {service}…",
+            "accepted": "{service}: zaakceptowano",
+            "acceptedAs": "{service}: zaakceptowano jako {who}",
+            "setUpHere": "Konfiguracja w tym sandboxie",
+            "settingUp": "Konfigurowanie w tym sandboxie…",
+            "saving": "Zapisywanie…",
+            "connecting": "Łączenie…",
+            "connected": "Połączono",
+            "connectedAs": "Połączono jako {who}",
+            "saved": "Zapisano",
+            "couldNotConnect": "Brak połączenia z {service}",
+            "showCommands": "Pokaż polecenia"
+        },
         "capabilityInstanceRow": {
             "finishSetup": "{detail}: Dokończ konfigurację →",
             "customAccess": "Własny dostęp",
@@ -1860,6 +1872,7 @@
             "gpuDisable": "Usuń żądanie dostępu do GPU",
             "gpuHosted": "Dostęp do GPU jest niedostępny w chmurze. Użyj lokalnej piaskownicy lub własnego serwera z GPU NVIDIA.",
             "adding": "Dodawanie {name}",
+            "connecting": "Łączenie {name}",
             "saving": "Zapisywanie {name}",
             "couldNotAdd": "Nie udało się dodać połączenia.",
             "couldNotSave": "Nie udało się zapisać tego połączenia.",
@@ -1881,6 +1894,7 @@
             "answersWhileAppOpen": "odpowiada tylko, gdy jego aplikacja jest otwarta",
             "needsPairing": "wymaga sparowania",
             "needsSetup": "wymaga konfiguracji",
+            "settingUp": "trwa konfiguracja",
             "needsSignIn": "wymaga zalogowania",
             "nothingUntilSwitch": "nic, dopóki nie włączysz któregoś przełącznika",
             "offline": "offline",
@@ -2240,7 +2254,7 @@
             "apps": "Otwieranie aplikacji"
         },
         "words": {
-            "addAnyway": "Dodaj mimo to",
+            "connectAnyway": "Podłącz mimo to",
             "needsSandboxRebuild": "Wymaga przebudowy sandboxa",
             "hideValue": "Ukryj wartość",
             "connect": "Podłącz {id}",
@@ -2974,7 +2988,10 @@
             "couldNotRename": "Nie udało się zmienić nazwy tego połączenia.",
             "disconnecting": "Odłączanie {machine}",
             "removing": "Usuwanie {name}",
-            "renaming": "Zmiana nazwy {name} na {to}"
+            "renaming": "Zmiana nazwy {name} na {to}",
+            "removingNow": "Usuwanie…",
+            "disconnectingNow": "Odłączanie…",
+            "removed": "Usunięto {name}."
         },
         "form": {
             "advanced": "Zaawansowane",
@@ -2984,7 +3001,7 @@
             "invalidPort": "Wpisz prawidłowy numer portu (1–65535).",
             "invalidTokens": "Wpisz całkowitą liczbę tokenów ({min}–{max}).",
             "invalidUrl": "Wpisz prawidłowy adres URL (np. https://…).",
-            "keepStored": "•••••••••••• już ustawione, zostaw puste, żeby zachować",
+            "keepStored": "•••• już ustawione, puste zachowuje",
             "nameNoLatin": "W tej nazwie nie ma liter łacińskich ani cyfr, których można by użyć. Spróbuj nazwy zapisanej alfabetem łacińskim.",
             "nameRequired": "Nazwa jest wymagana.",
             "saveChanges": "Zapisz zmiany"

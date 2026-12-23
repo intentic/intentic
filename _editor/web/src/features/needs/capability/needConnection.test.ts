@@ -1,10 +1,12 @@
 import "@intentic/testing/dom";
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
+import type { CapabilityContribution } from "@intentic/extension-manifest";
+import type { CapabilityProbe } from "@intentic/sandbox-contract/schemas/capabilities";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { effectScope } from "vue";
 import { forgetOperations, operationAt } from "../../../workbench/operations/operations";
 import { useNeedAnswer } from "../needAnswer";
-import { prepareNeedSignIn } from "./needConnection";
+import { connectNeed, prepareNeedSignIn } from "./needConnection";
 
 const need = { id: `need-google`, title: `Google Workspace` };
 const tile: CapabilityCatalogEntry = {
@@ -57,4 +59,39 @@ it(`does not connect an incomplete grant or deliver credentials to the next sand
     resetSandboxScope();
     expect(await press.finish({ refreshToken: `grant`, email: `me@example.test` })).toBe(false);
     expect(press.accept).not.toHaveBeenCalled();
+});
+
+describe(`asking the service before the need is accepted`, () => {
+    const contribution = { kind: `cli`, probe: { url: `https://api.test/me` } } as unknown as CapabilityContribution;
+    const pressing = (said: CapabilityProbe) => {
+        const scope = effectScope();
+        const view = scope.run(() => useNeedAnswer(need))!;
+        const doors = { accept: jest.fn(async () => {}), add: jest.fn(async () => {}), apply: jest.fn(async () => {}), ask: jest.fn(async () => said) };
+        const values = { access: `read`, email: `me@example.test`, refreshToken: `grant-private` };
+        const press = (anyway = false) => connectNeed({ tile, title: need.title, name: `my-mail`, values, answer: view.answer, contribution, anyway, ...doors });
+        return { view, doors, press };
+    };
+
+    it(`leaves the need open when the service says no, saying whose no it is`, async () => {
+        const { view, doors, press } = pressing({ ok: false, checked: true, message: `answered 401` });
+
+        expect(await press()).toBe(false);
+        expect([doors.accept.mock.calls.length, doors.add.mock.calls.length]).toEqual([0, 0]);
+        expect(view.refused.value).toBe(true);
+        expect(view.notice.value).toMatchObject({ tone: `danger`, title: `Couldn't connect to Google Workspace`, detail: `answered 401` });
+    });
+
+    it(`connects without asking again once the reader says so`, async () => {
+        const { doors, press } = pressing({ ok: false, checked: true, message: `answered 401` });
+        await press();
+
+        expect(await press(true)).toBe(true);
+        expect([doors.ask.mock.calls.length, doors.accept.mock.calls.length, doors.add.mock.calls.length, doors.apply.mock.calls.length]).toEqual([1, 1, 1, 1]);
+    });
+
+    it(`asks, then accepts and connects`, async () => {
+        const { doors, press } = pressing({ ok: true, checked: true, message: `ok`, who: `acme` });
+        expect(await press()).toBe(true);
+        expect([doors.ask.mock.calls.length, doors.accept.mock.calls.length, doors.add.mock.calls.length]).toEqual([1, 1, 1]);
+    });
 });

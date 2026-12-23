@@ -43,6 +43,7 @@ jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
         recommendationFor: () => undefined,
         capabilities,
         error: ref(undefined),
+        loaded: ref({ state: `ready` }),
         add: (input: AddCapabilityInput) => add(input),
         remove: { mutateAsync: jest.fn(), isPending: ref(false) },
         rename: { mutateAsync: jest.fn(), isPending: ref(false) },
@@ -129,7 +130,7 @@ it(`opens a live connection's own settings in its row, and offers to save them o
     // Blank because it was never sent; the placeholder says so where the eye already is.
     expect(wireguardBox(el).value).toBe(``);
     expect(wireguardBox(el).placeholder).toContain(`already set`);
-    expect(wireguardBox(el).placeholder).toContain(`leave blank to keep`);
+    expect(wireguardBox(el).placeholder).toContain(`blank keeps it`);
 
     // The button's word is the first thing to check before saving over a live connection.
     wireguardBox(el).value = `[Interface]`;

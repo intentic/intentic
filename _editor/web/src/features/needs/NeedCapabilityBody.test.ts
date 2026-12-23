@@ -12,7 +12,7 @@ import { createApp, defineComponent, h, nextTick, ref } from "vue";
 const needNotice = ref<{ tone: string; title: string } | undefined>(undefined);
 jest.doMock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer: { mutateAsync: jest.fn() } }) }));
 jest.doMock(`./needAnswer`, () => ({
-    useNeedAnswer: () => ({ busy: ref(false), notice: needNotice, lines: ref([]), answer: jest.fn(async () => ({ state: `done` })) }),
+    useNeedAnswer: () => ({ busy: ref(false), notice: needNotice, run: ref(undefined), meter: ref(undefined), refused: ref(false), answer: jest.fn(async () => ({ state: `done` })) }),
 }));
 jest.doMock(`../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities: ref([]), add: jest.fn(), remove: jest.fn() }) }));
 // The form's key and secret fields read the daemon's secrets; here only whether the form is drawn matters.
@@ -33,7 +33,7 @@ const google = {
     ],
 };
 const enabled = ref<unknown[]>([]);
-jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled }) }));
+jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled, contributionOf: () => undefined }) }));
 
 jest.doMock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({ setup: (_props, { slots }) => () => h(`button`, { type: `button` }, slots[`default`]?.()) }),
@@ -116,7 +116,7 @@ it(`leads Google Workspace with its sign-in and the read-only switch, folding th
     expect(el.textContent).toContain(`Connect Google`);
     expect(el.textContent).toContain(`Read only`);
     // The address the sign-in writes, the long choice and Advanced wait in the fold; no Connect before the sign-in.
-    const fold = el.querySelector(`form > details`);
+    const fold = el.querySelector(`form > fieldset > details`);
     expect(fold?.hasAttribute(`open`)).toBe(false);
     expect(fold?.textContent).toContain(`Account address`);
     expect(fold?.textContent).toContain(`Your own OAuth client ID`);

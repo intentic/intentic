@@ -1752,8 +1752,6 @@
             "test": "Probar",
             "whatAgentCallConnection": "Cómo llamará tu agente a esta conexión.",
             "workspaceAsksFor": "{count} conexión que pide tu espacio de trabajo | {count} conexiones que pide tu espacio de trabajo",
-            "savingWhat": "Guardando la conexión. Si instala algo, puede tardar unos minutos, y sus comandos se abren en una terminal.",
-            "testingWhat": "Comprobando si funciona con lo que introdujiste.",
             "relayExplainer": {
                 "title": "Lleva los eventos de esta conexión a tu agente",
                 "connection": "Conexión",
@@ -1835,6 +1833,20 @@
             "newConnection": "Nueva conexión",
             "notAddedYet": "aún no añadida"
         },
+        "connectSteps": {
+            "checking": "Comprobando con {service}…",
+            "accepted": "Aceptado por {service}",
+            "acceptedAs": "Aceptado por {service} como {who}",
+            "setUpHere": "Configurar en este sandbox",
+            "settingUp": "Configurando en este sandbox…",
+            "saving": "Guardando…",
+            "connecting": "Conectando…",
+            "connected": "Conectado",
+            "connectedAs": "Conectado como {who}",
+            "saved": "Guardado",
+            "couldNotConnect": "No se pudo conectar con {service}",
+            "showCommands": "Ver los comandos"
+        },
         "capabilityInstanceRow": {
             "finishSetup": "{detail}: Terminar la configuración →",
             "customAccess": "Acceso personalizado",
@@ -1860,6 +1872,7 @@
             "gpuDisable": "Eliminar la solicitud de GPU",
             "gpuHosted": "El acceso a GPU no está disponible en los sandboxes alojados. Usa uno local o en tu propio servidor con una GPU NVIDIA.",
             "adding": "Añadiendo {name}",
+            "connecting": "Conectando {name}",
             "saving": "Guardando {name}",
             "couldNotAdd": "No se pudo añadir la conexión.",
             "couldNotSave": "No se pudo guardar esa conexión.",
@@ -1885,6 +1898,7 @@
             "answersWhileAppOpen": "solo responde mientras su app está abierta",
             "needsPairing": "requiere emparejar",
             "needsSetup": "necesita configuración",
+            "settingUp": "configurándose",
             "needsSignIn": "requiere iniciar sesión",
             "nothingUntilSwitch": "nada hasta que actives un interruptor",
             "offline": "sin conexión",
@@ -2293,7 +2307,7 @@
             "apps": "Abrir apps"
         },
         "words": {
-            "addAnyway": "Añadir de todos modos",
+            "connectAnyway": "Conectar de todos modos",
             "needsSandboxRebuild": "Necesita reconstruir el sandbox",
             "hideValue": "Ocultar el valor",
             "connect": "Conectar {id}",
@@ -2974,7 +2988,10 @@
             "couldNotRename": "No se pudo renombrar esa conexión.",
             "disconnecting": "Desconectando {machine}",
             "removing": "Quitando {name}",
-            "renaming": "Renombrando {name} a {to}"
+            "renaming": "Renombrando {name} a {to}",
+            "removingNow": "Quitando…",
+            "disconnectingNow": "Desconectando…",
+            "removed": "Se quitó {name}."
         },
         "form": {
             "advanced": "Avanzado",
@@ -2984,7 +3001,7 @@
             "invalidPort": "Introduce un número de puerto válido (1–65535).",
             "invalidTokens": "Introduce un número entero de tokens ({min}–{max}).",
             "invalidUrl": "Introduce una URL válida (p. ej. https://…).",
-            "keepStored": "•••••••••••• ya definido, déjalo en blanco para conservarlo",
+            "keepStored": "•••• ya definido, vacío lo conserva",
             "nameNoLatin": "Este nombre no tiene letras latinas ni dígitos que usar. Prueba con un nombre romanizado.",
             "nameRequired": "El nombre es obligatorio.",
             "saveChanges": "Guardar cambios"

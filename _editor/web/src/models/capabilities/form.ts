@@ -148,7 +148,7 @@ export const fieldRefusal = (
     };
 };
 
-// An empty credential box's placeholder: the tile's own on add, or "already set, leave blank to keep" over a stored one.
+// An empty credential box's placeholder: the tile's own on add, or "already set, blank keeps it" over a stored one.
 export const placeholderFor = (field: CapabilityField, value: string | undefined, stored: StoredSecrets): string | undefined =>
     keepsSecret(field, value, stored) ? t(`capabilities.form.keepStored`) : field.placeholder;
 
@@ -228,11 +228,31 @@ const SHA_RE = /^[0-9a-f]{40}$/u;
 
 export const isCommitSha = (value: string | undefined): boolean => SHA_RE.test(value ?? ``);
 
-// Submit's word: editing leads, since a pre-filled form must not offer to "Add" a live connection.
-export const submitWord = (editing: boolean): string => (editing ? t(`capabilities.form.saveChanges`) : t(`ui.action.add`));
+// What the form is about to do: make a connection, store what changed on one, or set a connection that is not working up
+// again as it stands.
+export type SubmitAct = `new` | `changed` | `again`;
 
-// The same press after a Test that failed: it still saves, and says it does so over the Test's answer.
-export const submitAnywayWord = (editing: boolean): string => (editing ? t(`capabilities.words.saveAnyway`) : t(`capabilities.words.addAnyway`));
+// Installed into the sandbox rather than reached from it, so its press adds something.
+const INSTALLED_KINDS: ReadonlySet<CapabilityCatalogEntry[`kind`] | undefined> = new Set([`extension`, `plugin`, `localmodel`]);
+
+/** Submit's word: a pre-filled form never offers to connect a live connection, nor to save changes nobody made. */
+export const submitWord = (kind: CapabilityCatalogEntry[`kind`] | undefined, act: SubmitAct): string => {
+    if (act === `new`) {
+        return INSTALLED_KINDS.has(kind) ? t(`ui.action.add`) : t(`ui.action.connect`);
+    }
+    return act === `again` ? t(`ui.action.tryAgain`) : t(`capabilities.form.saveChanges`);
+};
+
+/** The press while it runs, as the receipt says it to a reader who left the page. */
+export const submittingWords = (kind: CapabilityCatalogEntry[`kind`], editing: boolean, name: string): string => {
+    if (editing) {
+        return t(`capabilities.capabilitySubmit.saving`, { name });
+    }
+    return INSTALLED_KINDS.has(kind) ? t(`capabilities.capabilitySubmit.adding`, { name }) : t(`capabilities.capabilitySubmit.connecting`, { name });
+};
+
+/** The same press over a service that just said no: it saves without asking again. */
+export const submitAnywayWord = (editing: boolean): string => (editing ? t(`capabilities.words.saveAnyway`) : t(`capabilities.words.connectAnyway`));
 
 // Booleans arrive from the daemon's echo as booleans and from the form as "on"/"off".
 const echoedAnswer = (value: string | number | boolean | undefined): string => {

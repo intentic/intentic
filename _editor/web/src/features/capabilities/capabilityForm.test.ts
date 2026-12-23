@@ -133,7 +133,7 @@ describe(`a freshly opened form`, () => {
         expect([form.name.value, form.nameEdited.value, form.advancedOpen.value]).toEqual([`vpn`, false, false]);
         expect({ ...form.values }).toEqual(seedValues(VPN, undefined, {}));
         expect([...form.keptSecrets.value]).toEqual([]);
-        expect(form.submitLabel.value).toBe(`Add`);
+        expect(form.submitLabel.value).toBe(`Connect`);
     });
 
     it(`fills in what the workspace scan read, and a credential this browser remembered`, () => {
@@ -158,8 +158,11 @@ describe(`a freshly opened form`, () => {
         ]);
         // The realm it was saved with is folded away, so the fold opens rather than hide what the edit is set to.
         expect(form.advancedOpen.value).toBe(true);
-        expect(form.fieldPlaceholder(field(VPN, `password`, `provider == 'fortinet'`))).toBe(`•••••••••••• already set, leave blank to keep it`);
-        expect([form.nameCollision.value, form.submitLabel.value]).toEqual([false, `Save changes`]);
+        expect(form.fieldPlaceholder(field(VPN, `password`, `provider == 'fortinet'`))).toBe(`•••• already set, blank keeps it`);
+        // As stored, the only press worth offering is a second go at it; an answer changed is one to save.
+        expect([form.nameCollision.value, form.submitLabel.value]).toEqual([false, `Try again`]);
+        form.values[`server`] = `vpn2.acme.dev`;
+        expect(form.submitLabel.value).toBe(`Save changes`);
     });
 
     it(`carries an arriving machine's own name, as chosen`, async () => {
@@ -393,21 +396,18 @@ describe(`what a box can do for the reader`, () => {
         expect(clean.preventDefault).toHaveBeenCalledTimes(0);
     });
 
-    it(`after a failed Test the press says it adds anyway, until an edit makes that answer stale`, () => {
+    it(`an edit makes what a Test said stale, but not that no test exists`, () => {
         const custom = catalogEntry(`custom`);
         const { form } = formOn(custom);
 
         form.probeResult.value = { checked: true, ok: false, message: `Could not reach 172.20.0.1:8323: nothing is listening there.` };
-        expect(form.submitLabel.value).toBe(`Add anyway`);
-
         form.onFieldInput(field(custom, `url`));
         expect(form.probeResult.value).toBeUndefined();
-        expect(form.submitLabel.value).toBe(`Add`);
 
         // No test existing is not a failure, and it is not outdated by an edit either: it retires the Test button.
         form.probeResult.value = { checked: false, ok: false, message: `No test exists for this connection.` };
         form.onFieldInput(field(custom, `url`));
-        expect([form.probeResult.value?.checked, form.submitLabel.value]).toEqual([false, `Add`]);
+        expect(form.probeResult.value?.checked).toBe(false);
     });
 
     it(`offers the container-reachable address for a localhost URL, and reads a WireGuard config back`, () => {

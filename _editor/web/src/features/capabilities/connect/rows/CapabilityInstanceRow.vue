@@ -2,16 +2,18 @@
 <script setup lang="ts">
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Button, ContextMenu, CopyButton, DisclosureRow, type IconName, StatusBadge, toneDot } from "@intentic/ui";
+import { Button, ContextMenu, CopyButton, DisclosureRow, type IconName, Notice, type NoticeModel, StatusBadge } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
-import { type ConnectionState, rebuildStep, signsInByHand } from "../../../models/capabilities/connections";
-import { connectedLinks } from "../../../models/capabilities/credentialGuide";
-import { type HubRowView, saveLabel } from "../../../models/hub/connectionHub";
+import { type ConnectionState, rebuildStep, signsInByHand } from "../../../../models/capabilities/connections";
+import { connectedLinks } from "../../../../models/capabilities/credentialGuide";
+import { type HubRowView, saveLabel } from "../../../../models/hub/connectionHub";
 import { useT } from "@intentic/ui/i18n";
-import { here, page } from "../../../lib/routes/links";
-import { slotsOf } from "../kinds/kindSlots";
-import { KIND_ICONS } from "../../../models/capabilities/kinds/kindIcons";
+import StateDot from "../../../../parts/capabilities/StateDot.vue";
+import { here, page } from "../../../../lib/routes/links";
+import { slotsOf } from "../../kinds/kindSlots";
+import { KIND_ICONS } from "../../../../models/capabilities/kinds/kindIcons";
+import type { RowWork } from "../../connectionActions";
 
 const t = useT();
 
@@ -28,6 +30,12 @@ const props = defineProps<{
     open?: boolean;
     /** Its place in the connections hub, for a kind that travels: the computers it can be saved to, and what it says. */
     hub?: HubRowView | undefined;
+    /** What is being done to it right now, over the state it was in: its settings being saved, or the row being taken away. */
+    work?: RowWork | undefined;
+    /** Said beside its name for a moment after it was connected or saved. */
+    landed?: string | undefined;
+    /** Why it is still here: its removal was refused, with the press that tries again. */
+    trouble?: NoticeModel | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -52,6 +60,8 @@ const pairs = computed(() => pairing.value !== undefined);
 const paired = computed(() => Boolean(props.peer?.lastSeen) || pairing.value?.stillPaired?.(props.instance) === true);
 // Working as it should: the row then says nothing about its state but its dot, and asks nothing of the reader.
 const healthy = computed(() => props.state.tone === `success`);
+// The line under the row is amber only where it asks for something: a start on its way is told, not flagged.
+const stepInk = computed(() => (props.state.busy === true ? `text-muted` : `text-warning`));
 
 // A browser capability connects via a live login window; once signed in, the same window is how the user acts in it.
 const signsIn = computed(() => signsInByHand(props.entry.kind));
@@ -82,6 +92,9 @@ const access = computed(() => pairing.value?.access?.(props.entry, props.instanc
 // fix it; one that works shows nothing, its Reconnect moving into its open settings. A signed-in browser keeps the way
 // into it, since using it is what the row is for.
 const primary = computed<{ label: string; icon: IconName; run: () => void } | undefined>(() => {
+    if (props.work !== undefined) {
+        return undefined;
+    }
     if (pairs.value) {
         if (paired.value && healthy.value) {
             return undefined;
@@ -144,19 +157,23 @@ const verbs = computed<Verb[]>(() => {
 </script>
 
 <template>
-    <div>
+    <!-- One on its way out answers nothing: a press on it would act on what is being taken down. -->
+    <div :inert="work?.kind === `remove` || undefined" class="transition-opacity" :class="work?.kind === `remove` ? `opacity-60` : ``" :aria-busy="work !== undefined">
         <DisclosureRow body="drawer" :open="open" @update:open="emit(`update:open`, $event)">
             <!-- The state as a dot, where every list in the app puts one; its word joins the row's line only when it is not fine. -->
             <template #lead>
-                <span :class="toneDot(state.tone, `h-1.5 w-1.5 shrink-0 rounded-full`)" role="img" :aria-label="state.label" v-tooltip.top="state.label" />
+                <StateDot :tone="state.tone" :label="work?.words ?? state.label" :busy="work !== undefined || state.busy === true" />
             </template>
             <template #title>
                 <span class="flex min-w-0 items-center gap-2">
                     <!-- Mono: an identifier the agent's skill/tools/env vars are named after, compared character by character. -->
                     <span class="min-w-0 truncate font-mono">{{ instance.id }}</span>
+                    <!-- What is happening to it now, or just did: beside the name, so the row keeps its height while it is said. -->
+                    <span v-if="work" class="shrink-0 text-2xs font-normal text-muted" role="status">{{ work.words }}</span>
+                    <StatusBadge v-else-if="landed" size="xs" variant="success" icon="check" :label="landed" class="ui-enter-fade shrink-0" role="status" />
                     <!-- Where the hub keeps it, quietly: saved to a computer, waiting for a yes there, or taken from one. The
                          name keeps its room; this is the one cut short. -->
-                    <span v-if="hub?.note" class="flex min-w-0 flex-1 items-center gap-1 text-2xs font-normal text-subtle">
+                    <span v-if="hub?.note && !work" class="flex min-w-0 flex-1 items-center gap-1 text-2xs font-normal text-subtle">
                         <Icon v-if="hub.busy" name="spinner" spin class="shrink-0" /><span class="truncate" v-tooltip.overflow="hub.note">{{ hub.note }}</span>
                     </span>
                 </span>
@@ -168,7 +185,8 @@ const verbs = computed<Verb[]>(() => {
                     <span v-if="facts || access" class="truncate" v-tooltip.top.overflow="facts"
                         ><span class="font-mono">{{ facts }}</span><template v-if="facts && access"> · </template>{{ access }}</span
                     >
-                    <StatusBadge v-if="!healthy" size="xs" :variant="state.tone" :label="state.label" class="shrink-0" />
+                    <!-- Hidden, not gone, while a save settles whether it is still true: the row keeps its line. -->
+                    <StatusBadge v-if="!healthy" size="xs" :variant="state.tone" :label="state.label" class="shrink-0" :class="work ? `invisible` : ``" />
                 </span>
             </template>
             <template v-if="links.length > 0 || primary" #control>
@@ -193,10 +211,18 @@ const verbs = computed<Verb[]>(() => {
                 <slot />
                 <!-- The row's own verbs, after the settings they would otherwise sit among: quiet, and Remove apart at the end. -->
                 <div class="mt-4 flex flex-wrap items-center gap-1 border-t border-line-subtle pt-3">
-                    <Button v-for="verb in verbs" :key="verb.key" :label="verb.label" size="small" tier="quiet" @click="verb.run($event)">
+                    <Button v-for="verb in verbs" :key="verb.key" :label="verb.label" size="small" tier="quiet" :disabled="work !== undefined" @click="verb.run($event)">
                         <template #icon><Icon :name="verb.icon" /></template>
                     </Button>
-                    <Button class="ml-auto" :label="t(`ui.action.remove`)" size="small" tier="quiet" tone="danger" @click="emit(`remove`)">
+                    <Button
+                        class="ml-auto"
+                        :label="t(`ui.action.remove`)"
+                        size="small"
+                        tier="quiet"
+                        tone="danger"
+                        :disabled="work !== undefined"
+                        @click="emit(`remove`)"
+                    >
                         <template #icon><Icon name="trash" /></template>
                     </Button>
                     <ContextMenu ref="saveMenu" :model="saveItems" :min-width="11" />
@@ -207,17 +233,20 @@ const verbs = computed<Verb[]>(() => {
         <!-- The step this connection still waits on, under it whether or not it is open: the pairing itself while one is
              under way, else what the daemon says is missing. Recessed against the group's surface so it reads as a step
              on the row, not a second row. -->
-        <div v-if="$slots[`pairing`]" class="border-t border-line-subtle bg-canvas px-3 py-3">
+        <div v-if="trouble && !work" class="border-t border-line-subtle bg-canvas px-3 py-3">
+            <Notice :of="trouble" />
+        </div>
+        <div v-else-if="$slots[`pairing`]" class="border-t border-line-subtle bg-canvas px-3 py-3">
             <slot name="pairing" />
         </div>
-        <div v-else-if="pendingStep || needsRebuild" class="flex flex-col gap-2 border-t border-line-subtle bg-canvas px-3 py-2.5">
+        <div v-else-if="!work && (pendingStep || needsRebuild)" class="flex flex-col gap-2 border-t border-line-subtle bg-canvas px-3 py-2.5">
             <!-- Connection codes use selectable, fixed-width digits. -->
             <div v-if="pairingCode" class="flex flex-wrap items-center gap-3">
                 <span class="select-all font-mono text-xl font-semibold tracking-[0.3em] text-content tabular-nums">{{ pairingCode }}</span>
                 <CopyButton :text="pairingCode" :label="t(`ui.action.copy`)" />
             </div>
             <!-- Shows whatever the daemon actually said: the phone's menu path, a refusal, or "waiting…" in between. -->
-            <span v-if="pendingStep" class="text-xs text-warning">{{ pendingStep }}</span>
+            <span v-if="pendingStep" class="text-xs" :class="stepInk">{{ pendingStep }}</span>
             <!-- The tail is the way out of the state it describes, so it stays visible rather than clamped into the row. -->
             <RouterLink v-if="needsRebuild" :to="here(page.sandboxSettings(`environment`))" class="text-2xs text-warning hover:underline">
                 {{ t(`capabilities.capabilityInstanceRow.finishSetup`, { detail: instance.status.detail ?? t(`capabilities.words.needsSandboxRebuild`) }) }}

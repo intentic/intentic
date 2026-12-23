@@ -1752,8 +1752,6 @@
             "test": "Testen",
             "whatAgentCallConnection": "Wie Ihr Agent diese Verbindung nennen wird.",
             "workspaceAsksFor": "{count} Verbindung, um die Ihr Workspace bittet | {count} Verbindungen, um die Ihr Workspace bittet",
-            "savingWhat": "Die Verbindung wird gespeichert. Wenn dabei etwas installiert wird, kann das einige Minuten dauern, und die Befehle öffnen sich in einem Terminal.",
-            "testingWhat": "Es wird getestet, ob es mit Ihren Eingaben funktioniert.",
             "relayExplainer": {
                 "title": "Bringt die Ereignisse dieser Verbindung zu Ihrem Agenten",
                 "connection": "Verbindung",
@@ -1835,6 +1833,20 @@
             "newConnection": "Neue Verbindung",
             "notAddedYet": "noch nicht hinzugefügt"
         },
+        "connectSteps": {
+            "checking": "Wird bei {service} geprüft…",
+            "accepted": "Von {service} akzeptiert",
+            "acceptedAs": "Von {service} als {who} akzeptiert",
+            "setUpHere": "In dieser Sandbox einrichten",
+            "settingUp": "Wird in dieser Sandbox eingerichtet…",
+            "saving": "Wird gespeichert…",
+            "connecting": "Wird verbunden…",
+            "connected": "Verbunden",
+            "connectedAs": "Verbunden als {who}",
+            "saved": "Gespeichert",
+            "couldNotConnect": "Keine Verbindung zu {service}",
+            "showCommands": "Befehle anzeigen"
+        },
         "capabilityInstanceRow": {
             "finishSetup": "{detail}: Einrichtung abschließen →",
             "customAccess": "Eigener Zugriff",
@@ -1860,6 +1872,7 @@
             "gpuDisable": "GPU-Anforderung entfernen",
             "gpuHosted": "GPU-Zugriff ist in gehosteten Sandboxes nicht verfügbar. Verwende eine lokale oder selbst gehostete Sandbox mit NVIDIA-GPU.",
             "adding": "{name} wird hinzugefügt",
+            "connecting": "{name} wird verbunden",
             "saving": "{name} wird gespeichert",
             "couldNotAdd": "Die Verbindung konnte nicht hinzugefügt werden.",
             "couldNotSave": "Diese Verbindung konnte nicht gespeichert werden.",
@@ -1885,6 +1898,7 @@
             "answersWhileAppOpen": "antwortet nur, solange seine App geöffnet ist",
             "needsPairing": "Kopplung nötig",
             "needsSetup": "braucht Einrichtung",
+            "settingUp": "wird eingerichtet",
             "needsSignIn": "Anmeldung nötig",
             "nothingUntilSwitch": "nichts, bis Sie einen Schalter einschalten",
             "offline": "offline",
@@ -2293,7 +2307,7 @@
             "apps": "Apps öffnen"
         },
         "words": {
-            "addAnyway": "Trotzdem hinzufügen",
+            "connectAnyway": "Trotzdem verbinden",
             "needsSandboxRebuild": "Braucht einen Sandbox-Neubau",
             "hideValue": "Wert verbergen",
             "connect": "{id} verbinden",
@@ -2974,7 +2988,10 @@
             "couldNotRename": "Diese Verbindung konnte nicht umbenannt werden.",
             "disconnecting": "{machine} wird getrennt",
             "removing": "{name} wird entfernt",
-            "renaming": "{name} wird in {to} umbenannt"
+            "renaming": "{name} wird in {to} umbenannt",
+            "removingNow": "Wird entfernt…",
+            "disconnectingNow": "Wird getrennt…",
+            "removed": "{name} wurde entfernt."
         },
         "form": {
             "advanced": "Erweitert",
@@ -2984,7 +3001,7 @@
             "invalidPort": "Geben Sie eine gültige Portnummer ein (1–65535).",
             "invalidTokens": "Geben Sie eine ganze Zahl an Tokens ein ({min}–{max}).",
             "invalidUrl": "Geben Sie eine gültige URL ein (z. B. https://…).",
-            "keepStored": "•••••••••••• bereits gesetzt, leer lassen, um es zu behalten",
+            "keepStored": "•••• gesetzt, leer bleibt es so",
             "nameNoLatin": "Dieser Name enthält keine lateinischen Buchstaben oder Ziffern. Versuchen Sie eine latinisierte Schreibweise.",
             "nameRequired": "Name ist erforderlich.",
             "saveChanges": "Änderungen speichern"

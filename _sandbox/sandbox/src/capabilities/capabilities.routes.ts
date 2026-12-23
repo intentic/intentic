@@ -44,6 +44,13 @@ import { mintPlatformAccess, platformDoor } from "./oauth-access.js";
 import { askOutward, type OutwardDoorDeps, recordOutward } from "./broker/outward-door.js";
 import { runningTurnOf } from "../agent/run/turn/turn-pulse.js";
 
+// An apply with nobody watching its lines, run to its end.
+const unwatched = async (applying: AsyncIterable<unknown>): Promise<void> => {
+    for await (const line of applying) {
+        void line;
+    }
+};
+
 // Follows a capability id everywhere else it's stored by name: an account's identity, an identity's mailbox, a
 // role's capabilities list. Kept out of the handlers, since none of these is a fact about the kind being renamed.
 const repointCapabilityReferences = async (services: Services, ctx: CapabilityCtx, from: string, to: string): Promise<void> => {
@@ -55,9 +62,7 @@ const repointCapabilityReferences = async (services: Services, ctx: CapabilityCt
         const next = repointed(entry, key);
         await services.capabilities.upsert(next);
         try {
-            for await (const line of registry[next.kind].apply(ctx, next.id, next.config)) {
-                void line;
-            }
+            await unwatched(registry[next.kind].apply(ctx, next.id, next.config));
         } catch (error) {
             // Best-effort: this entry isn't the one being renamed, so an unrelated apply failure must not fail the
             // rename.
@@ -306,8 +311,8 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             adding.add(input.id);
             try {
                 yield* applyAndStore(services, ctx, entry);
-                // Applied again under the same settings is still a change: the next list probes it behind its answer.
-                statuses.due(entry.id);
+                // Applied again under the same settings is still a change: the next list says how it is now.
+                statuses.forget(entry.id);
                 // Stored for good: a generated key's token has done its one job and cannot install the key again.
                 spendStashed(stash, input.config);
                 // Brings the extension's declared autoStart processes up, the same post-apply seam composeEnvironment
@@ -379,10 +384,9 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             await services.capabilities.remove(capability.id);
             await repointCapabilityReferences(services, ctx, capability.id, input.to);
             if (handler.rename.reapply !== false) {
-                for await (const line of handler.apply(ctx, renamed.id, renamed.config)) {
-                    void line;
-                }
+                await unwatched(handler.apply(ctx, renamed.id, renamed.config));
             }
+            statuses.forget(renamed.id);
             // Same convergence as `add`: fragments key on entry id, gateways on the capability, translator on endpoint
             // name.
             await composeEnvironment(services);
@@ -440,9 +444,8 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
                 throw new ORPCError("CONFLICT", { message: `the ${capability.kind} capability holds no secret` });
             }
             const updated = CapabilitySchema.parse({ ...capability, config: { ...capability.config, [field]: input.value } });
-            for await (const line of applyAndStore(services, ctx, updated)) {
-                void line;
-            }
+            await unwatched(applyAndStore(services, ctx, updated));
+            statuses.forget(updated.id);
             // A rotated key is a new upstream credential; the translator keeps the old one until told to sync.
             await convergeAfterConnectionChange(services, updated.kind);
             return { ok: true } as const;

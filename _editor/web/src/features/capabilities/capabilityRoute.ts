@@ -97,9 +97,13 @@ export interface RouteHost {
     readonly capabilities: Readonly<Ref<readonly CapabilitySummary[]>>;
     // Whether /extensions has answered: a deep-linked connector tile is unknown until it delivers its contribution.
     readonly settled: Readonly<Ref<boolean>>;
+    // Whether the connections have been read: until then an empty tile is one nobody knows about yet, not an empty one.
+    readonly read?: Readonly<Ref<boolean>>;
+    // The open tile's last connection was just taken away here: it says so rather than opening a new form by itself.
+    readonly emptied?: Readonly<Ref<boolean>>;
 }
 
-export const useCapabilityRoute = ({ route, router, entries, capabilities, settled }: RouteHost) => {
+export const useCapabilityRoute = ({ route, router, entries, capabilities, settled, read, emptied }: RouteHost) => {
     const move = (next: PageMove): void => {
         const step = pageStep(route, next);
         void (step.how === `push` ? router.push(step.to) : router.replace(step.to));
@@ -114,13 +118,12 @@ export const useCapabilityRoute = ({ route, router, entries, capabilities, settl
     // The connection whose row is open; an unknown or stale `edit` id opens none rather than a blank edit.
     const editing = computed(() => soleInstance.value ?? selectedInstances.value.find((instance) => instance.id === queryText(`edit`)));
     const device = computed(() => queryText(`device`));
+    // Nothing to list, and known to be so.
+    const bare = computed(() => selectedInstances.value.length === 0 && read?.value !== false && emptied?.value !== true);
     // The new connection's row is open: Add was pressed, a machine arrived to be connected, or the tile has nothing yet
     // to list, where the new row is the whole page rather than one press away.
     const adding = computed(
-        () =>
-            selected.value !== undefined &&
-            editing.value === undefined &&
-            (queryText(`new`) === ADDING || device.value !== `` || selectedInstances.value.length === 0),
+        () => selected.value !== undefined && editing.value === undefined && (queryText(`new`) === ADDING || device.value !== `` || bare.value),
     );
     // Derived from the query, not mirrored into refs.
     const scope = computed<string>({ get: () => queryText(`category`), set: (value) => move({ kind: `filter`, key: `category`, value }) });
@@ -136,6 +139,16 @@ export const useCapabilityRoute = ({ route, router, entries, capabilities, settl
             }
         },
         { immediate: true },
+    );
+    // The open row's connection is gone (removed here, in another window, or by an agent): its name goes from the address
+    // with it, or a new connection given the same name would open as this one's settings the moment it is listed.
+    watch(
+        () => editing.value?.id,
+        (now, before) => {
+            if (now === undefined && before !== undefined && queryText(`edit`) === before) {
+                move({ kind: `edit`, id: `` });
+            }
+        },
     );
 
     return {

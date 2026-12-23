@@ -1752,8 +1752,6 @@
             "test": "Test",
             "whatAgentCallConnection": "What your agent will call this connection.",
             "workspaceAsksFor": "{count} connection your workspace asks for | {count} connections your workspace asks for",
-            "savingWhat": "Saving the connection. If it installs anything, that can take a few minutes, and its commands open in a terminal.",
-            "testingWhat": "Testing whether it works with what you entered.",
             "relayExplainer": {
                 "title": "Carries this connection’s events to your agent",
                 "connection": "Connection",
@@ -1835,6 +1833,20 @@
             "newConnection": "New connection",
             "notAddedYet": "not added yet"
         },
+        "connectSteps": {
+            "checking": "Checking with {service}…",
+            "accepted": "Accepted by {service}",
+            "acceptedAs": "Accepted by {service} as {who}",
+            "setUpHere": "Set up in this sandbox",
+            "settingUp": "Setting it up in this sandbox…",
+            "saving": "Saving…",
+            "connecting": "Connecting…",
+            "connected": "Connected",
+            "connectedAs": "Connected as {who}",
+            "saved": "Saved",
+            "couldNotConnect": "Couldn't connect to {service}",
+            "showCommands": "Show commands"
+        },
         "capabilityInstanceRow": {
             "finishSetup": "{detail}: Finish setup →",
             "customAccess": "Custom access",
@@ -1860,6 +1872,7 @@
             "gpuDisable": "Remove the GPU request",
             "gpuHosted": "GPU access is unavailable on hosted sandboxes. Use a local or self-hosted sandbox with an NVIDIA GPU.",
             "adding": "Adding {name}",
+            "connecting": "Connecting {name}",
             "saving": "Saving {name}",
             "couldNotAdd": "Could not add the connection.",
             "couldNotSave": "Could not save that connection.",
@@ -1885,6 +1898,7 @@
             "answersWhileAppOpen": "answers only while its app is open",
             "needsPairing": "needs pairing",
             "needsSetup": "needs setup",
+            "settingUp": "setting up",
             "needsSignIn": "needs sign-in",
             "nothingUntilSwitch": "nothing until you turn a switch on",
             "offline": "offline",
@@ -2293,7 +2307,7 @@
             "apps": "Open apps"
         },
         "words": {
-            "addAnyway": "Add anyway",
+            "connectAnyway": "Connect anyway",
             "needsSandboxRebuild": "Needs a sandbox rebuild",
             "hideValue": "Hide value",
             "connect": "Connect {id}",
@@ -2974,7 +2988,10 @@
             "couldNotRename": "Could not rename that connection.",
             "disconnecting": "Disconnecting {machine}",
             "removing": "Removing {name}",
-            "renaming": "Renaming {name} to {to}"
+            "renaming": "Renaming {name} to {to}",
+            "removingNow": "Removing…",
+            "disconnectingNow": "Disconnecting…",
+            "removed": "{name} was removed."
         },
         "form": {
             "advanced": "Advanced",
@@ -2984,7 +3001,7 @@
             "invalidPort": "Enter a valid port number (1–65535).",
             "invalidTokens": "Enter a whole number of tokens ({min}–{max}).",
             "invalidUrl": "Enter a valid URL (e.g. https://…).",
-            "keepStored": "•••••••••••• already set, leave blank to keep it",
+            "keepStored": "•••• already set, blank keeps it",
             "nameNoLatin": "This name has no Latin letters or digits to use. Try a romanised name.",
             "nameRequired": "Name is required.",
             "saveChanges": "Save changes"
