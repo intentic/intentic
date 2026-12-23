@@ -98,10 +98,12 @@ const MCP_NAME = /^mcp__(.+?)__(.*)$/su;
 const BROWSER_DISPLAY = /^Browser (.+)$/su;
 
 // Quoted text is an argument, never a command's head: `rg "host-audio|devices exec"` searches for both.
-const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/gu;
+// A double quote nothing closes matches to the end of the command and is put back as it is: were it to fail there
+// instead, each escaped quote after it would be tried as an opening one and read to the end again.
+const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*("?)/gsu;
 
 const commandFamilyOf = (command: string): CapabilityFamily | undefined => {
-    const unquoted = command.replaceAll(QUOTED, "''");
+    const unquoted = command.replaceAll(QUOTED, (quoted: string, close: string | undefined) => (close === "" ? quoted : "''"));
     return COMMANDS.find(([pattern]) => pattern.test(unquoted))?.[1];
 };
 

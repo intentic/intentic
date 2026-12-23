@@ -165,6 +165,7 @@ describe("capability use", () => {
         metrics.call(own("Bash", "b4", { target: "host-camera snap rog:default -o shot.jpg" }));
         // Searching the tree for a command's name is not a use of it.
         metrics.call(own("Bash", "b5", { target: 'rg "host-audio|devices exec" src' }));
+        metrics.call(own("Bash", "b6", { target: 'echo "one \\\ntwo; host-audio record" \'; host-camera snap\'' }));
         metrics.call(own("snapshot", "c1", { server: "camera" }));
 
         expect(metrics.reading([], PEERS).capabilityUse).toStrictEqual({
@@ -172,6 +173,14 @@ describe("capability use", () => {
             audio: { calls: 1, failedCalls: 0, lookups: 0 },
             camera: { calls: 2, failedCalls: 0, lookups: 0 },
         });
+    });
+
+    test("a command with a double quote nothing closes is read once, and what it runs still counts", () => {
+        const metrics = createTurnMetrics(ROOT);
+        // Reading on from each of these escaped quotes took a minute and more, past the test's own deadline.
+        metrics.call(own("Bash", "b1", { target: `echo "${'\\"'.repeat(300_000)}\nhost-audio record rog:output` }));
+
+        expect(metrics.reading([], PEERS).capabilityUse).toStrictEqual({ audio: { calls: 1, failedCalls: 0, lookups: 0 } });
     });
 
     test("a server named by a card is placed only by the turn's peers", () => {

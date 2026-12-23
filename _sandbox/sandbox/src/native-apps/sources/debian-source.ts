@@ -1,6 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { readTextIfExists } from "@intentic/base/fs";
 import { newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { Services } from "../../composition.js";
 import { onDesktopWindows } from "../../desktop/agent-desktop.js";
@@ -16,7 +15,7 @@ import { runApt, runCommand } from "../debian/apt.js";
 import { APPIMAGE_PLACES } from "../debian/appimage.js";
 import { createLinuxApps, type LinuxApps } from "../debian/linux-apps.js";
 import type { LinuxAppsSystem } from "../debian/linux-system.js";
-import { openLogPath, openOnDesktop } from "../debian/open.js";
+import { openOnDesktop, readOpenLog } from "../debian/open.js";
 import { debField, installedPackages, packageOwners, packagesSinceBirth, processTable, resolveProgram } from "../debian/system.js";
 import { desktopQuit } from "../desktop-quit.js";
 import { AppRefusal } from "../source.js";
@@ -99,7 +98,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
                 throw error;
             }
         },
-        openLog: async (name) => (await readTextIfExists(openLogPath(name))) ?? "",
+        openLog: readOpenLog,
         declarations: {
             declared: () => declaredAppNames(services),
             declare: async (name) => {

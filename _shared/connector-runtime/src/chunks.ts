@@ -162,19 +162,21 @@ export const tablesToCode = (text: string): string => {
 // Fenced and inline code, which WhatsApp renders as written.
 const CODE_SPANS = /```[\s\S]*?(?:```|$)|`[^`\n]+`/g;
 
+// What a mark holds is bounded (a label or an emphasis 2000 characters, a URL 2048), so an opening mark nothing closes
+// is given up on there: read to the end of the text from each one, a message of a few thousand `![` holds the gateway.
 const rewrite = (text: string): string =>
     text
         // Images, then links: WhatsApp previews a bare URL, it renders nothing for the brackets.
-        .replaceAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_all, alt: string, url: string) => (alt.trim() === "" ? url : `${alt} (${url})`))
-        .replaceAll(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_all, label: string, url: string) => {
+        .replaceAll(/!\[([^\]]{0,2000})\]\(([^)\s]{1,2048})\)/g, (_all, alt: string, url: string) => (alt.trim() === "" ? url : `${alt} (${url})`))
+        .replaceAll(/\[([^\]]{1,2000})\]\(([^)\s]{1,2048})\)/g, (_all, label: string, url: string) => {
             const bare = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
             return label === url || label === bare ? url : `${label} (${url})`;
         })
         // Headings become a bold line, without the markers a heading's own bold would leave doubled.
-        .replaceAll(/^#{1,6}[ \t]+(.+?)[ \t#]*$/gm, (_all, heading: string) => `*${heading.replaceAll("**", "").replaceAll("__", "")}*`)
-        .replaceAll(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "*$1*")
-        .replaceAll(/__(?=\S)([\s\S]*?\S)__/g, "_$1_")
-        .replaceAll(/~~(?=\S)([\s\S]*?\S)~~/g, "~$1~");
+        .replaceAll(/^#{1,6}[ \t](.*[^ \t#\r\n])[ \t#]*$/gm, (_all, heading: string) => `*${heading.trimStart().replaceAll("**", "").replaceAll("__", "")}*`)
+        .replaceAll(/\*\*(?=\S)([\s\S]{0,2000}?\S)\*\*/g, "*$1*")
+        .replaceAll(/__(?=\S)([\s\S]{0,2000}?\S)__/g, "_$1_")
+        .replaceAll(/~~(?=\S)([\s\S]{0,2000}?\S)~~/g, "~$1~");
 
 export const toWhatsAppText = (text: string): string => {
     let out = "";

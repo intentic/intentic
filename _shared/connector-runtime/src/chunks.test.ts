@@ -85,3 +85,19 @@ test("WhatsApp's own single-star bold and code, fenced or inline, pass through u
 test("a lone pair of asterisks or a heading marker inside a sentence is left alone", () => {
     expect(toWhatsAppText("2 ** 3 is 8, issue #12")).toBe("2 ** 3 is 8, issue #12");
 });
+
+test("a URL with parentheses keeps them, and a heading loses the markers and blanks around its words", () => {
+    expect(toWhatsAppText("[Foo](https://en.wikipedia.org/wiki/Foo_(bar))")).toBe("Foo (https://en.wikipedia.org/wiki/Foo_(bar))");
+    expect(toWhatsAppText("#  C# notes ##\n# a\n#\nb")).toBe("*C# notes*\n*a*\n#\nb");
+});
+
+// Reading to the end of the text from every mark runs past the test's own deadline at this length.
+test.each(["![", "![](!", "**a ", "__a ", "~~a "])("opening marks nothing closes are left as written, however many: %s", (mark) => {
+    const text = mark.repeat(120_000);
+    expect(toWhatsAppText(text) === text).toBe(true);
+});
+
+test("a heading with a long run of markers inside keeps them", () => {
+    const words = `${"#".repeat(200_000)}x`;
+    expect(toWhatsAppText(`# ${words}`) === `*${words}*`).toBe(true);
+});

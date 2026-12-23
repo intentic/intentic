@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdir, open } from "node:fs/promises";
+import { type FileHandle, mkdtemp, open } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { WindowInfo } from "@intentic/desktop-automation";
 import { errorMessage } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
@@ -92,13 +92,29 @@ const windowsOn = (desk: AgentDesktop): Promise<readonly WindowInfo[]> =>
         throw new AppRefusal("failed", `The sandbox desktop did not list its windows: ${errorMessage(error)}`);
     });
 
-/** Where an app's last start on the desktop wrote what it printed: read back for a Fix press. */
-export const openLogPath = (name: string): string => join(tmpdir(), "intentic-linux-apps", `${name.replace(/[^A-Za-z0-9._-]+/g, "-")}.log`);
+// allow(module-state): where each app's last start on the desktop wrote what it printed, by its name; kept as long as
+// the failed open a Fix press reads it for (dock.ts `problems`), this daemon's life
+const openLogs = new Map<string, string>();
 
-// One start of the program, what it prints written to the log: answers it and how it ended within EARLY_EXIT_MS
+/** What an app's last start on the desktop printed, for a Fix press; empty when it was not started since. */
+export const readOpenLog = async (name: string): Promise<string> => {
+    const path = openLogs.get(name);
+    return path === undefined ? "" : ((await readTextIfExists(path)) ?? "");
+};
+
+// An empty log for one start of an app, in a new directory of its own (scratch-sweep.ts removes it in time): under a
+// fixed name in /tmp, a link left there would have the start truncate what it points at.
+export const newOpenLog = async (name: string): Promise<FileHandle> => {
+    const path = join(await mkdtemp(join(tmpdir(), "intentic-linux-app-")), "output.log");
+    const log = await open(path, "wx", 0o600);
+    openLogs.set(name, path);
+    return log;
+};
+
+// One start of the program, what it prints written to its log: answers it and how it ended within EARLY_EXIT_MS
 // (undefined: still running).
-const startLogged = async (args: readonly string[], logPath: string, desk: AgentDesktop): Promise<{ child: ChildProcess; ended: number | null | undefined }> => {
-    const log = await open(logPath, "w");
+const startLogged = async (args: readonly string[], name: string, desk: AgentDesktop): Promise<{ child: ChildProcess; ended: number | null | undefined }> => {
+    const log = await newOpenLog(name);
     let child: ChildProcess;
     try {
         const [program = "", ...rest] = args;
@@ -128,15 +144,13 @@ const startLogged = async (args: readonly string[], logPath: string, desk: Agent
 // The program started, again with --no-sandbox when it ended saying it needs that; refused in its own last words when
 // it ended as it started.
 const startProgram = async (command: readonly string[], name: string, desk: AgentDesktop): Promise<{ child: ChildProcess; ended: number | null | undefined }> => {
-    const logPath = openLogPath(name);
-    await mkdir(dirname(logPath), { recursive: true });
-    let started = await startLogged(command, logPath, desk);
+    let started = await startLogged(command, name, desk);
     const failed = (): boolean => started.ended !== undefined && started.ended !== 0;
-    if (failed() && /--no-sandbox/.test((await readTextIfExists(logPath)) ?? "")) {
-        started = await startLogged([...command, "--no-sandbox"], logPath, desk);
+    if (failed() && /--no-sandbox/.test(await readOpenLog(name))) {
+        started = await startLogged([...command, "--no-sandbox"], name, desk);
     }
     if (failed()) {
-        const words = lastWords((await readTextIfExists(logPath)) ?? "");
+        const words = lastWords(await readOpenLog(name));
         throw new AppRefusal("failed", `${name} ended as it started${words === "" ? "." : `: ${words}`}`);
     }
     return started;
