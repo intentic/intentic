@@ -19,7 +19,7 @@ const VISITOR_CHAT_CARD: Role = {
     // No `systemPromptMode`: runs on the sandbox's base prompt; an owner can still add one, like any other role.
 };
 
-// What the card may reach, as an access profile listing it (docs/architecture/access.md): the smallest toolbox there is,
+// What the card may reach, as an access profile listing it: the smallest toolbox there is,
 // read and search only, no connection and no secret, since a stranger on a website drives this prompt.
 const VISITOR_CHAT_PROFILE: AccessProfile = {
     id: VISITOR_CHAT_ROLE,

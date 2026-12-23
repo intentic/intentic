@@ -242,8 +242,8 @@ services:
             CDP_WALLET_SECRET: ${CDP_WALLET_SECRET:-}
             # The CDP account that pays gas for withdrawals; it holds ETH on each network and no USDC. Empty → no
             # withdrawals. CDP_SOLANA_RELAYER_NAME is its Solana twin, holding SOL for fees and recipients' USDC accounts;
-            # empty → no Solana withdrawals. CDP_ACCOUNT_POLICY_ID is the account policy every member wallet gets (the api
-            # README has one), CDP_SOLANA_ACCOUNT_POLICY_ID the one every Solana wallet gets.
+            # empty → no Solana withdrawals. CDP_ACCOUNT_POLICY_ID is the account policy every member wallet gets (its
+            # rules are in _platform/api/src/config.ts), CDP_SOLANA_ACCOUNT_POLICY_ID the one every Solana wallet gets.
             CDP_RELAYER_NAME: ${CDP_RELAYER_NAME:-intentic-relayer}
             CDP_SOLANA_RELAYER_NAME: ${CDP_SOLANA_RELAYER_NAME:-intentic-solana-relayer}
             CDP_ACCOUNT_POLICY_ID: ${CDP_ACCOUNT_POLICY_ID:-}
@@ -254,7 +254,7 @@ services:
             # /wallet/cards/webhook, events issuing_authorization.request/.created/.updated and issuing_transaction.created)
             # AND WALLET_CARDS_STRIPE_PAN_ATTESTED=true (you are PCI-DSS compliant as a service provider: the platform reads
             # each card's number from Stripe's API and hands it to the sandbox) are the switch. Cards spend YOUR Issuing
-            # balance, in WALLET_CARDS_CURRENCY; nothing here bills the member. The api README's wallet notes say more.
+            # balance, in WALLET_CARDS_CURRENCY; nothing here bills the member.
             WALLET_CARDS_STRIPE_KEY: ${WALLET_CARDS_STRIPE_KEY:-}
             WALLET_CARDS_STRIPE_WEBHOOK_SECRET: ${WALLET_CARDS_STRIPE_WEBHOOK_SECRET:-}
             WALLET_CARDS_STRIPE_API_URL: ${WALLET_CARDS_STRIPE_API_URL:-}
@@ -290,7 +290,7 @@ services:
             # boot migrate when its dump failed. Leave that one unset except for the one boot that needs it.
             MIGRATION_BACKUP_KEEP: ${MIGRATION_BACKUP_KEEP:-}
             MIGRATE_WITHOUT_BACKUP: ${MIGRATE_WITHOUT_BACKUP:-}
-            # Shared links (docs/architecture/platform.md "Shared links"): the origin links are made on, a host of its own
+            # Shared links: the origin links are made on, a host of its own
             # that this api answers too (point it at the same container). Empty → no shared links: sandboxes are told so.
             SHARE_ORIGIN: ${SHARE_ORIGIN:-}
             # Where the encrypted copies are kept: `fs` (the shares volume below) or `s3` (an S3-compatible bucket such as

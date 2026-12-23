@@ -1,4 +1,4 @@
-# The crypto suites' Rust port (docs/architecture/cryptography.md): hkem/1 to encrypt to a public key and hsig/1 to
+# The crypto suites' Rust port: hkem/1 to encrypt to a public key and hsig/1 to
 # verify a signature, byte for byte what `@intentic/sandbox-contract/crypto` makes, held to golden/crypto-suites.json.
 # Built by path by whatever Rust needs them; its own workspace, so it builds and tests apart from any of them.
 [package]

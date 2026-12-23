@@ -17,7 +17,7 @@ import {
     X25519_BYTES,
 } from "./suites.js";
 
-// hkem/1 (docs/architecture/cryptography.md): public-key encryption that holds while either X25519 or ML-KEM-1024 does.
+// hkem/1: public-key encryption that holds while either X25519 or ML-KEM-1024 does.
 // A sender makes an ephemeral X25519 exchange and an ML-KEM-1024 encapsulation to the receiver's two keys, and both
 // shared secrets go into one HKDF-SHA256:
 //

@@ -1,4 +1,4 @@
-// The numbers /docs/network/ draws, worked out from intentic-network/4's own rules (_shared/network-protocol/README.md)
+// The numbers /docs/network/ draws, worked out from intentic-network/4's own rules (_shared/network-protocol/SPEC.md)
 // rather than typed: a record's hash, what a like weighs, an author's and a key's id, a removed key's cut-off, each
 // holder's coverage and their ranking, and the key a like lands on. Pure, so the figures and their tests read the
 // same values; the words come from @intentic/site-content/network.

@@ -104,7 +104,7 @@ const releaseSums = [
 
 const golden = {
     about:
-        "Fixed inputs and outputs for the crypto suites (docs/architecture/cryptography.md). All bytes hex. Written by scripts/write-crypto-golden.mjs; do not edit by hand.",
+        "Fixed inputs and outputs for the crypto suites. All bytes hex. Written by scripts/write-crypto-golden.mjs; do not edit by hand.",
     hkem: [
         hkemVector("short", "intentic-golden/v1", "golden context", "attack at dawn"),
         hkemVector("empty-context", "intentic-golden/v1 empty", "", "a password long enough to matter"),

@@ -23,7 +23,6 @@
         "@intentic/entry-css": "workspace:*",
         "@intentic/registry": "workspace:*",
         "@intentic/sandbox-openapi": "workspace:*",
-        "@intentic/sandbox-run": "workspace:*",
         "@intentic/site-content": "workspace:*",
         "@intentic/ui": "workspace:*",
         "@tailwindcss/vite": "catalog:",

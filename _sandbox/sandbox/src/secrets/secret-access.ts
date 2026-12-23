@@ -78,7 +78,7 @@ export interface SecretRefusal {
 export type ResolvedCommand = { readonly command: string } | SecretRefusal;
 
 // The way to get a name nobody holds is part of the refusal: a card the person pastes the value into, never the chat,
-// so the agent neither stops to write instructions nor asks for a value it would then hold (docs/architecture/needs.md).
+// so the agent neither stops to write instructions nor asks for a value it would then hold.
 const unknownRefusal = (unknown: readonly string[], known: readonly string[]): SecretRefusal => {
     const ask = unknown.map((name) => `\`secrets ask ${name} --why "…"\``).join(" or ");
     return {

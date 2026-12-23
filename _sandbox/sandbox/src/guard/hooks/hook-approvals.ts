@@ -134,7 +134,7 @@ export interface HookGate {
     readonly set: HookSet | undefined;
 }
 
-// The owner's guardrails approving a set a turn found (`capabilities.extensions` allowed; docs/architecture/guardrails.md):
+// The owner's guardrails approving a set a turn found (`capabilities.extensions` allowed):
 // pinned at once in the same ledger, recorded as theirs, so it stands among the yeses the owner can take back. Never a set
 // the owner dismissed, which stays off as they left it. Whether it was approved.
 const approveUnasked = async (historyRoot: string, digest: string, now: number): Promise<boolean> =>

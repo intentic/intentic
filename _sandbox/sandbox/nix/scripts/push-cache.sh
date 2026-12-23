@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds installables of this flake and pushes their closures to a binary cache, each path signed as it goes up. Used by
-# .github/workflows/nix-cache.yml (Cloudflare R2) and for the measured local cache (README, "The Intentic flake").
+# .github/workflows/nix-cache.yml (Cloudflare R2) and for the measured local cache.
 #
 #   push-cache.sh <store-url> <installable>...
 #   push-cache.sh 'file:///srv/cache?compression=zstd' path:.#public

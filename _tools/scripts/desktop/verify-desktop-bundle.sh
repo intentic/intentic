@@ -93,7 +93,7 @@ compare_scripts() {
 }
 
 # The deep-link scheme, as the installed desktop entry declares it. Absent ⇒ the OS routes `intentic://` nowhere
-# and every link in the table in _editor/desktop-app/README.md is dead.
+# and every link into the app is dead.
 compare_desktop_entry() {
     local label="$1" root="$2" entry
     # The app's own entry, not Intentic Browser's (check_browser_entry).

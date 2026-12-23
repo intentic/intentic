@@ -22,7 +22,7 @@ import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { releasePosture } from "./heldPosture";
 
-// THE GUARDRAIL POSTURE as the editor reads and writes it (docs/architecture/guardrails.md): the owner's document under
+// THE GUARDRAIL POSTURE as the editor reads and writes it: the owner's document under
 // the daemon's auth root, through its own routes, never settings.json. Every write answers the whole view again, which
 // replaces the cached read, so each control shows what the sandbox answers the moment the write lands. What a use case
 // or an item answers is the contract's own resolver over that document, so this page and the daemon's gates cannot

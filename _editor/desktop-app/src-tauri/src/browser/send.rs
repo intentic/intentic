@@ -1,4 +1,4 @@
-//! A PAGE GOES TO A SANDBOX (docs/architecture/browser.md): "Open in <sandbox>" on a tab's menu opens its address in that
+//! A PAGE GOES TO A SANDBOX: "Open in <sandbox>" on a tab's menu opens its address in that
 //! sandbox's own browser and brings the workspace forward on it. The person may take their sign-in for the site along, and
 //! an agent may ask for one to be handed to an account of the sandbox, or for that account's to be lent to this browser.
 //! Either way the cookies move on a yes given for that site, that sandbox and that time: they go between here and the

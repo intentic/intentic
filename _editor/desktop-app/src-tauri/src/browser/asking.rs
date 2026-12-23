@@ -1,5 +1,5 @@
 //! WHAT A SANDBOX'S AGENTS ASK THE PERSON, in the browser itself: the conversation they are in is in the sandbox, and the
-//! person is here (docs/architecture/browser.md). The questions are held in memory, shown in the Agents card of every page
+//! person is here. The questions are held in memory, shown in the Agents card of every page
 //! that draws the browser, and answered by its press: Read, Read & act or No for a site, Allow or No for one action or a
 //! sign-in. A sandbox that wants in is asked about here too.
 //!

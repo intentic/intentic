@@ -13,8 +13,8 @@ import { opt } from "../../opt.js";
 // what it does rather than on a role: anybody this route admits (a person who runs secrets, the agent's CLI) may turn a
 // guard on or take hosts off it, since that only asks more often; turning one off or adding a host is a person's who runs
 // secrets (the owner, Full access, or a member given Secrets), asked of the owner on a card when the agent's CLI wants
-// it and refused to everybody else. Where a guard asks at all is the owner's guardrails' `secrets.newHost`
-// (docs/architecture/guardrails.md), never a setting here.
+// it and refused to everybody else. Where a guard asks at all is the owner's guardrails' `secrets.newHost`,
+// never a setting here.
 
 export type SecretHostRoutesDeps = Pick<Services, "auth" | "capabilities" | "deviceSecrets" | "hostGuardGate" | "hostGuards" | "secretHostGuards" | "secretRegistry">;
 

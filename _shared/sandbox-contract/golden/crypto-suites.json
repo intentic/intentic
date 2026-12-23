@@ -1,5 +1,5 @@
 {
-  "about": "Fixed inputs and outputs for the crypto suites (docs/architecture/cryptography.md). All bytes hex. Written by scripts/write-crypto-golden.mjs; do not edit by hand.",
+  "about": "Fixed inputs and outputs for the crypto suites. All bytes hex. Written by scripts/write-crypto-golden.mjs; do not edit by hand.",
   "hkem": [
     {
       "name": "short",

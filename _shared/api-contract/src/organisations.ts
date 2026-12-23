@@ -3,7 +3,7 @@ import { PresetGroupSchema } from "@intentic/sandbox-contract/schemas/compliance
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 
-/* ORGANISATIONS (docs/architecture/organisations.md): a set of people and the sandboxes they run, under one policy an
+/* ORGANISATIONS: a set of people and the sandboxes they run, under one policy an
  * organisation admin writes. A personal sandbox belongs to none and none of this touches it. The platform keeps the
  * policy and its edition; each bound sandbox's daemon fetches it over its connect token (the ingress `orgPolicy`) and
  * is the copy that enforces it. */

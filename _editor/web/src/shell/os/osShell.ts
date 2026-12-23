@@ -12,7 +12,7 @@ import { useNow } from "@intentic/ui/async";
 import { type ComputedRef, onScopeDispose, shallowRef, type ShallowRef } from "vue";
 import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
-// INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR (docs/architecture/os.md "The screen"). On a machine running Intentic OS
+// INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR. On a machine running Intentic OS
 // the desktop app is the whole screen, and the page draws what an operating system shows around its windows, in one
 // thin bar across the top of the screen (OsBar.vue): the desktop's corner, This computer and the sandboxes on the left, the
 // day in the middle, this computer's state and the account on the right; the rail under it, one frame with

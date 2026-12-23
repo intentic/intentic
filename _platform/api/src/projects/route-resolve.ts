@@ -10,7 +10,7 @@ import type { IngressHandler } from "../ingress.js";
 import { mintPassFor } from "../token-signing/platform-tokens.js";
 import { orgCrossing } from "./org-crossing.js";
 
-/* ACCOUNT-LEVEL ROUTING AS A PERSON, the directory's half (docs/architecture/account-routing.md): a pass for one scope to
+/* ACCOUNT-LEVEL ROUTING AS A PERSON, the directory's half: a pass for one scope to
  * a sandbox the named person reaches, whoever owns it. The connect token says which sandbox is asking; the person must
  * be on it (its owner, or a member who accepted), and the target must be one they reach too, so a sandbox can only ever
  * name its own people, toward sandboxes those people are already in. The pass alone opens a report door and nothing

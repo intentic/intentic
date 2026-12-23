@@ -18,8 +18,7 @@ import { belowMaintainer } from "../../components/heldPlace";
 // fixed id to declare, and stay the registry's alone.
 
 // A Mac gets chords of its own where the shared one is a Windows idiom (⌃⇧X to close a tab, a PageDown a laptop does
-// not have), and an app window gets the chords a browser tab may not take (⌘W, ⌘⇧T, ⌘⇧]). The web README's "Keyboard
-// shortcuts per platform" has the reasons.
+// not have), and an app window gets the chords a browser tab may not take (⌘W, ⌘⇧T, ⌘⇧]).
 export interface PlatformChords {
     /** Windows and Linux, and every column below that names nothing of its own. */
     readonly keybinding?: string;

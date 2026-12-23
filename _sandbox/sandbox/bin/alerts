@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The in-sandbox alerts command: interrupt the owner about something only worth their hand for the next few minutes
-// (docs/architecture/alerts.md). `raise` puts the card up and answers at once with its id; `wait` holds until it is over
+// The in-sandbox alerts command: interrupt the owner about something only worth their hand for the next few minutes.
+// `raise` puts the card up and answers at once with its id; `wait` holds until it is over
 // and says how, or that it still stands (exit 3, as every asking command says it); `done` says what came of it on the same
 // card. Separate calls rather than one of a quarter of an hour: a shell takes back a call held that long.
 

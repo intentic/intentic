@@ -17,7 +17,7 @@ The control socket between intentic-netd and the Node daemon: length-prefixed JS
 
 ## Key files
 
-- [src/lib.rs](src/lib.rs) — every frame, the environment names, the framing limits, and the test that writes their
+- [src/lib.rs](src/lib.rs): every frame, the environment names, the framing limits, and the test that writes their
   TypeScript.
-- [../netd/src/link.rs](../netd/src/link.rs) — netd's half of the socket: one Node at a time, questions both ways.
-- [../netd/src/supervise.rs](../netd/src/supervise.rs) — where netd sets the environment named here on each Node it starts.
+- [../netd/src/link.rs](../netd/src/link.rs): netd's half of the socket: one Node at a time, questions both ways.
+- [../netd/src/supervise.rs](../netd/src/supervise.rs): where netd sets the environment named here on each Node it starts.

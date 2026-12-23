@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// A DROP (2026-11-24, docs/architecture/account-routing.md): a note and files one of a person's sandboxes hands another
+// A DROP (2026-11-24): a note and files one of a person's sandboxes hands another
 // that person is in, starting no turn. Bounded so one drop is one POST.
 export const DROP_NOTE_MAX = 4_000;
 export const DROP_FILES_MAX = 20;

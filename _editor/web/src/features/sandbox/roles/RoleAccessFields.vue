@@ -24,8 +24,8 @@ import RoleAccessExplainer from "./RoleAccessExplainer.vue";
 
 // A role's Access tab: where a conversation wearing it opens, and what it may reach, changed here. What a role may reach
 // is never written on the card (which sits in the workspace, where a conversation could edit it): it is the access that
-// lists the card in `roles` (schemas/access-profiles.ts), on the history volume beside the roster
-// (docs/architecture/access.md). So this tab edits that access in place: its folders, connections, AI accounts and
+// lists the card in `roles` (schemas/access-profiles.ts), on the history volume beside the roster.
+// So this tab edits that access in place: its folders, connections, AI accounts and
 // tools, saved to it, with whoever else holds it named first, since a change here reaches them too. A role no access
 // holds reaches what the people it works for may, and "Limit it" gives it an access of its own, named after it. Until
 // 2026-12-19 the limits were changed on Access ▸ Profiles alone, so one card was edited across two pages.

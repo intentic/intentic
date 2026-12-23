@@ -8,7 +8,7 @@ import { lockOrganisation, rulesOf } from "./org-policy.js";
 
 const os = implement(apiContract).$context<OrpcContext>();
 
-/* THE ORGANISATION CONSOLE'S ROUTES (docs/architecture/organisations.md). Membership is by address, lowercased, the
+/* THE ORGANISATION CONSOLE'S ROUTES. Membership is by address, lowercased, the
  * way a sandbox's roster is; who may do what is the caller's OrgMember row, read fresh on every call. Every mutation
  * answers with the organisation as its console draws it, so two admins' tabs converge on the next answer.
  *

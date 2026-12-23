@@ -19,7 +19,7 @@ const nameOf = (role: Role): string => role.label ?? role.id;
 /**
  * The roles a holder of these areas may wear. Undefined is the whole workspace, the owner and the owner's own
  * tool, and with it every role, including the ones homed at the root that no fence can cover. `assistants`, a
- * chatting guest's own list (docs/architecture/access.md), narrows that to the ones it names; it never adds one the
+ * chatting guest's own list, narrows that to the ones it names; it never adds one the
  * fence does not hold, since a guest's chat works inside the guest's own fence and could not reach that card's home.
  */
 export const reachableRoles = async (

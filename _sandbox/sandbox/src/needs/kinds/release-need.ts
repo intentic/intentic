@@ -3,8 +3,7 @@ import type { Need, NeedAsk, NeedSubject, ReleaseNeed } from "@intentic/sandbox-
 import type { CredentialGrants } from "../../secrets/credential-grants.js";
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// A gated account or connector, released to the rest of a conversation by a named approver (the `secrets request`
-// door, docs/architecture/needs.md). As a need it survives the turn that asked: the approver can answer an hour later
+// A gated account or connector, released to the rest of a conversation by a named approver (the `secrets request` door). As a need it survives the turn that asked: the approver can answer an hour later
 // and the conversation is continued with the account mounted, rather than the ask expiring after ten minutes unseen.
 
 export interface ReleaseNeedDeps {

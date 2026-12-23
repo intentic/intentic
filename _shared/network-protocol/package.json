@@ -11,7 +11,8 @@
     },
     "files": [
         "dist",
-        "src"
+        "src",
+        "SPEC.md"
     ],
     "publishConfig": {
         "access": "public",

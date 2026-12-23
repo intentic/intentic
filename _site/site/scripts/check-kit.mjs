@@ -16,9 +16,7 @@ const render = async (path) => {
 };
 
 try {
-    const [html, hub, home, about, architecture, automations] = await Promise.all(
-        ["/kit/", "/where-it-runs/", "/", "/about/", "/docs/architecture/", "/docs/automations/"].map(render),
-    );
+    const [html, hub, home, about, docs] = await Promise.all(["/kit/", "/where-it-runs/", "/", "/about/", "/docs/"].map(render));
     for (const section of sections) {
         assert.ok(html.includes(`id="kit-${section}"`), `/kit/ did not render the ${section} section`);
     }
@@ -26,11 +24,10 @@ try {
     const compactFlow = /<figure\b[^>]*data-kit-flow[^>]*data-size="sm"/;
     const fullFlow = /<figure class="am"/;
     const accessMap = /<figure\b[^>]*\bdata-map[\s=>]/;
-    // The home page answers with its own two drawings and the access map; the automation machine is explained in the docs.
+    // The home page answers with its own two drawings and the access map.
     assert.match(home, /<figure class="day"/);
     assert.match(home, /<figure class="review"/);
     assert.match(home, accessMap);
-    assert.match(automations, fullFlow);
     assert.match(examples, compactFlow);
     assert.match(examples, fullFlow);
     assert.match(examples, accessMap);
@@ -161,36 +158,21 @@ try {
     const lastSection = html.slice(html.indexOf('id="kit-flows"'), html.indexOf("</main>"));
     assert.match(lastSection, /<figure\b[^>]*\bdata-kit-flow\b/, "/kit/ is missing its final Flow examples");
     assert.ok(html.includes("</main>") && html.includes("</html>"), "/kit/ stopped before the end of the page");
-    // The docs' maps: drawn complete in the HTML, their sentence beside them for readers and the Markdown mirror.
-    const architectureMap = /<figure\b[^>]*class="arch"[\s\S]*?<\/figure>/;
-    // Architecture & security draws both: the system map, then the sandboxing boxes it absorbed (2026-12-21).
-    for (const page of [architecture]) {
-        const map = architectureMap.exec(page)?.[0] ?? "";
-        for (const label of ["Your browser", "private tunnel", "sign in", "announces its URL", "intentic platform", "Automations"]) {
-            assert.ok(map.includes(label), `The architecture map lost its label: ${label}`);
-        }
-        assert.match(map, /<figcaption class="sr-only"[^>]*>[^<]*private tunnel/u, "The architecture map lost its text alternative");
+    // The docs open on the map: every group is drawn in the HTML, with a way in.
+    const groups = ["screens", "agents", "sandbox", "connections", "machines", "services"];
+    for (const id of groups) {
+        assert.ok(docs.includes(`href="/docs/${id}/"`), `The docs' map lost its way into: ${id}`);
     }
-    const boxes = /<figure\b[^>]*class="sb"[\s\S]*?<\/figure>/.exec(architecture)?.[0] ?? "";
-    for (const label of ["acme-shop", "ffmpeg", "support/", "its own branch", "Nothing crosses"]) {
-        assert.ok(boxes.includes(label), `The four boxes lost their label: ${label}`);
-    }
-    assert.match(boxes, /<figcaption class="sr-only"/u, "The four boxes lost their text alternative");
-    // The docs pages drawn scene by scene: every picture renders, named, and none of the drawing it replaced is left.
-    for (const [path, pictures] of [
-        ["/docs/between-sandboxes/", 8],
-        ["/docs/network/", 23],
-    ]) {
-        const page = await render(path);
-        const figures = page.match(/<figure\b[^>]*class="docs-figure\b[^>]*>/g) ?? [];
-        assert.equal(figures.length, pictures, `${path} drew ${figures.length} of its ${pictures} pictures`);
-        assert.ok(
-            figures.every((figure) => /\baria-label="[^"]+"/.test(figure)),
-            `${path} has a picture without a name`,
-        );
-        assert.ok(!/\bclass="(?:nw|bs)[ -]/.test(page), `${path} still renders the drawing it replaced`);
-    }
-    console.log(`Design kit rendered all ${sections.length} sections; the docs' maps and scenes rendered whole.`);
+    // The specification drawn scene by scene: every picture renders, named, and none of the drawing it replaced is left.
+    const network = await render("/docs/network/");
+    const figures = network.match(/<figure\b[^>]*class="docs-figure\b[^>]*>/g) ?? [];
+    assert.equal(figures.length, 23, `/docs/network/ drew ${figures.length} of its 23 pictures`);
+    assert.ok(
+        figures.every((figure) => /\baria-label="[^"]+"/.test(figure)),
+        "/docs/network/ has a picture without a name",
+    );
+    assert.ok(!/\bclass="(?:nw|bs)[ -]/.test(network), "/docs/network/ still renders the drawing it replaced");
+    console.log(`Design kit rendered all ${sections.length} sections; the docs' map and the specification's scenes rendered whole.`);
 } finally {
     await server.stop();
 }

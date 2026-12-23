@@ -3,7 +3,7 @@ import type { BrowserPermission, PermissionSetting } from "@intentic/sandbox-con
 import type { BrowsingForget, BrowsingHistory } from "@intentic/sandbox-contract/schemas/browsing";
 import type { SandboxPresence } from "../../../client/sandbox/wake/sandboxPresence";
 
-/* INTENTIC BROWSER, AS THE APP KEEPS IT (2026-12-22; its src-tauri/src/browser.rs, docs/architecture/browser.md): the tabs
+/* INTENTIC BROWSER, AS THE APP KEEPS IT (2026-12-22, its src-tauri/src/browser.rs): the tabs
    whose pages run on this computer, each in a webview the app lays over the rectangle this page leaves for it. The page
    draws the strip, the address bar and the new tab (local/browser/LocalBrowser.vue), in This computer and in a window of
    the browser's own alike. */

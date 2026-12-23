@@ -1,4 +1,4 @@
-// THE RELEASE'S POST-QUANTUM KEY (docs/architecture/cryptography.md, rule 3): an hsig-root/1 public key (Ed25519 and
+// THE RELEASE'S POST-QUANTUM KEY: an hsig-root/1 public key (Ed25519 and
 // SLH-DSA-SHA2-256s), which signs every release's SHA256SUMS a second time, as SHA256SUMS.slh.sig, beside the minisign
 // signature release-verify.ts already requires. Written by _tools/scripts/release/release-pq-keygen.mjs together with
 // _editor/desktop-app/src-tauri/release-pq-key.json, which a test holds equal to it; the seed it was made from is the

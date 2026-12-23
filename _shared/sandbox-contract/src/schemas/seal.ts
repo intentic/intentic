@@ -1,4 +1,4 @@
-// seal: private conversations (docs/architecture/access.md, "Private conversations"). A conversation's WORDS can be
+// seal: private conversations. A conversation's WORDS can be
 // sealed to the people its author names; its WORK is not: the diff stays on the board for whoever lands it, and what lands
 // is the team's. A person who cannot read a sealed conversation sees it as a calendar shows someone else's private
 // event: whose it is, which lane it stands in, and its diff once there is work to land. Never its title.

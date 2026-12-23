@@ -6,7 +6,7 @@ import { type AppDeclaration, appProblem, appSteps } from "../../environment/app
 import type { ToolStanding } from "../../environment/environment.js";
 import { uncoveredOf } from "../../environment/nix/nix-coverage.js";
 
-// A tool the agent needs in the sandbox image (docs/architecture/needs.md): its steps filed as a draft on the main tree
+// A tool the agent needs in the sandbox image: its steps filed as a draft on the main tree
 // at once, a card in the chat that asked, one tool approved at a time, and the conversation continued when the running
 // container is the one built from that approval.
 

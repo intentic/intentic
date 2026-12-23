@@ -6,7 +6,7 @@ import { ORPCError } from "@orpc/server";
 import { type ChainLimit, serviceLimits } from "./principal-chain.js";
 import type { Services } from "../composition.js";
 
-/* AN AUTOMATION'S SERVICE, CHECKED AS IT IS SAVED (docs/architecture/access.md). Every `runAs` it names, its own and each
+/* AN AUTOMATION'S SERVICE, CHECKED AS IT IS SAVED. Every `runAs` it names, its own and each
    sender rule's, must be a service this sandbox has, and what it pairs with that service must be something the service
    could ever run with: a role speaking through an account the service may not use, or a model ladder with no rung on
    an AI account it may use, would fail on every fire. Refused here, where the person choosing can still pick another;

@@ -12,7 +12,7 @@ import { openSandboxSpace } from "./osShell";
    desktop entries and says whether its owner lets it draw (system.screenApps; the daemon's desktop/screen-apps.ts), and a
    press asks that daemon to start one through its `on-screen`. The dock (osDock.ts, OsDock.vue) is where they are
    pressed, for the one sandbox it holds (2026-12-08). Until then the bar's apps mark opened one launcher over every
-   sandbox on this computer, which the dock replaced (docs/architecture/os.md "The screen"). */
+   sandbox on this computer, which the dock replaced. */
 
 /** A sandbox whose apps are asked for, as the bar draws it. */
 export interface LauncherSandbox {

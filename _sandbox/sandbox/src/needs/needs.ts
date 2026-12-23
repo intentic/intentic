@@ -22,7 +22,7 @@ import { needHolds } from "./need-holds.js";
 import { openNeedsPasses } from "./check-passes.js";
 import { opt } from "../opt.js";
 
-// One lifecycle for every need (docs/architecture/needs.md): raise it from an agent's ask, hold the asking call while
+// One lifecycle for every need: raise it from an agent's ask, hold the asking call while
 // a person may answer, keep it when they do not, check it against the world while it waits, and tell the conversation
 // the moment it is met or declined, whether or not its turn is still running.
 
@@ -55,8 +55,7 @@ export interface NeedsDeps {
     readonly wake: (conversationId: string, prompt: string) => Promise<NeedTold | undefined>;
     // Whether a met need continues its conversation by itself (Sandbox ▸ Agent ▸ needs).
     readonly continueWhenMet: () => Promise<boolean>;
-    // (2026-12-02) Whether the owner's guardrails say yes to this need without a card (docs/architecture/guardrails.md,
-    // `capabilities.proposals`): it is raised and drawn as any need is, then carried out as a person's yes would be and
+    // (2026-12-02) Whether the owner's guardrails say yes to this need without a card: it is raised and drawn as any need is, then carried out as a person's yes would be and
     // recorded as the guardrails' (`approveUnasked`). Absent: never.
     readonly approvesUnasked?: (need: Need) => boolean;
     // (2026-12-02) What outside content the conversation's live turn has taken in (guard/turn-taint.ts): stamped on a need

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The in-sandbox needs command: what this conversation has asked people for, and how each stands
-// (docs/architecture/needs.md). An open need's answer reaches the conversation by itself, so this is for looking, not
+// The in-sandbox needs command: what this conversation has asked people for, and how each stands.
+// An open need's answer reaches the conversation by itself, so this is for looking, not
 // for polling; `cancel` withdraws one the task stopped needing, and its card says so; `done` closes one as met on the
 // agent's word, only where nothing the daemon checks could see it met (a credential reported refused).
 

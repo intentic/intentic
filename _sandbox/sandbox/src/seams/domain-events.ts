@@ -12,8 +12,8 @@ export interface DomainEventMap {
     // A worktree turn settled, a land reached the tree, the dependency check moved: what chores fire on.
     readonly workspace: WorkspaceEvent;
     // A detached run ended, however it ended: every run, whoever started it. Announced after the turn's close ran in its
-    // order (agent/run/placement/turn-close.ts); its listeners are independent of each other
-    // (_sandbox/sandbox/docs/subsystems.md).
+    // order (agent/run/placement/turn-close.ts); its listeners are independent of each other:
+    // none reads what another writes, and one that needs an order belongs in the close instead.
     readonly "run.settled": {
         readonly conversationId: string;
         // Which run it was: what tells the turn a message opened from the ones before and after it on the same

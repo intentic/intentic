@@ -110,7 +110,7 @@ describe("what a child's frames prove", () => {
     });
 
     test("editing only prose is no-code", () => {
-        noteChildWork(actors, editCall("c1", "docs/architecture/repo.md"), "child-1");
+        noteChildWork(actors, editCall("c1", "docs/guide/updates.md"), "child-1");
         expect(childVerification(actors, "child-1")?.state).toBe("no-code");
     });
 

@@ -8,7 +8,7 @@ import { anythingAsked, type AskDeps, askPerson, type Verdict, verdictOf } from 
 import { callWords } from "./ask-words.js";
 import { conversationTaintSource } from "./turn-taint.js";
 
-/* THE OWNER'S GUARDRAIL ON AN OUTWARD ACTION (docs/architecture/guardrails.md, `outward.actions`), wherever the sandbox
+/* THE OWNER'S GUARDRAIL ON AN OUTWARD ACTION, wherever the sandbox
    sees one: the shared command guard reads a command of an extension's own tool, the credential gateway a request on its
    way to the service (capabilities/broker/broker-actions.ts), the messages door an agent's message to a contact
    (s2s/messages/send-guard.ts), the outward-action door an action an extension's backend carries out

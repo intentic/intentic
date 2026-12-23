@@ -12,7 +12,7 @@ import type { SecretLane, SecretTarget } from "../secret-access.js";
  * cancelled or expires (card-reconcile.ts), and with the daemon: after a restart they are read again from the platform
  * while the card is still live.
  * What this does not stop: an unfenced turn running as root in the container can read the daemon's memory, as it can the
- * secret files beside it (docs/architecture/access.md). What bounds a card then is the platform's: one purchase, the
+ * secret files beside it. What bounds a card then is the platform's: one purchase, the
  * approved amount plus a small buffer, minutes of life. */
 
 export interface HeldCard {

@@ -14,7 +14,7 @@ import { settingsDocument } from "../settings/settings-store.js";
 import type { Services } from "../composition.js";
 import { applyPreset, presetItemsOfGroups, publicOfficeActionKeys } from "./preset.js";
 
-/* AN ORGANISATION'S PINNED SETTINGS (docs/architecture/organisations.md, "Pins"). A policy's `preset` names groups of
+/* AN ORGANISATION'S PINNED SETTINGS. A policy's `preset` names groups of
  * the public-office preset (compliance/preset.ts); every item in them is applied to what the daemon READS from
  * settings.json, the privacy shield's policy and the owner's guardrails (2026-12-02: the safety judge, what strangers
  * start and subagents after outside content are guardrails now), whatever the files hold. So an agent or a person who edits the file

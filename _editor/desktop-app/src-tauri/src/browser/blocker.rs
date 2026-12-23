@@ -1,4 +1,4 @@
-//! ADVERTS AND TRACKERS, KEPT OUT (2026-12-23, docs/architecture/browser.md), by the filter lists every blocker shares
+//! ADVERTS AND TRACKERS, KEPT OUT (2026-12-23), by the filter lists every blocker shares
 //! (blocker/lists.rs), read by Brave's engine. On from the first page, private windows included, and off for a site that
 //! needs them. What a list says is done in four places:
 //!

@@ -1,0 +1,33 @@
+# Set up your first sandbox
+
+Create a sandbox, connect your AI plan and land an agent's first change.
+
+A sandbox is the machine your agents work on. It can be a cloud machine intentic hosts, your own computer through the Desktop app, your own server, or a spare PC running [Intentic OS](intentic-os.md). You open it at https://app.intentic.dev.
+
+1. Sign in at https://app.intentic.dev and go to **Home ▸ Add sandbox**.
+2. Answer the questions and press **Create sandbox**:
+   - **Who handles the code?** **I do** means you review and land. **Intentic does** means finished work ships by itself.
+   - **How careful should agents be?** **Comfort** makes only risky steps wait for you. **Secure** asks before each guarded step.
+   - **Where it runs.** For a server, open **More ways**, pick **A command for a server**, and run the command there without `sudo`.
+3. Open **Sandbox ▸ Models** and sign in to a provider, or add an API key.
+4. In **Workspace**, paste a repository address and press **Clone**. You can also press **Upload files** or **Start from scratch**.
+5. Press **New agent**. Write the task and how to check it.
+6. For a first try, set **More composer settings ▸ Agent mode** to **Plan**, then send. Press **Approve** when the plan looks right.
+7. When the bar reads **Ready to land**, press **Review** and read the changes.
+8. Press **Land now**. The work arrives as uncommitted changes under **Workspace ▸ Changes**.
+9. Press **Commit**.
+
+The command for a server looks like this. The app shows yours with its setup code filled in.
+
+```bash
+curl -fsSL https://intentic.dev/setup/<SETUP_CODE> | sh
+```
+
+The Desktop app for Windows and Linux is at https://intentic.dev/download/.
+
+## Good to know
+
+- Agents run on your own AI plan or key.
+- In **Auto** mode an agent runs without asking. A new agent on its own branch starts in **Auto**.
+- A hosted machine sleeps when idle and wakes when you open the sandbox.
+- Next: [run several agents at once](parallel-agents.md) and [review their work](review.md).

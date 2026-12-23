@@ -15,7 +15,7 @@ import {
 import { GrantedTierSchema, withLegacyTier } from "./shared.js";
 import { ToolCeilingSchema } from "./tool-ceiling.js";
 
-// AN ACCESS PROFILE: every limit there is, named and reusable (docs/architecture/access.md). One shape serves every
+// AN ACCESS PROFILE: every limit there is, named and reusable. One shape serves every
 // kind of holder: a person holds one instead of answers of their own, a service (schemas/services.ts) holds one to
 // narrow what it does for its steward, and a role card is held to every profile whose `roles` lists it. So an intern,
 // the marketing bot and the Reviewer card can be pointed at the same thing, and widening what all three may spend is one

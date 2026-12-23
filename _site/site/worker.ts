@@ -50,25 +50,31 @@ const MOVED_PAGES: Record<string, string> = {
     "/features/review": "/docs/review/",
     "/features/host": "/server/",
     "/product/delegate": "/server/",
-    // The /developers book became the docs' Build shelf (2026-12-21); its overview is the shelf's first page.
-    "/developers": "/docs/build/",
-    "/developers/build": "/docs/build/extension/",
+    // The /developers book, then the docs' Build shelf: the how-to is a guide each now, and the fields stayed lookup pages.
+    "/developers": "/docs/extension-kit/",
+    "/developers/build": "/docs/build-extension/",
     "/developers/manifest": "/docs/build/manifest/",
     "/developers/host": "/docs/build/host/",
-    "/developers/publish": "/docs/build/publish/",
-    "/developers/verify": "/docs/build/verify/",
-    "/developers/maintain": "/docs/build/maintain/",
-    // Merged the same day: the installer's copy of publishing into the author's, the worksite into the big picture
-    // ("How it fits together"), sandboxing into architecture ("Architecture & security"). Their anchors moved along.
-    "/docs/extensions/publish": "/docs/build/publish/",
+    "/developers/publish": "/docs/publish-extension/",
+    "/developers/verify": "/docs/publish-extension/",
+    "/developers/maintain": "/docs/publish-extension/",
+    "/docs/build": "/docs/extension-kit/",
+    "/docs/build/extension": "/docs/build-extension/",
+    "/docs/build/publish": "/docs/publish-extension/",
+    "/docs/build/verify": "/docs/publish-extension/",
+    "/docs/build/maintain": "/docs/publish-extension/",
+    "/docs/extensions": "/docs/install-extension/",
+    "/docs/extensions/publish": "/docs/publish-extension/",
+    // The docs became the map of the parts and one short guide per task (2026-12-23), so a page about several things at
+    // once lands on the one that answers what it was opened for.
+    "/docs/architecture": "/docs/security/",
+    "/docs/sandboxing": "/docs/security/",
+    "/docs/glossary": "/docs/",
     "/docs/worksite": "/docs/",
-    "/docs/sandboxing": "/docs/architecture/",
-    // The docs re-shelved by the product's own parts (2026-12-21): four pages folded into the page that now holds their
-    // subject, each landing on its section. How it fits together became the docs' front door, the map.
     "/docs/big-picture": "/docs/",
-    "/docs/first-task": "/docs/quickstart/#first-task",
-    "/docs/joining": "/docs/access/#joining",
-    "/docs/reference-architecture": "/docs/autonomous-employees/#company",
+    "/docs/first-task": "/docs/quickstart/",
+    "/docs/joining": "/docs/invite/",
+    "/docs/reference-architecture": "/docs/autonomous-employees/",
 };
 
 /** A moved address split at its fragment: a page merged into another lands on its section, so the hash rides after

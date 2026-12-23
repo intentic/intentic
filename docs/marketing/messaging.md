@@ -31,7 +31,7 @@ does that. "Automate routine work" is what the Automations page does.
 The words live in `_site/site-content/src/site.ts` (`ORG_HEADLINE`, `PITCH`, `ORG_TAGLINE`), and the hero, the share
 card, the schema and the README's social picture read them from there. These hold a copy, and change in the same commit:
 
-- the opening of `README.md`, and `docs/architecture/repo.html`
+- the opening of `README.md`
 - the app's sign-in line (`auth.login.sharedAgents`, five languages; `_editor/android-app/scripts/strings.mjs` copies it to Android)
 - `_editor/web/public/manifest*.webmanifest` and `_site/site/public/manifest.json`
 - the desktop app's [store listing](../../_editor/desktop-app/STORE-LISTING.md) and the ladder in [directories.md](directories.md)

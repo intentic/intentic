@@ -13,19 +13,14 @@ const MIGRATED_DIAGRAM_COMPONENTS = [
     "components/figures/AccessMapFigure.astro",
     "components/figures/RoleMark.astro",
     "components/figures/FigureGroup.astro",
-    "components/figures/ArchitectureFigure.astro",
-    "components/figures/SandboxingFigure.astro",
     "components/kit/Flow.astro",
-    "components/figures/BigPictureFigure.astro",
-    "components/figures/BigPicturePeeks.astro",
-    "components/figures/SandboxMark.astro",
 ] as const;
 // The editor's own drawings, rendered: the only migrated components that may hold shapes.
 const SHARED_DRAWINGS = new Set<string>(["components/figures/DiagramGlyph.astro", "components/figures/RoleMark.astro"]);
 
 const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
 // The docs pages' scenes (every component in these folders) and the parts they are drawn with.
-const MIGRATED_DOCS_SCENES = ["components/figures/between-sandboxes", "components/figures/developers", "components/figures/network"] as const;
+const MIGRATED_DOCS_SCENES = ["components/figures/developers", "components/figures/network"] as const;
 const MIGRATED_DOCS_PARTS = [
     "components/figures/DocsFigure.astro",
     "components/figures/FigureBox.astro",
@@ -67,35 +62,22 @@ describe("diagram glyphs and pilot guardrails", () => {
         expect(map).not.toMatch(/@keyframes\b|animateMotion|setInterval/u);
     });
 
-    it("draws the big picture still, with the app's glyphs and no colour of a sandbox's own", () => {
+    it("draws people, screens and machines with the app's glyphs", () => {
         expect(diagramGlyph("browsers")).toBe(ICONS.browsers);
         expect(diagramGlyph("mobile")).toBe(ICONS.mobile);
         expect(diagramGlyph("cloud")).toBe(ICONS.cloud);
         expect(diagramGlyph("github")).toBe(ICONS.github);
-        for (const relative of ["components/figures/BigPictureFigure.astro", "components/figures/BigPicturePeeks.astro"]) {
-            const source = stripComments(readFileSync(resolve(SITE_SRC, relative), "utf8"));
-            // A loop, a timed intro, or a hue per sandbox (`--h`) is what this figure moved away from.
-            expect(source).not.toMatch(/@keyframes\b|animation\s*:|setInterval|IntersectionObserver|--h\b/u);
-            expect(source).not.toMatch(/big-picture-art/u);
-        }
+        expect(diagramGlyph("browser")).toBe(ICONS.browsers);
+        expect(diagramGlyph("platform")).toBe(ICONS.server);
+        expect(diagramGlyph("lock")).toBe(ICONS.lock);
+        expect(diagramGlyph("capabilities")).toBe(ICONS.plug);
+        expect(diagramGlyph("automations")).toBe(ICONS.automations);
     });
 
     it("keeps the full Automation figure still and the compact card free of nested actions", () => {
         const automate = readFileSync(resolve(SITE_SRC, "components/figures/AutomateFigure.astro"), "utf8");
         expect(automate).not.toMatch(/@keyframes\b/u);
         expect(automateCard.nodes.every((node) => node.tip === undefined)).toBe(true);
-    });
-
-    it("draws the docs' maps with the editor's place glyphs, complete at rest", () => {
-        expect(diagramGlyph("browser")).toBe(ICONS.browsers);
-        expect(diagramGlyph("platform")).toBe(ICONS.server);
-        expect(diagramGlyph("lock")).toBe(ICONS.lock);
-        expect(diagramGlyph("capabilities")).toBe(ICONS.plug);
-        expect(diagramGlyph("automations")).toBe(ICONS.automations);
-        for (const relative of ["components/figures/ArchitectureFigure.astro", "components/figures/SandboxingFigure.astro"]) {
-            const figure = readFileSync(resolve(SITE_SRC, relative), "utf8");
-            expect(figure).not.toMatch(/@keyframes\b|<script\b|setInterval/u);
-        }
     });
 
     it("draws the download page's glyphs from the editor, keeping only the systems' own marks", () => {
@@ -113,7 +95,7 @@ describe("diagram glyphs and pilot guardrails", () => {
                 .filter((name) => name.endsWith(".astro"))
                 .map((name) => `${folder}/${name}`),
         );
-        expect(scenes.length).toBeGreaterThan(20);
+        expect(scenes.length).toBeGreaterThan(10);
         for (const relative of [...scenes, ...MIGRATED_DOCS_PARTS]) {
             const source = stripComments(readFileSync(resolve(SITE_SRC, relative), "utf8"));
             // No drawing of its own (an svg, a shape, an icon's 24-unit box), no raw colour, nothing that moves on its own.

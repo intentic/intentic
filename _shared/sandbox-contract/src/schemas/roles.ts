@@ -1,5 +1,5 @@
 // The named faces a sandbox shows the outside world: which accounts each speaks for, where it works, what it is told and
-// what it runs on. What a conversation wearing one may reach is access, not the card (docs/architecture/access.md).
+// what it runs on. What a conversation wearing one may reach is access, not the card.
 import { z } from "zod";
 import { jobIdFor } from "../models/job-ids.js";
 import { type ModelSource, readyChain } from "../models/model-pins.js";
@@ -260,7 +260,7 @@ export const VISITOR_CHAT_ROLE = "visitor-chat";
 // picked by whether a person is watching (roles.ts `turnRole` in the daemon). They are constants rather than cards
 // in roles.json: that file is tracked in git, and "every account" is not something a card's account list can say,
 // since the list is written once and accounts are connected later. Neither can be edited or removed, and no card may
-// take either id. Both stay inside what the turn's principals may (docs/architecture/access.md): "every account" is
+// take either id. Both stay inside what the turn's principals may: "every account" is
 // every account they may use.
 // All accounts: every signed-in account, what a chat a person starts without picking anyone acts as. Its id predates
 // the label (it was "Full access" until 2026-11-18, a name the Full access tier of a person's access also carries) and

@@ -13,7 +13,7 @@ import { grantKeysOf, ingressSigningKeyPqOf } from "../token-signing/hybrid-keys
 import { connectTokenIdentity } from "./mint-sandbox.js";
 import { ingressEnabled, sandboxHostname } from "./reachability.js";
 
-// WHEN THE PLATFORM FORGETS (docs/architecture/platform.md). A registry that lost a sandbox's row (a restore, a wrong
+// WHEN THE PLATFORM FORGETS. A registry that lost a sandbox's row (a restore, a wrong
 // DATABASE_URL) must not read the loss as a deletion, because everything downstream of it acts on the difference: the
 // edge refuses tunnels, the editor shows onboarding, a daemon stops registering. Three facts carry it:
 // - this database's identity, so a client can tell a registry that forgot it from the one it registered with;

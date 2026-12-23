@@ -11,7 +11,7 @@ export interface ControlPrincipal {
     readonly id: string;
     readonly label: string;
     readonly scope: ControlScope;
-    // The service the turns it starts act as (docs/architecture/access.md); absent, they act for the owner, unlimited.
+    // The service the turns it starts act as; absent, they act for the owner, unlimited.
     readonly runAs?: string;
 }
 

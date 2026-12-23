@@ -14,7 +14,7 @@ import {
 } from "../../protocol/crypto/index.js";
 import { HYBRID_TOKEN_DOMAINS, type HybridTokenPrefix } from "./hybrid-token-names.js";
 
-/* THE PLATFORM'S HYBRID TOKENS (2026-12-01, docs/architecture/cryptography.md rules 1, 4 and 5). Each signed token the
+/* THE PLATFORM'S HYBRID TOKENS (2026-12-01). Each signed token the
  * platform hands out has a second version beside its Ed25519 one, signed with hsig/1 (Ed25519 and ML-DSA-87, both
  * required): the identity assertion `pa2`, the sandbox pass `sp2`, the reachability grant `ig2`, the owner ticket `ot2`
  * and the adoption ticket `at2`. The payload is the same JSON as version 1's; the signature is hsig/1's over the payload

@@ -108,8 +108,7 @@ or Full access changes it. Nothing an agent writes loosens it. Under Comfort, `e
 propose` and `instructions propose` apply without a card, recorded as the guardrails' yes. A workspace extension's
 powers and a Claude Code hook set are allowed the same way, listed under Access ▸ Allowed. A proposal from a turn that
 took in outside content still waits, and an extension still waits for **Approve** when it declares daemon routes. The
-Overview, Agent page, moon and a conversation's menu show the answers and link here. Design:
-`docs/architecture/guardrails.md`.
+Overview, Agent page, moon and a conversation's menu show the answers and link here.
 
 **When a turn breaks** (Agent ▸ Finishing, Advanced): a turn cut short by a spent usage limit, a provider outage or a
 stop follows the mode. Hands-off sends it on by itself (once at the limit's reset, a few tries at most after an outage

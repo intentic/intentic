@@ -8,7 +8,7 @@ import { opt } from "../../opt.js";
 import { type PhoneRefusal, PhoneRulesRefused } from "./phone-refusal.js";
 import type { PhoneReader } from "./phone-rules.js";
 
-// The phone rules door (docs/architecture/phone-rules.md). Who may change them is the contract's floor; who may see a
+// The phone rules door. Who may change them is the contract's floor; who may see a
 // phone is asked here, since the person who carries it is often a guest: they are answered about their own phone, and any
 // other is no phone at all.
 

@@ -189,7 +189,7 @@ const weightOf = (ranges: RangesIn, author: string, signer: string, weight: Weig
 };
 
 // A holder's coverage of the authors asked about, against what is known (heads whose maxima a holder has shown: the
-// README, "Trust a max only once shown") and its own heads: per key, the counts it holds from 1 to the highest count
+// SPEC.md, "Trust a max only once shown") and its own heads: per key, the counts it holds from 1 to the highest count
 // known, each counted as one or by the weight.
 export const coverageOf = (holder: readonly AuthorHeads[], known: readonly AuthorHeads[], authors: readonly string[], weight?: Weight): Coverage => {
     const merged = new Map(mergeHeads(known, holder).map((heads) => [heads.author, heads]));

@@ -15,7 +15,7 @@ import { COLUMN_SIZES } from "../lib/shots";
 /* THE HUB FOR ONE DECISION: which machine a workspace runs on, made before the sign-in. Four machines in one table,
    the questions once as its column heads and a short answer in each cell, then what holds on all of them. It compares
    and nothing else: each machine's name opens its own page (/cloud/, /download/, /server/, /os/), which teaches it and
-   says what it leaves on a computer. What our platform holds is drawn once, on /docs/architecture/, linked from here. */
+   says what it leaves on a computer. What our platform holds is drawn once, on /docs/security/, linked from here. */
 
 const glyphOf = { cloud: "cloud", desktop: "desktop", server: "server", os: "os" } as const satisfies Record<RunOptionId, GlyphName>;
 
@@ -130,7 +130,7 @@ const everywhere: { glyph: DiagramGlyphName; title: string; line: string; href?:
                 slot="head"
                 id="everywhere-heading"
                 heading="The same sandbox on all four"
-                action={{ label: "See what we hold", href: "/docs/architecture/#what-each-part-holds" }}
+                action={{ label: "See what we hold", href: "/docs/security/" }}
             />
             <dl class="grid max-w-5xl gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
                 {

@@ -13,7 +13,7 @@ import { reachCliEnv, withinReach } from "../../secrets/credential-reach.js";
 // holds left out, since nobody is there to release one. Built the same way a turn's shell env is (turn-env.ts), from no
 // conversation: the gateway addresses it mints answer to none, so a refusal cannot raise a card that nobody sees.
 // Without this a guard could only check what needs no login, so a private repository's releases were out of reach.
-// Held to the service it runs as too (docs/architecture/access.md): a connector its steward or its profile was not given
+// Held to the service it runs as too: a connector its steward or its profile was not given
 // is left out of the guard's shell as it is left out of the turn's.
 export const guardCapabilityEnv = async (services: Services, automation: Pick<Automation, "actsAs" | "runAs">): Promise<Record<string, string>> => {
     // Each read started inside its own async step, so one that throws before it returns a promise rejects this call

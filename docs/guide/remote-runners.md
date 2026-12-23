@@ -1,0 +1,26 @@
+# Run agents on another computer
+
+Use another computer's processor, memory and tools while the conversation stays in your sandbox.
+
+1. [Connect the computer](your-machine.md) and turn on **Manage sandboxes on this device**.
+2. Open **Devices**, find the computer and press **Add runner** under **Runners**.
+3. Name it with lowercase letters, digits and dashes. Wait until it shows **Ready**.
+4. Start a new agent and pick the runner under **Where this runs**.
+
+To send only heavy commands away (tests, typechecks, builds), choose a machine under **Sandbox ▸ Agent ▸ Tools ▸ Where heavy work runs**.
+
+From inside an agent:
+
+```bash
+agents spawn --provider <id> --model <id> --on <runner> '<task>'
+remote-run -- pnpm test
+```
+
+## Good to know
+
+- The first message fixes where a conversation runs. **Move here** brings it back with its work.
+- Your sandbox keeps the transcript, the cards and the branch. You review and land there.
+- A runner gets none of your stored secrets or connections, only what its model needs.
+- A runner connects out to your sandbox, so it works behind a home router.
+- If a runner is offline, a conversation placed on it says so and does not move elsewhere by itself.
+- **Sync settings** brings a runner's settings in line with your sandbox. It does not copy repositories or secrets.

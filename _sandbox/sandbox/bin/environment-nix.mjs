@@ -1,5 +1,5 @@
 // `environment nix …`: CLIs and toolchains from nixpkgs, in a Nix profile of this sandbox's own that outlives image updates
-// and changes without a rebuild or a restart (seed-skills/environment/SKILL.md, "Nix"; the README's "The Nix profile").
+// and changes without a rebuild or a restart (seed-skills/environment/SKILL.md, "Nix").
 //
 // WHY BESIDE THE OVERLAY. The overlay Dockerfile is built FROM the sandbox image, so every new image misses each of its
 // layers and the whole environment installs again (one measured update spent 19 minutes recompiling llama.cpp), and any
@@ -98,7 +98,7 @@ const FLAKE = `# This sandbox's Nix profile (\`environment nix\`; the environmen
 `;
 
 const PACKAGES = `# The packages of this sandbox's Nix profile, by their nixpkgs attribute (https://search.nixos.org/packages), or
-# Intentic's (\`intentic.codex\`; the sandbox README's "The Intentic flake" lists them).
+# Intentic's (\`intentic.codex\`; they are under nix/pkgs in the sandbox package).
 # \`environment nix add|remove <attr>\` rewrites the list between the two marker lines and nothing else: an expression of
 # your own (an Android SDK composed with androidenv, a Python with packages) goes after the end marker, inside the brackets.
 { pkgs }:

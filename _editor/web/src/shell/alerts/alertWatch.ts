@@ -15,7 +15,7 @@ import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { type NotificationInput, useNotifications } from "../../workbench/notifications/notifications";
 import AlertCard from "./AlertCard.vue";
 
-// How an alert reaches somebody at a screen (docs/architecture/alerts.md): its card over whatever they are doing, a sound
+// How an alert reaches somebody at a screen: its card over whatever they are doing, a sound
 // though they are here, once more if they leave it alone, and the desktop app's own notification while they are in another
 // app. A phone, and a reader away from every screen, is the daemon's push. What came of it is a receipt, since by then
 // nothing is asked of anyone.

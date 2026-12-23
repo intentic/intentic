@@ -1,6 +1,6 @@
 // THE APP'S SERVICE WORKER, registered on every load of the hosted editor (2026-10-26). One worker at `/sw.js`, scope `/`,
 // does two jobs: web push (workbench/push/webPush.ts), and the editor's own copy of itself, which answers a navigation
-// when app.intentic.dev cannot (public/sw.js, README "Offline copy"). It used to be registered only when push was
+// when app.intentic.dev cannot (public/sw.js). It used to be registered only when push was
 // switched on, so the copy never existed for the readers who need it most: the ones who never asked for notifications.
 
 import { platformHealth } from "../../lib/platform/platformHealth";

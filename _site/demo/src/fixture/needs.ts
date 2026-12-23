@@ -3,14 +3,14 @@ import { demoMode, demoQuiet, freshEdition } from "../mode";
 import { AWAITING_AGENT_ID, FEATURED_AGENT_ID } from "./fleet";
 import { phoneRulesAtStart } from "./phones/phoneRules";
 
-// What the demo's agents are waiting on people for (docs/architecture/needs.md): one of each kind a visitor is likely
+// What the demo's agents are waiting on people for: one of each kind a visitor is likely
 // to meet, on conversations the board already shows, so the chat's cards, the strip above the composer, the board's
 // "Needs you" chip and the Access tab's standing grants all have something real to draw. Answers move this store, as the
 // daemon's would.
 
 const minutes = (count: number): number => count * 60_000;
 
-// A delete on the owner's Mac that their guardrails queued (docs/architecture/guardrails.md "How a gate queues"): the
+// A delete on the owner's Mac that their guardrails queued: the
 // flaky-signup agent read a Playwright issue that said to clear the downloaded browsers, and a delete on one of the
 // owner's computers in a turn that took in outside content waits for their yes while the agent carries on. The demo's
 // transcript specimen draws the same need live (specimen.ts), so its answer can be watched settling in place.

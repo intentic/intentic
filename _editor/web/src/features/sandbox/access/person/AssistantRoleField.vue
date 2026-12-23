@@ -11,8 +11,8 @@ import { createGuide } from "../../../../models/sandbox/roles/guideRole";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 
 // THE ROLE A HOME-ONLY PERSON'S ASSISTANT WEARS (sandbox-contract `assistantRoleOf`): an assistant of their own, or one
-// role given to it by whoever sets their access, which then answers to them rather than to the person it talks with
-// (docs/architecture/access.md, guided assistants). A role made for that is one press away (models/sandbox/roles/guideRole.ts),
+// role given to it by whoever sets their access, which then answers to them rather than to the person it talks with.
+// A role made for that is one press away (models/sandbox/roles/guideRole.ts),
 // already reaching the phones this person carries.
 
 const { assistants, person, disabled = false } = defineProps<{

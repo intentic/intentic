@@ -4,7 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { opt } from "../../opt.js";
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// An automation an agent proposes (docs/architecture/needs.md): "tell me when Bun 1.4.3 ships", "pick this back up when
+// An automation an agent proposes: "tell me when Bun 1.4.3 ships", "pick this back up when
 // the release lands". Work that runs unattended spends an allowance and acts while nobody watches, so an agent never
 // saves one itself: the card shows exactly what would be saved, with what its check sees today, and a person's
 // approval is what saves it, held to the same rules the Automations page saves by.

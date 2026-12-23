@@ -72,7 +72,7 @@ export interface MemberFacts {
 
 export interface ComplianceFacts {
     readonly settings: SandboxSettings;
-    // The owner's guardrails as the gates read them, an organisation's pins included (docs/architecture/guardrails.md).
+    // The owner's guardrails as the gates read them, an organisation's pins included.
     readonly guardrails: Guardrails;
     // Every outward action the action rules can hold here (preset.ts publicOfficeActionKeys).
     readonly actionKeys: readonly string[];

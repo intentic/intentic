@@ -5,7 +5,7 @@ import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import type { Services } from "../composition.js";
 import { AlertRefused, type AlertRefusalReason } from "./alerts-store.js";
 
-// The alerts door (docs/architecture/alerts.md): the agent's CLI raises one, waits on it and says what came of it, naming
+// The alerts door: the agent's CLI raises one, waits on it and says what came of it, naming
 // its conversation by the header every agent CLI sends, believed only with its turn's proof (auth/scope/proven-turn.ts).
 // A person lists and answers them, never an extension or a panel in their place.
 

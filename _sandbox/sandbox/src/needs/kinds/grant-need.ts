@@ -18,7 +18,7 @@ import { ceilingWithholds } from "@intentic/sandbox-contract/schemas/tool-ceilin
 import { foldersOf } from "../../areas/areas-store.js";
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// Reach a conversation's role withholds (docs/architecture/needs.md): a connected capability, a folder, a shelf of
+// Reach a conversation's role withholds: a connected capability, a folder, a shelf of
 // tools. What a role withholds is access (an account it does not speak through, or an access profile listing it), and
 // no card lifts access: the card offers the roles whose access has it instead, and a person's pick puts the
 // conversation on that role from its NEXT turn, since what a turn may touch is decided as it starts. The conversation

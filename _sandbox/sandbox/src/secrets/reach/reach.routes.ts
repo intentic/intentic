@@ -16,7 +16,7 @@ import { buildSandboxReach, type ReachCaller, type ReachFacts } from "./reach-bu
 import { readPlatformRow } from "../../store/platform-row.js";
 import { whereThisRuns } from "../../system/boot/announce.js";
 
-// GET /system/reach: what this sandbox is tied to outside itself, for the account's access map (docs/architecture/accounts.md).
+// GET /system/reach: what this sandbox is tied to outside itself, for the account's access map.
 // Read from what the daemon stores and the connections live now, never by calling anyone: the other sandboxes are its own
 // contacts, each with what it may do here and what it last said this one may do there. The builder (secrets/reach/)
 // decides what the reader is told.

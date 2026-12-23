@@ -13,19 +13,19 @@ The binary of the sandbox's network daemon: it owns every port and the ingress t
 
 ## Key files
 
-- [src/main.rs](src/main.rs) — the modules and how the process starts.
-- [src/proxy.rs](src/proxy.rs) — where every listener and tunnel stream hands its requests, and how each is relayed.
-- [src/route.rs](src/route.rs) — which side answers a request.
-- [src/supervise.rs](src/supervise.rs) — runs Node, restarts it and ends what it left behind; before a stuck kill,
+- [src/main.rs](src/main.rs): the modules and how the process starts.
+- [src/proxy.rs](src/proxy.rs): where every listener and tunnel stream hands its requests, and how each is relayed.
+- [src/route.rs](src/route.rs): which side answers a request.
+- [src/supervise.rs](src/supervise.rs): runs Node, restarts it and ends what it left behind; before a stuck kill,
   [src/evidence.rs](src/evidence.rs) keeps its threads and a diagnostic report.
-- [src/memguard/mod.rs](src/memguard/mod.rs) — the memory guard, on a thread of its own: kills a runaway, samples
+- [src/memguard/mod.rs](src/memguard/mod.rs): the memory guard, on a thread of its own: kills a runaway, samples
   pressure, and the rule that holds a restart while memory is short.
-- [src/fallback.rs](src/fallback.rs) — keeps the last daemon build that booted and starts it, through
+- [src/fallback.rs](src/fallback.rs): keeps the last daemon build that booted and starts it, through
   [src/fallback-hook.mjs](src/fallback-hook.mjs), after three starts fail before ready.
-- [src/records.rs](src/records.rs) — `memory-kills.jsonl`, `netd-kills.jsonl` and `pressure.jsonl`, in the daemon's
+- [src/records.rs](src/records.rs): `memory-kills.jsonl`, `netd-kills.jsonl` and `pressure.jsonl`, in the daemon's
   shapes.
-- [src/tunnel.rs](src/tunnel.rs) — dials the edge and serves a stream per request.
-- [src/uplinks.rs](src/uplinks.rs) — connected computers' and runners' uplinks, which their screens, terminals and
+- [src/tunnel.rs](src/tunnel.rs): dials the edge and serves a stream per request.
+- [src/uplinks.rs](src/uplinks.rs): connected computers' and runners' uplinks, which their screens, terminals and
   previews are carried down.
-- [src/parent.rs](src/parent.rs) — on a runner, the uplink it dials to its parent and serves as `Listener::Parent`.
-- [tests/routes.rs](tests/routes.rs) — the real binary on real ports: routing, preview relay, TLS, upgrades.
+- [src/parent.rs](src/parent.rs): on a runner, the uplink it dials to its parent and serves as `Listener::Parent`.
+- [tests/routes.rs](tests/routes.rs): the real binary on real ports: routing, preview relay, TLS, upgrades.

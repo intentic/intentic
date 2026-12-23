@@ -7,7 +7,7 @@ import { opt } from "../../opt.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument, openLedger } from "../../store/open-document.js";
 
-// What each phone reported (docs/architecture/phone-rules.md), on the history volume: `phone-signals/<card>/signals.jsonl`,
+// What each phone reported, on the history volume: `phone-signals/<card>/signals.jsonl`,
 // one signal a line as it arrived, and `heard.json`, how far this sandbox has asked and what the phone last said of itself.
 
 export const PhoneHeardSchema = z.object({

@@ -1,6 +1,6 @@
 //! The spike's fixture conversation (`fixtures/soft-deletes.json`) as real transcript rows and real
 //! patches, so the app's own conversation screen can be measured and previewed without a sandbox: the same 2,000 rows
-//! and the same streamed turn every arm of the spike drew (`README.md`).
+//! and the same streamed turn every arm of the spike drew.
 
 use crate::wire::attach::TranscriptPatch;
 use crate::wire::transcript::{Tool, ToolKind, ToolStatus, TranscriptRow};

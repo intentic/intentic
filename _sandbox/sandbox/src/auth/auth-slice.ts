@@ -81,7 +81,7 @@ export interface AuthSlice {
     readonly accountConnectors: AccountConnectorsStore;
     // The house rule for private conversations and each person's own default (conversations/seal/seal-house.ts).
     readonly sealHouse: SealHouseStore;
-    // The access profiles people and services hold, the sandbox's own and its organisation's (docs/architecture/access.md).
+    // The access profiles people and services hold, the sandbox's own and its organisation's.
     readonly accessProfiles: AccessProfiles;
     // Who unattended work runs as: each a steward's authority narrowed by a profile.
     readonly services: ServicesStore;

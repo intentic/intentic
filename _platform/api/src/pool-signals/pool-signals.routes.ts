@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import type { Logger } from "pino";
 import { ingressServer } from "../ingress.js";
 
-/* RUN-OUTS SHARED ACROSS SANDBOXES (docs/architecture/account-routing.md). A daemon whose turn was refused for a spent
+/* RUN-OUTS SHARED ACROSS SANDBOXES. A daemon whose turn was refused for a spent
  * allowance says so here, naming the provider account only by a fingerprint it made from the provider's own account ids
  * (an HMAC under its owner's key, `poolSignalKey` below; never the id, never a credential); the owner's other sandboxes
  * signed in to the same account ask for the fingerprints they hold and file what they hear in their refusal ledger. No

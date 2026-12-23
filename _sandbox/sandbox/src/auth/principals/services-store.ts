@@ -4,7 +4,7 @@ import type { IdListStore } from "../../store/plain-files/id-list-file.js";
 import { openIdList } from "../../store/open-document.js";
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 
-// THE SERVICES unattended work runs as (docs/architecture/access.md), on the history volume beside the roster: each names
+// THE SERVICES unattended work runs as, on the history volume beside the roster: each names
 // a steward, a person whose authority its runs use, so the file decides authority the way the roster does and is kept
 // off the workspace every turn writes.
 

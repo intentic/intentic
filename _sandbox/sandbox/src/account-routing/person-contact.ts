@@ -7,7 +7,7 @@ import type { S2s } from "../s2s/s2s-service.js";
 import { type RouteAnswer, routeClientOf, type RouteTarget } from "./route-client.js";
 import { routeNeedTitle, routeSubject } from "./route-subject.js";
 
-// REACHING A SANDBOX AS A PERSON (docs/architecture/account-routing.md): what `contacts send`, `contacts task` and a
+// REACHING A SANDBOX AS A PERSON: what `contacts send`, `contacts task` and a
 // `--on` read do with a name that is no contact's here. The platform says which sandbox the person means by it, and it is
 // reached over that person's own contact there (person-scoped), or nothing is sent and their `route` card asks for one.
 // The contact is found by what someone other than the contact vouches for: the platform's answer for the name, or, with no

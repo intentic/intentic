@@ -7,8 +7,8 @@ import type { TurnStanding } from "../../conversations/actor/turn-standing.js";
 import type { AskContext, Resolved } from "../need-kinds.js";
 import { capabilityNeed, hostOf, servesTarget } from "./capability-need.js";
 
-// The capability ask answered for the asking turn. Three of its answers were once all "already connected, use it"
-// (docs/architecture/needs.md): a connection for another site, one the role withholds, one whose credential is
+// The capability ask answered for the asking turn. Three of its answers were once all "already connected, use it":
+// a connection for another site, one the role withholds, one whose credential is
 // refused. Each has a case of its own here, taken from the session that met it.
 
 const WEBSITE: CapabilityCatalogEntry = {

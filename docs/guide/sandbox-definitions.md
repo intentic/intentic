@@ -1,0 +1,39 @@
+# Copy a sandbox's setup with sandbox.toml
+
+A sandbox.toml file lists a sandbox's repos, connections, tools and settings, so you can review it, commit it and set up another.
+
+## Save one
+
+1. Open **Sandbox ▸ Environment** and switch the page to **Advanced**.
+2. Under **Export**, press **Download sandbox.toml**.
+
+## Bring one in
+
+1. In the other sandbox, open the same page. Under **Import**, press **Choose a file**.
+2. Check the list. Things already there are marked **already here** and are left alone.
+3. Press **Bring it in**, then read what is left to do by hand.
+
+To see how a sandbox differs from a file without changing anything, press **Compare sandbox.toml**.
+
+An agent can also create a new sandbox from a file. It asks you first:
+
+```bash
+sandboxes create <name> --on <computer> --definition ./team.sandbox.toml
+```
+
+## What is in the file
+
+| Included | Never included |
+| --- | --- |
+| Repositories, by address | Passwords, keys and sign-ins |
+| Connections, without credentials | Conversations and checkpoints |
+| Names of secrets | Secret values |
+| Extra tools you approved | Work you have not pushed |
+| Settings you changed | |
+
+## Good to know
+
+- Nothing that acts on its own arrives switched on. Tool changes wait for your yes, automations and workspace extensions arrive off.
+- To carry your notes, skills and automations too, press **Publish** on the **Not published** row. It pushes your workspace to a private repository. It only lands in a fresh, empty workspace.
+- An unknown line in the file is an error, so a typo can't pass unnoticed.
+- To move the files themselves, use **Export environment…** or [move the sandbox](move-sandbox.md).

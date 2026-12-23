@@ -1,4 +1,4 @@
-//! THE SANDBOXES THIS BROWSER IS PAIRED WITH (docs/architecture/browser.md): whose agents may ask for its pages, and where
+//! THE SANDBOXES THIS BROWSER IS PAIRED WITH: whose agents may ask for its pages, and where
 //! the person may send one. A sandbox's workspace hands over a one-time code by `intentic://browser-pair`
 //! (setup_link.rs), the person says yes to it in the browser (asking.rs), and the file server redeems it and keeps the
 //! connection (`_devices/host-agents`, browser/sandbox-links.ts), asking here for all it does.

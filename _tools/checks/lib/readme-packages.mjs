@@ -38,7 +38,7 @@ const isBlockStart = (line) => /^#{1,6}\s/.test(line) || line.startsWith(">") ||
 
 // The prose paragraph directly under the page's H1, as the CLI reads the one-liner; undefined when the page has no H1
 // or a heading comes before any prose.
-const leadParagraph = (markdown) => {
+export const leadParagraph = (markdown) => {
     const lines = markdown.split(/\r?\n/);
     const start = lines.findIndex((line) => /^#\s+\S/.test(line));
     if (start === -1) {
@@ -69,8 +69,12 @@ const leadParagraph = (markdown) => {
     return prose === "" ? undefined : prose;
 };
 
-// What is wrong with a package's README.md, given its text (undefined for none), or undefined: `missing`, `no-h1`, or
-// `no-lead`.
+/** How long a README or a guide may be: a page nobody finishes is a page nobody keeps true. */
+export const PAGE_MAX_WORDS = 400;
+export const wordsOf = (markdown) => markdown.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
+// What is wrong with a package's README.md, given its text (undefined for none), or undefined: `missing`, `no-h1`,
+// `no-lead` or `long`.
 export const readmeProblem = (markdown) => {
     if (markdown === undefined) {
         return "missing";
@@ -78,5 +82,8 @@ export const readmeProblem = (markdown) => {
     if (!/^#\s+\S/m.test(markdown)) {
         return "no-h1";
     }
-    return leadParagraph(markdown) === undefined ? "no-lead" : undefined;
+    if (leadParagraph(markdown) === undefined) {
+        return "no-lead";
+    }
+    return wordsOf(markdown) > PAGE_MAX_WORDS ? "long" : undefined;
 };

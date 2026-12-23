@@ -6,7 +6,7 @@ import { concatBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { RandomSource } from "./hkem.js";
 import { AEAD_KEY_BYTES, AEAD_TAG_BYTES } from "./suites.js";
 
-// ishare/1 (docs/architecture/cryptography.md): what a shared link's copy is encrypted with. A link's recipient has no
+// ishare/1: what a shared link's copy is encrypted with. A link's recipient has no
 // key of its own, so the suite is symmetric: the key travels in the link's fragment, which a browser never sends to a
 // server, and the platform that stores the copy holds ciphertext it cannot open.
 //

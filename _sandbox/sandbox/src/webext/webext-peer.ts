@@ -216,8 +216,8 @@ export const webextPeerRoutes = (services: Services) => {
             message.method === "tools/call" && TICKETED_TOOLS.has(CalledSchema.safeParse(message.params).data?.name ?? "")
                 ? await services.fileTickets.route(id, message, services.workspace.root)
                 : undefined,
-        // The person's browser asks for a site by lighting its own badge; the same ask goes up as a card in the chat
-        // (docs/architecture/needs.md), met when that browser reports the site allowed, which continues the conversation.
+        // The person's browser asks for a site by lighting its own badge; the same ask goes up as a card in the chat,
+        // met when that browser reports the site allowed, which continues the conversation.
         beforeCall: async (payload, call) => {
             const asked = accessAsked(payload);
             const instead = await signedInInstead(services, asked, call.conversationId);

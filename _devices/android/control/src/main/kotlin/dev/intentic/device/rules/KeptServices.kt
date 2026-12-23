@@ -12,7 +12,7 @@ import dev.intentic.device.touch.TouchService
  * The accessibility services a managed phone's rules and agent work with, switched back on by this app when somebody switches
  * them off.
  * Android gives that to an app that holds WRITE_SECURE_SETTINGS, which nobody can tap Allow for: a computer grants it once,
- * as the phone is set up (README, "Keeping the services on"). Without it a service that is switched off stays off, and the
+ * as the phone is set up. Without it a service that is switched off stays off, and the
  * manager is told. Called only while the phone is managed, and other apps' services are never touched. Notification access
  * is not among them: Android keeps that list where only its own settings and a computer can write.
  */

@@ -4,7 +4,7 @@ import { replacePhoneRules } from "../machine/phoneRules.handler";
 import { broadcastRoster } from "./roster";
 import type { Doors } from "../doors";
 
-// What the agents wait on people for, answered for real against the fixture store (docs/architecture/needs.md).
+// What the agents wait on people for, answered for real against the fixture store.
 export const needsDoors = {
     list: ({ conversationId, open }) => ({
         needs: demoNeeds().filter(

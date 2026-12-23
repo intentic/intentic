@@ -1,7 +1,7 @@
 import { ORG_SECTIONS, type OrgPolicy, type OrgSection, orgSectionMode } from "../schemas/organisation.js";
 
 // WHICH DAEMON ROUTES AN ORGANISATION'S LOCK COVERS, and the refusal the daemon's middleware hands a request to one of
-// them (docs/architecture/organisations.md). Named route by route rather than by contract group: a group mixes the
+// them. Named route by route rather than by contract group: a group mixes the
 // changes a lock is about with operations it is not (a probe, a reveal, a sign-in being cancelled, a person confirming
 // their own AI-literacy notice), and a lock that broke those would be a lock nobody could live with. A route added
 // later is therefore open until it is listed here, which is the failure a reviewer can see in this file's diff.
@@ -95,7 +95,7 @@ export const ORG_SECTION_ROUTES = {
         ],
     },
     // Leaving (`members.leave`) stays open: nobody can be held in a sandbox by a policy. Profiles and services
-    // decide what people and unattended work may reach, so they are Access's too (docs/architecture/access.md).
+    // decide what people and unattended work may reach, so they are Access's too.
     access: {
         changes: [
             "members.grant",

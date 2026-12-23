@@ -11,7 +11,7 @@ computers to another over a single TCP stream: dialled directly on the LAN, or p
 between two `devices reach` tunnels when no direct route exists. Either way the bytes pass through things that must not
 read them (the relay daemon, the LAN), and the stream carries the sandbox's env, credentials, at-rest key and backup key:
 a recording kept until a quantum computer can break X25519 would open all of them, so the agreement is hkem/1
-(X25519 + ML-KEM-1024, docs/architecture/cryptography.md) from `_shared/pq-suite`, on the aws-lc-rs rustls already builds.
+(X25519 + ML-KEM-1024) from `_shared/pq-suite`, on the aws-lc-rs rustls already builds.
 
 ICMOVE2, step by step (T is the target's hkem/1 public key, S the source's, each 1600 bytes and made for this move alone):
 - The target makes T and prints it (`ready`); the daemon starts the source with it (`move-out --peer T`). The source

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The in-sandbox automations command: what this sandbox runs on its own, a watch's check tried once, and the one door an
-// agent proposes a new automation through (docs/architecture/needs.md). Proposing raises a card in this chat showing
+// agent proposes a new automation through. Proposing raises a card in this chat showing
 // exactly what would be saved and what its check sees today; a person's approval is what saves it, so an agent never
 // arms unattended work by itself. A watch costs nothing while nothing happens: its check runs without a model, and only
 // when it passes does anything wake (src/automations/watch/watch-condition.ts).

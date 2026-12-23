@@ -1,4 +1,5 @@
-/* Register a shipped signed identity package first; otherwise create and sign one locally (README.md documents Windows constraints).
+/* Register a shipped signed identity package first; otherwise create and sign one locally. Windows 11 refuses an unsigned package, and a
+ * self-signed one unless its certificate is in the PC's (not the user's) Trusted People, which needs an administrator.
  * Local signing trusts its public certificate via one UAC prompt, then deletes the private key; unchanged manifests need no prompt.
  * Quiet installs never prompt. Log outcomes to explorer-menu.log and leave the classic entry on failure.
  * Unregister without elevation; retain the now-keyless certificate to avoid another UAC prompt. */

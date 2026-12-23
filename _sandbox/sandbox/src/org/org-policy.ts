@@ -11,7 +11,7 @@ import { parseJsonWith } from "@intentic/base/json";
 /* Persist bound sandboxes' platform policy outside the workspace; failures retain it and only explicit null unbinds.
  * Serialized refreshes accept the platform's edition even when lower; enforce the in-memory copy, not subsequent file edits.
  * Unreadable held files enforce PROVISIONAL read-only; missing files briefly await the first platform answer before covered writes.
- * Missing file plus unreachable platform cannot be distinguished from personal use; see docs/architecture/organisations.md for limits. */
+ * Missing file plus unreachable platform cannot be distinguished from personal use. */
 
 export const ORG_POLICY_FILE = "org-policy.json";
 // How often a bound or personal sandbox asks again: a lock an admin sets reaches every sandbox within this.

@@ -1,7 +1,7 @@
 ---
 import { type Book, type BookPage, bookHref } from "@intentic/site-content/book";
 
-/* One book's rail: its shelves, with sub-group headings and indented sub-pages. */
+/* One book's rail: its shelves, with sub-group headings, and the open page's own pages indented under it. */
 
 interface Props {
     book: Book;
@@ -25,8 +25,13 @@ const isActiveShelf = (pages: BookPage[]): boolean => pages.some((page) => page.
 
 const flatten = (pages: BookPage[]): BookPage[] => pages.flatMap((page) => [page, ...(page.children ?? [])]);
 
+/** A page's own pages show only while it, or one of them, is open: the rail stays the map's parts and nothing more. */
 const rows = (pages: BookPage[]): { page: BookPage; depth: number }[] =>
-    pages.flatMap((page) => [{ page, depth: 0 }, ...(page.children ?? []).map((child) => ({ page: child, depth: 1 }))]);
+    pages.flatMap((page) => {
+        const children = page.children ?? [];
+        const open = page.id === pageId || children.some((child) => child.id === pageId);
+        return [{ page, depth: 0 }, ...(open ? children.map((child) => ({ page: child, depth: 1 })) : [])];
+    });
 
 /* A group whose label repeats its own first row shows it twice. */
 const labelFor = (group: { label?: string; items: BookPage[] }): string | undefined =>
@@ -37,11 +42,21 @@ const labelFor = (group: { label?: string; items: BookPage[] }): string | undefi
     {
         book.sections.map((section) => {
             const pages = section.groups.flatMap((group) => flatten(group.items));
-            const active = isActiveShelf(pages);
+            const active = isActiveShelf([...pages, ...(section.page === undefined ? [] : [section.page])]);
             return (
                 <div class="mt-6 first:mt-0">
                     {/* The current shelf's label goes to full ink; the plate under its row is the only mark of the page. */}
-                    <div class:list={["eyebrow mb-2 pl-3", active && "text-content"]}>{section.label}</div>
+                    {section.page === undefined ? (
+                        <div class:list={["eyebrow mb-2 pl-3", active && "text-content"]}>{section.label}</div>
+                    ) : (
+                        <a
+                            href={bookHref(book, section.page.id)}
+                            class:list={["eyebrow nav-wash mb-1 block rounded-md py-1 pr-2 pl-3 transition-colors hover:text-content", active && "text-content", section.page.id === pageId && "nav-picked"]}
+                            aria-current={section.page.id === pageId ? "page" : undefined}
+                        >
+                            {section.label}
+                        </a>
+                    )}
                     {section.groups.map((group) => (
                         <div class="mt-3 first:mt-0">
                             {labelFor(group) && (

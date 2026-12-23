@@ -178,7 +178,7 @@
 // same subpath grows `signPq` on `KeyringSandboxKeysSchema` (the sandbox's hsig/1 key, Ed25519 and ML-DSA-87), `sigPq` on
 // `SignedKeyringGrantSchema`, `grantSigs` on `KeyringStateSchema`, with `KeyringSignPqPublicKeySchema`,
 // `KEYRING_SIGN_PQ_KEY_RE`, `KEYRING_SIG_PQ_RE` and `KEYRING_GRANT_SIG_SUITE`; optional fields only.
-// 2.61.0 also moves the sandbox-to-sandbox protocol onto s2s/2 (docs/architecture/cryptography.md): a sandbox's
+// 2.61.0 also moves the sandbox-to-sandbox protocol onto s2s/2: a sandbox's
 // keys are an hsig/1 key (Ed25519 and ML-DSA-87) and an hkem/1 key (X25519 and ML-KEM-1024), fingerprinted `isk2:`, and a
 // new recovery key is hsig-root/1 (`isr2:`). `api.identity.sign` answers an hsig/1 signature (`{ hsig }`, typed
 // `S2sSignature`, which still admits the s2s/1 `{ ed25519, mldsa65 }` an older daemon answered), and the document it
@@ -201,7 +201,7 @@
 // `version` (a 503, retried, where `malformed` dropped it at once), and the queued `S2sMessageSendOutcomeSchema` an
 // optional `first`, what an agent's send came to on its first attempt. Additive for a reader: a new enum member and an
 // optional field. The recorded surface's s2s schemas digest moves.
-// 2.61.0 also words the agent settings' `proceedWithoutAsking` override after the guardrails (docs/architecture/guardrails.md),
+// 2.61.0 also words the agent settings' `proceedWithoutAsking` override after the guardrails,
 // which now decide it sandbox-wide: `.../schemas/agent` changes a field's description and nothing else. No name, field
 // or type moves. The recorded surface's agent schemas digest moves. Its guardrail outcomes' description moves it again
 // (2026-12-03): `queue` now says the call waits as a need, and the owner's yes lets the same call run once.

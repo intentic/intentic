@@ -618,7 +618,7 @@ const REFINE_EVERY: Duration = Duration::from_millis(250);
 
 /// How long after the last still picture another burst goes over what still pictures sharpened, while an encoder says
 /// it could sharpen more (`VideoEncoder::sharper`): on a 1 Mbit/s track one burst left openh264's light page of text at
-/// 41.4 dB luma and a top-off took it to 46.3 (2026-12-05, cast-core's README). A burst's budget is a quarter second of
+/// 41.4 dB luma and a top-off took it to 46.3 (2026-12-05). A burst's budget is a quarter second of
 /// the rate (three VBV buffers at twice the share); openh264 may pass one it found short on to the next, on a screen
 /// that is otherwise sending nothing.
 const TOP_OFF_EVERY: Duration = Duration::from_secs(1);

@@ -11,7 +11,7 @@ import { NeedRefusal } from "../seams/gates/need-refusal.js";
 import type { Needs } from "./needs.js";
 import { isOwnerRevoke, revokeGrant, standingGrants, type StandingGrantsDeps } from "./standing-grants.js";
 
-// The needs door (docs/architecture/needs.md): the agent's CLIs raise and withdraw on the agent token, naming their
+// The needs door: the agent's CLIs raise and withdraw on the agent token, naming their
 // conversation by the header every agent CLI sends, believed only with its turn's proof (auth/scope/proven-turn.ts); a
 // person lists and answers what they may see of the fleet. (2026-11-24) A shell naming no conversation still raises one
 // in the one live turn, which only puts a question to a person, but no longer lists, withdraws or closes that turn's.

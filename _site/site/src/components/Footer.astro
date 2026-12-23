@@ -3,7 +3,7 @@ import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
 import { compareFamilies, compareHref, familyPages } from "@intentic/site-content/compare";
 import { guidesHref } from "@intentic/site-content/guides";
-import { docsDestinations, docsHref, docsSections } from "@intentic/site-content/docs";
+import { docsDestinations, docsHref } from "@intentic/site-content/docs";
 import { navEntries, type MenuItem } from "@intentic/site-content/nav";
 import { WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
@@ -41,11 +41,16 @@ const menuAction = (label: string): FooterLink[] => {
     return action ? [{ href: action.href, label: action.label, external: action.external }] : [];
 };
 
-const buildShelf = docsSections.find((section) => section.entry === "build");
-const buildLinks: FooterLink[] = (buildShelf?.groups ?? []).flatMap((group) => [
-    ...group.items.map((page) => ({ href: docsHref(page.id), label: page.title })),
-    ...(group.links ?? []),
-]);
+// What a builder looks for by name: the kit, the two reference pages and the API.
+const REFERENCE = docsHref("build/manifest");
+const buildLinks: FooterLink[] = [
+    { href: docsHref("extension-kit"), label: "Extension kit" },
+    { href: docsHref("build-extension"), label: "Build an extension" },
+    { href: docsHref("publish-extension"), label: "Publish an extension" },
+    { href: REFERENCE, label: "Manifest reference" },
+    { href: docsHref("build/host"), label: "Host API" },
+    { href: "/api/", label: "Sandbox API" },
+];
 
 const columns: { label: string; links: FooterLink[] }[] = [
     {
@@ -58,11 +63,10 @@ const columns: { label: string; links: FooterLink[] }[] = [
         ],
     },
     { label: "Add to it", links: menuLinks("Product", "Add to it") },
-    // The docs' shelves but Build, which gets its own column of pages: a builder scanning the foot finds the references by
-    // name, and the tier keeps its six columns.
+    // The map's groups; the references are in the column beside it.
     {
         label: "Docs",
-        links: [...asLinks(docsDestinations).filter((link) => link.href !== docsHref("build")), { href: docsHref("quickstart"), label: "Quickstart" }],
+        links: [...asLinks(docsDestinations).filter((link) => link.href !== REFERENCE), { href: docsHref("quickstart"), label: "Quickstart" }],
     },
     { label: "Build", links: buildLinks },
     {

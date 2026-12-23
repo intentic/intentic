@@ -89,7 +89,7 @@ export interface GuidanceFacts {
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): carry on rather than stop to ask.
     // Absent reads as off, which every turn was before it.
     readonly proceed?: boolean;
-    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md). Absent says none.
+    // The owner's guardrail posture as the turn was planned. Absent says none.
     readonly posture?: GuardrailPosture | undefined;
     // The sandbox runs hands-off (settings `mode`) as the turn was planned: finished work lands, is saved as a version and
     // is backed up by itself, so the landing entry says that instead of leaving commits to the owner. Absent is hands-on.

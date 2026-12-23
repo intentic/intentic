@@ -19,7 +19,7 @@ import GuardrailExceptions from "./GuardrailExceptions.vue";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
-// Guardrails: what the sandbox does wherever it would stop for a person (docs/architecture/guardrails.md). The posture
+// Guardrails: what the sandbox does wherever it would stop for a person. The posture
 // first, Comfort or Secure, with how many use cases answer otherwise; then every use case, grouped by the question a
 // reader brings: in the sandbox, on your computers, secrets and connections, agents, out in the world (with work the
 // owner's own setup starts, still in settings.json), new capabilities, money; then the policy the safety judge reads

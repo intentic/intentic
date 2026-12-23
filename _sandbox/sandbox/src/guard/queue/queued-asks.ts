@@ -6,7 +6,7 @@ import { type AskedNeed, type AskGate, type GateNeed, GateNeedSchema, isGateNeed
 import { opt } from "../../opt.js";
 import { type Asked, askNo, type AskWords, declinedWords, queuedWords, unansweredWords, waitingWords } from "../ask-words.js";
 
-/* THE NEED BEHIND EVERY ASK (docs/architecture/guardrails.md, "Asking a person"): the half of a person's ask
+/* THE NEED BEHIND EVERY ASK: the half of a person's ask
    (guard/ask-person.ts) that holds what was asked until it is answered. The call may not wait that long: a device call has
    under a minute before the agent's MCP client reports a timeout, a CLI's connection goes when its job is stopped or the
    agent moves on, and a turn ends when its work does. So a call a person must answer is a need (needs/queued/

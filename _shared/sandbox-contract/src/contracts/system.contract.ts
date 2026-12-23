@@ -517,8 +517,8 @@ export const systemContract = {
                 "Every subagent that conversations the caller can see have delegated work to, whichever tool started it, with what each one is doing: all that are still working, and the most recent that have settled.",
         })
         .output(SubagentsListSchema),
-    // (2026-11-22) The account's access map asks every sandbox it reaches for this one answer and joins them
-    // (docs/architecture/accounts.md). Read from what the daemon stores and its live connections, never by calling a
+    // (2026-11-22) The account's access map asks every sandbox it reaches for this one answer and joins them.
+    // Read from what the daemon stores and its live connections, never by calling a
     // machine or another sandbox, so a map of ten sandboxes costs ten cheap reads.
     reach: systemRoute
         .route({

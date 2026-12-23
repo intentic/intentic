@@ -77,7 +77,7 @@ const SITE_CHECK_TIMEOUT_MS = 3_000;
 // How long a computer is given to describe itself again after a host-power card changed its settings.
 const POWER_REFRESH_MS = 8_000;
 
-// The needs service as the daemon composes it (docs/architecture/needs.md): each kind over the subsystem that owns what
+// The needs service as the daemon composes it: each kind over the subsystem that owns what
 // it asks for, and the lifecycle over the turn engine's doors. Every seam reads the finished Services when it is called,
 // never when this is built, since a need is raised and met long after boot.
 

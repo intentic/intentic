@@ -32,7 +32,7 @@ export interface AccountErasure {
 // person (or an operator) must do first. Both deletions answer it as a refusal rather than a fault.
 export class ErasureRefused extends Error {}
 
-// Refused before anything is touched: the account owns sandboxes an organisation holds (docs/architecture/organisations.md).
+// Refused before anything is touched: the account owns sandboxes an organisation holds.
 // The organisation's work in them is not the person's to erase with their account, and the erase would destroy them with
 // no recovery window. An admin of the organisation releases them first (org.unbindSandbox), or hands the account's
 // work over; then the account goes as any other does.

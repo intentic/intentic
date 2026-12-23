@@ -12,11 +12,11 @@ flowchart LR
     view --> timeline["Episode timeline"]
 ```
 
-- Runs in the browser, compiled into the web bundle as a first-party extension. It has no backend: the daemon writes the log in [activity-store.ts](../../_sandbox/sandbox/src/activity/activity-store.ts), outside `/work`. That keeps it out of the workspace, not out of reach: an unfenced agent runs as root and can write `/history` (the audit trail's forwarded copy is what nobody inside the sandbox can change). Someone below maintainer sees only the entries of conversations they may see.
+- Runs in the browser, compiled into the web bundle as a first-party extension. It has no backend: the daemon writes the log in [activity-store.ts](../../_sandbox/sandbox/src/activity/activity-store.ts), outside `/work`. An unfenced agent runs as root and can still write it; only the audit trail's forwarded copy is out of its reach. Someone below maintainer sees only the entries of conversations they may see.
 - `episodes.ts` folds the event-per-append log into episodes (one turn, message or event) and sources (who set it off: a connection or the owner typing). Pure functions, tested without Vue.
 - A connection is named by its listener manifest's automation label (`useSourceNames.ts`, from `GET /extensions`), so a newly installed gateway is named without a release here; only the sources no extension owns (you, a schedule, web chat) carry this extension's own translated words.
 - Pages back through the log as far as the chosen time window needs, up to the daemon's prune ceiling. It never polls: the daemon's `activity` push refreshes the feed, and writes to `automations.json` or extension enablement refresh the status.
-- It sits on the Sandbox hub and never badges, since an always-moving feed would keep the rail lit. The editor's own Activity section draws it as its Turns part, the one view kept for this extension's id under that name (`embeds` in the editor's `sandboxNav.ts`), beside the two records that section keeps itself: every command the safety judge checked and every request the privacy shield handled. Switched off, the turns go and those records stay.
+- It never badges. The editor's Activity section shows it as Turns (`embeds` in `sandboxNav.ts`), beside the safety judge's and privacy shield's records, which stay when this is off.
 
 ## Key files
 

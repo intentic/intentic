@@ -3,7 +3,7 @@ import { drop } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 
-// What a person allowed one conversation inside its access, answered on a card (docs/architecture/needs.md). Beside the
+// What a person allowed one conversation inside its access, answered on a card. Beside the
 // other credential policy under the auth root, off the agent-editable config: a grant an agent could write for itself
 // would be no grant. None of it widens access: until 2026-11-18 a grant need's card could lift what a role withheld,
 // and a role's limits are access now, which a conversation gets more of only by being switched to another role.

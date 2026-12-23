@@ -6,7 +6,7 @@ import { type Candidate, type RankDeps, spotCheckClaim } from "./holders.js";
 /* THE ORDER A READ GOES IN (holders.ts says why): every candidate's claim of the author weighed, the registries' signed
    claims spot-checked, and the candidates ranked by coverage against what is known, those that failed a spot check at
    this reader (now or before) last. What is known is only what some holder has shown: a key's highest count counts once
-   this node holds the envelope (or husk) at it, verified, the counts a spot check fetched included (the protocol README,
+   this node holds the envelope (or husk) at it, verified, the counts a spot check fetched included (the protocol SPEC.md,
    "Trust a max only once shown"). A claimed max is a number anyone can write, so no holder's claim raises it, and a
    holder is measured against the shown max or the counts it says it holds, never a higher max it merely names.
    Coverage counts every envelope as one unless a `weight` is given (heads.ts Weight: what a range of counts is worth,

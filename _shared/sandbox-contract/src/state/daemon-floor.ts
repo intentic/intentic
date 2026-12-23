@@ -4,7 +4,7 @@ import { compareVersions, DEV_VERSION, parseVersion } from "./versions.js";
 // Raise deliberately with a dated dependency reason and first supporting release. Across versions an explicit refusal
 // naming what to update beats a silent fallback to a weaker proof or signature.
 // 2026-12-22: 1.437.0 (2026-12-03) is the first release whose contacts today's daemons take. Below it another sandbox was
-// reached only over a link, or a pass and a pairing, and this raise deleted both (docs/architecture/links.md). Not 1.433.0,
+// reached only over a link, or a pass and a pairing, and this raise deleted both. Not 1.433.0,
 // where contacts began: 1.433.0 to 1.436.0 speak s2s/1 alone, which every daemon since refuses by name.
 // daemon-floor.test.ts checks that later frames remain additive.
 export const OLDEST_SUPPORTED_DAEMON = `1.437.0`;

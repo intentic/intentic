@@ -2,21 +2,6 @@
 
 The wire contracts, extension SDKs, shared stylesheets and pure helpers that more than one part of intentic is written against, kept below every part so any part can depend on them.
 
-```mermaid
-flowchart LR
-    web["Editor<br/>browser"] -- "api-contract" --> api["Platform api"]
-    daemon -- "api-contract<br/>ingress" --> api
-    web -- "sandbox-contract" --> daemon["Sandbox daemon"]
-    daemon -- "sandbox-contract<br/>inverted" --> peers["Machines · browser extension<br/>runners"]
-    ext["Extensions"] -- "extension-api<br/>extension-ui" --> web
-    ext -- "extension-manifest" --> daemon
-    gateways["Connector gateways"] -- "connector-runtime" --> daemon
-    launchers["ic · providers<br/>hosted pool"] -- "sandbox-run" --> daemon
-    site["intentic.dev"] -. "sandbox-openapi<br/>documents" .-> daemon
-    daemon -- "registry" --> reg["Extension registry<br/>git repo"]
-    site -- "registry" --> reg
-```
-
 | Package | Role |
 | --- | --- |
 | [api-contract](api-contract) | The editor's oRPC contract with the platform api, and the routes machines call on it. |
@@ -27,7 +12,7 @@ flowchart LR
 | [extension-api](extension-api) | Versioned host API an extension's code programs against. |
 | [extension-manifest](extension-manifest) | Schema of `intentic-extension.json`, what an extension declares. |
 | [extension-ui](extension-ui) | Host-provided UI kit extensions render with. |
-| [network-protocol](network-protocol) | intentic-network/4: authors named by the hash of their inception statement, records in thin envelopes their devices sign, and the doors that hold and find them. |
+| [network-protocol](network-protocol) | How signed records are named, signed, held and found across the network. |
 | [registry](registry) | Extension registry file format: sha-pinned pointers, trust, scan facts. |
 | [relay](relay) | How the edge and the sandbox's netd relay HTTP over a tunnel's streams (Rust). |
 | [sandbox-contract](sandbox-contract) | Wire contract between the editor and the sandbox daemon. |

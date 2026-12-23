@@ -2,8 +2,7 @@
 // pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs sums <version>
 // pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs desktop <version> <latest.json>
 //
-// THE RELEASE'S SECOND, POST-QUANTUM SIGNATURE (docs/architecture/cryptography.md: hsig-root/1, Ed25519 and
-// SLH-DSA-SHA2-256s), made with the seed in RELEASE_PQ_SIGNING_SEED (base64url, 128 bytes; release-pq-keygen.mjs makes
+// THE RELEASE'S SECOND, POST-QUANTUM SIGNATURE, made with the seed in RELEASE_PQ_SIGNING_SEED (base64url, 128 bytes; release-pq-keygen.mjs makes
 // it). The formats, and what each signs, are the agents' own module's (_devices/machine/src/release/release-pq-signature.ts):
 // - `sums` writes SHA256SUMS.slh.sig beside the SHA256SUMS release-checksums.mjs just wrote and signed, so the sums never
 //   list it, and checks it with that module against the committed key (release-pq-key.ts) the way every agent will.

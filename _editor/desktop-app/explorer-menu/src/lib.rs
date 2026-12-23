@@ -1,4 +1,4 @@
-/* "OPEN WITH INTENTIC" IN WINDOWS 11'S CONTEXT MENU (README.md has the whole story).
+/* "OPEN WITH INTENTIC" IN WINDOWS 11'S CONTEXT MENU.
  *
  * One DLL, two jobs:
  *   - com.rs: the menu entry itself, an IExplorerCommand that Explorer asks for its title and icon and tells when it is

@@ -228,7 +228,7 @@ export const sandboxHubPath = (guest: boolean): string => sandboxSectionPath(gue
  * nobody signing in, and what conversations were allowed past their role or folders. One page of ten groups until
  * 2026-10-19, which read as one long list of everything that has to do with getting in. Profiles and Areas were parts
  * until 2026-12-19: a profile is shared access now, and an area is the folders field inside an access, so the two
- * nouns a reader learns here are access and the role (docs/architecture/access.md). Bots were a group of Programs then.
+ * nouns a reader learns here are access and the role. Bots were a group of Programs then.
  */
 export const ACCESS_PARTS = [`people`, `bots`, `shared`, `sign-in`, `programs`, `allowed`] as const;
 export type AccessPart = (typeof ACCESS_PARTS)[number];

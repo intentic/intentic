@@ -64,7 +64,7 @@ export const memberRefusal = (
 // The caller's fields every floor reads, as memberRefusal takes them.
 type ReachCaller = Parameters<typeof memberRefusal>[0];
 
-// WHAT A PERSON ROUTED FROM ANOTHER SANDBOX MAY DO HERE (2026-11-24, docs/architecture/account-routing.md), one rule per
+// WHAT A PERSON ROUTED FROM ANOTHER SANDBOX MAY DO HERE (2026-11-24), one rule per
 // pass scope, beside memberRefusal so the editor can say before sending what the receiving daemon will answer. Undefined
 // admits. `wake` is a drop that asks to be queued into one of the person's conversations, which starts a turn.
 // - report: anyone on the roster, a guest included: the person is attribution only, and a report starts nothing they own;

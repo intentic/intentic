@@ -1,5 +1,5 @@
 <!-- A redirect need's own answer: a person's message that reached the wrong sandbox, offered on to the one it was meant
-     for (docs/architecture/account-routing.md). The words are the daemon's copy of what they typed, shown whole, and only
+     for. The words are the daemon's copy of what they typed, shown whole, and only
      they can send them: the press records the answer, then opens a chat in the target from this editor, signed in to
      both, and sends the words there as typing them would. No pass and no pairing are involved. "Keep it here" declines,
      which wakes the agent to carry on with the message. Anyone else reads whom it waits on. -->

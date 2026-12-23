@@ -11,8 +11,7 @@ import OsInstaller from "../components/download/OsInstaller.astro";
 /* INTENTIC OS: a spare PC given over to sandboxes. One of the four machines on /where-it-runs/, and this page is its one
    home (/download/ links here). Read top to bottom: what the machine is, how it differs from your computer, what to
    know before the stick goes in, then the installer. Every line here is what the shipped image does by default, from
-   _hosts/README.md, _hosts/os-image/README.md and docs/architecture/os.md; the "Not yet" list is that doc's own "Not
-   done yet", in a reader's words. */
+   _hosts/README.md and _hosts/os-image/. */
 
 // THE SPEC SHEET: what the machine is, one short line each. The docs page (/docs/intentic-os/) holds the how.
 const spec: { label: string; value: string }[] = [
@@ -22,7 +21,7 @@ const spec: { label: string; value: string }[] = [
     { label: "Disk", value: "Always encrypted; unlocked by TPM 2.0 and Secure Boot, or your passphrase." },
     { label: "Updates", value: "Staged daily; they apply only when you restart it." },
     { label: "Rollback", value: "Three boots failing the health check return it to the last release." },
-    { label: "Needs", value: "x86-64, UEFI and a 32 GB disk; tested with 4 GB of memory." },
+    { label: "Needs", value: "x86-64, UEFI and a 40 GB disk; tested with 4 GB of memory." },
 ];
 
 // ON YOUR COMPUTER OR ON INTENTIC OS: the sandbox is the same (the lede says so), the machine under it is not.
@@ -123,7 +122,7 @@ const notYet = ["ARM machines", "NVIDIA graphics", "Release signatures", "Pairin
                 <ul class="flex flex-wrap gap-2">
                     {notYet.map((item) => <li class="chip">{item}</li>)}
                 </ul>
-                <a href="/docs/intentic-os/#not-yet" class="ml-1 text-sm text-link hover:underline">What is still being built</a>
+                <a href="/docs/intentic-os/" class="ml-1 text-sm text-link hover:underline">What is still being built</a>
             </div>
         </Band>
 

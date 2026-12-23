@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * hkem/1 (`docs/architecture/cryptography.md`), the port of `_shared/sandbox-contract/src/protocol/crypto/hkem.ts`:
+ * hkem/1, the port of `_shared/sandbox-contract/src/protocol/crypto/hkem.ts`:
  * an ephemeral X25519 exchange and an ML-KEM-1024 encapsulation to the receiver's two keys, both secrets in one key,
  *
  *   ikm  = ss_mlkem ‖ ss_x25519

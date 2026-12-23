@@ -158,7 +158,7 @@ export interface TurnPolicy {
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): the prompt tells the turn to carry on with
     // its own recommendation rather than stop to ask. Words only; every card still waits as it would.
     readonly proceed?: boolean;
-    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md): the prompt says which is in
+    // The owner's guardrail posture as the turn was planned: the prompt says which is in
     // force and what a queued call means. Words only; every gate reads the guardrails itself.
     readonly posture?: GuardrailPosture;
     // The sandbox runs hands-off (settings `mode`) as the turn was planned: its work lands, is saved as a version and is

@@ -470,7 +470,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     startAutomations({ role, services, shutdown });
     wireRoomWakes(services, logger, shutdown);
 
-    // Open needs outlive every turn and every restart (docs/architecture/needs.md): their cards are told what they wait
+    // Open needs outlive every turn and every restart: their cards are told what they wait
     // on, answers a restart interrupted are delivered, and the checks against the world start.
     // gpu-run's state, and the host's GPU resets and crashes, ride the same start (hosts/gpu/, 2026-11-03).
     if (role.container) {

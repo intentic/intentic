@@ -1,9 +1,10 @@
 import { STATE_DIR } from "@intentic/constants";
-// Documents agents wrote for acme-shop: a published set at `<repo>/docs/architecture/**`, a draft at
-// `.intentic/config/docs/<repo>/**`. `web` is published (map, reading order, one page marked stale); `api` is staged,
-// generated but unread. No run manifest: an in-flight run would make the extension try to advance it.
+// Documents agents wrote for acme-shop: a published set at `<repo>/docs/architecture/**` and `<repo>/docs/guide/**`, a
+// draft at `.intentic/config/docs/<repo>/**`. `web` is published (a map in groups, two guides, one page marked stale);
+// `api` is staged, generated but unread. No run manifest: an in-flight run would make the extension try to advance it.
 
 const ARCHITECTURE = `docs/architecture`;
+const GUIDE = `docs/guide`;
 const STAGING = `${STATE_DIR}/config/docs`;
 
 // What a page carries before becoming a README; exists only so the fixture can build the page and index from one
@@ -21,111 +22,98 @@ const WEB_REPO_DOC = (generatedAt: number): string =>
     `${JSON.stringify(
         {
             repo: `web`,
+            title: `How the shop fits together`,
+            start: [`run-the-tests`],
+            groups: [
+                { id: `pages`, name: `Pages`, asks: `What a customer sees`, place: `left`, accent: `1` },
+                { id: `selling`, name: `Selling`, asks: `How a click becomes a sale`, place: `center`, accent: `2` },
+                { id: `outside`, name: `Outside`, asks: `What it relies on`, place: `right`, accent: `5` },
+                { id: `checks`, name: `Checks`, asks: `What must pass first`, place: `base`, accent: `4` },
+            ],
             components: [
                 {
                     id: `storefront`,
-                    name: `The storefront`,
-                    oneLiner: `The pages a customer actually sees.`,
+                    group: `pages`,
+                    name: `Pricing page`,
+                    oneLiner: `Three plans, and the button that starts a subscription.`,
+                    facts: [`Prices come from Stripe, so a change there is live without a deploy.`],
+                    tasks: [`change-a-price`],
                     packages: [`src/pricing`],
-                    accent: `1`,
                 },
                 {
                     id: `checkout`,
+                    group: `selling`,
                     name: `Checkout`,
-                    oneLiner: `Turning a chosen plan into a paid subscription.`,
+                    oneLiner: `Asks for a payment page and sends the customer there.`,
+                    facts: [`No card number ever passes through this code.`],
                     packages: [`src/lib`],
-                    accent: `2`,
+                },
+                {
+                    id: `shop-api`,
+                    group: `outside`,
+                    name: `Shop API`,
+                    oneLiner: `Our own service, in the api repository.`,
+                    packages: [],
+                },
+                {
+                    id: `stripe`,
+                    group: `outside`,
+                    name: `Stripe`,
+                    oneLiner: `Takes the card on a page of its own.`,
+                    packages: [],
                 },
                 {
                     id: `suite`,
-                    name: `The test suite`,
-                    oneLiner: `What has to pass before any of this ships.`,
+                    group: `checks`,
+                    name: `Test suite`,
+                    oneLiner: `Buys a plan in a real browser before every deploy.`,
+                    facts: [`Every test waits for the plans to load before it clicks.`],
+                    tasks: [`run-the-tests`],
                     packages: [`tests`],
-                    accent: `4`,
                 },
             ],
-            glossary: [
-                { term: `plan`, means: `One of Starter, Growth or Scale, what a customer picks on the pricing page.` },
-                {
-                    term: `price id`,
-                    means: `Stripe's identifier for a plan's monthly price. The storefront never hardcodes an amount; it sends one of these.`,
-                },
-                {
-                    term: `checkout session`,
-                    means: `A short-lived Stripe page that takes the card. The API creates it, the browser opens it, and it expires within the hour.`,
-                },
-                { term: `launch coupon`, means: `A discount code handed out at conferences. Real in Stripe; checked by the storefront first.` },
+            wires: [
+                [`pages`, `starts a sale in`, `selling`],
+                [`selling`, `asks`, `outside`],
+                [`storefront`, `asks for a payment page`, `checkout`],
+                [`storefront`, `reads the plans from`, `shop-api`],
+                [`checkout`, `opens a sale at`, `shop-api`],
+                [`shop-api`, `takes payment through`, `stripe`],
+                [`suite`, `buys a plan on`, `storefront`],
             ],
-            reading: [`src/pricing`, `src/lib`, `tests`],
             provenance: { generatedAt, sourceRev: WEB_REV, model: `claude-opus-5` },
         },
         undefined,
         2,
     )}\n`;
 
-const WEB_REPO_PROSE = `# The storefront, in pictures
+const WEB_GUIDES: readonly { readonly id: string; readonly title: string; readonly oneLiner: string; readonly body: string }[] = [
+    {
+        id: `run-the-tests`,
+        title: `Run the tests`,
+        oneLiner: `Check that a customer can still buy a plan.`,
+        body: `1. Start the shop: \`pnpm dev\`.
+2. In a second terminal, run \`pnpm test\`.
+3. Open the report it names if a test fails. It holds a picture of every step.
 
-Three plans, one checkout, and a small test suite that guards the path between them.
+## Good to know
 
-\`\`\`stats
-{ "items": [
-    {"label": "Parts", "value": "3", "note": "grouped below"},
-    {"label": "Files", "value": "11"},
-    {"label": "Lines of code", "value": "2.4k"},
-    {"label": "With tests", "value": "2 of 3"}
-  ] }
-\`\`\`
+- The tests use Stripe's test card, so nothing is charged.
+- A test that clicks a plan must wait for the prices to load first.`,
+    },
+    {
+        id: `change-a-price`,
+        title: `Change a price`,
+        oneLiner: `Prices live in Stripe, so this needs no code.`,
+        body: `1. Open the product in Stripe and add the new price.
+2. Copy its price id into \`src/pricing/plans.ts\`.
+3. Reload the pricing page. The new amount is there.
 
-## How a sale actually happens
+## Good to know
 
-\`\`\`dag
-{ "title": "From the pricing page to a paid subscription",
-  "direction": "LR",
-  "nodes": [
-    {"id": "visitor", "label": "Visitor", "note": "a browser", "accent": "neutral"},
-    {"id": "pricing", "label": "Pricing page", "note": "src/pricing", "accent": "1"},
-    {"id": "lib", "label": "Checkout client", "note": "src/lib", "accent": "2"},
-    {"id": "api", "label": "acme API", "note": "another repo", "accent": "neutral"},
-    {"id": "stripe", "label": "Stripe", "note": "hosted checkout", "accent": "5"},
-    {"id": "tests", "label": "Test suite", "note": "tests", "accent": "4"}
-  ],
-  "edges": [
-    {"from": "visitor", "to": "pricing"},
-    {"from": "pricing", "to": "lib"},
-    {"from": "lib", "to": "api"},
-    {"from": "api", "to": "stripe"},
-    {"from": "stripe", "to": "visitor", "dashed": true},
-    {"from": "tests", "to": "pricing", "dashed": true}
-  ] }
-\`\`\`
-
-Notice that the storefront never talks to Stripe directly. It asks our own API for a **checkout session** and
-then hands the visitor to the URL that comes back, which is why no card number is ever handled by this repo,
-and why the only secret it needs is nothing at all.
-
-## What each part is for
-
-**The storefront**: The pages a customer actually sees. · \`src/pricing\` · 1.1k lines
-
-**Checkout**: Turning a chosen plan into a paid subscription. · \`src/lib\` · 0.6k lines
-
-**The test suite**: What has to pass before any of this ships. · \`tests\` · 0.7k lines
-
-\`\`\`bars
-{ "title": "Where the code is",
-  "items": [
-    {"label": "src/pricing", "value": 1120, "accent": "1"},
-    {"label": "src/lib", "value": 640, "accent": "2"},
-    {"label": "tests", "value": 660, "accent": "4"}
-  ] }
-\`\`\`
-
-## What surprised me
-
-The plan list is fetched rather than hardcoded, so the first paint of the pricing page has no prices in it. Every
-test that clicks a plan has to wait for that fetch, and the two flaky tests this repo has ever had were both this
-same race written twice.
-`;
+- People who already subscribe keep their old price until you move them.`,
+    },
+];
 
 const WEB_PAGES: readonly { readonly dir: string; readonly doc: PageDoc; readonly prose: string }[] = [
     {
@@ -270,6 +258,7 @@ const WEB_INDEX = (generatedAt: number): string =>
                 { from: `src/pricing`, to: `src/lib`, dev: false },
                 { from: `tests`, to: `src/pricing`, dev: true },
             ],
+            guides: WEB_GUIDES.map(({ id, title, oneLiner }) => ({ id, title, oneLiner })),
             orphans: [],
             undocumented: [],
         },
@@ -281,70 +270,31 @@ const API_REPO_DOC = (generatedAt: number): string =>
     `${JSON.stringify(
         {
             repo: `api`,
+            title: `How the shop's API fits together`,
             components: [
                 {
                     id: `http`,
-                    name: `The HTTP surface`,
-                    oneLiner: `Every route the storefront and Stripe can call.`,
+                    name: `Routes`,
+                    oneLiner: `Every address the shop and Stripe can call.`,
+                    facts: [`Stripe repeats a call until it is answered, so each must be safe to run twice.`],
                     packages: [`src/routes`],
                     accent: `1`,
                 },
-                { id: `data`, name: `The database`, oneLiner: `Where orders, users and subscriptions are kept.`, packages: [`src/db`], accent: `3` },
-            ],
-            glossary: [
                 {
-                    term: `webhook`,
-                    means: `Stripe telling us something happened. Retried until we answer 200, so every handler must be safe to run twice.`,
+                    id: `data`,
+                    name: `Database`,
+                    oneLiner: `Orders, people and subscriptions.`,
+                    facts: [`A deleted person is only marked, so every read must leave them out.`],
+                    packages: [`src/db`],
+                    accent: `3`,
                 },
-                { term: `soft delete`, means: `A row is retired by stamping deleted_at, never removed, every read filters on it.` },
             ],
-            reading: [`src/routes`, `src/db`],
+            wires: [[`http`, `reads and writes`, `data`]],
             provenance: { generatedAt, sourceRev: API_REV, model: `claude-opus-5` },
         },
         undefined,
         2,
     )}\n`;
-
-const API_REPO_PROSE = `# The API, in pictures
-
-One small service: it serves the storefront, talks to Stripe, and owns the only database in the product.
-
-\`\`\`stats
-{ "items": [
-    {"label": "Parts", "value": "2"},
-    {"label": "Files", "value": "6"},
-    {"label": "Lines of code", "value": "1.8k"},
-    {"label": "With tests", "value": "1 of 2"}
-  ] }
-\`\`\`
-
-## What talks to what
-
-\`\`\`dag
-{ "title": "Requests, and where they land",
-  "direction": "LR",
-  "nodes": [
-    {"id": "web", "label": "Storefront", "note": "the other repo", "accent": "neutral"},
-    {"id": "stripe", "label": "Stripe", "note": "webhooks", "accent": "5"},
-    {"id": "routes", "label": "Routes", "note": "src/routes", "accent": "1"},
-    {"id": "db", "label": "Database", "note": "src/db", "accent": "3"}
-  ],
-  "edges": [
-    {"from": "web", "to": "routes"},
-    {"from": "stripe", "to": "routes"},
-    {"from": "routes", "to": "db"}
-  ] }
-\`\`\`
-
-Both callers arrive at the same place, and only one of them can be trusted: a webhook is signed, a storefront
-request is not. That distinction is made once, at the edge, and everything behind it assumes it has been made.
-
-## What surprised me
-
-Deletion is not deletion. Users are retired with a \`deleted_at\` stamp and every read filters them out, so a
-query written without that filter quietly returns people who asked to be forgotten. There is a helper for it, and
-it is the single most important thing to know before writing a query here.
-`;
 
 const API_PAGES: readonly { readonly dir: string; readonly doc: PageDoc; readonly prose: string }[] = [
     {
@@ -462,13 +412,12 @@ export const documentationFiles = (now: number): [string, string][] => {
     const drafted = now - 20 * 60_000;
     return [
         [`web/${ARCHITECTURE}/repo.json`, WEB_REPO_DOC(published)],
-        [`web/${ARCHITECTURE}/repo.md`, WEB_REPO_PROSE],
         [`web/${ARCHITECTURE}/index.json`, WEB_INDEX(published)],
+        ...WEB_GUIDES.map(({ id, title, oneLiner, body }): [string, string] => [`web/${GUIDE}/${id}.md`, `# ${title}\n\n${oneLiner}\n\n${body}\n`]),
         // Published package pages sit on the package itself, not under the docs directory.
         ...pageFiles(`web`, WEB_PAGES),
 
         [`${STAGING}/api/repo.json`, API_REPO_DOC(drafted)],
-        [`${STAGING}/api/repo.md`, API_REPO_PROSE],
         [`${STAGING}/api/index.json`, API_INDEX(drafted)],
         // Staged package pages mirror under the staging root instead.
         ...pageFiles(`${STAGING}/api`, API_PAGES),

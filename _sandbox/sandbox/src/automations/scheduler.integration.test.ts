@@ -1145,7 +1145,7 @@ test("the website visitor's floor keys off the Visitor chat's declared source: a
     expect((await heldServices.heldWakes.list())[0]?.automationId).toBe("door");
 });
 
-// A stranger's floor is the owner's guardrail for `outside.strangers` (docs/architecture/guardrails.md): Comfort lets the
+// A stranger's floor is the owner's guardrail for `outside.strangers`: Comfort lets the
 // visitor in, Secure holds them for a person, never refuses them. settings.json's `admission.webchat`, which an agent can
 // write, is no longer read in either direction.
 test("a website visitor's wake follows the owner's guardrail, never settings.json's admission.webchat", async () => {

@@ -1,4 +1,4 @@
-// alerts: something that is worth a person's hand only for the next few minutes (docs/architecture/alerts.md). Every
+// alerts: something that is worth a person's hand only for the next few minutes. Every
 // other ask in the sandbox waits as long as it takes: a need outlives its turn, a post stays proposed, a finding sits in
 // the Inbox. An alert has a clock, and says what happens when it runs out, so the person can decide to let it.
 import { z } from "zod";

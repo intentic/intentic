@@ -3,7 +3,7 @@ import type { ClaimHolder } from "../../account-routing/project-claims.js";
 import { opt } from "../../opt.js";
 import type { AskContext, Answerer, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// A project claimed for this sandbox (docs/architecture/account-routing.md): once it is, the problems the owner's other
+// A project claimed for this sandbox: once it is, the problems the owner's other
 // sandboxes see in that project (`contacts report`) land in this sandbox's issues inbox. Only the owner, signed in to the
 // platform, writes a claim (api projects.orpc.ts), so the agent proposes it here and the owner's press on the card makes
 // it: the editor calls the platform under the owner's own session, then answers the need, which is met once the

@@ -1,4 +1,4 @@
-// THE SUITES (docs/architecture/cryptography.md): the one choice of algorithms for each use, named so every format that
+// THE SUITES: the one choice of algorithms for each use, named so every format that
 // carries one says which. A suite never changes once shipped; a stronger choice is a new id beside it, read alongside the
 // old until the old one's horizon.
 

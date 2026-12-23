@@ -17,7 +17,7 @@ import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 
-/* AN ORGANISATION'S POLICY, as the platform keeps it and hands it to a bound sandbox (docs/architecture/organisations.md).
+/* AN ORGANISATION'S POLICY, as the platform keeps it and hands it to a bound sandbox.
  * The platform is where it is written; the daemon is where it is enforced. Two places here enforce it too, because they
  * act on a sandbox without going through its daemon: the invite routes, which keep the platform's copy of a roster the
  * daemon's Access lock would otherwise only freeze on one side. */

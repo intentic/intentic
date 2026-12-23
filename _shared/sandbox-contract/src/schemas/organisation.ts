@@ -6,7 +6,7 @@ import { PhoneRuleSchema } from "./phone-rules.js";
 import { SealModeSchema } from "./seal.js";
 import { ToolCeilingSchema } from "./tool-ceiling.js";
 
-// An ORGANISATION'S POLICY as a sandbox holds it (docs/architecture/organisations.md). A sandbox that belongs to an
+// An ORGANISATION'S POLICY as a sandbox holds it. A sandbox that belongs to an
 // organisation is handed this by the platform it is registered with; a personal sandbox never holds one, and nothing
 // here applies to it. The daemon is the enforcing copy: a section the policy locks is refused at the daemon's own
 // middleware for every caller, the owner and the agent included, and the editor only draws what the daemon says.
@@ -37,8 +37,8 @@ export type OrgSection = z.infer<typeof OrgSectionSchema>;
 export const OrgSectionModeSchema = z.enum(["open", "locked", "hidden"]);
 export type OrgSectionMode = z.infer<typeof OrgSectionModeSchema>;
 
-// THE ORGANISATION'S CEILING: one more limit in every turn of a bound sandbox, the owner's included
-// (docs/architecture/access.md). Only what means the same in every sandbox: tool shelves, and the AI accounts a turn may
+// THE ORGANISATION'S CEILING: one more limit in every turn of a bound sandbox, the owner's included.
+// Only what means the same in every sandbox: tool shelves, and the AI accounts a turn may
 // run on, by provider (`claude`) or by one provider's account. Connections and areas are each sandbox's own ids, so an
 // organisation holds those through the profiles it hands out instead.
 export const OrgCeilingSchema = z.object({

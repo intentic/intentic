@@ -109,7 +109,7 @@ const fleetCall = async (deps: LinkReachDeps, c: Context<AppEnv>, row: ContactRo
     return answer.ok ? json(FarBodySchema.safeParse(answer.value).data ?? {}, 200) : calledBody(row, answer);
 };
 
-// NO CONTACT BY THAT NAME: a turn reads as the one person it acts for (2026-11-24, docs/architecture/account-routing.md),
+// NO CONTACT BY THAT NAME: a turn reads as the one person it acts for (2026-11-24),
 // over that person's own contact in the sandbox they mean by the name, or their card goes up asking for one. A person signed
 // in here has no use for it: their own editor reads the other sandbox as them directly.
 const personContact = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<ContactRow | Response> => {

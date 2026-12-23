@@ -5,8 +5,7 @@ import type { Logger } from "pino";
 import type { MembersStore } from "../auth/auth.js";
 import type { OrgPolicyHolder } from "./org-policy.js";
 
-/* AN ORGANISATION'S MEMBER LIST AS THE OUTER FENCE OF A BOUND SANDBOX'S ROSTER (schemas/organisation.ts `membersOnly`;
- * docs/architecture/organisations.md, "Leavers"). The roster (auth.ts, history/identity/members.json) stays the copy
+/* AN ORGANISATION'S MEMBER LIST AS THE OUTER FENCE OF A BOUND SANDBOX'S ROSTER (schemas/organisation.ts `membersOnly`). The roster (auth.ts, history/identity/members.json) stays the copy
  * that is enforced; the organisation narrows it, two ways:
  *   - every read of the roster leaves out a person the organisation does not list (`fencedMembers`), so a sign-in, a
  *     session or a token of theirs is refused at once, at every door that asks the roster, and a row written into the

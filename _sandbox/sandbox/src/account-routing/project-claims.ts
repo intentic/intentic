@@ -4,7 +4,7 @@ import type { Config } from "../env.config.js";
 import { callPlatform } from "../system/platform-relay.js";
 import { routeClientOf } from "./route-client.js";
 
-// What the platform's directory says about project claims (docs/architecture/account-routing.md), for the `projects`
+// What the platform's directory says about project claims, for the `projects`
 // command and the claim card (needs/kinds/claim-need.ts): the projects this sandbox answers for, and which of the
 // owner's sandboxes answers for one project now. Read only; a claim is written by the owner's own platform session.
 

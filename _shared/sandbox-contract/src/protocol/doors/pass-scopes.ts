@@ -1,4 +1,4 @@
-// What a pass admits its holder to at the receiving sandbox (docs/architecture/account-routing.md). `report`: a problem
+// What a pass admits its holder to at the receiving sandbox. `report`: a problem
 // filed into the issues inbox about a project the receiver claims, every pass before scopes existed. The rest route AS A
 // PERSON, with that person's own access there: `drop` a note or files into it, `read` the conversations and records that
 // person may read there, `task` start work there as them. A pass of these opens no door (the platform's word alone opens

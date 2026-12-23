@@ -119,7 +119,7 @@ class PreviewConversation : ConversationActivity() {
         }
     }
 
-    // The spike's start rule (_editor/mobile-core/README.md): process start to the first
+    // The spike's start rule: process start to the first
     // frame with rows, read as the spike reads it, first thing after that frame.
     override fun rowsDrawn(count: Int) {
         super.rowsDrawn(count)

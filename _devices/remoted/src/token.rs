@@ -1,5 +1,5 @@
 //! The token a person's viewer opens a socket with, `?token=` on its upgrade: castd's format exactly
-//! (`_sandbox/castd/README.md`, "The token"), so the daemon mints both with one function. The daemon mints it under the
+//! (`_sandbox/castd/crates/cast-core/src/token.rs`), so the daemon mints both with one function. The daemon mints it under the
 //! uplink's media key and remoted only checks it. `s` names what it opens: `terminal/<session>`, or `media/<session>` for
 //! a screen (phase 2).
 //!

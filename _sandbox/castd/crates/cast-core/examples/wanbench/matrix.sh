@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The README's matrix: an unimpaired link, then every round trip (40, 100, 200 ms, jitter a tenth of it) with every loss
+# The full matrix: an unimpaired link, then every round trip (40, 100, 200 ms, jitter a tenth of it) with every loss
 # (0.5, 2, 5 % each way), the downstream capped at 10 Mbit/s, dropped to 3 Mbit/s a third of the way in and raised back
 # at two thirds. One run.sh each, one report each in --dir, analyze.mjs over them at the end.
 #

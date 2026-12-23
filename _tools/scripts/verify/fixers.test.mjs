@@ -208,7 +208,7 @@ test("a change asks only the baselines whose check reads a path of it, and an em
     const ids = (changed) => ratchetsFor(changed).map(({ id }) => id);
     assert.deepEqual(ids([]), []);
     assert.equal(ids(["_editor/web/src/main.ts"]).includes("dead-code"), true);
-    assert.equal(ids(["docs/architecture/topology.md"]).includes("dead-code"), false);
+    assert.equal(ids(["docs/guide/updates.md"]).includes("dead-code"), false);
 });
 
 test("tightening lowers every entry the tree has beaten, keeps a recorded reason, and drops an entry at zero", () => {

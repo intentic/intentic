@@ -13,7 +13,7 @@
 # A machine that is paired already skips the pairing checks: its pairing unit stops for good once it has paired.
 # --idle DIR, holding exec-log.so (_hosts/ic/tests/idle/exec-log.c, built) and idle-spawn.sh, runs the machine's own
 # `ic os watch` as the intentic user with every exec it makes logged, and fails if it starts anything in 30 s of the
-# machine sitting idle (docs/architecture/os.md, "Nothing polls"): the real NetworkManager and gdbus, not fakes.
+# machine sitting idle: the real NetworkManager and gdbus, not fakes.
 # Needs ssh here and jq on the machine.
 set -uo pipefail
 HOST=""

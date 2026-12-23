@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The in-sandbox instructions command: keep a rule the owner stated once in an AGENTS.md, which every later conversation
-// is told (docs/architecture/needs.md). Proposing raises a card in this chat showing the exact change; a person's
+// is told. Proposing raises a card in this chat showing the exact change; a person's
 // approval is what writes it, on the owner's own tree, so an agent never edits the owner's standing instructions itself.
 
 import { readFileSync } from "node:fs";

@@ -15,7 +15,7 @@ import type { Needs } from "../needs.js";
 import { NeedRefusal } from "../../seams/gates/need-refusal.js";
 import { opt } from "../../opt.js";
 
-/* A CALL A GATE ASKED A PERSON ABOUT (schemas/queued-need.ts, docs/architecture/guardrails.md "Asking a person"). The gate
+/* A CALL A GATE ASKED A PERSON ABOUT (schemas/queued-need.ts). The gate
    raises it itself (guard/queue/queued-asks.ts) and it waits across the turn's end and a restart. A yes meets it and wakes
    the conversation where no call was holding for it, in the gate's own words, to make exactly the same call again, whatever
    `continueWhenNeedMet` says (a conversation left asleep would never hear the yes); the call then runs once, and the need

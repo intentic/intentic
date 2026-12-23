@@ -5,7 +5,7 @@ import type { CapabilityNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandb
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// A connection the agent needs, or one it asks a person to take away (docs/architecture/needs.md): answered for the
+// A connection the agent needs, or one it asks a person to take away: answered for the
 // asking turn, not for the sandbox. The three answers that used to come back as "already connected, use it" are each told apart here: a connection for a
 // different site, one this turn's role or a gate withholds, and one whose credential is being refused.
 

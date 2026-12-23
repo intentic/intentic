@@ -107,8 +107,7 @@ const statusOf = async (services: Services, config: WalletConfig) => {
             ...opt("deny", config.deny),
         },
         // What decides a payment within those ceilings: the owner's guardrail for `payments` as a whole, the cap up to
-        // which an allowed payment goes through unasked, and what one conversation may spend in a day
-        // (docs/architecture/guardrails.md).
+        // which an allowed payment goes through unasked, and what one conversation may spend in a day.
         guardrail: { rule, paymentCapUsd: guardrails.paymentCapUsd, ...opt("paymentConversationCapUsd", guardrails.paymentConversationCapUsd) },
         // The platform's signer, which holds the key and has the last word: null where it could not say (a platform
         // from before 2026-12-21, or one not reached now), with why.
@@ -133,7 +132,7 @@ const paymentDeps = (services: Services, entry: WalletEntry | undefined): Paymen
     guardrails: services.guardrails,
     // Only where people sign in: a loopback daemon's replies carry nobody, and its one person answers.
     ...(services.auth !== undefined ? { ownerEmail: services.ownerEmail } : {}),
-    // The wallet is a capability a conversation's reach may withhold (docs/architecture/access.md): what everyone it
+    // The wallet is a capability a conversation's reach may withhold: what everyone it
     // acts for may spend, read live, as every credential exit reads it.
     withheld: async (conversationId) => {
         if (entry === undefined) {

@@ -150,7 +150,7 @@ const webRepo = (now: number) => ({
         packages: [],
         shape: {
             // `docs` is the architecture map; per-package READMEs are counted separately, via `packages`.
-            docs: [`docs/architecture/repo.md`],
+            docs: [`docs/architecture/repo.json`],
             dockerfiles: [],
             ci: [`.github/workflows/ci.yml`],
             lockfile: true,

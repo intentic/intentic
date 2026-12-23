@@ -8,7 +8,7 @@ import type { Services } from "../composition.js";
 import { revokeHeld } from "../auth/members/revoke-held.js";
 import { profileGrant, profileRefusal } from "./profile-grant.js";
 
-// The access profiles (docs/architecture/access.md). A maintainer reads them, to point a service at one; writing one
+// The access profiles. A maintainer reads them, to point a service at one; writing one
 // changes what everybody holding it may do, so both writes are for whoever runs people and access, as the roster's and
 // the areas' are: the owner, Full access, or a member given People & access, who never rewrites the profile they hold.
 

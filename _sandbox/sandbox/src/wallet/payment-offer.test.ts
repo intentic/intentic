@@ -358,7 +358,7 @@ it("honours the agent's own --max as a narrowing bound", async () => {
     expect(signed).toEqual([]);
 });
 
-// The owner's guardrail for `payments` (docs/architecture/guardrails.md): Comfort's allow pays up to the owner's cap
+// The owner's guardrail for `payments`: Comfort's allow pays up to the owner's cap
 // unasked and queues a payment above it; queue queues every payment; never refuses; ask is the card every test above
 // waits on. A queued payment raises no card: it answers at once that nothing was paid, and waits for the owner as a need.
 describe("the owner's guardrail for payments", () => {

@@ -15,7 +15,7 @@ import {
     SLHDSA256S_SIG_BYTES,
 } from "./suites.js";
 
-// hsig/1 and hsig-root/1 (docs/architecture/cryptography.md): hybrid signatures. Each pairs Ed25519 with a post-quantum
+// hsig/1 and hsig-root/1: hybrid signatures. Each pairs Ed25519 with a post-quantum
 // algorithm over the same bytes, and verifies only when both halves do, so it holds while either family does. hsig/1's
 // partner is ML-DSA-87, quick enough to sign every token and envelope; hsig-root/1's is SLH-DSA-SHA2-256s, which rests on
 // hash functions alone and takes seconds to sign, for the few keys that anchor the rest (a recovery key, the release key).

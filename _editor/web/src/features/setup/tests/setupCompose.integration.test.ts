@@ -12,7 +12,7 @@ import { composeBootstrap, composeFile } from "../setupCompose";
 /* The Compose tab's bootstrap, run as the reader runs it: through a shell and curl, in the folder holding their own
  * project's docker-compose.yml and `.env`, against a loopback claim endpoint answering the way the platform's does
  * (KEY=value lines, 404 for a refused code). It used to be `curl … > .env`, which truncated the owner's `.env` before
- * curl ran and left it empty when the claim was refused (docs/onboarding-hunt-2026-10-23). */
+ * curl ran and left it empty when the claim was refused. */
 
 const SANDBOX_ID = `0f00ba4dd12b`;
 const GOOD = `GOOD-CODE`;

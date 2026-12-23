@@ -4,7 +4,7 @@ import type { MembersStore } from "../auth/auth.js";
 import type { AccessProfiles } from "../auth/principals/access-profiles-store.js";
 import type { ServicesStore } from "../auth/principals/services-store.js";
 
-// Who a turn acts for is spread over files that have to agree (docs/architecture/access.md): roster rows and services
+// Who a turn acts for is spread over files that have to agree: roster rows and services
 // name access profiles, and services name stewards on the roster. All three are hand-editable on the history volume, and
 // each broken link fails SHUT, a holder of a missing profile or a service whose steward left reaching nothing, which is
 // the safe direction and therefore the silent one. The routes refuse every shape below; this catches the files being

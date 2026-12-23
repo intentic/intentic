@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The in-sandbox CONTACTS command (2026-12-19): every other sandbox this one reaches is a contact, and this is the one
 // verb family an agent uses toward them. A contact is another sandbox, any owner's, pinned to its key; one scoped to a
-// person is that person's own route between two sandboxes they are in (docs/architecture/links.md).
+// person is that person's own route between two sandboxes they are in.
 //
 // - `send`: words and files. To a contact, as a message over the daemon's s2s outbox (`POST /s2s/messages`); to a
 //   sandbox that is no contact by that name, as the person this conversation acts for (`POST /account/drops`: the

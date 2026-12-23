@@ -1,4 +1,4 @@
-// How open needs are checked against the world (docs/architecture/needs.md): one pass at a time, started by a world
+// How open needs are checked against the world: one pass at a time, started by a world
 // change, by the fallback timer, or by the lifecycle itself, with a need being answered kept out of every pass meanwhile.
 
 // Fallback only (2026-10-20): open needs are rechecked on capability, grant, browser and host changes; this interval

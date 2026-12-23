@@ -4,7 +4,7 @@ import { suiteVerify } from "./suite-verify.js";
 
 /* AN AUTHOR'S KEY SET AS THIS NODE READS AND KEEPS IT. A key set is read from whatever statements are at hand, in any
    order (checkKeySet): the ones this node holds and any more a push, a delivery or a holder's keys door brought. What it
-   keeps of them is what the protocol asks of a holder (README, "Serving and carrying a set"): the statements the state
+   keeps of them is what the protocol asks of a holder (SPEC.md, "Serving and carrying a set"): the statements the state
    rests on, in the order they rest on each other, then the void ones (evidence), then a few pending ones (they count
    once what they wait on arrives), never an invalid one, and never more than KEY_SET_MAX. The keys door serves them in
    that order.

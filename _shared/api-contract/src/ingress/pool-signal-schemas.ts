@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/* Run-outs shared across sandboxes (docs/architecture/account-routing.md): one sandbox says a provider account's pool
+/* Run-outs shared across sandboxes: one sandbox says a provider account's pool
    ran out, its owner's other sandboxes signed in to the same account hear it. The account is named only by a keyed hash
    of the provider's own account ids (`fingerprint`), never the ids or a credential, and no usage reading travels. */
 

@@ -326,7 +326,7 @@ export const IngressOkSchema = z.object({ ok: z.literal(true) });
 // from a platform older than it.
 // `identityKeyPq` (2026-12-01) is the same key's hsig/1 twin (base64url, sandbox-contract policy/platform-tokens/hybrid-token.ts), which
 // verifies the version-2 assertion and pass. A daemon that has been answered one refuses the classical `pa1` and `sp1`
-// from then on (rule 5 of docs/architecture/cryptography.md), since the platform that answered it took the `tokens` its
+// from then on, since the platform that answered it took the `tokens` its
 // announce named. Absent from a platform older than it, which an older daemon ignores in turn.
 // `presentationDigest` (2026-11-09) is `presentationDigest` below over the row's name and logo as they stand: the daemon
 // keeps a copy of both, so a client that reaches the sandbox while the platform is down still shows them, and asks for
@@ -482,8 +482,7 @@ export const ingressRefusalOf = (body: string): string | undefined => {
     return text === "" ? undefined : text;
 };
 
-/* AN ORGANISATION'S POLICY FOR ONE SANDBOX (POST /sandbox/org-policy, the connect token in `x-intentic-connect`;
- * docs/architecture/organisations.md). The daemon asks at boot and every few minutes after, saying which edition it
+/* AN ORGANISATION'S POLICY FOR ONE SANDBOX (POST /sandbox/org-policy, the connect token in `x-intentic-connect`). The daemon asks at boot and every few minutes after, saying which edition it
  * already holds so the organisation's console can tell applied from pending. `null` is the platform's word that this
  * sandbox belongs to no organisation, and the only answer that unbinds one: a refusal or a silence keeps what the
  * daemon holds, so a bound sandbox cannot be loosened by cutting it off from the platform. */
@@ -517,7 +516,7 @@ export const ProjectResolvedSchema = z.object({
 });
 export type ProjectResolved = z.infer<typeof ProjectResolvedSchema>;
 
-// `POST /projects/route`: account-level routing as a person (docs/architecture/account-routing.md). The sending sandbox
+// `POST /projects/route`: account-level routing as a person. The sending sandbox
 // (its connect token) asks for a pass to another sandbox, for one scope. `person` is the one person the request routes as,
 // whom the platform must find on the calling sandbox (owner, or an accepted member) and on the target; it is required for
 // every scope but `report`, where it is optional attribution. A report names the `project` (its claim decides the target,

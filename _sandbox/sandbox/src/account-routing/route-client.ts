@@ -6,7 +6,7 @@ import type { Config } from "../env.config.js";
 import type { CliAnswer } from "../http/cli-answer.js";
 import { callPlatform } from "../system/platform-relay.js";
 
-/* WHERE A ROUTED REQUEST GOES (2026-11-24, docs/architecture/account-routing.md). The platform's directory is asked
+/* WHERE A ROUTED REQUEST GOES (2026-11-24). The platform's directory is asked
  * `routeResolve` for one scope, as one person or (a report) nobody, and answers the target's address and a pass it signed.
  * - A pass is good for ten minutes, so an answer is kept per (scope, person, target) until a minute before it expires: an
  *   outbox draining twenty reports asks once.

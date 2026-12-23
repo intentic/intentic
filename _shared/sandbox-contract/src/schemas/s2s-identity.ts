@@ -7,7 +7,7 @@ import { S2sFilesGrantSchema } from "./s2s-files.js";
 // from schemas/s2s.ts with the wire and editor shapes; the primitives that make and check these live in protocol/s2s/.
 
 // The protocol a daemon speaks when it answers GET /s2s/identity, named in every identity document it publishes:
-// `s2s/2` since 2026-12-01, its keys and signatures the crypto suites' (docs/architecture/cryptography.md).
+// `s2s/2` since 2026-12-01, its keys and signatures the crypto suites'.
 export const S2S_PROTOCOL = "s2s/2";
 // The protocol before it (Ed25519 and ML-DSA-65, X25519 and ML-KEM-768). Only read now: a document, a vouch or an
 // attestation made under it still verifies, and an envelope kept at rest still opens, but nothing new is made under it.
@@ -103,7 +103,7 @@ export const HybridSigSchema = z
 export type HybridSig = z.infer<typeof HybridSigSchema>;
 
 /* S2S/2's KEYS AND SIGNATURES (2026-12-01): each one string of bytes, the classical half first, named by the suite that
-   reads it (docs/architecture/cryptography.md), so no field names an algorithm and a length splits it. */
+   reads it, so no field names an algorithm and a length splits it. */
 
 export const S2sSigningKeysV2Schema = z.object({
     hsig: S2sBase64UrlSchema.describe("hsig/1 public key: Ed25519's then ML-DSA-87's, 2624 bytes."),

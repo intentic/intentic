@@ -7,7 +7,7 @@ import type { ImageMetadata } from "astro";
 const files = import.meta.glob<{ default: ImageMetadata }>("../assets/product/*.png", { eager: true });
 const lightFiles = import.meta.glob<{ default: ImageMetadata }>("../assets/product-light/*.png", { eager: true });
 
-export function shotAsset(name: string): ImageMetadata {
+function shotAsset(name: string): ImageMetadata {
     const file = files[`../assets/product/${name}.png`];
     if (file === undefined) {
         throw new Error(`No screenshot named "${name}": capture.mts writes them to src/assets/product/.`);

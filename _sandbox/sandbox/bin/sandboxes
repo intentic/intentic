@@ -294,7 +294,7 @@ const move = (args) =>
         req.end(body);
     });
 
-// A note and files to another sandbox is `contacts send` since 2026-12-19 (docs/architecture/links.md): every other
+// A note and files to another sandbox is `contacts send` since 2026-12-19: every other
 // sandbox is a contact, and one the person is in with no contact yet is reached as them there. This name runs it.
 const send = (args) => runInstead("contacts", ["send", ...args]);
 

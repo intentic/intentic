@@ -9,7 +9,7 @@ import { processAskedBy } from "../../models/processes/processAddress";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
 
-// INTENTIC OS'S DESKTOP (docs/architecture/os.md "The screen"): the system bar over the wallpaper and nothing else, no
+// INTENTIC OS'S DESKTOP: the system bar over the wallpaper and nothing else, no
 // rail, no page, no chat (OsDesktop.vue, and the shell hides the rest: shell/ShellDesktop.vue). The rail stands only
 // where something was gone into, This computer or a sandbox (2026-12-04, the owner: "left sidebar only should appear
 // when I go into 'this computer' or some of sandboxes"). Home is the desktop before there is any sandbox to open, and

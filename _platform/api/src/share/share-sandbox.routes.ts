@@ -18,7 +18,7 @@ import {
     uploadBlob,
 } from "./share-sandbox.js";
 
-/* THE SHARING SANDBOX'S ROUTES (PLATFORM_INGRESS's share*, docs/architecture/platform.md "Shared links"), under its
+/* THE SHARING SANDBOX'S ROUTES (PLATFORM_INGRESS's share*), under its
  * connect token exactly as announce is. A sandbox creates a share under an id it minted, uploads its blobs one by one,
  * commits a version, changes what needs no new key, takes it down and reads its counts (share-sandbox.ts). Every route
  * touches only the calling sandbox's own shares: one of another sandbox's answers 404 as one that does not exist. A

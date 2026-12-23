@@ -1,283 +1,1045 @@
 {
+    "repo": "intentic",
+    "title": "How intentic fits together",
+    "start": [
+        "quickstart"
+    ],
+    "groups": [
+        {
+            "id": "screens",
+            "name": "Screens",
+            "asks": "What you open",
+            "place": "left",
+            "accent": "1"
+        },
+        {
+            "id": "agents",
+            "name": "Agents",
+            "asks": "Who does the work",
+            "place": "center",
+            "accent": "2"
+        },
+        {
+            "id": "sandbox",
+            "name": "Sandbox",
+            "asks": "Where agents work",
+            "place": "center",
+            "accent": "2"
+        },
+        {
+            "id": "connections",
+            "name": "Connections",
+            "asks": "What agents reach",
+            "place": "right",
+            "accent": "3"
+        },
+        {
+            "id": "machines",
+            "name": "Machines",
+            "asks": "What it all runs on",
+            "place": "bottom",
+            "accent": "4"
+        },
+        {
+            "id": "services",
+            "name": "Services",
+            "asks": "What intentic runs for you",
+            "place": "top",
+            "accent": "5"
+        },
+        {
+            "id": "foundation",
+            "name": "Foundation",
+            "asks": "Underneath it all",
+            "place": "base",
+            "accent": "neutral"
+        }
+    ],
     "components": [
         {
-            "accent": "1",
             "id": "editor",
-            "name": "The editor",
-            "oneLiner": "The screen you actually look at — files, chat, terminals.",
+            "group": "screens",
+            "name": "Editor",
+            "oneLiner": "Files, chat, agents and terminals in one window.",
             "packages": [
-                "_editor/android-app",
-                "_editor/mobile-core",
-                "_editor/desktop-app",
-                "_editor/ios-app",
-                "_editor/share-view",
-                "_editor/share-viewer",
+                "_editor/web",
                 "_editor/ui",
-                "_editor/web"
+                "_extensions/viewers",
+                "_extensions/onlyoffice",
+                "_extensions/git-history",
+                "_extensions/repo-apps"
+            ],
+            "facts": [
+                "The same screen runs in a browser, the desktop app, the phone app and the demo.",
+                "Your files go straight between your screen and your sandbox, not through intentic's servers."
             ]
         },
         {
-            "accent": "2",
-            "id": "sandbox",
-            "name": "The sandbox",
-            "oneLiner": "One private box per project, where your code and the agents live.",
+            "id": "browser",
+            "group": "screens",
+            "name": "Intentic Browser",
+            "oneLiner": "Your everyday web browser. Agents come in only when you let them.",
+            "facts": [
+                "Works with no account and no sandbox.",
+                "A tab stays where it was opened: this computer, or a sandbox.",
+                "Agents are allowed site by site. One press pauses them all."
+            ],
+            "packages": [
+                "_devices/page-looks"
+            ],
+            "areas": [
+                "_editor/web/src/features/browsers",
+                "_editor/web/src/models/browsers",
+                "_editor/web/src/workbench/browsers",
+                "_editor/web/src/workbench/browser-tab"
+            ]
+        },
+        {
+            "id": "desktop-app",
+            "group": "screens",
+            "name": "Desktop app",
+            "oneLiner": "intentic as an app on Windows and Linux.",
+            "packages": [
+                "_editor/desktop-app",
+                "_editor/desktop-app/src-tauri",
+                "_editor/desktop-app/explorer-menu",
+                "_devices/local-files"
+            ],
+            "areas": [
+                "_editor/web/src/local",
+                "_editor/web/src/features/desktop"
+            ],
+            "facts": [
+                "Opens a folder on your own computer with no account and no sandbox.",
+                "Agents on your own folder ask before every step.",
+                "Its built-in browser keeps tabs and history on your computer only."
+            ]
+        },
+        {
+            "id": "phone",
+            "group": "screens",
+            "name": "Phone & watch",
+            "oneLiner": "Follow, answer and approve from your pocket.",
+            "tasks": [
+                "phone-setup"
+            ],
+            "packages": [
+                "_editor/mobile-core",
+                "_editor/ios-app",
+                "_extensions/phones",
+                "_editor/android-app"
+            ],
+            "areas": [
+                "_editor/web/src/features/phones",
+                "_editor/web/src/models/phone-rules",
+                "_editor/web/src/parts/phone-rules",
+                "_sandbox/sandbox/src/phones",
+                "_sandbox/sandbox/src/push"
+            ],
+            "facts": [
+                "It stays quiet while intentic is open on one of your other screens.",
+                "The Google Play app cannot control the phone; the direct download can.",
+                "A phone keeps its app limits even with no network."
+            ]
+        },
+        {
+            "id": "shared-links",
+            "group": "screens",
+            "name": "Shared links",
+            "oneLiner": "A file, folder, app or conversation you share by link.",
+            "packages": [
+                "_editor/share-view",
+                "_editor/share-viewer"
+            ],
+            "areas": [
+                "_editor/web/src/features/share-links",
+                "_editor/web/src/models/share-links",
+                "_sandbox/sandbox/src/share-links"
+            ],
+            "facts": [
+                "A snapshot opens even while your sandbox is off.",
+                "A snapshot's key sits after the # in its link and is never sent to intentic.",
+                "Reporting a link hands over its key unless the reader unticks that."
+            ]
+        },
+        {
+            "id": "conversations",
+            "group": "agents",
+            "name": "Conversations",
+            "oneLiner": "One task, one agent, its own copy of the code.",
+            "tasks": [
+                "parallel-agents",
+                "review",
+                "roles",
+                "remote-runners"
+            ],
+            "packages": [
+                "_sandbox/agent-context",
+                "_sandbox/output-cleaners"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/agent",
+                "_sandbox/sandbox/src/conversations",
+                "_sandbox/sandbox/src/sessions",
+                "_sandbox/sandbox/src/runners",
+                "_sandbox/sandbox/src/roles",
+                "_editor/web/src/features/chat",
+                "_editor/web/src/models/conversations",
+                "_editor/web/src/features/agents",
+                "_editor/web/src/models/fleet",
+                "_editor/web/src/parts/fleet",
+                "_editor/web/src/models/agent-status"
+            ],
+            "facts": [
+                "Landing changes your files and commits nothing: your branch stays where it is.",
+                "If one file cannot be applied, nothing lands.",
+                "An agent started by another agent always takes its role."
+            ]
+        },
+        {
+            "id": "ai-engines",
+            "group": "agents",
+            "name": "AI engines",
+            "oneLiner": "What does the thinking: Claude Code, Codex, Cursor and others.",
+            "tasks": [
+                "models"
+            ],
             "packages": [
                 "_sandbox/acp-events",
-                "_sandbox/agent-context",
-                "_sandbox/castd",
-                "_sandbox/cli",
-                "_sandbox/netd",
-                "_sandbox/gate",
-                "_sandbox/gate-action",
-                "_sandbox/issue-sdk",
-                "_sandbox/ocr",
-                "_sandbox/output-cleaners",
-                "_sandbox/privacy-detect",
-                "_sandbox/sandbox",
-                "_sandbox/scaffold",
-                "_sandbox/speech"
+                "_devices/host-agents",
+                "_devices/acp-bridge",
+                "_extensions/acp-agents"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/engines",
+                "_sandbox/sandbox/src/endpoints",
+                "_sandbox/sandbox/src/usage",
+                "_editor/web/src/models/providers",
+                "_sandbox/sandbox/src/runtimes"
+            ],
+            "facts": [
+                "The same model can run in different engines. You choose per chat.",
+                "Google's terms forbid its sign-in in other apps, which can cost you the account.",
+                "Other editors, such as Zed, can drive the agents in your sandbox."
             ]
         },
         {
-            "accent": "neutral",
-            "id": "shared",
-            "name": "Shared",
-            "oneLiner": "Contracts and SDKs every part is written against.",
+            "id": "agent-tools",
+            "group": "agents",
+            "name": "Agent tools",
+            "oneLiner": "Small programs agents use to read documents, web pages and code.",
+            "facts": [
+                "fileq reads documents, PDFs, pictures and archives as short text.",
+                "Plain search looks inside Office documents and PDFs too.",
+                "lsp renames a symbol across a project and finds type errors."
+            ],
             "packages": [
-                "_shared/api-contract",
-                "_shared/capability-catalog",
-                "_shared/connector-runtime",
-                "_shared/contract-serve",
-                "_shared/entry-css",
+                "_agent-tools/fileq",
+                "_agent-tools/lsp",
+                "_agent-tools/webq",
+                "_agent-tools/text-search",
+                "_agent-tools/agent-cli"
+            ]
+        },
+        {
+            "id": "automations",
+            "group": "agents",
+            "name": "Automations",
+            "oneLiner": "Starts agents without you, on a schedule or an event.",
+            "tasks": [
+                "schedule-work",
+                "autonomous-employees"
+            ],
+            "packages": [
+                "_extensions/automations"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/automations",
+                "_sandbox/sandbox/src/workflows",
+                "_sandbox/sandbox/src/loops"
+            ],
+            "facts": [
+                "A quick check can decide whether to start an agent, at no cost.",
+                "An automation that keeps failing keeps starting, unless you tell it to stop.",
+                "An agent can set its own watch and be woken by it."
+            ]
+        },
+        {
+            "id": "workspace",
+            "group": "sandbox",
+            "name": "Workspace",
+            "oneLiner": "Your repositories and files, with their history.",
+            "packages": [
+                "_shared/workspace-ignore",
+                "_shared/workspace-setup",
+                "_extensions/activity",
+                "_extensions/preview"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/workspace",
+                "_sandbox/sandbox/src/git",
+                "_sandbox/sandbox/src/history",
+                "_sandbox/sandbox/src/environment",
+                "_sandbox/sandbox/src/panels",
+                "_sandbox/sandbox/src/definition",
+                "_editor/web/src/features/workspace",
+                "_editor/web/src/models/workspace",
+                "_editor/web/src/parts/workspace",
+                "_editor/web/src/models/changes"
+            ],
+            "facts": [
+                "Restore points leave out any file over 32 MB.",
+                "Ignored folders stay visible to agents: ignoring protects nothing."
+            ]
+        },
+        {
+            "id": "guardrails",
+            "group": "sandbox",
+            "name": "Guardrails",
+            "oneLiner": "Decides which steps run alone and which wait for your yes.",
+            "tasks": [
+                "set-guardrails",
+                "security",
+                "data-protection"
+            ],
+            "packages": [
+                "_sandbox/privacy-detect",
+                "_extensions/approvals"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/guard",
+                "_sandbox/sandbox/src/needs",
+                "_sandbox/sandbox/src/approvals",
+                "_sandbox/sandbox/src/privacy",
+                "_sandbox/sandbox/src/compliance",
+                "_sandbox/sandbox/src/audit",
+                "_editor/web/src/features/needs",
+                "_editor/web/src/features/asks"
+            ],
+            "facts": [
+                "Comfort, the default, does not check commands before they run.",
+                "After an agent reads a web page or e-mail, its risky steps wait for you.",
+                "Some steps, like wiping a disk, always ask."
+            ]
+        },
+        {
+            "id": "access",
+            "group": "sandbox",
+            "name": "People & access",
+            "oneLiner": "Who may come in, and which folders they see.",
+            "tasks": [
+                "invite"
+            ],
+            "packages": [],
+            "areas": [
+                "_sandbox/sandbox/src/auth",
+                "_editor/web/src/features/auth",
+                "_editor/web/src/features/organisations"
+            ],
+            "facts": [
+                "A new person you invite can read the whole workspace by default.",
+                "Full access includes a terminal, which gets around every other limit.",
+                "Agents with limited access still share the sandbox's network."
+            ]
+        },
+        {
+            "id": "live-screen",
+            "group": "sandbox",
+            "name": "Live screen & voice",
+            "oneLiner": "The sandbox's own screen, streamed to you, plus speech and text reading.",
+            "packages": [
+                "_sandbox/castd",
+                "_sandbox/castd/crates/cast-core",
+                "_sandbox/castd/crates/cast-win",
+                "_sandbox/castd/crates/cast-x11",
+                "_sandbox/speech",
+                "_sandbox/ocr"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/browser",
+                "_sandbox/sandbox/src/desktop",
+                "_sandbox/sandbox/src/native-apps",
+                "_editor/web/src/models/voice"
+            ],
+            "facts": [
+                "Everyone watching sees the same picture, and whoever types decides its quality.",
+                "Once the screen stops moving, it is sent again pixel for pixel.",
+                "Dictation and reading text in pictures run on the sandbox itself."
+            ]
+        },
+        {
+            "id": "daemon",
+            "group": "sandbox",
+            "name": "Daemon",
+            "oneLiner": "The program that runs the sandbox and answers every screen.",
+            "links": [
+                {
+                    "label": "Sandbox API reference",
+                    "href": "https://intentic.dev/api/"
+                }
+            ],
+            "packages": [
+                "_sandbox/sandbox"
+            ],
+            "facts": [
+                "An agent with full access can edit the daemon's own records.",
+                "The editor is often newer than the daemon it talks to.",
+                "Browser sign-ins and app settings are saved before every agent turn."
+            ]
+        },
+        {
+            "id": "chat-apps",
+            "group": "connections",
+            "name": "Chat apps",
+            "oneLiner": "Slack, Discord, Telegram, WhatsApp and your website, answered by agents.",
+            "tasks": [
+                "visitor-chat"
+            ],
+            "packages": [
+                "_extensions/slack",
+                "_extensions/discord",
+                "_extensions/telegram",
+                "_extensions/whatsapp",
+                "_extensions/whatsapp-agent",
+                "_extensions/visitor-chat",
+                "_shared/connector-runtime"
+            ],
+            "facts": [
+                "Visitors to your website get an agent that can only read and search.",
+                "Linking a WhatsApp number is unofficial and can get the number banned.",
+                "Discord can wake a sleeping hosted sandbox, if intentic holds its token."
+            ]
+        },
+        {
+            "id": "mail-office",
+            "group": "connections",
+            "name": "Mail & office",
+            "oneLiner": "Gmail, calendars, documents and any mailbox.",
+            "packages": [
+                "_extensions/google-workspace",
+                "_extensions/microsoft-365",
+                "_extensions/imap"
+            ],
+            "facts": [
+                "Your Microsoft 365 and mailbox passwords never reach the agent.",
+                "A held e-mail goes out exactly as you approved it.",
+                "A Google message sent from inside a script skips your guardrails."
+            ]
+        },
+        {
+            "id": "code-issues",
+            "group": "connections",
+            "name": "Code & issues",
+            "oneLiner": "Issues, pull requests, builds and crash reports.",
+            "tasks": [
+                "bug-reports"
+            ],
+            "packages": [
+                "_extensions/forge-inbox",
+                "_extensions/pipelines",
+                "_extensions/product-health",
+                "_extensions/connectors",
+                "_sandbox/gate",
+                "_sandbox/gate-action",
+                "_sandbox/issue-sdk"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/forge",
+                "_sandbox/sandbox/src/ci"
+            ],
+            "facts": [
+                "Agents that fix a failing build push the fix themselves unless you turn that off.",
+                "An issue from a stranger never starts an agent by itself."
+            ]
+        },
+        {
+            "id": "web-accounts",
+            "group": "connections",
+            "name": "Web accounts",
+            "oneLiner": "Your Chrome or Edge, and sites an agent is signed in to.",
+            "tasks": [
+                "your-browser"
+            ],
+            "packages": [
+                "_devices/webext",
+                "_devices/browser",
+                "_extensions/browsers",
+                "_extensions/social",
+                "_extensions/chatgpt"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/webext"
+            ],
+            "facts": [
+                "In your own browser, a site you did not allow hides even its address.",
+                "For Reddit, X and others, a signed-in browser is the only key."
+            ]
+        },
+        {
+            "id": "passwords",
+            "group": "connections",
+            "name": "Passwords & secrets",
+            "oneLiner": "Where logins and keys are kept and handed out.",
+            "packages": [
+                "_devices/keyring",
+                "_extensions/passwords"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/secrets",
+                "_sandbox/sandbox/src/wallet",
+                "_editor/web/src/features/wallet"
+            ],
+            "facts": [
+                "Passwords live on your own computer, in a service under its own account.",
+                "No password leaves without your yes, or a grant you signed for that sandbox.",
+                "An unlock lasts 30 days by default, restarts included."
+            ]
+        },
+        {
+            "id": "other-sandboxes",
+            "group": "connections",
+            "name": "Other sandboxes",
+            "oneLiner": "Messages, files and tasks between sandboxes.",
+            "tasks": [
+                "between-sandboxes",
+                "fleet"
+            ],
+            "links": [
+                {
+                    "label": "Network protocol",
+                    "href": "https://intentic.dev/docs/network/"
+                }
+            ],
+            "packages": [
+                "_shared/network-protocol",
+                "_extensions/network"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/s2s",
+                "_sandbox/sandbox/src/links",
+                "_sandbox/sandbox/src/peers",
+                "_sandbox/sandbox/src/sandboxes",
+                "_sandbox/sandbox/src/account-routing",
+                "_editor/web/src/features/messages",
+                "_editor/web/src/models/messages"
+            ],
+            "facts": [
+                "The sandbox that receives a message decides what yours may do there.",
+                "A task you hand over runs there and never lands in your files.",
+                "Passwords, sign-ins and API keys never travel between sandboxes."
+            ]
+        },
+        {
+            "id": "extension-kit",
+            "group": "connections",
+            "name": "Extension kit",
+            "oneLiner": "How anyone adds a screen, a tool or a connection.",
+            "tasks": [
+                "capabilities",
+                "install-extension",
+                "build-extension",
+                "publish-extension"
+            ],
+            "links": [
+                {
+                    "label": "Manifest reference",
+                    "href": "https://intentic.dev/docs/build/manifest/"
+                },
+                {
+                    "label": "Host API reference",
+                    "href": "https://intentic.dev/docs/build/host/"
+                }
+            ],
+            "packages": [
                 "_shared/extension-api",
                 "_shared/extension-manifest",
                 "_shared/extension-ui",
-                "_shared/pq-suite",
                 "_shared/registry",
-                "_shared/relay",
-                "_shared/sandbox-contract",
-                "_shared/sandbox-openapi",
-                "_shared/sandbox-run",
-                "_shared/workspace-ignore",
-                "_shared/workspace-setup"
+                "_shared/capability-catalog",
+                "_tools/registry-scan",
+                "_tools/extension-example"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/extensions",
+                "_sandbox/sandbox/src/capabilities",
+                "_editor/web/src/extension-host",
+                "_editor/web/src/features/extensions",
+                "_editor/web/src/features/capabilities",
+                "_editor/web/src/models/capabilities",
+                "_editor/web/src/parts/capabilities"
+            ],
+            "facts": [
+                "Extensions are not walled off: their screens run inside the app.",
+                "An update that asks for nothing new installs by itself.",
+                "An agent can write an extension that runs straight from your workspace."
             ]
         },
         {
-            "accent": "3",
-            "id": "extensions",
-            "name": "Extensions",
-            "oneLiner": "How features are added without touching the core.",
+            "id": "os",
+            "group": "machines",
+            "name": "Intentic OS",
+            "oneLiner": "A spare PC that starts straight into intentic.",
+            "facts": [
+                "The installer erases the first disk inside the PC.",
+                "The system is read-only: an update replaces it whole, and a bad one rolls back.",
+                "One sandbox, the steward, looks after the machine."
+            ],
+            "tasks": [
+                "intentic-os"
+            ],
             "packages": [
-                "_extensions/acp-agents",
-                "_extensions/activity",
-                "_extensions/approvals",
-                "_extensions/automations",
-                "_extensions/browsers",
-                "_extensions/chatgpt",
-                "_extensions/connectors",
-                "_extensions/devices",
-                "_extensions/discord",
-                "_extensions/forge-inbox",
-                "_extensions/git-history",
-                "_extensions/google-workspace",
-                "_extensions/imap",
-                "_extensions/microsoft-365",
-                "_extensions/network",
-                "_extensions/onlyoffice",
-                "_extensions/phones",
-                "_extensions/pipelines",
-                "_extensions/preview",
-                "_extensions/product-health",
-                "_extensions/repo-apps",
-                "_extensions/slack",
-                "_extensions/social",
-                "_extensions/telegram",
-                "_extensions/viewers",
-                "_extensions/visitor-chat",
-                "_extensions/whatsapp",
-                "_extensions/whatsapp-agent",
-                "_extensions/workflows"
+                "_hosts/os-image",
+                "_hosts/os",
+                "_hosts/ic/sway-ipc"
             ]
         },
         {
-            "accent": "neutral",
-            "id": "devices",
-            "name": "Your devices",
-            "oneLiner": "How an agent reaches a machine of your own — with your permission, within your switches.",
-            "packages": [
-                "_devices/acp-bridge",
-                "_devices/android",
-                "_devices/browser",
-                "_devices/desktop-automation",
-                "_devices/host-agents",
-                "_devices/local-agent",
-                "_devices/local-files",
-                "_devices/machine",
-                "_devices/remoted",
-                "_devices/webext",
-                "_devices/win-launcher"
-            ]
-        },
-        {
-            "accent": "neutral",
-            "id": "hosts",
-            "name": "Hosts",
-            "oneLiner": "What runs on the machine under a sandbox: the host CLI that runs the sandboxes, and an OS that boots straight into Intentic.",
+            "id": "sandbox-runner",
+            "group": "machines",
+            "name": "Sandbox runner",
+            "oneLiner": "Starts, updates and repairs the sandboxes on a machine.",
+            "tasks": [
+                "docker",
+                "updates",
+                "move-sandbox",
+                "sandbox-definitions",
+                "troubleshooting",
+                "uninstall"
+            ],
             "packages": [
                 "_hosts/ic",
-                "_hosts/os-image",
-                "_hosts/os"
+                "_hosts/ic/ic-client",
+                "_hosts/ic/docker-host",
+                "_hosts/ic/bounded",
+                "_shared/sandbox-run",
+                "_sandbox/cli",
+                "_sandbox/scaffold"
+            ],
+            "facts": [
+                "A new version that keeps failing in its first day is rolled back by itself.",
+                "Each sandbox image says how it wants to be run.",
+                "A sandbox you removed can be brought back for 7 days."
             ]
         },
         {
-            "accent": "4",
-            "id": "agent-tools",
-            "name": "Agent tools",
-            "oneLiner": "The tools an agent runs inside a sandbox, and the search box's text and file-name search.",
+            "id": "your-computers",
+            "group": "machines",
+            "name": "Your computers",
+            "oneLiner": "Your own PCs and phones, used by agents when you allow it.",
+            "tasks": [
+                "your-machine"
+            ],
             "packages": [
-                "_agent-tools/agent-cli",
-                "_agent-tools/fileq",
-                "_agent-tools/lsp",
-                "_agent-tools/text-search",
-                "_agent-tools/webq"
+                "_devices/machine",
+                "_devices/remoted",
+                "_devices/remoted/crates/terminals",
+                "_devices/desktop-automation",
+                "_devices/local-agent",
+                "_devices/win-launcher",
+                "_extensions/devices",
+                "_devices/android"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/hosts"
+            ],
+            "facts": [
+                "The computer itself holds its switches; a sandbox can only ask.",
+                "It connects outward, so no port opens on your network."
             ]
         },
         {
-            "accent": "neutral",
-            "id": "platform",
-            "name": "Account",
-            "oneLiner": "Sign-in and the sandbox registry. Off to one side of everything else.",
+            "id": "account",
+            "group": "services",
+            "name": "Account & cloud",
+            "oneLiner": "Sign-in, your list of sandboxes, and the ones we host.",
             "packages": [
                 "_platform/api",
-                "_platform/ingress",
-                "_platform/prisma"
+                "_platform/prisma",
+                "_shared/api-contract"
+            ],
+            "facts": [
+                "Sign in with Google or a code sent by e-mail. There are no passwords.",
+                "One browser can stay signed in to five accounts at once.",
+                "The free hosted machine needs a Google sign-in."
             ]
         },
         {
-            "accent": "neutral",
-            "id": "site",
-            "name": "The website",
-            "oneLiner": "The public site and its playable demo.",
+            "id": "way-in",
+            "group": "services",
+            "name": "Way in",
+            "oneLiner": "Carries your screen to your sandbox, wherever it runs.",
             "packages": [
-                "_site/astro-integrations",
-                "_site/demo",
-                "_site/site",
-                "_site/site-content"
+                "_platform/ingress",
+                "_sandbox/netd",
+                "_sandbox/netd/crates/netd",
+                "_sandbox/netd/crates/tunnel",
+                "_sandbox/netd/crates/browser-wire",
+                "_sandbox/netd/crates/netd-wire",
+                "_shared/relay"
+            ],
+            "areas": [
+                "_sandbox/sandbox/src/exit",
+                "_sandbox/sandbox/src/vpn",
+                "_sandbox/sandbox/src/ports"
+            ],
+            "facts": [
+                "When it restarts, every connection drops and each sandbox calls back by itself.",
+                "Your terminals stay open while the sandbox restarts its own program."
             ]
         },
         {
-            "accent": "neutral",
-            "id": "tools",
-            "name": "Plumbing",
-            "oneLiner": "Shared config and test harnesses.",
+            "id": "website",
+            "group": "services",
+            "name": "Website",
+            "oneLiner": "intentic.dev, and the demo you can play with.",
+            "links": [
+                {
+                    "label": "Try the demo",
+                    "href": "https://intentic.dev/demo/"
+                }
+            ],
+            "packages": [
+                "_site/site",
+                "_site/site-content",
+                "_site/demo",
+                "_site/astro-integrations",
+                "_shared/entry-css"
+            ],
+            "facts": [
+                "The demo is the real editor, with a pretend sandbox inside your browser."
+            ]
+        },
+        {
+            "id": "contracts",
+            "group": "foundation",
+            "name": "Contracts",
+            "oneLiner": "The agreed shape of every message between the parts.",
+            "packages": [
+                "_shared/sandbox-contract",
+                "_shared/sandbox-openapi",
+                "_shared/contract-serve",
+                "_shared/pq-suite"
+            ],
+            "facts": [
+                "A new editor must still work with sandboxes running an older version.",
+                "Removing any part of it fails the checks until someone says it was meant."
+            ]
+        },
+        {
+            "id": "build-test",
+            "group": "foundation",
+            "name": "Build & test",
+            "oneLiner": "Checks, test tools and shared settings for changing the code.",
             "packages": [
                 "_tools/base",
                 "_tools/castbench",
-                "_tools/checks",
                 "_tools/code-read",
                 "_tools/constants",
                 "_tools/desktop-smoke",
                 "_tools/desktop-smoke-windows",
                 "_tools/dind-host",
                 "_tools/e2e",
-                "_tools/extension-example",
+                "_tools/extension-example/seed",
                 "_tools/fake-model",
                 "_tools/localhost-https",
-                "_tools/nav",
                 "_tools/onboarding",
-                "_tools/oxlint",
                 "_tools/perf",
-                "_tools/registry-scan",
-                "_tools/scripts",
                 "_tools/testing",
-                "_tools/tsconfig"
+                "_tools/tsconfig",
+                "_tools/checks",
+                "_tools/nav",
+                "_tools/oxlint",
+                "_tools/scripts"
+            ],
+            "facts": [
+                "Agents are refused test runs over the whole repository: one package at a time."
             ]
         }
     ],
-    "glossary": [
-        {
-            "means": "One private box per project. Your files, your agents, your terminals — nobody else's.",
-            "term": "sandbox"
-        },
-        {
-            "means": "The program running inside a sandbox that owns the files and answers the editor.",
-            "term": "the daemon"
-        },
-        {
-            "means": "One AI conversation doing one job. Several can run at once, each on its own copy of the code.",
-            "term": "agent"
-        },
-        {
-            "means": "One round of an agent working: you ask, it acts, it reports.",
-            "term": "turn"
-        },
-        {
-            "means": "A private copy of the code an isolated agent works in, so parallel agents cannot collide.",
-            "term": "worktree"
-        },
-        {
-            "means": "The strip of icons down the left of the editor. Space there is scarce and earned.",
-            "term": "the rail"
-        },
-        {
-            "means": "A package that adds screens, commands or agent tools without changing the core app.",
-            "term": "extension"
-        },
-        {
-            "means": "Something you have connected — a GitHub account, a database, an API key. The editor's Connections page lists them; the code and the API call each one a capability.",
-            "term": "connection (capability)"
-        },
-        {
-            "means": "Something a repository runs: declared in its `.intentic/run.json` (or what Start finds in its files), run in the sandbox or on one of the owner's computers, listed in the editor's Apps. Its window is its preview; its ports and an `operator/` folder are details of it. The daemon's code still calls a repository's own dev server a panel (`src/panels`).",
-            "term": "app"
-        },
-        {
-            "means": "The product you look at and drive: the editor, the sandbox daemons it talks to, and the platform between them.",
-            "term": "the app plane"
-        },
-        {
-            "term": "keeper",
-            "means": "The machine agent's background check that brings this computer's sandboxes back after a reboot or a hang, through `ic sandbox fix`."
-        },
-        {
-            "term": "upkeep pass",
-            "means": "The machine agent's standing clean-up of what older releases left on a computer: retired installs, stale sync, old trash."
-        },
-        {
-            "term": "engine",
-            "means": "The program an agent's turns run in: Claude Code, Codex, OpenCode or Intentic's own loop. The code calls it a harness (and in places a loop or runtime); the screen says engine."
-        },
-        {
-            "term": "job and model ladder",
-            "means": "A job is work the sandbox runs a model for on its own: commit messages, conversation titles, the safety judge, extensions' work. Each job sits on a rung of the model ladder (Low, Medium, High, and any rung you add), an ordered list of models. A Role's chats are a job as well (`role-<id>`), usually on no rung, which leaves them on the chat's model. Stored settings keep the old names: a rung is a setup (`modelSetups`), a job a model role (`roleSetups`). A role is only ever the Role card, who an agent is."
-        },
-        {
-            "term": "your assistant",
-            "means": "Each person's own conversation in a sandbox, kept across sessions; the code calls it the home conversation. Not the Home page."
-        },
-        {
-            "term": "history and versions",
-            "means": "On a hands-off sandbox, History is the automatic file snapshots (a developer's restore points). A version is only what a save (a commit) makes."
-        },
-        {
-            "term": "deployment",
-            "means": "An app running outside the sandbox (staging, production), driven by the Deployments extension, whose tools and code still say environment. Sandbox ▸ Environment is the sandbox's own toolchain, not a deployment."
-        },
-        {
-            "term": "access map and project outline",
-            "means": "The access map draws what reaches what (Settings ▸ Access map for an account, Sandbox ▸ Access map for one sandbox). The project outline is the repository layout an agent's first message can carry; the code calls it the map (`map`, the prompt's \"Map of this project\")."
-        }
+    "wires": [
+        [
+            "services",
+            "sign you in and find your sandbox",
+            "sandbox"
+        ],
+        [
+            "screens",
+            "you ask, review, approve",
+            "agents"
+        ],
+        [
+            "agents",
+            "reach out through",
+            "connections"
+        ],
+        [
+            "sandbox",
+            "runs on",
+            "machines"
+        ],
+        [
+            "editor",
+            "talks to",
+            "daemon"
+        ],
+        [
+            "editor",
+            "signs in at",
+            "account"
+        ],
+        [
+            "browser",
+            "opens",
+            "editor"
+        ],
+        [
+            "browser",
+            "lets in",
+            "conversations"
+        ],
+        [
+            "browser",
+            "fills in from",
+            "passwords"
+        ],
+        [
+            "desktop-app",
+            "opens",
+            "editor"
+        ],
+        [
+            "desktop-app",
+            "installs",
+            "sandbox-runner"
+        ],
+        [
+            "desktop-app",
+            "carries",
+            "browser"
+        ],
+        [
+            "phone",
+            "talks to",
+            "daemon"
+        ],
+        [
+            "shared-links",
+            "shows a copy of",
+            "conversations"
+        ],
+        [
+            "conversations",
+            "run on",
+            "ai-engines"
+        ],
+        [
+            "conversations",
+            "use",
+            "agent-tools"
+        ],
+        [
+            "conversations",
+            "change files in",
+            "workspace"
+        ],
+        [
+            "conversations",
+            "are checked by",
+            "guardrails"
+        ],
+        [
+            "conversations",
+            "act through",
+            "web-accounts"
+        ],
+        [
+            "conversations",
+            "click in",
+            "live-screen"
+        ],
+        [
+            "automations",
+            "start",
+            "conversations"
+        ],
+        [
+            "guardrails",
+            "ask you in",
+            "editor"
+        ],
+        [
+            "access",
+            "guards",
+            "daemon"
+        ],
+        [
+            "daemon",
+            "keeps",
+            "workspace"
+        ],
+        [
+            "live-screen",
+            "streams to",
+            "editor"
+        ],
+        [
+            "chat-apps",
+            "wakes",
+            "automations"
+        ],
+        [
+            "mail-office",
+            "wakes",
+            "automations"
+        ],
+        [
+            "code-issues",
+            "wakes",
+            "automations"
+        ],
+        [
+            "extension-kit",
+            "adds screens to",
+            "editor"
+        ],
+        [
+            "extension-kit",
+            "makes",
+            "chat-apps"
+        ],
+        [
+            "extension-kit",
+            "makes",
+            "mail-office"
+        ],
+        [
+            "extension-kit",
+            "makes",
+            "code-issues"
+        ],
+        [
+            "passwords",
+            "unlocks",
+            "web-accounts"
+        ],
+        [
+            "other-sandboxes",
+            "sends work to",
+            "daemon"
+        ],
+        [
+            "os",
+            "comes with",
+            "sandbox-runner"
+        ],
+        [
+            "sandbox-runner",
+            "starts",
+            "daemon"
+        ],
+        [
+            "your-computers",
+            "dials in to",
+            "daemon"
+        ],
+        [
+            "account",
+            "lists",
+            "other-sandboxes"
+        ],
+        [
+            "way-in",
+            "carries screens to",
+            "daemon"
+        ],
+        [
+            "website",
+            "is a demo of",
+            "editor"
+        ],
+        [
+            "contracts",
+            "is spoken by",
+            "daemon"
+        ],
+        [
+            "contracts",
+            "is spoken by",
+            "editor"
+        ],
+        [
+            "build-test",
+            "checks",
+            "contracts"
+        ],
+        [
+            "guardrails",
+            "notify you on",
+            "phone"
+        ],
+        [
+            "guardrails",
+            "hold messages from",
+            "mail-office"
+        ],
+        [
+            "daemon",
+            "reports its address to",
+            "account"
+        ],
+        [
+            "extension-kit",
+            "makes",
+            "web-accounts"
+        ],
+        [
+            "shared-links",
+            "are kept by",
+            "account"
+        ],
+        [
+            "conversations",
+            "can also run on",
+            "your-computers"
+        ],
+        [
+            "your-computers",
+            "run sandboxes with",
+            "sandbox-runner"
+        ],
+        [
+            "your-computers",
+            "connect through",
+            "way-in"
+        ],
+        [
+            "way-in",
+            "checks with",
+            "account"
+        ],
+        [
+            "your-computers",
+            "stream screens with",
+            "live-screen"
+        ],
+        [
+            "os",
+            "shows",
+            "desktop-app"
+        ],
+        [
+            "desktop-app",
+            "runs local agents through",
+            "ai-engines"
+        ],
+        [
+            "account",
+            "starts hosted",
+            "daemon"
+        ]
     ],
     "provenance": {
-        "generatedAt": 1785535377531,
-        "model": "claude-opus-4-6",
-        "sourceRev": "e95df55b81e45f87716e24b6f004ed94252da79d"
-    },
-    "reading": [
-        "_editor/web",
-        "_shared/sandbox-contract",
-        "_sandbox/sandbox",
-        "_shared/extension-api"
-    ],
-    "repo": "intentic"
+        "generatedAt": 1798049266055,
+        "sourceRev": "3e051f156e15f790691ba91a7f44e7f394fdf0ab"
+    }
 }

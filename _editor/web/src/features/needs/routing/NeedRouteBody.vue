@@ -1,5 +1,5 @@
-<!-- A route need's own answer: one person's leave for this sandbox to act as them in another of their sandboxes
-     (docs/architecture/account-routing.md). It is their own contact there, so the press is theirs alone and runs from this
+<!-- A route need's own answer: one person's leave for this sandbox to act as them in another of their sandboxes.
+     It is their own contact there, so the press is theirs alone and runs from this
      editor, signed in to both: it pairs the two sandboxes as that person's contacts (components/contactPairing.ts), then
      answers the need, which the daemon meets once it holds the contact. Anyone but the person reads whom it waits on. -->
 <script setup lang="ts">

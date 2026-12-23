@@ -2,8 +2,7 @@ import { z } from "zod";
 import { MemberTierSchema } from "./shared.js";
 
 // ONE SANDBOX'S TIES TO EVERYTHING OUTSIDE IT, as the person reading may see them (GET /system/reach). The editor asks
-// every sandbox an account reaches for this answer and joins them into the account's access map (Settings ▸ Access
-// map, docs/architecture/accounts.md): the other sandboxes this one hands work to and takes work from, the computers
+// every sandbox an account reaches for this answer and joins them into the account's access map (Settings ▸ Access map): the other sandboxes this one hands work to and takes work from, the computers
 // and servers its agents reach, and whether it may create sandboxes on its owner's account. Each daemon answers for
 // its own ties alone, from what it stores and enforces, so the platform never learns them.
 //

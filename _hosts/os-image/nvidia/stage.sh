@@ -86,7 +86,7 @@ put_lib() {
 # OpenGL ES through EGL on GBM, and the app's WebKitGTK through EGL on Wayland. Left out: GLX and the X driver (there is
 # no X here), Vulkan (the desktop edition draws without it), CUDA, OpenCL, NVENC and NVDEC, VDPAU, OptiX and ray
 # tracing, nvidia-settings, the suspend helpers and the persistence daemon. A sandbox never sees the host's libraries:
-# its apps bring their own (docs/architecture/os.md, "The screen").
+# its apps bring their own.
 driver() {
     local out="$1" v="$NVIDIA_VERSION" run file
     run=$(fetch "https://download.nvidia.com/XFree86/Linux-x86_64/$v/NVIDIA-Linux-x86_64-$v-no-compat32.run" \

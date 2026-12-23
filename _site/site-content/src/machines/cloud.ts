@@ -6,7 +6,7 @@ import { hosted, idleWeeks, rampSpan } from "../hosted";
 // /cloud/, THE CLOUD SANDBOX'S PAGE. Two questions decide it: does it keep working when I leave, and what does that
 // cost. The page answers both with one idea, the awake hour: a day drawn hour by hour, then the size whose hours cover
 // a month of such days. What the plans hold and every condition on them stay on /pricing/, which this links to.
-// Behaviour from _sandbox/sandbox/src/system/sleep/idle-stop.ts and docs/architecture/platform.md, "Hosted sandboxes".
+// Behaviour from _sandbox/sandbox/src/system/sleep/idle-stop.ts.
 
 /** One stretch the machine is awake for, in minutes from midnight. The page's day is a list of these. */
 export interface AwakeStretch {
@@ -98,7 +98,7 @@ const faq: FaqItem[] = [
         answer: [
             "Yes. Export the sandbox as a bundle and bring it in on one running on your computer or server. There it has no hour limit and costs nothing.",
         ],
-        more: { label: "Export and bring in", href: `${docsHref("sandbox-definitions")}#export` },
+        more: { label: "Export and bring in", href: docsHref("sandbox-definitions") },
     },
 ];
 

@@ -6,8 +6,8 @@ import type { GlyphName } from "./navIcons";
 /** The access map's subjects, named as the app's map names them (`mapWords.ts` GROUP_ICONS, MapNodeButton's marks). */
 export type MapGlyphName = "key" | "link" | "folder" | "pencil" | "eye" | "bolt" | "globe" | "desktop" | "wifi" | "sparkles" | "times";
 
-/** The big picture's subjects: people, the screens and machines around a sandbox, and what its agents reach. */
-export type BigPictureGlyphName =
+/** People, the screens and machines around a sandbox, and what its agents reach. */
+type AroundGlyphName =
     | "user"
     | "users"
     | "browsers"
@@ -26,11 +26,11 @@ export type BigPictureGlyphName =
     | "arrow-down"
     | "arrow-left";
 
-/** Where work runs (Architecture, Sandboxing): the editor's browser, its security explainer's platform, its tunnel's
-    lock (shared with the big picture) and its Capabilities (`AREA_ICONS` capabilities). */
+/** Where work runs: the editor's browser, its security explainer's platform, its tunnel's lock and its Capabilities
+    (`AREA_ICONS` capabilities). */
 type PlaceGlyphName = "browser" | "platform" | "lock" | "capabilities";
 
-/** The docs' scenes of what travels between sandboxes and over the network: what is carried, held, checked and sealed. */
+/** The docs' scenes of what travels over the network: what is carried, held, checked and sealed. */
 export type DocsGlyphName =
     | "paperclip"
     | "issue"
@@ -62,7 +62,7 @@ export type DiagramGlyphName =
     | AutomateTrigger["icon"]
     | "skip"
     | MapGlyphName
-    | BigPictureGlyphName
+    | AroundGlyphName
     | PlaceGlyphName
     | SetupGlyphName
     | DocsGlyphName
@@ -74,7 +74,7 @@ const DIAGRAM_ICONS = {
     automations: "automations",
     approvals: "approvals",
     "self-hosting": "infrastructure",
-    // Where it runs: cloud, desktop and server are the big picture's below; the OS is the app's chip.
+    // Where it runs: cloud, desktop and server are below; the OS is the app's chip.
     os: "cpu",
     // What can be added to a running sandbox: the app draws a connected phone or watch as one handset.
     phone: "mobile",
@@ -104,7 +104,7 @@ const DIAGRAM_ICONS = {
     message: "comments",
     schedule: "automations",
     skip: "minus",
-    // Between your sandboxes and the network (docs): what an agent carries, what a holder keeps, how a reader checks.
+    // The network (docs): what an agent carries, what a holder keeps, how a reader checks.
     paperclip: "paperclip",
     issue: "issue",
     credits: "usage",
@@ -131,7 +131,7 @@ const DIAGRAM_ICONS = {
     wifi: "wifi",
     sparkles: "sparkles",
     times: "times",
-    // The big picture (the app's access map names its machines the same way: `MACHINE_ICONS`).
+    // The app's access map names its machines the same way: `MACHINE_ICONS`.
     user: "user",
     users: "users",
     browsers: "browsers",

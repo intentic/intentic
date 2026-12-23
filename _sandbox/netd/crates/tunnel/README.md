@@ -13,9 +13,9 @@ The ingress tunnel's wire as both of its ends speak it: the edge that holds a sa
 
 ## Key files
 
-- [src/lib.rs](src/lib.rs) — the tunnel's door, headers, close codes and timings, shared by both ends.
-- [src/quic.rs](src/quic.rs) — the tunnel over QUIC: the hello, the grant and identity, and the edge's probe stream.
-- [src/mux.rs](src/mux.rs) — the tunnel over a WebSocket carrying yamux.
-- [src/bulk.rs](src/bulk.rs) — which socket an exchange rides, from the transfer routes netd announces.
-- [src/identity.rs](src/identity.rs) — who dialled a tunnel and whether its carrier still hears it.
-- [src/pump.rs](src/pump.rs) — a WebSocket as a byte stream, and its liveness check.
+- [src/lib.rs](src/lib.rs): the tunnel's door, headers, close codes and timings, shared by both ends.
+- [src/quic.rs](src/quic.rs): the tunnel over QUIC: the hello, the grant and identity, and the edge's probe stream.
+- [src/mux.rs](src/mux.rs): the tunnel over a WebSocket carrying yamux.
+- [src/bulk.rs](src/bulk.rs): which socket an exchange rides, from the transfer routes netd announces.
+- [src/identity.rs](src/identity.rs): who dialled a tunnel and whether its carrier still hears it.
+- [src/pump.rs](src/pump.rs): a WebSocket as a byte stream, and its liveness check.

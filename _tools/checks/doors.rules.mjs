@@ -339,7 +339,7 @@ const nodeCryptoSignatures = (code) => {
     return found;
 };
 
-// EVERY PUBLIC-KEY USE TAKES A NAMED SUITE (docs/architecture/cryptography.md, rule 1): hkem/1 to encrypt to a key or
+// EVERY PUBLIC-KEY USE TAKES A NAMED SUITE: hkem/1 to encrypt to a key or
 // agree one, hsig/1 to sign, hsig-root/1 for a key that anchors others. A curve alone falls to a quantum computer and a
 // post-quantum scheme alone rests on younger assumptions; each suite takes both, in one home per language that the
 // golden vectors hold to the same bytes. A raw primitive anywhere else is how a classical-only key comes back.
@@ -410,7 +410,7 @@ const cryptoPrimitives = {
             why: (match) => `JCA's ${match[1] ?? `RSA Cipher`} is a classical primitive alone: the phone's hkem/1 is passwords/Hkem.kt`,
         },
     ],
-    heading: `a public-key primitive outside the named suites (docs/architecture/cryptography.md, rule 1): take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
+    heading: `a public-key primitive outside the named suites: take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
 };
 
 /** The door checks, by the manifest's ids (lib/file-rules.mjs). */

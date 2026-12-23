@@ -355,7 +355,7 @@ export const PLATFORM_INGRESS = {
         input: ProjectResolveBodySchema,
         output: ProjectResolvedSchema,
     },
-    // Account-level routing as a person (docs/architecture/account-routing.md): a pass for one scope to a sandbox the
+    // Account-level routing as a person: a pass for one scope to a sandbox the
     // named person reaches. Served beside projectResolve, which stays for daemons from before it.
     routeResolve: {
         method: "POST",

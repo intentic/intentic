@@ -20,7 +20,7 @@ import { purgeGoneShares } from "../share/share-lifecycle.js";
 /* THE OWNER HAS NO SANDBOX IN THE TRASH BY THAT ID. */
 export class TrashedSandboxGone extends Error {}
 
-/* AN ORGANISATION HOLDS THE SANDBOX (docs/architecture/organisations.md): it is not its owner's to delete, since one
+/* AN ORGANISATION HOLDS THE SANDBOX: it is not its owner's to delete, since one
  * restored from the trash comes back unbound, which would be a way out of every lock. An admin of the organisation
  * releases it first. */
 export class SandboxHeldByOrganisation extends Error {

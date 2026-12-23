@@ -7,7 +7,7 @@ import { type ChainReader, TEST_NETWORKS } from "./wallet-chain.js";
  * only link from a person to it, cascades with the account. So the erase refuses while a wallet on a real-money network
  * holds USDC, and says to withdraw first (wallet.withdraw). Test money (Base Sepolia, Solana Devnet) never holds an
  * erase up. A chain that cannot be read refuses too, since what it would have said is the one thing that matters here.
- * USDC sent to the address after the account went is out of anyone's reach; the README's erase note says so. */
+ * USDC sent to the address after the account went is out of anyone's reach. */
 
 export interface HeldWallet {
     readonly network: string;

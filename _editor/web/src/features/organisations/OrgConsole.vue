@@ -13,7 +13,7 @@ import { createOrg, useOrgDetail, useOrgList } from "./orgConsole";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 
-// Settings ▸ Organisation (docs/architecture/organisations.md): the organisations this account is in, starting one
+// Settings ▸ Organisation: the organisations this account is in, starting one
 // where the platform allows it, and the one picked. Account-level, so it talks to the platform, never a daemon; what
 // a policy does to a sandbox the daemon enforces, and the hub draws from the daemon's copy (useOrgPolicy.ts). The list
 // and the picked organisation are reads, which a change written anywhere updates (orgConsole.ts); which one is picked,

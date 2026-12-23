@@ -24,7 +24,7 @@ interface MemberRowDraft {
 }
 
 // The reach a grant leaves on the row: `all` lifts it, a list replaces it, silence keeps the previous row's, whatever the
-// tier: a maintainer's conversations may be held to some connections and secrets too (docs/architecture/access.md), and
+// tier: a maintainer's conversations may be held to some connections and secrets too, and
 // a re-grade that never mentions it can never widen what they spend.
 const reachOfRow = (grant: MemberGrant, previous: Member | undefined): CredentialReach | undefined => {
     if (grant.credentials === "all") {

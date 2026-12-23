@@ -2,7 +2,7 @@ import { documentRule, ruleRank, stricter } from "@intentic/sandbox-contract/pol
 import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import { type GuardrailRule, type Guardrails, type GuardrailUseCase, guardrailRulesOf, parseGuardrailItemKey } from "@intentic/sandbox-contract/schemas/guardrails";
 
-/* THE PUBLIC-OFFICE PRESET'S ITEMS OVER THE OWNER'S GUARDRAILS (preset.ts, docs/architecture/guardrails.md). An item pins a
+/* THE PUBLIC-OFFICE PRESET'S ITEMS OVER THE OWNER'S GUARDRAILS (preset.ts). An item pins a
  * whole use case, so it reads the loosest answer the use case gives anywhere (its own, or the posture's, or any item set
  * for it) and writes a floor under all of them: a pinned "hold every visitor" has to hold a visitor whatever the owner
  * set for one item. All pure. */

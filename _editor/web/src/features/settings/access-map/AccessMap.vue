@@ -21,8 +21,7 @@ import { useAccountReach } from "./useAccountReach";
 // lit.
 //
 // Read only, like the sandbox's own map: every line comes from what each sandbox's daemon enforces (GET /system/reach),
-// read under the reader's own session there, and every change is made on the page that owns it. docs/architecture/accounts.md
-// says how the answers are joined and how fresh each is.
+// read under the reader's own session there, and every change is made on the page that owns it.
 
 const t = useT();
 const { user } = useAuth();

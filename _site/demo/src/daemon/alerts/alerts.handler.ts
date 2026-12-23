@@ -4,7 +4,7 @@ import type { Doors } from "../doors";
 import { listeners } from "../board/roster";
 import { chatAlert, type DemoAlert, launchAlert, priceAlert, richAlert } from "./scripts";
 
-// An alert (docs/architecture/alerts.md), raised a moment into the visit when the address asks for one with `?alert=`:
+// An alert, raised a moment into the visit when the address asks for one with `?alert=`:
 //   now     one reply with a quarter of an hour on it; sending it posts it
 //   soon    the same with half a minute, so the clock's end can be looked at
 //   two     a second one behind it, about a thing nobody wrote

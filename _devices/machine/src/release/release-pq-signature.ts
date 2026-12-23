@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { HSIG_ROOT_SUITE, type HsigPublicKey, hsigPublicFromBytes, hsigSigFromBytes, hsigVerify } from "@intentic/sandbox-contract/crypto";
 import { prettifyError, z } from "zod";
 
-// THE RELEASE'S SECOND, POST-QUANTUM SIGNATURE (docs/architecture/cryptography.md: hsig-root/1, Ed25519 and
-// SLH-DSA-SHA2-256s). The minisign signature (release-signature.ts) is Ed25519 alone, which a quantum computer breaks;
+// THE RELEASE'S SECOND, POST-QUANTUM SIGNATURE. The minisign signature (release-signature.ts) is Ed25519 alone, which a quantum computer breaks;
 // this one holds while either Ed25519 or SLH-DSA does, and SLH-DSA rests on hash functions, not on any lattice.
 //
 // Two formats, both made by _tools/scripts/release/release-pq-sign.mjs with the RELEASE_PQ_SIGNING_SEED secret:

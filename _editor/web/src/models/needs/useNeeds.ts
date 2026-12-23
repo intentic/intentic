@@ -6,7 +6,7 @@ import { rpcKey, rpcPrefix } from "../../lib/queryKeys";
 import { sandboxRpc, type SandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 
-// What agents are waiting on people for (docs/architecture/needs.md), read once for the whole sandbox and kept fresh by
+// What agents are waiting on people for, read once for the whole sandbox and kept fresh by
 // the daemon's push of `.intentic/records/needs.json` (the `needs` key). One read serves every card, the conversation's
 // strip, the board and the inbox, so answering a need in any of them moves it in all.
 

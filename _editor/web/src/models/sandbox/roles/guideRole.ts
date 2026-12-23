@@ -9,7 +9,7 @@ import { idFromName } from "../../../lib/idFromName";
 // THE ROLE FOR AN ASSISTANT THAT LOOKS AFTER ONE PERSON on behalf of whoever manages the sandbox, made in one press from
 // that person's access (features/sandbox/access/person/AssistantRoleField.vue). An ordinary role once made: its prompt is
 // edited on the Roles page and its reach on its Access tab, and nothing here is read again. What makes the assistant
-// theirs to run, and not its person's, is the daemon's (docs/architecture/access.md, guided assistants), whatever role it wears;
+// theirs to run, and not its person's, is the daemon's, whatever role it wears;
 // this is only a good one to start from.
 
 /** What it is told. English, as every prompt the sandbox writes; it answers in its person's own language. */

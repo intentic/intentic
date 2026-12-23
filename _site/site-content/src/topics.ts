@@ -32,7 +32,7 @@ export const topics: Topic[] = [
     },
     { docs: "your-machine", api: ["remote", "audio", "camera"] },
     { docs: "your-browser", api: ["browser", "bookmarks"] },
-    { docs: "extensions", api: ["extensions"] },
+    { docs: "extension-kit", api: ["extensions"] },
     { docs: "models", api: ["providers", "usage", "endpoints", "translator"] },
     { docs: "access", api: ["accessProfiles", "areas", "share", "shareLinks", "seal"] },
     { docs: "data-protection", api: ["compliance", "audit"] },

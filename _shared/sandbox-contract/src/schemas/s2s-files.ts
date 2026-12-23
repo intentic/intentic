@@ -4,8 +4,8 @@ import { WorkspaceSearchResultSchema } from "./workspace/workspace-search.js";
 
 // SHARED FILES BETWEEN SANDBOXES (2026-12-14). One sandbox keeps folders as the source of truth and lets a contact read,
 // search and change them, held to the contact's `files` grant and, for a person-scoped contact, to that person's own
-// areas there; the contact's side keeps a read-only mirror of what it may read, and changes the files only by calling
-// (docs/architecture/links.md#shared-files). Here: the grant's terms, the four calls' shapes, the mirror's status as the
+// areas there; the contact's side keeps a read-only mirror of what it may read, and changes the files only by calling.
+// Here: the grant's terms, the four calls' shapes, the mirror's status as the
 // Messages tab reads it, and every limit. Re-exported from schemas/s2s.ts.
 
 /* THE GRANT */

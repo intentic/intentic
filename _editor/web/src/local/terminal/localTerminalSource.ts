@@ -6,7 +6,7 @@ import { uuid } from "../../lib/uuid";
 import type { TerminalDoor } from "../../models/terminal/terminalDoor";
 import { UNDO_MS } from "../../models/terminal/terminalsQuery";
 
-// THIS COMPUTER'S SHELLS AS THE TERMINAL PANEL'S TABS (docs/architecture/browser.md): the panel, its strip, its splits and
+// THIS COMPUTER'S SHELLS AS THE TERMINAL PANEL'S TABS: the panel, its strip, its splits and
 // its Undo are a sandbox's own, and only where a tab comes from differs. The app keeps the shells; what a tab here knows
 // beyond its list is a name not listed yet, what each shell runs in front, and a close still waiting out its Undo.
 

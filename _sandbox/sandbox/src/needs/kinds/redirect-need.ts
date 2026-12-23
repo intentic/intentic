@@ -10,8 +10,7 @@ import { claimedHere } from "../../account-routing/project-claims.js";
 import { opt } from "../../opt.js";
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// A person's message that reached the wrong sandbox, offered on to the one it was meant for (2026-11-25,
-// docs/architecture/account-routing.md). The agent names only where it belongs, a sandbox or a project whose claim finds
+// A person's message that reached the wrong sandbox, offered on to the one it was meant for (2026-11-25). The agent names only where it belongs, a sandbox or a project whose claim finds
 // it; the words are the daemon's copy of what the person opened a turn with (account-routing/person-opening.ts), and the
 // platform finds the target among the sandboxes that person is in. Nothing crosses from here: the person's press, in an
 // editor signed in to both, opens a chat over there and sends the words as they would by hand, then answers the need.

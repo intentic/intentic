@@ -6,8 +6,7 @@ import { fileHashes } from "./files-listing.js";
 
 /* FILES SHARED BETWEEN CONTACTS, both sides as the daemon runs them (2026-12-14). Sharing: the `files.*` calls served on
  * the calls door (files-calls.ts), and `files.changed` sent to each contact whose shared folders moved (files-hints.ts).
- * Mirroring: each contact's mirror kept (mirrors.ts), synced a second after that contact says its files moved. The design
- * and its invariants: docs/architecture/links.md#shared-files. */
+ * Mirroring: each contact's mirror kept (mirrors.ts), synced a second after that contact says its files moved. */
 
 type SharingServices = Pick<Services, "s2s" | "workspace" | "areas" | "textSearch" | "files" | "workspaceWritten" | "history" | "audit" | "events" | "logger" | "config">;
 

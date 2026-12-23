@@ -7,7 +7,7 @@ import { entryKey, sameEntry, type TreeEntry } from "./app-state-tree.js";
  * shares the blocks until either side writes: XFS (Intentic OS's root, and so its Docker volumes) gives one, ext4
  * copies. Until 2026-12-22 each snapshot was a tree on disk whose unchanged files were hard links (rsync's --link-dest):
  * 6,800 links and 1,100 folders made before a turn could start, and as many removed for the snapshot retention dropped,
- * for the handful of files a turn changes. Measured and argued in the sandbox README's app-state section. */
+ * for the handful of files a turn changes. */
 
 // A file, folder or link as a snapshot holds it: `ino` is the stored copy's inode (0 for folders and links), which is how
 // retention counts a file shared by several snapshots once. `object` names that copy in the store's `objects/`; a file

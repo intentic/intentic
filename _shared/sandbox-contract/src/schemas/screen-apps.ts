@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // THE APPS A SANDBOX CAN SHOW ON ITS OWNER'S SCREEN (2026-12-07): the graphical apps installed in it, read from their
 // freedesktop `.desktop` entries, which Intentic OS's launcher lists from every sandbox allowed to draw and starts
-// through the sandbox's `on-screen` (docs/architecture/os.md "The screen").
+// through the sandbox's `on-screen`.
 
 // A desktop file id without its `.desktop` (`org.gnome.Calculator`, `htop`), or one of the daemon's own (`_browser`, the
 // sandbox's own Chromium): a name the daemon looks up in its list, never a path it opens.

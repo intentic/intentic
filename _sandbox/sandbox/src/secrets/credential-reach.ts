@@ -16,7 +16,7 @@ import {
     principalsOf,
 } from "../access/principal-chain.js";
 
-// WHAT A CONVERSATION MAY SPEND, as everyone it acts for may (docs/architecture/access.md). The owner grants each member a
+// WHAT A CONVERSATION MAY SPEND, as everyone it acts for may. The owner grants each member a
 // reach (the capabilities and stored secrets their conversations may use, auth.ts `Member.credentials`), a service holds
 // its steward's narrowed by its access profile, and a conversation holds only what EVERY principal it latched holds
 // (access/principal-chain.ts): the people who asked it for a turn and the services its turns ran as, with the

@@ -9,7 +9,7 @@ import { ToolCeilingSchema } from "./tool-ceiling.js";
 
 // WHAT A PERSON MAY RUN BESIDES THEIR OWN WORK, one part of the sandbox at a time. Full access (the maintainer tier) holds
 // every one; a person with access of their own holds the ones named on their row, so the owner can hand over who gets in
-// without handing over the whole box (docs/architecture/access.md).
+// without handing over the whole box.
 // `people`: who has access and to what (the roster, the requests for more, areas, access profiles, who opens previews,
 // another member's passkeys). Bounded below Full access by `peopleChangeRefusal`.
 // `secrets`: the Secrets page whole: stored secrets, who must approve a use, where a secret may go, and how a command-line
@@ -170,7 +170,7 @@ export const landsHere = (access: Pick<MemberAccess, "manage" | "agents" | "land
 
 /**
  * The role a home-only person's assistant wears, where whoever manages the sandbox gave it one: the one entry of their
- * `assistants`. Such an assistant is GUIDED (docs/architecture/access.md): it works by that role's prompt and reaches
+ * `assistants`. Such an assistant is GUIDED: it works by that role's prompt and reaches
  * what the role's access allows, which may be more than its person holds, and its person talks with it but does not run
  * it. Undefined for anyone else, and for a home-only person left with an assistant of their own.
  */
@@ -279,7 +279,7 @@ export const MemberRowSchema = z.object({
     profile: entryId
         .optional()
         .describe(
-            "The access profile their answers come from (docs/architecture/access.md). Its answers are written out on this row too, and saving the profile rewrites them. Absent means answers of their own.",
+            "The access profile their answers come from. Its answers are written out on this row too, and saving the profile rewrites them. Absent means answers of their own.",
         ),
     manages: z
         .array(ManageRightSchema)
@@ -316,7 +316,7 @@ export type MembersRoster = z.infer<typeof MembersRosterSchema>;
 // allows it, false takes it back, absent keeps what the row already says, so a re-grade from an editor that predates
 // the field never drops it. `credentials` the same way: `all` lifts a reach, a list sets one, absent keeps the row's,
 // so a re-grade that never mentions it can never widen what a person's conversations may spend. A maintainer may hold
-// a list too: managing the sandbox and spending all of it are separate answers (docs/architecture/access.md).
+// a list too: managing the sandbox and spending all of it are separate answers.
 // `agents` and `edit` decide the rest of the access; absent, the tier's own meaning stands, so an editor that predates
 // them still grants what it always did. `lands` is written as sent: absent is no, so a re-grade that never mentions it
 // can never hand a home-only person's agent the authority to land. The tier sent must be the one the access makes (`tierOf`): two answers to one

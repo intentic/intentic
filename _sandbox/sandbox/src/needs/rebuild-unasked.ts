@@ -5,7 +5,7 @@ import type { Services } from "../composition.js";
 import { hostRunningSelf } from "../hosts/self-host.js";
 import { HOSTED_MACHINE, hostedSelfChangeable } from "../system/updates/hosted-self-change.js";
 
-/* THE REBUILD A YES THE GUARDRAILS GAVE STARTS (docs/architecture/guardrails.md).
+/* THE REBUILD A YES THE GUARDRAILS GAVE STARTS.
 
    Approving a tool only writes the overlay: it reaches the running container with a rebuild, which restarts this
    sandbox. After a person's Approve that rebuild is their Rebuild press. After the owner's guardrails approved an

@@ -22,8 +22,7 @@ import { type Desktop, DesktopError, type DisplayInfo, type ElementAction, type 
    is stale once the same window is read again, so a listing is kept here and pointed at until the next one.
 
    Measured against cua-driver-rs 0.69.0 on Linux/X11 (the sandbox desktop: Xvfb, openbox, AT-SPI 2.56, 2026-11-30)
-   with GTK 3 and 4, Chromium 156, Electron 45 and Qt 6.8 windows; the README has the numbers and the two driver faults
-   found. macOS is untested. */
+   with GTK 3 and 4, Chromium 156, Electron 45 and Qt 6.8 windows. macOS is untested. */
 
 // The tree walk's own budget, inside the call's: the driver's default (1 s, 2 s on a window's first read) is short for
 // a big Chromium window on a loaded machine. Past it the driver answers the part it walked, marked incomplete.

@@ -4,7 +4,7 @@ import type { InstructionNeed, Need, NeedAsk, NeedSubject } from "@intentic/sand
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 import { opt } from "../../opt.js";
 
-// A standing rule an agent proposes keeping (docs/architecture/needs.md): the owner said it once ("from now on…",
+// A standing rule an agent proposes keeping: the owner said it once ("from now on…",
 // "remember…"), and an AGENTS.md is what every later conversation is told (agent/prompt/workspace-memory.ts). Those
 // files are the owner's own words to every agent, so an agent never writes one itself: the card shows the exact change,
 // and a person's approval appends it to the file on the main tree and commits that file on its own. Left uncommitted,

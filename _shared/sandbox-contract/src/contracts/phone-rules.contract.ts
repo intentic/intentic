@@ -13,7 +13,7 @@ import {
     PhoneTimeInputSchema,
 } from "../schemas/phone-rules.js";
 
-// Phone rules (docs/architecture/phone-rules.md). Reading a phone and asking for time on it are open to a guest because
+// Phone rules. Reading a phone and asking for time on it are open to a guest because
 // the phone's own user usually is one (members.ts `agents: "home"`): the handler answers a reader only about a phone they
 // manage or carry, and says 404 for any other. Changing a rule, giving time past the agent's bounds and letting a phone go
 // are the operating tier's, and never a machine credential's: no control token, panel or extension stands in for the

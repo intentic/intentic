@@ -162,7 +162,7 @@ export interface Member {
     // A chatting guest's assistants, by role id, inside the ones their areas hold (roles/role-reach.ts).
     // Absent is every one their areas hold.
     readonly assistants?: readonly string[];
-    // The access profile the answers above were written from (docs/architecture/access.md); saving that profile writes
+    // The access profile the answers above were written from; saving that profile writes
     // them again. Absent is answers of the row's own.
     readonly profile?: string;
     // The parts of the sandbox they run besides their own work (sandbox-contract `ManageRightSchema`). Absent is none;
@@ -221,7 +221,7 @@ const MemberSchema = z
         // Added 2026-10-22, optional: a row written before it is nobody whose work lands by itself.
         lands: z.literal(true).optional(),
         // Added 2026-10-26, optional: a row written before them has no tool ceiling, every assistant its areas hold, and
-        // answers of its own (docs/architecture/access.md).
+        // answers of its own.
         tools: ToolCeilingSchema.optional(),
         assistants: z.array(entryId).optional(),
         profile: entryId.optional(),

@@ -3,7 +3,7 @@ import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Config } from "../config.js";
 
-/* WHERE A SHARED LINK'S CIPHERTEXT IS KEPT (docs/architecture/platform.md "Shared links"). Two stores behind one shape:
+/* WHERE A SHARED LINK'S CIPHERTEXT IS KEPT. Two stores behind one shape:
  * a directory (SHARE_STORAGE=fs, the default, for development and self-hosting) and an S3-compatible bucket
  * (SHARE_STORAGE=s3, meant for Cloudflare R2, through Bun's own S3 client). Neither sees anything but sealed bytes. A key
  * is `shares/<share id>/<blob id>_<nonce>`, both ids checked against the contract's alphabet before a key is made, so a

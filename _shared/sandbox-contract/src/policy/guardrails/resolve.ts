@@ -13,7 +13,7 @@ import {
     guardrailRulesOf,
 } from "../../schemas/guardrails.js";
 
-// How a guardrail answer is resolved (docs/architecture/guardrails.md), pure, so the daemon's gates, its routes and the
+// How a guardrail answer is resolved, pure, so the daemon's gates, its routes and the
 // editor cannot disagree on it. Strongest first, after the floor every gate keeps for itself (the hard rule, steps only a
 // person can do, a credential gated to a named approver, organisation pins), which no answer here reaches:
 //   1. the owner's answer for the item (`items["<useCase>:<item>"]`),

@@ -2,8 +2,8 @@ import type { ListenerStrangers } from "@intentic/extension-manifest";
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 
-// A need raised in a conversation that came from a channel (Slack, Telegram, Discord…) is said there too
-// (docs/architecture/needs.md): the person who started it from the channel may never open the editor, and the card
+// A need raised in a conversation that came from a channel (Slack, Telegram, Discord…) is said there too:
+// the person who started it from the channel may never open the editor, and the card
 // alone would leave them wondering why nothing happens. The answer itself is only ever given in Intentic, where the
 // card's masked field and its verified identity are.
 

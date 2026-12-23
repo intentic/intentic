@@ -1,6 +1,6 @@
 import { type Alert, isOpenAlert, isSendingAlert } from "@intentic/sandbox-contract/schemas/alerts";
 
-// What the alert card makes of the sandbox's alerts (docs/architecture/alerts.md), as plain functions: which one stands
+// What the alert card makes of the sandbox's alerts, as plain functions: which one stands
 // in front, how much of its time is left, and what changed between two readings that the person should hear about.
 
 /** Under this much of its time left the clock says so in the warning colour. */

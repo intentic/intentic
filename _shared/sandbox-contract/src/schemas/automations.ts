@@ -396,7 +396,7 @@ export const AutomationSchema = z.object({
         .optional()
         .describe("Superseded by the rung's own entries, each of which may name the account that pays for it. Sent beside `models` naming one provider, it is kept on that rung's entries."),
     // Absent means the wake reaches no logged-in account at all, the strictest default here, since nobody is at the
-    // composer when it fires. Posture only: what the wake may reach is `runAs`'s (docs/architecture/access.md).
+    // composer when it fires. Posture only: what the wake may reach is `runAs`'s.
     actsAs: entryId.optional().describe("Which role it speaks as. An unwatched turn naming none reaches no signed-in account at all."),
     // Who its wakes act for (schemas/services.ts): that service's steward, held to the service's access profile. Absent
     // keeps what a wake always did: it acts for the sandbox's owner with no profile, its role the only narrowing.

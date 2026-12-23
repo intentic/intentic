@@ -14,7 +14,7 @@ flowchart LR
 - Paths, methods and schemas are derived from `sandboxContract` when the site builds. No copy of the document is
   committed, since a route's change already shows in the contract's own diff.
 - What the contract cannot state is authored here: the reading order and audience of each route group
-  (`SPEC_GROUPS`, `SPEC_SHELVES`) and the two credentials, because authorization is middleware in the daemon rather
+  (`SPEC_GROUPS`, `SPEC_SHELVES`, the sections of the reference) and the two credentials, because authorization is middleware in the daemon rather
   than part of each route.
 - `zodConverter` turns zod schemas into JSON Schema with `z.toJSONSchema`, keeping request and response shapes apart
   where `.default()` or `.stringbool()` makes them differ.
@@ -24,9 +24,9 @@ flowchart LR
 
 ## Key files
 
-- [src/spec.ts](src/spec.ts) — `sandboxSpec` and `serializeSpec`: the document, generated from the contract.
-- [src/groups.ts](src/groups.ts) — the hand-written groups and shelves the reference rail is built from, with the
+- [src/spec.ts](src/spec.ts): `sandboxSpec` and `serializeSpec`: the document, generated from the contract.
+- [src/groups.ts](src/groups.ts): the hand-written groups and shelves the reference rail is built from, with the
   connected systems' groups in [src/connection-groups.ts](src/connection-groups.ts).
-- [src/security.ts](src/security.ts) — the session bearer and control-token schemes, with each token scope's reach.
-- [src/converter.ts](src/converter.ts) — zod to JSON Schema for oRPC's OpenAPI generator.
-- [src/spec.test.ts](src/spec.test.ts) — coverage, grouping and determinism, checked by walking the contract.
+- [src/security.ts](src/security.ts): the session bearer and control-token schemes, with each token scope's reach.
+- [src/converter.ts](src/converter.ts): zod to JSON Schema for oRPC's OpenAPI generator.
+- [src/spec.test.ts](src/spec.test.ts): coverage, grouping and determinism, checked by walking the contract.

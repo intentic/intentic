@@ -3,7 +3,7 @@
 //! every page of the app: a site's cookies and the workspace's session never share a store.
 //!
 //! The engine is the system's: WebView2 on Windows, WebKitGTK on Linux. Everything that differs between the two is in
-//! this file, so another engine is another version of it (docs/architecture/browser.md).
+//! this file, so another engine is another version of it.
 
 use super::address::{goes, Goes};
 use super::keys::{Held, Key};

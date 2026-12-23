@@ -7,7 +7,7 @@ import { conversationTainted } from "../guard/turn-taint.js";
 import { approveAndConverge } from "./extension-approve.js";
 import { stopPendingExtensionProcesses } from "./extension-processes.js";
 
-/* WORKSPACE EXTENSIONS THE OWNER'S GUARDRAILS APPROVE (docs/architecture/guardrails.md, `capabilities.extensions`).
+/* WORKSPACE EXTENSIONS THE OWNER'S GUARDRAILS APPROVE.
 
    An extension written into the workspace waits for the owner's Approve press, at the powers it declares, and runs
    nothing meanwhile. With `capabilities.extensions` allowed (Comfort), the guardrails give that yes instead: through the

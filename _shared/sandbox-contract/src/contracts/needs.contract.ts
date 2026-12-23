@@ -15,7 +15,7 @@ import {
     StandingGrantsSchema,
 } from "../schemas/needs.js";
 
-// Needs (docs/architecture/needs.md): the agent's CLIs raise and withdraw them on the agent token; a person reads and
+// Needs: the agent's CLIs raise and withdraw them on the agent token; a person reads and
 // answers them from the chat, the board and the Needs you inbox. Answering is the operating tier's, like the capability
 // and secret routes an answer ends up writing through.
 

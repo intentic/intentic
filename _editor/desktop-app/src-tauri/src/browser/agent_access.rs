@@ -1,4 +1,4 @@
-//! AGENTS IN THIS BROWSER (docs/architecture/browser.md): the one door they come in by. An agent that runs on this
+//! AGENTS IN THIS BROWSER: the one door they come in by. An agent that runs on this
 //! computer runs in the file server (`_devices/local-files`), which asks here over its control channel (sidecar.rs, the
 //! verb `browser`): what is open, a page opened, a script run in one, its picture.
 //!

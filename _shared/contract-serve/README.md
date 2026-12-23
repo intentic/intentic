@@ -22,6 +22,6 @@ flowchart LR
 
 ## Key files
 
-- [src/router.ts](src/router.ts) — matching a request to its route, decoding its input, typing each answer.
-- [src/sse.ts](src/sse.ts) — the event-iterator wire format and the stream's teardown.
-- [src/index.ts](src/index.ts) — what the demo and the sidecar import.
+- [src/router.ts](src/router.ts): matching a request to its route, decoding its input, typing each answer.
+- [src/sse.ts](src/sse.ts): the event-iterator wire format and the stream's teardown.
+- [src/index.ts](src/index.ts): what the demo and the sidecar import.

@@ -9,7 +9,7 @@ import {
 import { CardRailSchema } from "../protocol/cards/card-purchase.js";
 import { GuardrailSourceSchema, GuardrailUseCaseSchema } from "./guardrails.js";
 
-// The `queued` and `asked` needs (schemas/needs.ts, docs/architecture/guardrails.md "Asking a person"): a call a gate asks a
+// The `queued` and `asked` needs (schemas/needs.ts): a call a gate asks a
 // person about before it runs. The owner's guardrails say only how long the call holds for the answer: `queue` answers at once,
 // `ask` waits as long as the call may. The need waits with no clock either way, across the turn's end and a restart, and
 // a yes nobody was holding for wakes the conversation to make exactly the same call again, which then runs once. The gate

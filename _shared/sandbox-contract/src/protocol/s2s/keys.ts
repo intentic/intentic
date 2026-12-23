@@ -24,7 +24,7 @@ import { type HsigKeyPair, hsigKeyPairFromSeed, hsigPublicToBytes } from "../cry
 import { HKEM_SEED_BYTES, HSIG_ROOT_SEED_BYTES, HSIG_SEED_BYTES } from "../crypto/suites.js";
 import { canonicalBytes, concatBytes, fromBase64Url, toBase32, toBase64Url } from "./canonical.js";
 
-// A sandbox's hybrid key set. Under s2s/2 (2026-12-01, docs/architecture/cryptography.md) it is two suite keys: an hsig/1
+// A sandbox's hybrid key set. Under s2s/2 (2026-12-01) it is two suite keys: an hsig/1
 // key to sign (Ed25519 and ML-DSA-87) and an hkem/1 key to agree keys (X25519 and ML-KEM-1024), kept as their two seeds
 // (64 and 96 bytes), which is all that has to be stored; the expanded keys are derived again on load and held in memory.
 // A key set from s2s/1 (Ed25519 and ML-DSA-65, X25519 and ML-KEM-768, four seeds) is still read: a sandbox keeps one among

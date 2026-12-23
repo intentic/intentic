@@ -1,7 +1,7 @@
 //! THIS COMPUTER'S OWN SETTINGS, ON INTENTIC OS (2026-10-16): the network, the sound, the screens, the keyboard, the
 //! pointer and the time zone, as the system settings show and change them (src/systemSettings/), and the drives a person
 //! plugs in, on This device (src/device/intenticOs/drives/). Each is
-//! a verb of the OS's own `ic os` (_hosts/README.md, "Settings"), read as the JSON the contract pins
+//! a verb of the OS's own `ic os`, read as the JSON the contract pins
 //! (_shared/sandbox-contract/src/schemas/intentic-os.ts, "THE MACHINE'S OWN SETTINGS"). This app never speaks to
 //! NetworkManager, WirePlumber, sway or udisks itself, so a person here and the agent in the machine's own sandbox change
 //! the same things the same way. Like os.rs, it runs the OS's own `ic` (`/usr/bin/ic`), never the one beside this app.

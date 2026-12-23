@@ -5,7 +5,7 @@
 // from the repository root or from the file: a comment citing a deleted page sends its reader nowhere, and five
 // workflows and three migrations did exactly that after the design docs and audits were dropped.
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, normalize, relative } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { allowedAt } from "./lib/allow.mjs";
 import { finish } from "./lib/report.mjs";
 import { root, trackedFiles } from "./lib/repo.mjs";
@@ -40,8 +40,6 @@ const targetsIn = (text) => {
 };
 
 const findings = [];
-// Every page something links to, so an unlinked page can be told from a merely quiet one.
-const linked = new Set();
 const markdown = trackedFiles().filter((path) => path.endsWith(".md") && !COPIED_OUT.some((prefix) => path.startsWith(prefix)));
 let checked = 0;
 for (const path of markdown) {
@@ -60,11 +58,9 @@ for (const path of markdown) {
         checked++;
         // A leading slash means the repo root; anything else resolves relative to the file with the link.
         const resolved = pathPart.startsWith("/") ? join(root, pathPart) : normalize(join(root, dirname(path), decodeURIComponent(pathPart)));
-        if (existsSync(resolved)) {
-            linked.add(relative(root, resolved));
-            continue;
+        if (!existsSync(resolved)) {
+            findings.push(`${path}:${line}  → ${pathPart}`);
         }
-        findings.push(`${path}:${line}  → ${pathPart}`);
     }
 }
 
@@ -103,11 +99,6 @@ for (const path of commented) {
     }
 }
 
-// Closes the other direction: every page under docs/architecture/ must be named by the index, not just every link in it
-// resolving. repo.json's generated index.json is exempt.
-const architecture = trackedFiles().filter((path) => /^docs\/architecture\/[^/]+\.md$/.test(path));
-const orphans = architecture.filter((page) => !linked.has(page));
-
 finish(
     [
         [
@@ -120,15 +111,9 @@ finish(
                 "  comment itself if the page is gone (mark an example path // allow(md-links): <why>)",
             mentions,
         ],
-        [
-            "these architecture pages are named by nothing: add them to the index in ARCHITECTURE.md, or a reader\n" +
-                "  arriving from it never learns they exist (and the next person to tidy the directory deletes them)",
-            orphans,
-        ],
     ],
     [
         `${markdown.length} tracked markdown files, ${checked} relative links: every one resolves`,
         `${commented.length} commented files, ${cited} docs pages cited in comments: every one resolves`,
-        `${architecture.length} architecture pages: every one is reachable from the index`,
     ],
 );

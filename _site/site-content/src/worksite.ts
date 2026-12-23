@@ -44,8 +44,8 @@ export const worksiteScene: WorksiteScene = {
             drawnAs: "a worker in a bay of its own",
             literal:
                 "One workspace, kept for one project or one part of your life: its repositories, tools, keys, connections and agents, in a Docker container that keeps running after you close the screen. Two sandboxes share no files and no keys, and a sandbox reaches only what you connected to it.",
-            href: "/docs/architecture/",
-            page: "Security model",
+            href: "/docs/sandbox/",
+            page: "Sandbox",
         },
         {
             id: "role",

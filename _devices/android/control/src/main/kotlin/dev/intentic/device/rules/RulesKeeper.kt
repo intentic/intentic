@@ -44,7 +44,7 @@ interface RulesPhone {
 
     fun suspended(pkg: String): Boolean
 
-    /** Keeps this app, and the other Intentic app, installed, running and able to notify, and the clock right, and refuses the ways round: README, "What management locks". */
+    /** Keeps this app, and the other Intentic app, installed, running and able to notify, and the clock right, and refuses the ways round. */
     fun lock()
 
     /** Undoes [lock], opens every app this one closed ([ours], and any other it finds), and gives up being the device's owner. */

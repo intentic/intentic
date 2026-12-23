@@ -20,7 +20,7 @@ fn text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
 }
 
 /// `text` for the functions a list calls per row. The checked `get_string` looks `java.lang.String` up on every call,
-/// 0.85µs of a row's 2µs on a Galaxy S10 (README.md, the spike).
+/// 0.85µs of a row's 2µs on a Galaxy S10.
 fn row_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
     if value.is_null() {
         return Err("null".into());

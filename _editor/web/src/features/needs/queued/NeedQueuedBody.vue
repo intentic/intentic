@@ -1,5 +1,4 @@
-<!-- A queued need's own answer: a call the owner's guardrails held for them (docs/architecture/guardrails.md "Asking a
-     person"). It did not run, the agent's turn went on and may have ended, and nothing waits on a clock. The card quotes
+<!-- A queued need's own answer: a call the owner's guardrails held for them. It did not run, the agent's turn went on and may have ended, and nothing waits on a clock. The card quotes
      the call exactly as the agent made it, says why it waited (the daemon's own clause: outside content and what it was,
      a payment over the cap) and which guardrail holds such calls, one press from the Guardrails page. The yes wakes the
      agent to make exactly that call, which then goes through once; the no beside it, with an optional word, is refused

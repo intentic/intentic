@@ -9,8 +9,7 @@ import { type ShareStore, sharePrefixOf, shareStoreOf, shareStoreRefusal } from 
  * its account) loses everything, recorded by a trigger (the migration's `share_purge_record`) so no delete path skips
  * it. Each records a purge in the same transaction as the rows it changes, and the store is emptied after, at once
  * where the code can and by the daily retention sweep where it could not: an object is only ever deleted for a purge
- * that is already committed, and a purge is only dropped once its object is gone. No timer runs for it (docs
- * architecture/topology.md, "When nothing happens"). */
+ * that is already committed, and a purge is only dropped once its object is gone. No timer runs for it. */
 
 // The states that still hold blobs; the rest have ended.
 const OPEN_STATES = [`draft`, `live`, `held`];

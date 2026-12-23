@@ -60,8 +60,8 @@ const publishSteps = [
     <main class="flex-1">
         <PageHero eyebrow="Extensions" heading="Add tools and views to intentic." sub="Extensions add pages, panels, file viewers, connections and automations.">
             <div class="mt-7 flex flex-wrap gap-3">
-                <a class="btn btn-primary" href={docsHref("build/extension")}>Build one</a>
-                <a class="btn btn-secondary" href={docsHref("build/publish")}>Get listed</a>
+                <a class="btn btn-primary" href={docsHref("build-extension")}>Build one</a>
+                <a class="btn btn-secondary" href={docsHref("publish-extension")}>Get listed</a>
             </div>
         </PageHero>
 
@@ -73,7 +73,7 @@ const publishSteps = [
                         <NumberedSteps steps={publishSteps} class="mx-auto mt-6 max-w-copy text-left">
                             <Fragment slot="fallback">Add the <code class="text-content">{REGISTRY_TOPIC}</code> topic to your GitHub repository.</Fragment>
                         </NumberedSteps>
-                        <a class="btn btn-primary mt-8" href={docsHref("build/extension")}>
+                        <a class="btn btn-primary mt-8" href={docsHref("build-extension")}>
                             Build an extension
                         </a>
                     </section>
@@ -114,8 +114,7 @@ const publishSteps = [
                 </div>
 
                 <div class="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-                    <a class="text-link hover:underline" href={docsHref("build/publish")}>Listing &amp; ranking</a>
-                    <a class="text-link hover:underline" href={docsHref("build/maintain")}>Maintain &amp; grow</a>
+                    <a class="text-link hover:underline" href={docsHref("publish-extension")}>Publish an extension</a>
                 </div>
             </section>
         </div>
@@ -125,7 +124,7 @@ const publishSteps = [
                 <h2 class="text-xl font-semibold tracking-tight text-content">Extend it yourself.</h2>
                 <p class="mx-auto mt-3 max-w-copy text-base leading-relaxed text-muted">First-party views use the same public API yours would.</p>
                 <div class="mt-6 flex flex-wrap justify-center gap-3">
-                    <a class="btn btn-primary" href={docsHref("build/extension")}>Build an extension</a>
+                    <a class="btn btn-primary" href={docsHref("build-extension")}>Build an extension</a>
                     <a class="btn btn-secondary" href={APP_URL}>Open the app</a>
                 </div>
             </div>

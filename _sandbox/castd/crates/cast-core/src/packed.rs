@@ -2,7 +2,7 @@
 //! sent at the pace the viewer's link has room for. A video pass alone leaves coloured text blurred for good, since H.264
 //! here carries one colour sample for every four pixels, however low its quantizer goes; the raw pixels a viewer on this
 //! computer is sent (`lossless`) are 16 MB a 2560x1600 screen, where the same screen of an application is 1 to 2 MB
-//! packed (2026-12-22, cast-core's README).
+//! packed (2026-12-22).
 //!
 //! Three rules keep a copy from costing the picture anything:
 //!

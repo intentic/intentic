@@ -167,7 +167,7 @@ export const icOsShutdownArgs = (): string[] => ["os", "shutdown"];
 export const icOsChannelArgs = (channel: IntenticOsChannel): string[] => ["os", "channel", IntenticOsChannelSchema.parse(channel)];
 
 // THE MACHINE'S OWN SETTINGS (2026-10-16): the network, the sound, the screen, the keyboard and the drives a person plugs
-// in, each a verb of `ic os` (_hosts/README.md, "Settings"). The pointer and the clock are in files beside this one
+// in, each a verb of `ic os`. The pointer and the clock are in files beside this one
 // (intentic-os-pointer.ts, intentic-os-clock.ts). The desktop app's System settings, its status bar and the machine
 // agent's tools all read these shapes, so a person and the agent in the machine's own sandbox change the same
 // things the same way ("connect to the guest Wi-Fi"). ic reads NetworkManager, WirePlumber, sway and udisks for them:
@@ -548,7 +548,7 @@ export const icOsDriveFilesArgs = (device: string, path?: string): string[] => [
 export const icOsDriveEjectArgs = (device: string): string[] => ["os", "drives", "eject", IntenticOsBlockDeviceSchema.parse(device)];
 
 // THE DISK'S RECOVERY KEY (2026-12-07). An encrypted install keeps its recovery key, root's alone, until the owner says
-// it is written down, and keeps the boot menu's password for good (_hosts/README.md, "Recovery key"). `ic os recovery
+// it is written down, and keeps the boot menu's password for good. `ic os recovery
 // show --json` reads both through the image's sudo rule; `acknowledge` deletes the key. `recoveryKeys` is empty once it
 // is acknowledged (`acknowledged: true`) and on a disk the TPM does not unlock, where `bootMenu` is null as well.
 export const IntenticOsRecoveryKeySchema = z.object({

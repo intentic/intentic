@@ -1,6 +1,6 @@
 ---
-/* THE WHOLE LIFECYCLE (/docs/build/): six steps, each a link to the page that owns it, in runs by who takes them: you
-   build, publish and verify, your user discovers and installs, you maintain. Each run is a lane (yours lit, as the
+/* THE WHOLE LIFECYCLE (/extensions/): five steps, each a link to the page that owns it, in runs by who takes them: you
+   build and publish, your user discovers and installs, you maintain. Each run is a lane (yours lit, as the
    reader's own); a dashed loop under the row carries a maintained release back to Publish. On a phone the runs stack
    in reading order and the loop is said in words. */
 import { extensionLifecycle } from "@intentic/site-content/docs";
@@ -14,7 +14,6 @@ import FigureWire from "../FigureWire.astro";
 const GLYPHS = {
     Build: "wrench",
     Publish: "send",
-    Verify: "shield",
     Discover: "search",
     Install: "download",
     Maintain: "update",
@@ -56,7 +55,7 @@ if (from.run <= back.run) {
 // Runs sit in the odd grid columns, the wires between them in the even ones.
 const column = (run: number) => run * 2 + 1;
 const text =
-    "The lifecycle as a cycle. You build, publish and verify. Your user discovers and installs. You maintain, and a new sha re-enters review at publish.";
+    "The lifecycle as a cycle. You build and publish. Your user discovers and installs. You maintain, and a new sha re-enters review at publish.";
 ---
 
 <DocsFigure name="The extension lifecycle" text={text} class="lc">

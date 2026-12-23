@@ -1,4 +1,4 @@
-//! The crypto suites' Rust port (docs/architecture/cryptography.md). `hkem` encrypts to a public key with X25519 and
+//! The crypto suites' Rust port. `hkem` encrypts to a public key with X25519 and
 //! ML-KEM-1024 combined, `hsig` verifies an Ed25519 + ML-DSA-87 signature, and `hsig_root` (the `root` feature) an
 //! Ed25519 + SLH-DSA-SHA2-256s one. All are defined over bytes, exactly as
 //! `@intentic/sandbox-contract/crypto` defines them, and `tests/golden.rs` holds this crate to the same

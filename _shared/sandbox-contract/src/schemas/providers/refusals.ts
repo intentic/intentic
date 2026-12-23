@@ -63,7 +63,7 @@ export const ProviderRefusalSchema = z.object({
         .describe(
             "Set by a person rather than by a refused turn, for a plan nothing can read: believed for a day, or until unmarked or a turn on it is answered.",
         ),
-    // Heard from the platform rather than refused here (2026-11-24, docs/architecture/account-routing.md): another of the
+    // Heard from the platform rather than refused here (2026-11-24): another of the
     // owner's sandboxes signed in to the same provider account was refused for a spent allowance. Judged as a limit
     // refusal like any other, and settled the same way: a turn answered here proves the account has room again.
     source: z

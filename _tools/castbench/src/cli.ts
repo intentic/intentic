@@ -10,7 +10,7 @@ import { runMatrix, type Workload, WORKLOADS } from "./run.js";
 import type { Size } from "./stage.js";
 
 // castbench's command line: `run` a matrix (and `--compare` it), `compare` a saved run, or measure the `edge`
-// hairpin. README.md has every scenario.
+// hairpin.
 
 const PACKAGE = new URL("../", import.meta.url).pathname;
 

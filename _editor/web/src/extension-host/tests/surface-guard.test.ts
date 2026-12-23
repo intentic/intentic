@@ -248,15 +248,6 @@ describe(`the record's rule`, () => {
     });
 });
 
-test(`the SDK README names exactly the contribution points the schema has`, () => {
-    // The README's list is what an author reads before the schema; it must not silently go stale.
-    const readme = readFileSync(resolve(sdkRoot, `README.md`), `utf8`);
-    const sentence = /Contribution points:([\s\S]*?), plus the/.exec(readme);
-    expect(sentence).not.toBeNull();
-    const named = [...(sentence?.[1] ?? ``).matchAll(/`(\w+)`/g)].map((match) => match[1] ?? ``).toSorted();
-    expect<readonly string[]>(named).toEqual(CONTRIBUTION_POINTS.map((point) => point.name).toSorted());
-});
-
 test(`every file the SDK README points at exists`, () => {
     // Catches a stale relative link in the README: it still renders as valid markdown and only fails for the reader
     // when a linked file moves.

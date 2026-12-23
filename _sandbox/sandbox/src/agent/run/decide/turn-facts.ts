@@ -131,7 +131,7 @@ export interface AdmittedTurnFacts {
     readonly sessionStore: string;
     // Whether its turns proceed without asking (decide/proceed.ts): its own answer, an ancestor's, or the guardrails'.
     readonly proceed?: boolean;
-    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md), which its guidance says.
+    // The owner's guardrail posture as the turn was planned, which its guidance says.
     readonly posture?: GuardrailPosture;
     // What the guardrails answer for a question asked while the owner is away (`agents.nightQuestions`).
     readonly awayRule?: GuardrailRule;
@@ -413,7 +413,7 @@ const privacyRefusalOf = (services: Pick<Services, "privacyShield" | "perf">, ru
         services.privacyShield.refusal({ provider: runtime.provider, conversationId, route: runtimeRoute(runtime.provider, runtime.harness) }),
     );
 
-// The owner's guardrails as a turn reads them (docs/architecture/guardrails.md): the posture its guidance names, and what
+// The owner's guardrails as a turn reads them: the posture its guidance names, and what
 // `agents.questions` and `agents.nightQuestions` answer, from one read of the document. A read that fails leaves the
 // posture unsaid and answers from the service's snapshot, which until it has read anything is the stricter reading.
 interface TurnGuardrails {

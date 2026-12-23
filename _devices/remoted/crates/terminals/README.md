@@ -8,10 +8,8 @@ Two programs build it. `intentic-remoted` carries a terminal to a sandbox's view
 program, screen, history and size rules, and neither side's way in is known here. It is split out for that: the app has no
 sandbox and no uplink, and must not carry the code that dials one.
 
-What a hub does, why the screen is kept here and how a viewer's size is settled are on [remoted's page](../../README.md).
-
 ## Key files
 
-- [src/session.rs](src/session.rs) — one terminal: its pseudo-terminal, the shared grid and the viewers' hub.
-- [src/screen.rs](src/screen.rs) — the screen as it stands, its snapshot for a viewer who joins, and the queries it answers itself.
-- [src/procs.rs](src/procs.rs) — what runs in front, on Linux.
+- [src/session.rs](src/session.rs): one terminal: its pseudo-terminal, the shared grid and the viewers' hub.
+- [src/screen.rs](src/screen.rs): the screen as it stands, its snapshot for a viewer who joins, and the queries it answers itself.
+- [src/procs.rs](src/procs.rs): what runs in front, on Linux.

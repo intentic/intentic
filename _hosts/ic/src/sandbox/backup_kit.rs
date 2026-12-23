@@ -17,7 +17,7 @@ an OS reinstall takes it with the disk. `ic sandbox backup-kit` puts every one o
 under a passphrase the person types, to be kept off the computer being wiped and apart from the drive;
 `backup-kit-open` writes them back on the new one, never over a different key that is already there.
 
-Sealing (docs/architecture/cryptography.md, "The recovery kit"): Argon2id (m = 64 MiB, t = 3, p = 1, a fresh 16-byte
+Sealing: Argon2id (m = 64 MiB, t = 3, p = 1, a fresh 16-byte
 salt) stretches the passphrase into an AES-256-GCM key; a fresh 96-bit nonce; the header (format, KDF and its
 parameters, salt, nonce) is the additional data, so a kit whose parameters were edited does not open. A passphrase
 shorter than 12 characters is refused. The plaintext is JSON naming each key file, its kind and its sandbox, and each

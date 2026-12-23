@@ -178,7 +178,7 @@ export interface SdkSystemPromptInput {
     readonly away?: AwayNow | undefined;
     // The owner's standing go-ahead, where the turn was planned with it (decide/proceed.ts).
     readonly proceed?: boolean;
-    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md).
+    // The owner's guardrail posture as the turn was planned.
     readonly posture?: GuardrailPosture;
     // The sandbox runs hands-off (TurnPolicy.handsOff): its landing paragraph says work ships by itself.
     readonly handsOff?: boolean;

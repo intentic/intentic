@@ -4,7 +4,7 @@ import type { Services } from "../composition.js";
 import type { MemberGrant } from "../auth/auth.js";
 import { assistantsRefusal, givenRoleRefusal, reachableRoles } from "../roles/role-reach.js";
 
-/* A PROFILE ON A PERSON'S ROW (docs/architecture/access.md). A row holding a profile carries that profile's answers written
+/* A PROFILE ON A PERSON'S ROW. A row holding a profile carries that profile's answers written
    out, so every reader of the roster (the authorizer, the route floors, the platform's copy of the tier, the presence
    list) reads one shape; saving the profile writes every holder's row again. An answer the profile leaves out is no
    limit, which a grant says as `all`: silence would keep the row's previous limit (member-row.ts). */

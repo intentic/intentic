@@ -396,8 +396,9 @@ export const CHECKS = [
         needs: "checkout",
         gate: "tidy",
         scoped: true,
-        about: "every package (a package.json, Cargo.toml, pyproject.toml or go.mod, found as intentic-docs finds them) has a README.md with an H1 and a lead sentence",
+        about: "every package (a package.json, Cargo.toml, pyproject.toml or go.mod, found as intentic-docs finds them) has a README.md with an H1, a lead sentence and at most 400 words",
     },
+    { id: "doc-map", file: "doc-map.mjs", needs: "checkout", gate: "tidy", about: "the architecture map keeps to its limits, gives every package one home, and names every guide in docs/guide/" },
     {
         id: "dead-code",
         reads: /\.(?:[cm]?[jt]sx?|vue|astro|svelte|html|jsonc?|ya?ml|sh|toml)$/u,

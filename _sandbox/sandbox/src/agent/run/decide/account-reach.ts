@@ -7,7 +7,7 @@ import { type PlaceDeps, unnamedAmong } from "../../providers/accounts/placement
 
 /* WHICH ACCOUNT A TURN MAY RUN ON, as everyone its conversation acts for may (Access ▸ People, a person's AI accounts:
    auth.ts `Member.aiAccounts`; a service's access profile; a bound organisation's ceiling; read live through
-   secrets/credential-reach.ts `AccountReach`, docs/architecture/access.md).
+   secrets/credential-reach.ts `AccountReach`).
 
    Asked after the blocked-account route, of the account the turn would run on as routed, and enforced there rather than
    told to the model, since the account is the one thing a turn spends before any tool runs:

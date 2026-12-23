@@ -7,7 +7,7 @@ import type { Holding } from "./conversation-holdings.js";
 // What a conversation's current turn was decided with, recorded as planning settles it (agent/run/turn/turn-plan.ts),
 // so a route the turn's own CLIs call can answer for THIS turn rather than for the sandbox. "GitHub is connected" is
 // true of the sandbox and still wrong for a turn whose role leaves GitHub out, whose gate holds it for an approver,
-// or which nobody is watching: those three answers were each once given as "use it" (docs/architecture/needs.md).
+// or which nobody is watching: those three answers were each once given as "use it".
 
 export interface TurnStanding {
     // When planning settled it; a newer turn replaces it.

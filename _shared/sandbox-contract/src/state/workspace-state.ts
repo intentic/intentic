@@ -150,7 +150,7 @@ const STATE_FILES = [
     // runtime-installs.ts). `carry` unlike rule-firings: this is about what the workspace's tasks keep needing, not what
     // one machine did. The drift snapshot self-expires on a move since its `bornAt` won't match the new container.
     { path: ".intentic/records/runtime-installs.json", invalidates: ["environment"], portability: "carry" },
-    // What agents are waiting on people for (docs/architecture/needs.md): every open need and the recent closed ones.
+    // What agents are waiting on people for: every open need and the recent closed ones.
     // Holds no credential (a secret need names the secret, its value goes to the secret store), so it may `carry`: a
     // question a moved sandbox still has to ask. `needs` is the chat cards', the board's and the inbox's shared read.
     { path: ".intentic/records/needs.json", invalidates: ["needs"], portability: "carry" },

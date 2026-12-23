@@ -493,7 +493,7 @@ describe("typing into a window or an app on one of the owner's computers", () =>
     });
 });
 
-// The owner's guardrail for `secrets.newHost` (docs/architecture/guardrails.md), item the secret: what a use off a guard's
+// The owner's guardrail for `secrets.newHost`, item the secret: what a use off a guard's
 // list meets. allow lets it go as if the guard were off; ask is the card above; queue raises it and answers at once;
 // never refuses. In a turn that took in outside content it answers no looser than `outside.risky`, which Comfort queues.
 describe("the owner's guardrail for a secret sent off its hosts", () => {

@@ -12,7 +12,7 @@ import { filePhoneRules, phoneRulesDocument } from "./phone-rules-store.js";
 import { filePhoneSignals } from "./phone-signals-store.js";
 
 export interface PhoneRulesSlice {
-    // What each paired phone is held to and what it reported (docs/architecture/phone-rules.md).
+    // What each paired phone is held to and what it reported.
     readonly phoneRules: PhoneRules;
 }
 

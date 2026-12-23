@@ -1,5 +1,5 @@
 <!-- INTENTIC BROWSER ON THIS COMPUTER: the tabs, the address bar and the new tab round a web page that runs here, with the
-     person's own sign-ins (docs/architecture/browser.md). Drawn from the sandbox browser's own parts, so the two are used
+     person's own sign-ins. Drawn from the sandbox browser's own parts, so the two are used
      the same way; the page itself is a webview the app lays over the stage below (usePageStage.ts). One page of it is a
      tile of This computer's, another is all there is in the browser's own window (BrowserWindow.vue), whose strip has the
      person's sandboxes before the tabs. One in front takes the whole stage, up to the strip: the address bar is a web page's. -->

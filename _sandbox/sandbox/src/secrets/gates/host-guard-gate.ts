@@ -15,7 +15,7 @@ import { both, destinationOf, either, type HeldReading, programAskOf, sendCall, 
 // The check every exit makes before a secret's value leaves: where the reference becomes a value, after the command gate
 // has had its say and whatever it said. For a secret whose host guard is on, a use whose every named host is on the list
 // goes; one aimed off the list, or anywhere its text cannot show, is answered as the owner's guardrails say for that
-// secret (`secrets.newHost`, item its subject: docs/architecture/guardrails.md): allow lets it go as if the guard were off,
+// secret (`secrets.newHost`): allow lets it go as if the guard were off,
 // ask raises a card in the live conversation and waits for a person, queue answers at once and waits for the owner as a
 // need (guard/ask-person.ts), never refuses. In a turn that took in outside content it answers no looser than
 // `outside.risky`, which Comfort queues. A keyring's own list (a secret kept on one of the owner's computers) is that

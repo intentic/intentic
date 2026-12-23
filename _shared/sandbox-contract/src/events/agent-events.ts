@@ -391,7 +391,7 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
     // Who released it: `released` names the approver's verified address, `refused` means someone said no. Nothing is
     // pushed for a card nobody answered; `resolved` already says that.
     CredentialReceiptSchema.extend({ kind: z.literal("credential_receipt"), requestId: z.string() }),
-    // Something the agent asked a person for (docs/architecture/needs.md). Parks nothing: the turn carries on, the need
+    // Something the agent asked a person for. Parks nothing: the turn carries on, the need
     // outlives it in the needs store, and its card draws the store's live state by `need.id`.
     z.object({ kind: z.literal("need"), need: NeedSchema }),
     // A page the agent showed (its `show_page` tool): drawn inline where the turn stands, in a sealed frame. Parks

@@ -104,7 +104,7 @@ const areaRefusal = async (services: Pick<Services, "areas">, grant: MemberGrant
 
 // A maintainer operates the box as the owner does, which is granted to a person and never through a shared profile, and
 // runs every tool. What its conversations spend is another matter: the AI accounts its turns run on and the connections
-// and secrets its agents use may be narrowed like anyone's (docs/architecture/access.md), so a person can manage every
+// and secrets its agents use may be narrowed like anyone's, so a person can manage every
 // setting while paying only with the accounts they were given. Those lists hold every turn worked for them; a terminal,
 // which a maintainer keeps, still reaches the whole box, so they are a rule for people trusted to operate it.
 const reachRefusal = (grant: Pick<MemberGrantRequest, "tier" | "tools" | "profile">): string | undefined => {

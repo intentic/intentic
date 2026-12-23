@@ -7,7 +7,7 @@ import type { Member } from "../../auth/auth.js";
 import { opt } from "../../opt.js";
 import { reachAllows, reachOfPeople } from "../credential-reach.js";
 
-// ONE SANDBOX'S TIES, SHAPED FOR WHOEVER ASKS (GET /system/reach, docs/architecture/accounts.md). The route gathers what
+// ONE SANDBOX'S TIES, SHAPED FOR WHOEVER ASKS (GET /system/reach). The route gathers what
 // the daemon stores; this decides what the reader is told of it, by the same rules the daemon enforces: whether their
 // own conversations may use each card (they run agents here and their credential reach allows it,
 // credential-reach.ts) or each contact of the sandbox's (the owner's and maintainers' alone, s2s/askers.ts), how many

@@ -210,7 +210,7 @@ export const judgeHostRestart = async (
         // auto-approve mark.
         standing: "none",
         wait: { budgetMs, arrivedAt },
-        // The owner's guardrail for `sandbox.restart` (docs/architecture/guardrails.md).
+        // The owner's guardrail for `sandbox.restart`.
         rule: () => services.guardrails.rule("sandbox.restart"),
         judge: async () => {
             const stopping = guards.working(conversationId);

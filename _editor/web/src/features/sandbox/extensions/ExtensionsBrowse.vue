@@ -382,7 +382,7 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
         <p v-if="advanced && needle === ``" class="text-2xs leading-relaxed text-muted">
             {{ t(`sandbox.extensionsBrowse.builtOnePut`) }} <code class="ui-code">intentic-extension</code>
             {{ t(`sandbox.extensionsBrowse.topicOnRepositoryNightly`) }}
-            <a href="https://intentic.dev/docs/build/publish/" target="_blank" rel="noreferrer noopener" class="ml-1 text-link hover:underline">
+            <a href="https://intentic.dev/docs/publish-extension/" target="_blank" rel="noreferrer noopener" class="ml-1 text-link hover:underline">
                 {{ t(`sandbox.extensionsBrowse.howPublishingWorks`) }}
             </a>
             <a

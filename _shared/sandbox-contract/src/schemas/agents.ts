@@ -100,7 +100,7 @@ export const AgentAttentionSchema = z.object({
     plan: z.boolean().describe("It has proposed a plan and is waiting for a yes."),
     question: z.boolean().describe("It has asked you something."),
     permission: z.boolean().describe("It wants to use a tool it needs permission for."),
-    // A missing capability on a card from before needs (docs/architecture/needs.md); lets the lane say "setup needed" rather than a generic
+    // A missing capability on a card from before needs; lets the lane say "setup needed" rather than a generic
     // pause.
     capability: z.boolean().describe("It needs something connected that is not connected yet."),
     // A gated credential parked on a named person's click; the one pause the board's reader may not be able to clear themselves.
@@ -108,7 +108,7 @@ export const AgentAttentionSchema = z.object({
         .boolean()
         .describe("It is waiting for a named person to release a credential. The one pause that may not be yours to clear, whatever your role."),
     conflict: z.boolean().describe("Its work cannot be merged without somebody resolving a clash."),
-    // A need outlives its turn (docs/architecture/needs.md), so this can stand on a card that is not running at all.
+    // A need outlives its turn, so this can stand on a card that is not running at all.
     need: z
         .boolean()
         .optional()

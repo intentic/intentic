@@ -50,8 +50,8 @@ export const systems = [
 
 /** The other ways to the same container, for a reader who will not pipe a script into a shell. */
 export const routes = [
-    { name: "Docker Compose", you: "Read the file, then start it yourself", href: `${docsHref("docker")}#docker-compose` },
-    { name: "docker run", you: "Run the line the image prints", href: `${docsHref("docker")}#docker-run` },
+    { name: "Docker Compose", you: "Read the file, then start it yourself", href: docsHref("docker") },
+    { name: "docker run", you: "Run the line the image prints", href: docsHref("docker") },
 ] as const;
 
 /** What the Devices page does for a server once it is connected, one line each. */
@@ -69,7 +69,7 @@ const faq: FaqItem[] = [
         answer: [
             "Neither. The sandbox dials out to our relay and answers through that connection, at an address we give it. The one port it publishes is on 127.0.0.1, for the server itself. You can put it behind your own Cloudflare domain instead.",
         ],
-        more: { label: "How the connection works", href: docsHref("architecture") },
+        more: { label: "How the connection works", href: docsHref("security") },
     },
     {
         id: "what-you-see",
@@ -78,7 +78,7 @@ const faq: FaqItem[] = [
             "Your account, the sandbox's address and the token that connects your browser to it. Your files, credentials and conversations stay on the server.",
             "What you view or type passes through our relay, which decrypts it in memory to route it and stores none of it. Open the sandbox at its local address on the server and that traffic never reaches us.",
         ],
-        more: { label: "What each part holds", href: `${docsHref("architecture")}#what-each-part-holds` },
+        more: { label: "What each part holds", href: docsHref("security") },
     },
     {
         id: "share-a-server",
@@ -86,7 +86,7 @@ const faq: FaqItem[] = [
         answer: [
             "Yes. Each sandbox is a container with its own volumes and network, so it stands beside whatever you already run. It is not given your Docker socket, and a sandbox may use the server's memory less 3 GB.",
         ],
-        more: { label: "Everything it creates, named", href: `${docsHref("docker")}#created` },
+        more: { label: "Everything it creates, named", href: docsHref("docker") },
     },
     {
         id: "what-it-costs",

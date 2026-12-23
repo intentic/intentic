@@ -19,7 +19,7 @@ use crate::util::{Fail, Result};
 
 /* SOUND FROM SANDBOX WINDOWS (2026-12-07). No socket into the owner's PipeWire is served to a sandbox: PipeWire 1.6
  * restricts a client only by properties the client can rewrite, and WirePlumber gives even a restricted client enough to
- * kill or mute the owner's own streams (docs/architecture/os.md, "Sound from sandbox windows"). So the sandbox mixes its
+ * kill or mute the owner's own streams. So the sandbox mixes its
  * sound in a server of its own (the daemon's PulseAudio, src/hosts/audio/pulse/audio-pulse.ts in the sandbox), whose screen
  * sink writes raw PCM in one fixed format into a FIFO this module makes in the sandbox's screen folder
  * (`/run/intentic/screen/sound` inside, read-only like the folder: a FIFO opens for writing on a read-only mount, and

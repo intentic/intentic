@@ -6,8 +6,7 @@ import type { AppEnv } from "../app-env.js";
 import { refusesClassical } from "../auth/platform/platform-hybrid-key.js";
 import type { Services } from "../composition.js";
 
-/* ADMISSION AT THE ONE PASS-ADMITTED DOOR, the introduction a first report makes (messages/contact-bootstrap.routes.ts,
- * docs/architecture/account-routing.md). In order, so a refusal costs as little as the earliest gate that can say no:
+/* ADMISSION AT THE ONE PASS-ADMITTED DOOR, the introduction a first report makes (messages/contact-bootstrap.routes.ts). In order, so a refusal costs as little as the earliest gate that can say no:
  * 1. the pass: signed by the platform's key (waited for briefly on a sandbox that has not announced yet), addressed to this
  *    sandbox, for a report; `sp2` by its hybrid key, and `sp1` only until an announce pins that key (2026-12-01,
  *    auth/platform/platform-hybrid-key.ts);

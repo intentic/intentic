@@ -5,7 +5,7 @@ import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
 import type { Services } from "../composition.js";
 
-// The services unattended work runs as (docs/architecture/access.md). A maintainer writes automations, so a maintainer may
+// The services unattended work runs as. A maintainer writes automations, so a maintainer may
 // name who they run as (the contract's floor); whoever writes one, its runs never reach more than its steward may.
 
 export type ServicesRoutesDeps = Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail" | "automations" | "s2s" | "controlTokens">;

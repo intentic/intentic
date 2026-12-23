@@ -90,7 +90,7 @@ export const capabilitiesDocument = defineDocument({
             "retires a DevOps card, withdrawn with self-hosting",
             (entry): entry is { kind: "devops" } => isJsonObject(entry) && entry["kind"] === "devops",
         ),
-        // 2026-12-02: a wallet's auto-approve band went with the guardrails (docs/architecture/guardrails.md): which
+        // 2026-12-02: a wallet's auto-approve band went with the guardrails: which
         // payments go through unasked is the owner's guardrail for payments and its cap, kept off this agent-writable file.
         transform(
             "drops a wallet's auto-approve band, replaced by the payment cap in the owner's guardrails",

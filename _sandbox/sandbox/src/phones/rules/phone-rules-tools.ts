@@ -16,7 +16,7 @@ import { PhoneRulesRefused } from "./phone-refusal.js";
 import type { PhoneReader, PhoneRules } from "./phone-rules.js";
 import { closureWords, ruleWords, signalWords } from "./phone-words.js";
 
-/* THE `phones` TOOLS: an agent's way to a paired phone's rules (docs/architecture/phone-rules.md). Apart from the phone's
+/* THE `phones` TOOLS: an agent's way to a paired phone's rules. Apart from the phone's
    own server (`phone` cards' tools), which taps and types on it: using a phone and holding it to rules are two grants.
 
    An agent never holds the manager's authority over the rules, whoever it works for. It gives time out of the day's

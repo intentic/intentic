@@ -50,7 +50,7 @@ for target in "$@"; do
 done
 # openh264, the software encoder of a computer without a hardware one, has its SIMD in NASM's assembly, and its build
 # goes on in plain C without a word where there is no nasm: releases up to 1.466.0 shipped so (checked 2026-12-22),
-# three to five times slower a picture (cast-core's README has the figures).
+# three to five times slower a picture.
 if [ "$need_nasm" = 1 ] && ! command -v nasm >/dev/null 2>&1; then
   echo "==> installing nasm"
   { [ "$(id -u)" = 0 ] && command -v apt-get >/dev/null 2>&1 && apt-get update -qq && apt-get install -y -qq --no-install-recommends nasm; } || {

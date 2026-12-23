@@ -1,4 +1,4 @@
-//! HOW PAGES LOOK HERE (2026-12-23, docs/architecture/browser.md): a site with no dark look of its own is shown in one, by
+//! HOW PAGES LOOK HERE (2026-12-23): a site with no dark look of its own is shown in one, by
 //! the engine of `@intentic/page-looks`. This file keeps what the person chose, puts the script into every page and every
 //! frame of one before anything of theirs runs, and answers what it asks.
 //!

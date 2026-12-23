@@ -16,7 +16,7 @@ import { admissionOf, loosestAnswer, ruleOfAdmission, tightenUseCase } from "./g
 // shorter retention, a longer audit trail) the item proposes what is there, so applying the whole preset to a stricter
 // sandbox changes nothing.
 //
-// (2026-12-02) Three of its measures are the owner's guardrails now (docs/architecture/guardrails.md), not settings.json:
+// (2026-12-02) Three of its measures are the owner's guardrails now, not settings.json:
 // the safety judge (`sandbox.commands`), what strangers start (`outside.strangers`) and starting a subagent after outside
 // content (`agents.spawnAfterOutside`). Their items read and write the guardrails document, each under the id it had
 // (an id is what an applied preset, a pin's drift and the page's words are filed under); the three admission keys for

@@ -1,5 +1,5 @@
 <!-- A claim need's own answer: the project an agent asks to claim for this sandbox, so the owner's other sandboxes report
-     its problems here (docs/architecture/account-routing.md). Only the owner's own platform sign-in writes a claim, so
+     its problems here. Only the owner's own platform sign-in writes a claim, so
      the press asks the platform from this browser first, then answers the need, which the daemon meets once the platform
      lists the project for this sandbox. Anyone else reads whom it waits on. -->
 <script setup lang="ts">

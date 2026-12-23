@@ -273,7 +273,7 @@ export const coreModelRoleEntries = (): ModelRoleEntry[] => CORE_MODEL_ROLES.map
 // (2026-11-26) The six jobs this table held for extensions until they declared them in their manifests
 // (`contributes.modelRoles`), as the table had them, by the extension that now declares each. Frozen, and read only where
 // the past is: a daemon older than extension API 2.52.0 serves no job list and knows these as its own, so the settings
-// page shows them from here (docs/architecture/app-plane.md, older daemons); and the 2026-10-12 settings conversion
+// page shows them from here; and the 2026-10-12 settings conversion
 // placed jobs in the table's order of that day (settings-history.ts). `refactor-run` belongs to nobody: nothing has
 // started it since the Health tab went (2026-11-18), and it stays only so a stored choice naming it still reads.
 export const EXTENSION_ROLES_BEFORE_CONTRIBUTIONS = [

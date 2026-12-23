@@ -63,7 +63,7 @@ const hint = computed((): Tip => {
 
 // The allowance this booking waits out, when it waits one out: what the sandbox recorded with it (`reopenOf`). Never
 // read back off the instant, which once took a time somebody chose near a reopen for an allowance's wait; a sandbox too
-// old to record the reason says nothing here (docs/architecture/app-plane.md).
+// old to record the reason says nothing here.
 const waitedOut = computed((): QueuedReopen | undefined =>
     until.value === undefined ? undefined : props.group.messages.find((message) => message.reopenOf !== undefined)?.reopenOf,
 );

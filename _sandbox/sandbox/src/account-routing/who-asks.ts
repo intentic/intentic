@@ -2,7 +2,7 @@ import { principalsOf } from "../access/principal-chain.js";
 import type { Services } from "../composition.js";
 import { provesOwner } from "../seams/workload-stamp.js";
 
-/* WHO IS ASKING TO ROUTE (2026-11-24, docs/architecture/account-routing.md). A send names the conversation it comes from
+/* WHO IS ASKING TO ROUTE (2026-11-24). A send names the conversation it comes from
  * in `x-intentic-conversation`, which any turn can write, so the name counts only with its turn proof beside it
  * (seams/workload-stamp.ts provesOwner), as fleet reads believe it (auth/scope/turn-reader.ts). Before this the send took
  * the name unproven, and fell back to the one live conversation: a turn could route as another, and a maintainer's shell

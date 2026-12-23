@@ -3,7 +3,7 @@ import { type GuardrailQuery, resolveGuardrail } from "@intentic/sandbox-contrac
 import type { GuardrailDecision, Guardrails, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { GUARDRAILS_UNREADABLE, type GuardrailsState, type GuardrailsStore } from "./guardrails-store.js";
 
-/* WHAT A GATE DOES WHERE IT WOULD STOP FOR A PERSON (docs/architecture/guardrails.md).
+/* WHAT A GATE DOES WHERE IT WOULD STOP FOR A PERSON.
 
    Every gate asks `rule(useCase, { item, legacy, tainted, risky, amountUsd })` and gets back allow, queue, ask or never
    with where that came from (the owner's item, use case or posture, the payment cap, a stricter legacy setting, or

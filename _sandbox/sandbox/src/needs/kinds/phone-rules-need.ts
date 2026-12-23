@@ -4,8 +4,8 @@ import { PhoneRulesRefused } from "../../phones/rules/phone-refusal.js";
 import type { PhoneRules } from "../../phones/rules/phone-rules.js";
 import type { Answered, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-/* AN AGENT'S CHANGE TO WHAT A PHONE IS HELD TO, past what whoever manages the phone lets it make by itself
-   (docs/architecture/phone-rules.md). The person talking to the agent is often the person the rules hold, so the card is
+/* AN AGENT'S CHANGE TO WHAT A PHONE IS HELD TO, past what whoever manages the phone lets it make by itself.
+   The person talking to the agent is often the person the rules hold, so the card is
    answered by a manager alone, signed in, wherever the agent asked from: never by the person in the conversation, a
    machine credential or the owner's guardrails. A yes writes the rules the card showed, over the rules it showed them
    against and no others. */

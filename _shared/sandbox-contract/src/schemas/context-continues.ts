@@ -22,7 +22,7 @@ export const contextContinuesSetting = z
         "How many times in a row a conversation carries on by itself, in a fresh session, after its turn stopped because its context had grown large while work was still open. The fresh session opens with the latest messages, where the work stands, and what the stopped turn said was left. A message from anyone else starts the count again. Zero never carries on by itself: the conversation is told it could, and the next move is yours.",
     );
 
-// A person answering a need is exactly the moment they want the work to go on (docs/architecture/needs.md), unlike a
+// A person answering a need is exactly the moment they want the work to go on, unlike a
 // restart nobody watched, so this one is on to begin with.
 export const continueWhenNeedMetSetting = z
     .boolean()

@@ -1,0 +1,29 @@
+# Set up your phone
+
+Follow your agents, answer them and land their work from your phone, with a notification when one needs you.
+
+1. Open https://app.intentic.dev in the phone's browser and sign in with your usual account. There is nothing to pair.
+2. Add it to the Home Screen. On an iPhone or iPad, use **Share ▸ Add to Home Screen** and always open it from that icon.
+3. Open **Settings ▸ Notifications** and turn on **Notify this device**.
+4. Press **Send a test**.
+
+The switch covers this device and the sandbox you have open. Turn it on in each sandbox you want to hear from.
+
+## Let an agent use your Android phone
+
+This is optional, and separate from following agents.
+
+1. Download the app from https://intentic.dev/phone and sign in.
+2. Open **Agent on this phone** in its menu and connect.
+3. Allow what the agent may use: apps and folders.
+
+A Quick Settings tile pauses the agent. For a Wear OS watch, see https://intentic.dev/watch.
+
+## Good to know
+
+- No notifications arrive while one of your intentic windows is on screen, apart from a few urgent ones such as a mention.
+- On an iPhone, notifications work only from the Home Screen icon.
+- In an agent's menu, **Notify me** sets how much you hear about that agent.
+- Before you walk away, press the moon at the top of the board and then **I'm leaving**. Agents then stop waiting on questions, but permissions still wait for you.
+- The app from Google Play only chats. To let an agent use that phone, add Intentic Device from https://intentic.dev/phone.
+- A sandbox on your own computer answers only while that computer is awake.

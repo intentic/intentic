@@ -1,6 +1,6 @@
 import type { CrossesOrg } from "@intentic/sandbox-contract/sandbox-pass";
 
-// Which organisations a pass crosses (docs/architecture/account-routing.md): allowed, and said, so the receiver can label
+// Which organisations a pass crosses: allowed, and said, so the receiver can label
 // what came across the line (2026-11-24, the owner's call). Undefined when both sandboxes sit in the same organisation, or
 // both in none.
 

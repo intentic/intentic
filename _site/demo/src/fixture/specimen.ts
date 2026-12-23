@@ -800,7 +800,7 @@ const messages: TranscriptRow[] = [
             updatedAt: Date.now() - HOUR,
         },
     },
-    // Calls the owner's guardrails queued (docs/architecture/guardrails.md "How a gate queues"): the delete on ada-air the
+    // Calls the owner's guardrails queued: the delete on ada-air the
     // flaky-signup agent is waiting on, drawn live from the needs fixture so answering it here settles it in place, then
     // a secret send allowed and spent, and a payment over the cap declined with a word back.
     { role: `notice`, text: `Run this on ada-air?`, need: queuedDelete(Date.now()) },

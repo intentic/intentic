@@ -1,42 +1,28 @@
 # Tools
 
-The foundation every other part stands on: shared runtime primitives and config, test harnesses and stand-ins, the repository's gates and maintainer scripts, and seeds copied into other projects.
+Shared config, test tools, checks and maintainer scripts for people changing the code.
 
-```mermaid
-flowchart LR
-    foundation(["Foundation<br/>base · constants · code-read"]) --> parts["Every other part<br/>_shared · _sandbox · _editor · …"]
-    suites["Test runner and fakes<br/>testing · fake-model"] --> parts
-    harnesses["Harnesses<br/>e2e · onboarding · desktop-smoke"] --> product["The built product<br/>app, daemon, installers"]
-    standins["Stand-in hosts<br/>dind-host · localhost-https"] --> harnesses
-    gates["Gates<br/>checks · oxlint · perf · scripts/verify"] --> checkout["The checkout<br/>each edit, land, push, CI"]
-    images["CI images<br/>ci-base · ci-desktop"] --> gates
-```
+Any part may depend on `_tools/`. A package here that depends on another part loses that standing for `_shared/` ([checks/shared-boundary.mjs](checks/shared-boundary.mjs)).
 
-`_tools/` holds what every part needs, so any part may depend on it, `_shared/` included. A `_tools/` member that
-itself depends on a package outside `_shared/` and `_tools/` loses that standing, and
-[checks/shared-boundary.mjs](checks/shared-boundary.mjs) refuses a `_shared/` package that leans on it.
-
-| Package | Role |
+| Package | What it is |
 | --- | --- |
-| [base](base) | Runtime primitives every tier shares: when-expressions, disposal, async schedulers |
-| [checks](checks) | The repository's invariant checks, run per edit, land, push and CI |
-| [ci-base](ci-base) | The image every CI job runs in |
-| [ci-desktop](ci-desktop) | CI image with the Tauri, Rust and Windows cross toolchains |
-| [code-read](code-read) | Grammar resolution and the token walk behind code-only line counts |
-| [constants](constants) | Ports, paths, origins and tables several packages must agree on |
-| [desktop-smoke](desktop-smoke) | Bare Debian image that installs the Linux desktop build and deep-links it |
-| [desktop-smoke-windows](desktop-smoke-windows) | Installs the shipped Windows installer on a real machine and drives it |
-| [dind-host](dind-host) | Docker-in-Docker host the desktop setup and update drills install into |
-| [e2e](e2e) | Browser tiers against a local stack, plus screenshots, mobile gate, promo |
-| [extension-example](extension-example) | Seed of the reference extension, one contribution of every kind |
-| [fake-model](fake-model) | A scripted model that drives a provider's real CLI offline |
-| [localhost-https](localhost-https) | Mints a per-machine dev CA and localhost certificate |
-| [nav](nav) | Measures what the tree costs an agent to navigate, gates refactors |
-| [onboarding](onboarding) | Nightly journey from sign-in to a connected sandbox, per path |
-| [oxlint](oxlint) | Repository lint plugins and the per-edit lint runner |
-| [perf](perf) | Counts instructions and editor render work against checked-in baselines |
-| [registry-scan](registry-scan) | Nightly scan proposing extension registry listings as pull requests |
-| [scripts](scripts) | Build, CI, desktop, image, release and verify scripts |
-| [selfhost](selfhost) | Compose files to self-host the platform |
-| [testing](testing) | The `suites` test runner and the fakes every package's tests share |
-| [tsconfig](tsconfig) | Base TypeScript configs every package extends |
+| [base](base) | Small runtime helpers every part shares |
+| [checks](checks) | The repository's rules, run on each edit and push |
+| [ci-base](ci-base), [ci-desktop](ci-desktop) | The images CI jobs run in |
+| [code-read](code-read) | Line counts that skip comments |
+| [constants](constants) | Ports, paths and addresses packages must agree on |
+| [desktop-smoke](desktop-smoke), [desktop-smoke-windows](desktop-smoke-windows) | Install the desktop app and check it works |
+| [dind-host](dind-host) | A clean machine in a container for setup tests |
+| [e2e](e2e) | Browser tests, screenshots and the promo video |
+| [extension-example](extension-example) | The starting files of a new extension |
+| [fake-model](fake-model) | A scripted model for testing provider CLIs offline |
+| [localhost-https](localhost-https) | A local HTTPS certificate for development |
+| [nav](nav) | Measures what the code costs an agent to read |
+| [onboarding](onboarding) | Tests sign-in to a connected sandbox |
+| [oxlint](oxlint) | Lint setup |
+| [perf](perf) | Performance counts and timings |
+| [registry-scan](registry-scan) | Proposes extension registry listings |
+| [scripts](scripts) | Build, CI, release and verify scripts |
+| [selfhost](selfhost) | Run the platform on your own host |
+| [testing](testing) | The test runner and shared fakes |
+| [tsconfig](tsconfig) | Base TypeScript settings |

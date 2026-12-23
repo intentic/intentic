@@ -9,7 +9,7 @@ import { statePath } from "../../state-paths.js";
    builds it: packages from nixpkgs in a store at /nix on storage of the sandbox's own, so an image update leaves them
    where they were and a change applies by flipping the profile's symlink, with no rebuild and no restart. The daemon
    only reads it: where its bin/ goes on PATH, which runtime installs it already answers (so no overlay step is drafted
-   for them), and the row the Environment card lists it as. The README's "Nix profile" section has the whole design. */
+   for them), and the row the Environment card lists it as. */
 
 const NIX_ROOT = "/nix";
 // bin/environment-nix.mjs PROFILE, and bin/environment-nix-path.sh says the same path to the shells.

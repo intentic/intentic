@@ -5,7 +5,7 @@ import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
 
-// Every open need and the recent closed ones, by id (docs/architecture/needs.md). One entry per need, parsed on its
+// Every open need and the recent closed ones, by id. One entry per need, parsed on its
 // own, so a need written by a later release costs itself and never the rest. No value of any secret ever lands here: a
 // secret need names the secret, and the value goes to the secret store.
 

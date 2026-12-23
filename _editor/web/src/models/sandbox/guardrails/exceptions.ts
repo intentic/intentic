@@ -9,8 +9,8 @@ import { type GuardrailWrite, useGuardrails } from "./useGuardrails";
 // THE EXCEPTIONS TO THE POSTURE (2026-12-19): one list of every place this sandbox answers otherwise than Comfort or Secure
 // says, whoever set it, so the posture reads as a promise with its exceptions named rather than a default anything may
 // quietly undo. From the owner's guardrails document: a whole use case set apart, one item of one set apart. From the
-// workspace's settings, which the agent can write and which may therefore only hold back more than the guardrails
-// (docs/architecture/guardrails.md, "legacy"): an action held or refused, work of the owner's own setup held or refused,
+// workspace's settings, which the agent can write and which may therefore only hold back more than the guardrails:
+// an action held or refused, work of the owner's own setup held or refused,
 // and a question asked while the owner is away kept for them where the guardrails would go with the pick. Between them, a conversation that
 // answers `agents.questions` its own way (its menu's "Proceed without asking"), the one scoped answer a conversation
 // keeps on its card. The other yeses given to one conversation at a time (auto-approve, installs, a released secret) are

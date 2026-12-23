@@ -21,7 +21,7 @@ import {
 // signs grants and opens what is sealed to it, the keyring, which verifies grants and seals, and the machine agent; one
 // file so they cannot drift on an encoding.
 //
-// A box comes in two suites (2026-12-01, docs/architecture/cryptography.md). The classical one (v1) is X25519 alone,
+// A box comes in two suites (2026-12-01). The classical one (v1) is X25519 alone,
 // for a receiver that never showed a post-quantum key. The post-quantum one is hkem/1 (protocol/crypto/hkem.ts): the
 // receiver's X25519 key and an ML-KEM-1024 key beside it, both secrets in one key, so a box recorded today stays shut
 // for a quantum computer later. It fills the same fields (`epk` is hkem/1's ephemeral X25519 key, `iv` its nonce, `tag`
@@ -411,7 +411,7 @@ export const verifyGrant = (signKey: string, signed: SignedKeyringGrant, nowMs: 
     return { ok: true, grant: grant.data };
 };
 
-// ---- THE NO-DOWNGRADE RULE (docs/architecture/cryptography.md rule 5), decided here and nowhere else ----
+// ---- THE NO-DOWNGRADE RULE, decided here and nowhere else ----
 //
 // (a) A sender seals hybrid to every receiver whose post-quantum key it holds: `seal` does, given the pinned key.
 // (b) A pinned post-quantum key is pinned like the X25519 key beside it: one appearing on a pin without one is taken

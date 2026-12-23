@@ -8,7 +8,7 @@ import { LANE } from "../../../components/explainerAtoms";
 // card in the workspace, which a conversation can edit, so no limit is written on it; and the access profile that lists
 // it, kept beside people's access where no conversation writes. Then what a turn wearing it reaches, drawn as three
 // spans on one axis: its people's reach, its profile's, and the role's own, which is where the two overlap and never
-// past its people (docs/architecture/access.md: a role never widens what the people a turn acts for may reach).
+// past its people (a role never widens what the people a turn acts for may reach).
 // The same sample role the Roles explainer draws, and the caption says it is one.
 
 const t = useT();

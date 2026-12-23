@@ -13,7 +13,7 @@ import { t } from "@intentic/ui/i18n";
 
 // (2026-11-25) The actions a daemon from before `GET /settings/outward-actions` gated, by the extension that brings each
 // service: that daemon held its own fixed list and offered a service while the extension was switched on. Only for such
-// a daemon (docs/architecture/app-plane.md, older daemons); a newer one serves what its enabled extensions declare.
+// a daemon; a newer one serves what its enabled extensions declare.
 const LEGACY_ACTIONS: readonly (readonly [extension: string, keys: readonly string[]])[] = [
     [`intentic.discord`, [`discord.message.send`, `discord.reaction.add`]],
     [`intentic.slack`, [`slack.message.send`, `slack.message.edit`, `slack.reaction.add`, `slack.reaction.remove`]],

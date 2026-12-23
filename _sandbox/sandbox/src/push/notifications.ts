@@ -118,7 +118,7 @@ export const turnAwaiting = (conversationId: string, kind: ParkKind, card?: Awai
     };
 };
 
-// A need an agent raised (docs/architecture/needs.md): named, since "the agent needs something" is not something a
+// A need an agent raised: named, since "the agent needs something" is not something a
 // person can decide about from a lock screen. One tag per need, so two needs from one conversation both stay on screen.
 export const needRaised = (need: { readonly id: string; readonly conversationId: string; readonly title: string; readonly why?: string | undefined }, conversationTitle: string | undefined): PushNotification => ({
     title: conversationTitle === undefined || conversationTitle === "" ? `An agent needs: ${need.title}` : `${summarize(conversationTitle, 40)} needs: ${need.title}`,
@@ -149,7 +149,7 @@ export const pushRefused = (run: PushRun): PushNotification => ({
     requireInteraction: true,
 });
 
-// An alert (docs/architecture/alerts.md): what happened and how long it is worth answering, then the first words ready to
+// An alert: what happened and how long it is worth answering, then the first words ready to
 // go. Persistent, since it is the one push whose whole point is the next few minutes, and taken down when it is over.
 export const alertRaised = (alert: Alert): PushNotification => ({
     title: summarize(alert.title, 80),
@@ -333,7 +333,7 @@ export const needResolved = (need: { readonly id: string; readonly conversationI
     tag: `need-${need.id}`,
 });
 
-// A paired phone (docs/architecture/phone-rules.md). To whoever manages it: that time is asked for, or that it stopped
+// A paired phone. To whoever manages it: that time is asked for, or that it stopped
 // being held (released, declined, silent, its access taken away). To whoever carries it: what came of what they asked.
 export const phoneTimeAsked = (
     phone: string,

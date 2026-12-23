@@ -76,7 +76,7 @@ const mergeStatuses = async (context: LinkContext, links: readonly StoredLink[],
 const unavailableOf = (error: ShareLinksPlatformError): NonNullable<ShareLinksList["unavailable"]> =>
     error.failure === "not-offered" || error.failure === "no-platform" ? error.failure : "unreachable";
 
-// Asks the platform each time it is asked, never on a timer (docs/architecture/topology.md, "When nothing happens").
+// Asks the platform each time it is asked, never on a timer.
 const listLinks = async (context: LinkContext): Promise<ShareLinksList> => {
     const links = await context.store.all();
     const shown = (all: readonly StoredLink[]): ShareLink[] => all.filter((link) => link.state !== "removed").map(shareLinkOf);

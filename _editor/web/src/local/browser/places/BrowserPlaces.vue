@@ -1,4 +1,4 @@
-<!-- THE PERSON'S SANDBOXES, at the left end of the strip in Intentic Browser's own window (docs/architecture/browser.md): the
+<!-- THE PERSON'S SANDBOXES, at the left end of the strip in Intentic Browser's own window: the
      places of Intentic OS's bar (shell/os/OsBar.vue), drawn by the same tile, in the same order and as many as fit, the rest
      behind one press. A press shows that sandbox where a web page goes, on the view the one before it was on; on the one in
      front, its settings. Alt+1–9 count them, here and inside a sandbox alike. The app keeps the list and how each stands

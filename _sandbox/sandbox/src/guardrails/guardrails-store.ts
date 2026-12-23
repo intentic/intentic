@@ -3,7 +3,7 @@ import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/sc
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 
-// The owner's guardrails (schemas/guardrails.ts, docs/architecture/guardrails.md): the posture, the answers per use case
+// The owner's guardrails (schemas/guardrails.ts): the posture, the answers per use case
 // and per item, and the payment cap. Kept under the auth root beside the secret host guards, mode 0600, since
 // `.intentic/config/` is agent-editable and a turn must not loosen what it stops for. Written only by the owner's routes
 // (guardrails.routes.ts) through this store.

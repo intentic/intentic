@@ -37,7 +37,7 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // audit settings last seen). Carried: an office's trail has to survive the sandbox moving, and a fresh chain on the
     // target would read as the old one having been deleted.
     { path: "audit/", portability: "carry" },
-    // Routing as a person (docs/architecture/account-routing.md), as older builds kept it: the files of a drop still waiting
+    // Routing as a person, as older builds kept it: the files of a drop still waiting
     // in the outbox, beside its entry (account-outbox/, which carries), and the drops other sandboxes left in this one's
     // inbox, each a folder with its manifest, which a boot step moves into threads (drop-threads.ts). Both carry: a moved
     // sandbox still sends what it owed and still holds what it was handed.

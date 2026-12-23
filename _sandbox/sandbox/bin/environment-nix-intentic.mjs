@@ -1,8 +1,7 @@
 // Intentic's own flake (../nix in this package, /opt/sandbox/nix in the image) as the `intentic` input of the workspace's
 // declaration (environment-nix.mjs FLAKE): the packages nixpkgs lacks or lags (`intentic.codex`, `intentic.rust`,
-// `intentic.tauri`, …) and the nixpkgs they were built and cached against. The README's "The Intentic flake" has the
-// design. Taken by path, so it is the running image's release with no download, and relocked before every switch, so a
-// sandbox's flake.lock follows its image.
+// `intentic.tauri`, …) and the nixpkgs they were built and cached against. Taken by path, so it is the running image's release with no
+// download, and relocked before every switch, so a sandbox's flake.lock follows its image.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";

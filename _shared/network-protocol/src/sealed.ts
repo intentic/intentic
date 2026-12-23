@@ -28,12 +28,12 @@ import { fail, type Verdict } from "./verdict.js";
 
    What stays public: that the author wrote something, when, how large, and to how many. Sealed envelopes are counted on
    their own lane, so the public count never shows them. Traffic that must hide even that goes on the direct plane (the
-   README).
+   SPEC.md).
 
    The KEM is the host's (`SealKem`, `OpenKem`): this package never holds a private key nor a curve. */
 
 export const SEAL_SUITE = "hkem/1";
-// Past this many recipients, seal a group key to the members once and seal records to the group (the README).
+// Past this many recipients, seal a group key to the members once and seal records to the group (SPEC.md).
 export const RECIPIENTS_MAX = 64;
 const SEAL_INFO = `${NETWORK_PROTOCOL} seal`;
 const HINT_LABEL = `${NETWORK_PROTOCOL} recipient\u0000`;

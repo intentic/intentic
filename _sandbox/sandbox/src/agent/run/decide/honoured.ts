@@ -311,7 +311,7 @@ export const honoured = (
             ...opt("away", awayNow(withAwayQuestions(settings, facts.awayRule ?? "allow"), peopleAtEditor(), editorQuietMs())),
             // Whether the owner has said to carry on without stopping for a go-ahead (decide/proceed.ts).
             ...opt("proceed", facts.proceed === true ? true : undefined),
-            // The owner's guardrail posture, which its guidance names (docs/architecture/guardrails.md).
+            // The owner's guardrail posture, which its guidance names.
             ...opt("posture", facts.posture),
             // Whether the sandbox runs hands-off, which its guidance and its command gate read (TurnPolicy.handsOff).
             ...opt("handsOff", settings.mode === "hands-off" ? true : undefined),

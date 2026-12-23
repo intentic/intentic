@@ -2,7 +2,7 @@ import { type PersonReach, reachAs } from "../account-routing/person-contact.js"
 import { peopleFor } from "../account-routing/who-asks.js";
 import type { Services } from "../composition.js";
 
-// HANDING WORK ON AS A PERSON, off the daemon's services (2026-11-24, docs/architecture/account-routing.md). Only a
+// HANDING WORK ON AS A PERSON, off the daemon's services (2026-11-24). Only a
 // conversation that may hand work on gets here (its supervisor, the links gate), and the conversation is the one its
 // turn stamp proved. It goes as the one person it acts for (who-asks.ts peopleFor, the owner when its chain names
 // nobody), over their own contact in the sandbox they mean; a conversation several people share hands nothing on as any

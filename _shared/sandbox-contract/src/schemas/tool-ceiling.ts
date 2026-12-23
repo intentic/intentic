@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RolePowers } from "./roles.js";
 
-// THE MOST A TURN'S TOOLS MAY BE, as everything it acts for is held to it (docs/architecture/access.md): one answer
+// THE MOST A TURN'S TOOLS MAY BE, as everything it acts for is held to it: one answer
 // per shelf, each an upper bound. A shelf left out is not limited. Every limit on a turn's tools is one of these: a
 // person's, a service's, the role's (a profile listing it) and the organisation's, held together.
 // The same names and order as a turn's resolved shelves (schemas/roles.ts RolePowersSchema), with no defaults:

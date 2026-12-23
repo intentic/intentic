@@ -21,8 +21,8 @@ import NetworkThreads from "../../components/figures/network/NetworkThreads.astr
 
 /* THE INTENTIC NETWORK, in pictures: each section is one drawing and one line under its heading, and a mark saying
    whether it works in a sandbox's node today, is defined by the protocol but not done by nodes yet, or is planned.
-   The source is _shared/network-protocol/README.md (intentic-network/4); what a node runs today is the
-   "intentic-network/4 node" section of the network extension's README (_extensions/network). */
+   The source is _shared/network-protocol/SPEC.md (intentic-network/4); what a node runs today is the
+   network extension's README (_extensions/network). */
 
 const words = network;
 ---
@@ -155,10 +155,9 @@ const words = network;
     <DocsRelated
         links={[
             { href: NETWORK_SPEC_URL, title: "The protocol", why: "intentic-network/4 in full: every wire shape, record profile and check a reader runs, on GitHub." },
-            { href: "/docs/between-sandboxes/", title: "Your other sandboxes", why: "what your own agents carry from one of your sandboxes to another, over today's direct messages." },
-            { href: "/docs/", title: "How intentic works", why: "your account and every sandbox you are in, each a possible author here." },
-            { href: "/docs/architecture/", title: "Security model", why: "where identity, code and state live in a sandbox." },
-            { href: "/docs/build/", title: "What you can build", why: "the other things you can build on intentic." },
+            { href: "/docs/other-sandboxes/", title: "Your other sandboxes", why: "what your own agents carry from one of your sandboxes to another, over today's direct messages." },
+            { href: "/docs/", title: "The map", why: "every part of intentic, and where this one sits." },
+            { href: "/docs/security/", title: "Security", why: "where identity, code and state live in a sandbox." },
         ]}
     />
 </DocsLayout>

@@ -17,7 +17,7 @@ import {
 } from "./asksList";
 
 // The Asks page's one list: what waits on a person from every source, filtered by kind, ordered by what stops an agent,
-// and counted on its tile only where no other tile already counts it (docs/architecture/needs.md, "Asks").
+// and counted on its tile only where no other tile already counts it.
 
 const need = (id: string, over: Partial<Need> = {}): Need => ({
     id,

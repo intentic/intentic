@@ -1,4 +1,4 @@
-//! USER SCRIPTS IN THIS BROWSER (docs/architecture/browser.md): written by a sandbox's agent, installed by the person's own
+//! USER SCRIPTS IN THIS BROWSER: written by a sandbox's agent, installed by the person's own
 //! click on a question that shows the code (asking.rs), and run here on every visit to their sites, with the sandbox and the
 //! file server gone too. Once installed a script is the person's: it stays when the sandbox that wrote it is let go of.
 //!

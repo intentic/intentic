@@ -489,7 +489,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <ChatJobRow v-else-if="message.role === 'notice' && message.backgroundJob" :job="message.backgroundJob" />
         <!-- A low-memory hold: one line, whether it still holds a message or only says it once did. -->
         <NoticeMemory v-else-if="isMemoryHold(message)" :message="message" />
-        <!-- Something the agent asked a person for: a card of its own, drawn from the need's live state, which outlives the turn (docs/architecture/needs.md). -->
+        <!-- Something the agent asked a person for: a card of its own, drawn from the need's live state, which outlives the turn. -->
         <ChatAskStub v-else-if="stubbed && message.role === 'notice'" :ask-key="askKey!" />
         <NeedCard v-else-if="message.role === 'notice' && message.need" :need-id="message.need.id" :snapshot="message.need" />
         <!-- Where a home's memory starts over: a divider across the column, not a line down its edge. -->

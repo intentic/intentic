@@ -1,8 +1,8 @@
 // The words of /docs/network/: the intentic-network protocol, told in pictures (site/src/components/figures/network/
 // draws them, one component a picture). Short on purpose: each picture carries the idea, and these are its labels.
 //
-// THE SOURCE is the protocol's own page, _shared/network-protocol/README.md (intentic-network/4), and what one sandbox
-// runs today is the "intentic-network/4 node" section of the network extension's README (_extensions/network) with its "Not built yet" list.
+// THE SOURCE is the protocol's own page, _shared/network-protocol/SPEC.md (intentic-network/4), and what one sandbox
+// runs today is the network extension's README (_extensions/network) with its "Not built yet" list.
 // Change a claim here only with those two in hand. The page keeps three states apart and every part says which one it
 // is in: what a sandbox's node does today, what the protocol defines that nodes do not do yet, and the roadmap.
 
@@ -24,7 +24,7 @@ export const networkStates = {
 } as const satisfies Record<NetworkState, { label: string; sub: string }>;
 
 /** The spec's public home. The page links nowhere else into the code. */
-export const NETWORK_SPEC_URL = "https://github.com/intentic/intentic/tree/main/_shared/network-protocol";
+export const NETWORK_SPEC_URL = "https://github.com/intentic/intentic/blob/main/_shared/network-protocol/SPEC.md";
 
 /* Illustrative author ids, shortened. A real one is `ia` and 52 more characters of a-z2-7. */
 const ADA = "ia5qmr…";

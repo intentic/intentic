@@ -4,7 +4,7 @@ import { opt } from "../../opt.js";
 import type { NamedSecret } from "../../secrets/secret-registry.js";
 import type { AskContext, Met, NeedKindHandler, Resolved, SecretGiven, SecretKeepOn } from "../need-kinds.js";
 
-// A secret's value the agent needs (docs/architecture/needs.md). The agent names it and says where it will go; a person
+// A secret's value the agent needs. The agent names it and says where it will go; a person
 // pastes the value into the card, and it goes straight to the store the reference resolves from. The value never
 // travels through a need, a transcript, or anything the agent can read: it is written, then referred to by name.
 

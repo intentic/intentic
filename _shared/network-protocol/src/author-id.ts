@@ -35,7 +35,7 @@ export const SIGN_PURPOSES = {
 } as const;
 export type SignPurpose = (typeof SIGN_PURPOSES)[keyof typeof SIGN_PURPOSES];
 
-// Raw sizes, from the suites (docs/architecture/cryptography.md).
+// Raw sizes, from the suites.
 export const HSIG_PUBLIC_BYTES = 2624;
 export const HSIG_SIG_BYTES = 4691;
 export const HSIG_ROOT_PUBLIC_BYTES = 96;

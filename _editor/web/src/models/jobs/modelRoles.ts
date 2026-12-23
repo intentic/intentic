@@ -2,7 +2,7 @@ import { coreModelRoleEntries, EXTENSION_ROLES_BEFORE_CONTRIBUTIONS, type ModelR
 
 // (2026-11-26) THE JOBS THE MODELS PAGE PLACES: the sandbox's own and each installed extension's, as the daemon serves
 // them (`GET /settings/model-roles`). A daemon older than that route knew six extensions' jobs as its own and served no
-// list, so for it the page lists the table it had (docs/architecture/app-plane.md, older daemons).
+// list, so for it the page lists the table it had.
 
 /** What a daemon from before contributed jobs placed: every job its table held, each switched on. */
 export const rolesBeforeContributions = (): ModelRoleEntry[] =>

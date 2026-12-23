@@ -26,7 +26,7 @@ const chainOf = async (services: Pick<Services, "agents" | "members" | "ownerEma
     }
     const owner = await services.ownerEmail();
     const people = entry.identity.people ?? (entry.social.owner === undefined ? [] : [entry.social.owner.email]);
-    // Unattended work with nobody in it acts for the sandbox's owner (docs/architecture/access.md, Services).
+    // Unattended work with nobody in it acts for the sandbox's owner.
     const named = people.length === 0 && owner !== undefined ? [owner] : people;
     const members = await services.members.list();
     return named.map((email): Caller => {

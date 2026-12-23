@@ -28,8 +28,8 @@ import { remotedAudio } from "./remoted-audio.js";
    the capture on the "computer". audio.integration.test.ts covers the daemon's side against a fake remoted on a socket;
    this is the uplink and netd in between, which the first end-to-end run of hearing never went through.
 
-   The same run with the Windows remoted on a real PC, and the speech listener transcribing, is a harness of its own
-   (remoted's README, "Sound", says how it was measured); this file keeps to what a Linux box with PulseAudio has. */
+   The same run with the Windows remoted on a real PC, and the speech listener transcribing, is a harness of its own;
+   this file keeps to what a Linux box with PulseAudio has. */
 
 const ROOT = repoRoot(import.meta.url);
 const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(ROOT, "_sandbox/netd/target/debug/intentic-netd");

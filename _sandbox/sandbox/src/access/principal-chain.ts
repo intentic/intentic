@@ -8,7 +8,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { Member } from "../auth/auth.js";
 import { parentOfActor } from "../auth/principal.js";
 
-/* WHO A CONVERSATION ACTS FOR, RESOLVED TO THE LIMITS EACH OF THEM HOLDS (docs/architecture/access.md).
+/* WHO A CONVERSATION ACTS FOR, RESOLVED TO THE LIMITS EACH OF THEM HOLDS.
  *
  * A conversation latches `people` (everyone who asked it for a turn) and `services` (every service a turn ran as), its
  * own and, through its starter, its parents' (conversations/actor/identity-latch.ts). Each turns into one or more limits:

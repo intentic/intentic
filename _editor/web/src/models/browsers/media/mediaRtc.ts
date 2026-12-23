@@ -21,7 +21,7 @@ import { inputMessages, mediaJoiner } from "./mediaRtcWire";
 // for the pictures on one (`track`): a receive-only H.264 video section beside the channels, which castd answers by
 // sending the pictures there as RTP (its hello on the peer says `track`), where the browser's own jitter buffer and
 // decoder show them, NACK and PLI repair them, and transport-wide feedback drives castd's bitrate. An older castd
-// leaves the section silent and the pictures on `media`, as before (castd's README has the measurements).
+// leaves the section silent and the pictures on `media`, as before.
 
 export interface ChannelLike {
     binaryType: BinaryType;

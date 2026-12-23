@@ -2,7 +2,7 @@
      (SealPill), and under it every opening without asking, for good (SealOpenings). Drawn at the top of the transcript so
      it reads first and is the same in a docked panel, a wide column and a phone, none of which has a header of the
      pane's own. A conversation nobody sealed, in a house where none can be, draws nothing at all. A person whose assistant
-     somebody else set up is told here that they read it too, which no pill of theirs changes (docs/architecture/access.md). -->
+     somebody else set up is told here that they read it too, which no pill of theirs changes. -->
 <script setup lang="ts">
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { useSealPress } from "../../session/chatPresses";

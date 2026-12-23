@@ -16,7 +16,7 @@ export const fileHybridKey = (historyRoot: string): StoredIdentityKey =>
 export const createPlatformHybridKey = (initial: string, options: PlatformIdentityKeyOptions = {}): PlatformHybridKey =>
     createPlatformKey(initial, hybridPublicKeyOf, "hybrid identity key", options);
 
-/* NO DOWNGRADE (rule 5 of docs/architecture/cryptography.md), for the platform's tokens. A daemon tells the platform on
+/* NO DOWNGRADE, for the platform's tokens. A daemon tells the platform on
  * every announce which version-2 tokens it verifies (`tokens`), and the platform that takes them answers with its hybrid
  * identity key, after which it mints this daemon only the hsig/1 versions of those. From that answer on (kept across
  * restarts in the file above), the classical version of a token this daemon verifies in hybrid form is refused, so an

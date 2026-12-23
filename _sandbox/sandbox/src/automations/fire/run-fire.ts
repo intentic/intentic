@@ -255,8 +255,8 @@ const tellStream = (stream: TurnStream | undefined, progress: TurnProgressReader
 };
 
 // The service a fire acts as, standing; or `skipped`, recorded with why, when it can no longer act (its steward left, it
-// or its profile is gone), before any check, hold or model is spent on a run that would reach nothing
-// (docs/architecture/access.md). Undefined for a fire that acts for the owner, as one naming no service does.
+// or its profile is gone), before any check, hold or model is spent on a run that would reach nothing.
+// Undefined for a fire that acts for the owner, as one naming no service does.
 const standingOrSkip = async (
     services: Services,
     automationId: string,

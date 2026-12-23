@@ -11,7 +11,7 @@ import { z } from "zod";
 export const KEYRING_KEY_RE = /^[A-Za-z0-9_-]{43}$/u;
 export const KeyringPublicKeySchema = z.string().regex(KEYRING_KEY_RE).describe("A raw 32-byte public key, base64url without padding.");
 
-// POST-QUANTUM KEYS (2026-12-01, docs/architecture/cryptography.md): beside each X25519 key a receiver holds, an hkem/1
+// POST-QUANTUM KEYS (2026-12-01): beside each X25519 key a receiver holds, an hkem/1
 // public key (the same X25519 key, then an ML-KEM-1024 key: 1600 bytes, base64url without padding), carried in an
 // optional field of its own (`sealPq` beside `seal`) so a reader that predates it strips or never sees it. A sender seals
 // hybrid only to a key it was shown this way (policy/keyring-seal.ts), so an older receiver keeps getting boxes it opens.

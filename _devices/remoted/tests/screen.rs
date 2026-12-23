@@ -5,7 +5,7 @@
 //! has no H.264 encoder (the default build's openh264; `--features x264` here).
 //!
 //! `measure` (ignored) streams a virtual desktop remoted starts itself, under painted motion, and prints frames per
-//! second, kilobits per second, capture-to-arrival latency and CPU: what the README's numbers are.
+//! second, kilobits per second, capture-to-arrival latency and CPU.
 #![cfg(target_os = "linux")]
 
 use std::path::PathBuf;

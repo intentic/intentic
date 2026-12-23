@@ -31,7 +31,7 @@ import { parseChallenge, type PaymentQuote } from "./x402.js";
 
 // Unpaid probe, parse the 402 challenge, check policy, raise an offer card whose numbers are the challenge's and the
 // ledger's, never the model's (except `why`); only a click or the owner's guardrail releases a signature.
-// The guardrail is `payments` (docs/architecture/guardrails.md): allow pays up to the owner's cap unasked and queues
+// The guardrail is `payments`: allow pays up to the owner's cap unasked and queues
 // one above it; queue queues every payment; ask raises the card and waits; never refuses. A queued payment answers at
 // once and waits for the owner as a need (guard/ask-person.ts): nothing is paid, and the owner's yes wakes the
 // conversation to make the same request again, which pays once at the price they saw. (2026-12-02) The wallet card's

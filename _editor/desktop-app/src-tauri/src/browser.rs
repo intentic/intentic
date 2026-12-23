@@ -1,4 +1,4 @@
-//! INTENTIC BROWSER ON THIS COMPUTER (2026-12-22, docs/architecture/browser.md): web pages that run here, with the
+//! INTENTIC BROWSER ON THIS COMPUTER (2026-12-22): web pages that run here, with the
 //! person's own sign-ins, needing no sandbox, no account and no network of Intentic's.
 //!
 //! It is drawn in two places by one page of the editor's (the web's local/browser/LocalBrowser.vue): a window of its own

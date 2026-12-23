@@ -67,7 +67,7 @@ log = "0.4"
 # The shells themselves: the pseudo-terminal, its screen, its viewers' hub. A crate of their own, since the desktop app
 # opens them for its own pages too.
 intentic-terminals = { path = "crates/terminals" }
-# hsig/1 (Ed25519 + ML-DSA-87, docs/architecture/cryptography.md) to verify an administrator grant's post-quantum
+# hsig/1 (Ed25519 + ML-DSA-87) to verify an administrator grant's post-quantum
 # signature (src/service/admin.rs), the same bytes the TypeScript suites make. On the aws-lc-rs above, so it adds no
 # crate; by path, so every build of remoted needs the repository's `_shared/pq-suite` beside `_devices/remoted`.
 pq-suite = { path = "../../_shared/pq-suite" }
@@ -153,8 +153,7 @@ lto = "thin"
 
 # str0m from intentic's fork, pinned to a commit: str0m's main of 2026-11-21 (20 commits past 0.25.0, among them a
 # NACKed packet resent at most once a round trip and a floor under the loss-based estimate) and one commit of ours,
-# StreamTx::set_proactive_rtx, which a video track turns on across long, lossy links (cast-core's README, under
-# "Copies"). Proposed upstream as https://github.com/algesten/str0m/pull/1171: once a str0m release on crates.io has it, drop this
+# StreamTx::set_proactive_rtx, which a video track turns on across long, lossy links. Proposed upstream as https://github.com/algesten/str0m/pull/1171: once a str0m release on crates.io has it, drop this
 # and require that release. _sandbox/castd's Cargo.toml pins the same commit.
 [patch.crates-io]
 str0m = { git = "https://github.com/intentic/str0m", rev = "6efe5a115384b7eb57e7caefbfaa5a3ed3c3bc07" }

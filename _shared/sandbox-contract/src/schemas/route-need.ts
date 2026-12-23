@@ -3,7 +3,7 @@ import { PASS_SCOPES } from "../protocol/doors/pass-scopes.js";
 
 // The `route` need (schemas/needs.ts), in a module of its own so needs.ts stays under its size.
 
-// A person's leave for this sandbox to route as them into another one (docs/architecture/account-routing.md, 2026-11-24):
+// A person's leave for this sandbox to route as them into another one:
 // every scope but a report needs the pairing secret that person minted at the target and handed here, so the platform's
 // pass alone opens nothing but an inbox. Only that person can press it: their editor, signed in to both sandboxes, mints
 // the secret over there and stores it here. Met once this sandbox holds a secret for (target, person).

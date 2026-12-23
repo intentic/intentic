@@ -3,7 +3,7 @@ import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation"
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openIdList } from "../../store/open-document.js";
 
-// THE ACCESS PROFILES (docs/architecture/access.md): the sandbox's own, on the history volume beside the roster, and a
+// THE ACCESS PROFILES: the sandbox's own, on the history volume beside the roster, and a
 // bound sandbox's organisation's, which arrive with its policy and are read-only here.
 // Off the workspace, unlike areas: a profile bounds unattended runs as well as people, and a run that could edit the file
 // bounding it would be held to nothing. The roster left the workspace on 2026-10-06 for the same reason.

@@ -14,7 +14,7 @@ import type { ProviderRefusalStore } from "../../../usage/provider-refusals.js";
 import { providePoolSignalHearing } from "../../../usage/pool-signal-hearing.js";
 import type { TranslatorAuthFile } from "../../../usage/translator-usage.js";
 
-/* RUN-OUTS SHARED ACROSS SANDBOXES (docs/architecture/account-routing.md, 2026-11-24). Two of the owner's sandboxes
+/* RUN-OUTS SHARED ACROSS SANDBOXES. Two of the owner's sandboxes
    signed in to one Claude seat spend one allowance, and each learned it was spent only when its own turn was refused:
    the second sandbox's planner kept placing children on an account the first had already run dry. Now a spent
    allowance refused here is told to the platform, and what the owner's other sandboxes were refused on the accounts

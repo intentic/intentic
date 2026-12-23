@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// THE DRIVES A PERSON PLUGS INTO AN INTENTIC OS MACHINE, as `ic os drives` says them (_hosts/README.md, "Settings"): the
+// THE DRIVES A PERSON PLUGS INTO AN INTENTIC OS MACHINE, as `ic os drives` says them: the
 // shapes of its answers, and the device and paths a caller hands it, checked before they reach its command line. Apart
 // from intentic-os.ts, which re-exports all of it and holds the argv builders (`icOsDrive…Args`), so it stays a size a
 // reader takes in at once. golden/intentic-os.json holds an example of every answer.

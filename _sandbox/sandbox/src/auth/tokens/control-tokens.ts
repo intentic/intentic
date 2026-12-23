@@ -33,7 +33,7 @@ const StoredTokenSchema = z.object({
     expiresAt: z.number().optional(),
     // Epoch ms of the last authorized request, coarse on purpose; flags a token that's never been used.
     lastUsedAt: z.number().optional(),
-    // Added 2026-10-26, optional: the service the conversations it starts act as (docs/architecture/access.md). A token
+    // Added 2026-10-26, optional: the service the conversations it starts act as. A token
     // minted before it acts for the owner, unlimited, as every token did.
     runAs: z.string().optional(),
 });

@@ -1,5 +1,5 @@
 //! sway's IPC (i3's framing) over its Unix socket: run a command list, read the tree or the workspaces, and subscribe to
-//! events. The few messages Intentic OS's desktop needs, shared by `ic` and the desktop app (README.md says why).
+//! events. The few messages Intentic OS's desktop needs, shared by `ic` and the desktop app (one copy, so a fix reaches both).
 #![cfg(unix)]
 
 use std::io::{self, Read, Write};

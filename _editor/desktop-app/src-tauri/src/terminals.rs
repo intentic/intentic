@@ -1,4 +1,4 @@
-//! TERMINALS ON THIS COMPUTER (2026-12-22; docs/architecture/browser.md): the person's own shells, opened from a local
+//! TERMINALS ON THIS COMPUTER (2026-12-22): the person's own shells, opened from a local
 //! window's Terminal and drawn by the editor's own terminal panel. The shells are the ones `intentic-remoted` opens for a
 //! sandbox (`_devices/remoted/crates/terminals`): the same programs, screen and hub, here with no sandbox, no uplink and
 //! no port. A page reaches them over the app's own commands, which only the local windows are granted

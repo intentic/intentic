@@ -28,7 +28,7 @@ describe("which command is an outward action", () => {
     });
 });
 
-// The owner's guardrail for `outward.actions` (docs/architecture/guardrails.md): the item `<provider>.<type>`, then
+// The owner's guardrail for `outward.actions`: the item `<provider>.<type>`, then
 // `<provider>.*`, then the use case and the posture; a settings.json `actionRules` key only ever tightens it; outside
 // content answers no looser than `outside.risky`.
 describe("the outward rule", () => {

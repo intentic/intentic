@@ -6,7 +6,7 @@ import type { NeedsStore } from "./needs-store.js";
 import type { NeedsDeps } from "./needs.js";
 import { conversationTaintSource, conversationTainted } from "../guard/turn-taint.js";
 
-/* A NEED THE OWNER'S GUARDRAILS SAY YES TO (docs/architecture/guardrails.md, `capabilities.proposals`).
+/* A NEED THE OWNER'S GUARDRAILS SAY YES TO.
 
    2026-12-02: the owner's sandbox kept stopping overnight on cards nobody answered. Under Comfort an agent's proposal (a
    tool for the image, an automation, a rule for an AGENTS.md) is still raised and drawn like any need, so the board and

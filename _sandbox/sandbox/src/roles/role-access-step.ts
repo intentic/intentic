@@ -10,7 +10,7 @@ import { stateRelPath } from "../state-paths.js";
 import { defineStep } from "../store/evolution/state-steps.js";
 import { rolesDocument } from "./roles-store.js";
 
-// A ROLE CARD'S OWN LIMITS, MOVED INTO ACCESS (2026-11-18, docs/architecture/access.md). A card used to carry its
+// A ROLE CARD'S OWN LIMITS, MOVED INTO ACCESS (2026-11-18). A card used to carry its
 // shelves (`powers`), its connector, device, server and extension lists, and the folders its file tools may touch
 // (`workspace.folders`), each a narrowing a person could lift for one conversation from a card. Those are access now: an
 // access profile on the history volume lists the card in `roles`, and a conversation wearing it is held to that profile

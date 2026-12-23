@@ -16,7 +16,7 @@ import { CHROME_VOICE, chatgptRead, chatgptSend } from "./chrome-host.js";
 // The ChatGPT kit: the person's own signed-in ChatGPT, driven in one call per prompt. Everything but this browser's
 // own part is in @intentic/ext-chatgpt (its page knowledge, its steps in the page, the chat engine, the sandbox's project,
 // what the agent is told, and these tools' descriptions and inputs); this browser's part is chrome-host.ts. A picture
-// is chatgpt_send in image mode: the picture-only tool was retired on 2026-12-14 (the chatgpt extension's README).
+// is chatgpt_send in image mode: the picture-only tool was retired on 2026-12-14.
 
 const DESCRIPTIONS = chatgptToolDescriptions(CHROME_VOICE);
 

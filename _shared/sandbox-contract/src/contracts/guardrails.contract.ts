@@ -10,7 +10,7 @@ import {
     GuardrailUseCaseSetSchema,
 } from "../schemas/guardrails.js";
 
-// The guardrail posture (schemas/guardrails.ts, docs/architecture/guardrails.md): one switch between Comfort and Secure,
+// The guardrail posture (schemas/guardrails.ts): one switch between Comfort and Secure,
 // an answer per use case, and one per item. Kept off the agent-writable workspace under the daemon's auth root. Every
 // write loosens or tightens what the sandbox stops for, so each is the owner's or Full access's alone: no Secrets right,
 // no panel process, no agent token and no extension token reaches one. The agent reads it, so its CLI can say what will

@@ -10,7 +10,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { ManifestUnreadableError } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
 
-// What each paired phone is held to (docs/architecture/phone-rules.md), under the auth root beside the guardrails and for
+// What each paired phone is held to, under the auth root beside the guardrails and for
 // their reason: `.intentic/config/` is agent-editable, and an agent must not lift what holds the person it talks to.
 
 export const PhoneRecordSchema = z.object({

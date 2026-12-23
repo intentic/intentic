@@ -8,7 +8,7 @@ import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/
 export interface SenderLane {
     // The role the wake wears; undefined is no role, the full toolbox reaching no account.
     readonly actsAs: string | undefined;
-    // The service the wake acts as (docs/architecture/access.md): a rule's own, else the automation's; undefined acts for
+    // The service the wake acts as: a rule's own, else the automation's; undefined acts for
     // the owner, as a wake always did.
     readonly runAs?: string | undefined;
     // Held for a person on top of whatever the automation and the admission floor already say.

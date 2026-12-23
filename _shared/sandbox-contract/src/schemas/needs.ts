@@ -20,8 +20,8 @@ import { AppManagerSchema, EnvironmentNeedSchema } from "./environment.js";
 
 // A need: something an agent cannot finish its task without that only a person can provide (a connection, a secret's
 // value, wider reach, a tool in the image). Unlike a parked card it outlives the turn that raised it: the sandbox keeps
-// it until someone answers, draws it wherever it is waiting, and wakes the conversation when it is met
-// (docs/architecture/needs.md). Every word on a need is the daemon's except `why`, the agent's own case.
+// it until someone answers, draws it wherever it is waiting, and wakes the conversation when it is met.
+// Every word on a need is the daemon's except `why`, the agent's own case.
 
 export { isNeedId, NEED_ID_PREFIX, NEED_KINDS, type NeedKind, NeedKindSchema } from "./need-kinds.js";
 export { REDIRECT_WORDS_MAX, type RedirectNeed, RedirectNeedSchema } from "./redirect-need.js";
@@ -149,7 +149,7 @@ export const GrantRoleSchema = z.object({
 });
 export type GrantRole = z.infer<typeof GrantRoleSchema>;
 
-// What a role withholds is access (docs/architecture/access.md), and no card lifts access. What a card offers instead
+// What a role withholds is access, and no card lifts access. What a card offers instead
 // is to switch the conversation to a role that has it: `roles` lists them, and the answer names one.
 export const GrantNeedSchema = z.object({
     kind: z.literal("grant"),
@@ -512,12 +512,11 @@ export const ConversationGrantSchema = z.object({
 });
 export type ConversationGrant = z.infer<typeof ConversationGrantSchema>;
 
-// Who a yes the owner's guardrails gave without a card is recorded as (`capabilities.extensions` and
-// `capabilities.proposals` allowed; docs/architecture/guardrails.md), so the list where a yes is taken back says so.
+// Who a yes the owner's guardrails gave without a card is recorded as (`capabilities.extensions` and `capabilities.proposals` allowed), so the list where a yes is taken back says so.
 export const GUARDRAILS_APPROVER = "guardrails";
 
 // A yes that names no conversation: it applies to the whole sandbox, so it is listed beside the per-conversation ones and
-// taken back from the same place (docs/architecture/needs.md). Each is kept off the workspace, where no agent writes.
+// taken back from the same place. Each is kept off the workspace, where no agent writes.
 export const OWNER_GRANT_KINDS = ["command-policy", "hook-set", "extension"] as const;
 export const OwnerGrantKindSchema = z.enum(OWNER_GRANT_KINDS);
 export type OwnerGrantKind = z.infer<typeof OwnerGrantKindSchema>;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// THE GUARDRAIL POSTURE (docs/architecture/guardrails.md): what the sandbox does where something would stop for a person.
+// THE GUARDRAIL POSTURE: what the sandbox does where something would stop for a person.
 // One sandbox-wide posture, Comfort (nothing waits for a person) or Secure (each use case's card, as before), and under it
 // an answer per use case and per item (one secret, one device, one connector, one provider). Stored by the daemon under
 // its auth root (guardrails/guardrails-store.ts), off the agent-writable workspace, and written only by the owner's route.

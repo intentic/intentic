@@ -176,5 +176,5 @@ test("the suites' homes, the golden writer, tests and fixtures are not read; eve
     ]) {
         assert.equal(rule.subjects(subject), true, subject);
     }
-    assert.equal(rule.subjects(`docs/architecture/cryptography.md`), false);
+    assert.equal(rule.subjects(`docs/guide/security.md`), false);
 });

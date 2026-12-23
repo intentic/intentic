@@ -1,0 +1,158 @@
+---
+import { docsHref, docsMap, docsPages, drawnPages, type DocsPageKind } from "@intentic/site-content/docs";
+import { githubUrl } from "@intentic/site-content/site";
+import { groupHtml, MAP_CSS, overviewHtml, partHtml } from "../../../../../docs/architecture/map.mjs";
+import DocsLayout from "../../components/docs/DocsLayout.astro";
+import WorksiteFigure from "../../components/figures/WorksiteFigure.astro";
+import { guideBody } from "../../lib/guide-body";
+
+/* Every docs page but the three references: the map, a group, a part or a guide. All of it comes from
+   docs/architecture/repo.json and docs/guide/, which the app's Documentation view draws the same way. */
+
+export const getStaticPaths = () => [...drawnPages].map(([id, kind]) => ({ params: { id: id === "" ? undefined : id }, props: { id, kind } }));
+
+interface Props {
+    id: string;
+    kind: DocsPageKind;
+}
+
+const { id, kind } = Astro.props;
+const page = docsPages.find((entry) => entry.id === id);
+
+const at = { href: (what: "group" | "part" | "task" | "code", target: string) => (what === "code" ? `${githubUrl}/tree/main/${target}` : docsHref(target)) };
+const drawing = {
+    map: () => overviewHtml(docsMap, at),
+    group: () => (kind.kind === "group" ? groupHtml(docsMap, at, kind.group.id) : ""),
+    part: () => (kind.kind === "part" ? partHtml(docsMap, at, kind.part.id) : ""),
+    guide: () => "",
+}[kind.kind]();
+
+const guides = import.meta.glob<{ compiledContent: () => string | Promise<string> }>("../../../../../docs/guide/*.md", { eager: true });
+const guide = kind.kind === "guide" ? guides[`../../../../../docs/guide/${id}.md`] : undefined;
+if (kind.kind === "guide" && guide === undefined) {
+    throw new Error(`/docs/${id}/: no docs/guide/${id}.md`);
+}
+const written = guide === undefined ? "" : guideBody(await guide.compiledContent());
+
+const part = kind.kind === "part" ? kind.part : undefined;
+const tasks = (kind.kind === "map" ? docsMap.start : (part?.tasks ?? [])).flatMap((task) => docsPages.find((entry) => entry.id === task) ?? []);
+const folders = [...(part?.packages ?? []), ...(part?.areas ?? [])];
+const heading = kind.kind === "map" ? docsMap.title : (page?.title ?? id);
+const lead = { map: undefined, group: kind.kind === "group" ? kind.group.asks : undefined, part: undefined, guide: page?.blurb }[kind.kind];
+---
+
+<DocsLayout pageId={id} heading={heading} lead={lead}>
+    {
+        drawing !== "" && (
+            <div class="docs-embed map">
+                <style is:inline set:html={MAP_CSS} />
+                <Fragment set:html={drawing} />
+            </div>
+        )
+    }
+
+    {/* The one picture of a machine with its sandboxes on it (docs/marketing/landing-blueprint.md keeps it in the docs). */}
+    {
+        id === "machines" && (
+            <div class="docs-embed mt-12">
+                <WorksiteFigure />
+            </div>
+        )
+    }
+
+    {
+        (tasks.length > 0 || (part?.links ?? []).length > 0) && (
+            <Fragment>
+                <h2>{kind.kind === "map" ? "Start here" : "How to"}</h2>
+                <ul class="docs-embed tasks">
+                    {tasks.map((task) => (
+                        <li>
+                            <a href={docsHref(task.id)}>{task.title}</a>
+                            <span>{task.blurb}</span>
+                        </li>
+                    ))}
+                    {(part?.links ?? []).map((link) => (
+                        <li>
+                            <a href={link.href}>{link.label}</a>
+                        </li>
+                    ))}
+                </ul>
+            </Fragment>
+        )
+    }
+
+    {
+        folders.length > 0 && (
+            <Fragment>
+                <h2>In the code</h2>
+                <p class="docs-embed folders">
+                    {folders.map((dir) => (
+                        <a href={at.href("code", dir)}>{dir}</a>
+                    ))}
+                </p>
+            </Fragment>
+        )
+    }
+
+    {
+        kind.kind === "map" && (
+            <p class="docs-embed agents">
+                For agents: every page has a Markdown twin at its address plus <code>.md</code>, and <a href="/llms.txt">/llms.txt</a> lists them all. The{" "}
+                <a href="/api/">Sandbox API</a> has every call.
+            </p>
+        )
+    }
+
+    <Fragment set:html={written} />
+</DocsLayout>
+
+<style>
+    .map {
+        /* The map names the app's five series; here they are the site's own. */
+        --color-series-1: var(--series-1);
+        --color-series-2: var(--series-2);
+        --color-series-3: var(--series-3);
+        --color-series-4: var(--series-4);
+        --color-series-5: var(--series-5);
+        --dm-ground: var(--color-canvas);
+        margin-block: 0.25rem 2rem;
+    }
+    .tasks {
+        display: grid;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .tasks > li {
+        display: flex;
+        flex-direction: column;
+        margin: 0;
+        border-top: 1px solid var(--color-line);
+        padding-block: 0.625rem;
+    }
+    .tasks a {
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+        text-decoration: none;
+    }
+    .tasks a:hover {
+        color: var(--color-link);
+        text-decoration: underline;
+    }
+    .tasks span {
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+    .folders {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1.25rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+    }
+    .agents {
+        margin-top: 2.5rem;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+</style>

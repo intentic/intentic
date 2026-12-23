@@ -9,7 +9,7 @@ import type { WaitKind } from "../../models/conversations/panel/pendingAsks";
 import { NEED_ICONS } from "../../models/needs/needStatus";
 import type { RegisteredAskSource } from "./askSources";
 
-/* EVERYTHING WAITING ON A PERSON'S ANSWER, as one list (docs/architecture/needs.md, "Asks"): what turns are parked on in
+/* EVERYTHING WAITING ON A PERSON'S ANSWER, as one list: what turns are parked on in
    their chats, what agents raised as needs, held automation wakes, people asking for access, extensions waiting to be let
    in, and whatever an extension prepared and may not do unasked (`api.asks`). Each keeps its own way of being answered;
    this only gives them one shape to be filtered, ordered and counted by. Pure: no store, no Vue. */

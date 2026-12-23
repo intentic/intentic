@@ -1,0 +1,31 @@
+# Choose a model
+
+Connect the AI plans you already pay for, or a model you run yourself, and pick which one does each job.
+
+1. Open **Sandbox ▸ Models**, pick a provider and sign in (or paste its key).
+2. In the chat, press the model button in the message box. Pick the account, the engine and the model.
+3. For work you do not start yourself, open **Sandbox ▸ Agent ▸ Jobs**. Each rung of the **Model ladder** is a list of models, tried top to bottom. Drag a job or a role onto a rung.
+
+| Provider | Engines, default first |
+| --- | --- |
+| Claude Code | Claude Code |
+| Codex | Codex, Claude Code, OpenCode |
+| Grok | OpenCode, Grok Build, Claude Code, Codex |
+| Kimi Code | Claude Code, Kimi CLI, Codex, OpenCode |
+| Google | OpenCode |
+| Z.ai | Claude Code, Codex, OpenCode |
+| Meta | Muse Code |
+| Cursor, Devin | Their own agent |
+
+The engine is the program that drives the model. The same model behaves differently under each.
+
+## Your own model
+
+On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor, or connects Ollama or LM Studio on the computer that hosts it. For any other OpenAI-compatible server, add a **Model endpoint**.
+
+## Good to know
+
+- A turn spends your provider's allowance. **Sandbox ▸ Records ▸ Usage** shows what each account, model and job spent.
+- Some routes are against a vendor's terms, such as Google sign-in under OpenCode, and can get an account suspended. The picker marks them.
+- A small or local model gets a shorter prompt and fewer tools. Below 32,000 tokens of context it is refused.
+- **Low**, **Medium** and **High** rungs follow your connected accounts until you edit them.

@@ -1,0 +1,39 @@
+# Update a sandbox and roll back
+
+Take a new release without losing your files, and go back to the version before if it is worse.
+
+1. Open **Sandbox ▸ Overview**. The card says **Update available**, or **Update ready to apply** once it has downloaded.
+2. Press **Update now**. On your own computer the restart takes about 30 seconds.
+3. To go back, press **Having trouble?** on the card, then **Roll back**.
+
+## What an update never breaks
+
+- Your files, conversations and history stay, through updates and rollbacks.
+- A change that takes away something developers build on is listed on the card. That update never installs by itself. The [changelog](https://intentic.dev/changelog/) marks it too.
+- Stored files an update has to convert are copied aside first, and put back if the new version does not start.
+
+How screens look, how features work inside and defaults you never set can change without a warning.
+
+## Automatic updates
+
+With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal or a scheduled run also makes it wait. **Not now** and **Not today** put it off.
+
+If your guardrails ask before **Restarting the sandbox**, every update waits for you.
+
+## From a terminal
+
+On the computer that runs the sandbox:
+
+```bash
+ic sandbox update <slug>
+ic sandbox versions <slug>
+ic sandbox rollback <slug>
+ic sandbox rollback <slug> --to <version>
+```
+
+## Good to know
+
+- A new version that does not start, or keeps failing in its first 24 hours, is swapped back by itself.
+- A sandbox run by Docker Compose updates the Compose way: `docker compose pull && docker compose up -d`.
+- A sandbox intentic hosts is restarted onto the new version by intentic.
+- After a rollback, an older version may not read a file a newer one wrote. It leaves the file alone. Update again to read it.

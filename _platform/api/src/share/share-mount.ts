@@ -4,7 +4,7 @@ import { shareHostApp } from "./share-host.js";
 import { shareHostOf } from "./share-rules.js";
 import { shareSandboxRoutes } from "./share-sandbox.routes.js";
 
-/* SHARED LINKS ON THE API'S APP (docs/architecture/platform.md "Shared links"), mounted ahead of its own middleware:
+/* SHARED LINKS ON THE API'S APP, mounted ahead of its own middleware:
  * - the share origin is another site this process serves: a request for its host is the share app's alone (share-host.ts),
  *   before CORS, cookies, the body limit or any route of the api's, and none of its routes answers on another host;
  * - the sandbox's routes (/sandbox/shares, PLATFORM_INGRESS) take no cookie and no CORS, and count a blob's bytes as they

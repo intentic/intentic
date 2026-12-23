@@ -3,8 +3,7 @@ import { supervisorOf } from "../../../auth/principal.js";
 import type { PersistedAgent } from "../../../conversations/registry/agents-store.js";
 
 // Whether a turn is told to proceed without asking (guidance.ts `proceed`): the conversation's own answer, else the
-// nearest answer up the conversations that started it, else the owner's guardrails (`agents.questions`: allow proceeds,
-// ask stops to ask as before; docs/architecture/guardrails.md). A child inherits its parent's answer this way, read as
+// nearest answer up the conversations that started it, else the owner's guardrails (`agents.questions`: allow proceeds, ask stops to ask as before). A child inherits its parent's answer this way, read as
 // each of its turns is planned, so a parent switched on for the night carries its subagents with it without a word in
 // their prompts and without its spawn path copying anything.
 // (2026-12-02) The sandbox-wide answer was settings.json `proceedWithoutAsking`, off by default; the guardrails replaced

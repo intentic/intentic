@@ -23,7 +23,7 @@ import { whereOf } from "./where.js";
 // chatgpt_read on this extension's own server (`mcp__chatgpt__…`), under the names and with the arguments the agent
 // knew, plus where each runs: `account` (a sandbox account's signed-in browser, which the `browser` router's tools took
 // too) or `browser` (the person's own, where the same two are that browser's own tools). A third, for pictures alone,
-// was retired on 2026-12-14 for the images server's make_image (README.md says why).
+// was retired on 2026-12-14 for the images server's make_image.
 
 export type KitApi = Pick<ExtensionServerApi, "browser" | "ownerBrowser" | "document" | "workspaceRoot" | "log">;
 

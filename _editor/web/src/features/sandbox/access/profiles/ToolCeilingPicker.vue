@@ -28,7 +28,7 @@ const setFiles = (value: string | undefined): void =>
 
 // Extensions: no limit (every enabled one, stored as nothing), or only the ones ticked. Narrowing starts from none ticked,
 // as a reach does (ReachPicker.vue), and nothing ticked stands: no extension's tools or skills at all. A role is narrowed
-// here, on the profile holding it, never on its card (docs/architecture/access.md).
+// here, on the profile holding it, never on its card.
 const extensionModes = computed(() => [
     { value: ``, label: t(`sandbox.accessProfiles.noLimit`) },
     { value: `some`, label: t(`sandbox.accessProfiles.extensionsSome`) },

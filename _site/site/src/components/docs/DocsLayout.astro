@@ -1,6 +1,6 @@
 ---
 import AppIcon from "../AppIcon.astro";
-import { type Book, bookHref, bookNeighbours, bookPage } from "@intentic/site-content/book";
+import { type Book, bookHref, bookNeighbours, bookPage, bookParent } from "@intentic/site-content/book";
 import { docsBook, docsHref } from "@intentic/site-content/docs";
 import { apiGroupLink, docsOfApiGroup, topicOfDocs } from "@intentic/site-content/topics";
 import { assertNoCodeBleed, extractDocsContent } from "../../lib/docs-headings";
@@ -19,7 +19,8 @@ interface Props {
     pageId: string;
 /** The page's h1. */
     heading: string;
-    lead: string;
+    /** Absent where the page opens on a drawing that says it. */
+    lead?: string;
 /** Heading ids this page links to internally: from a hand-written index table, say. */
     requireAnchors?: string[];
     /** Contract-derived section links keep the API's authored HTML intact. */
@@ -34,7 +35,7 @@ const bookRoot = bookHref(book, "");
 const rendered = await Astro.slots.render("default");
 // "In short": the page's answer as three to six facts, each `<li><strong>Key phrase.</strong> The fact.</li>`, under the
 // lead and above everything else. Most readers land on one page and read its top; an agent reading the Markdown twin
-// can stop after it. Every docs page carries one, so a reader knows where the answer is before reading anything.
+// can stop after it. The reference pages carry one; the map's pages and the guides are short enough without.
 const gist = Astro.slots.has("gist") ? await Astro.slots.render("gist") : undefined;
 if (suppliedHeadings === undefined) {assertNoCodeBleed(rendered, pageId);}
 const { html, headings } = suppliedHeadings === undefined ? extractDocsContent(rendered) : { html: rendered, headings: suppliedHeadings };
@@ -60,6 +61,9 @@ const explainer = explainedBy === undefined ? undefined : bookPage(docsBook, exp
 
 // Shelf-scoped, so the foot of a page offers the next thing on the same shelf rather than the next of twenty.
 const { section, prev, next } = bookNeighbours(book, pageId);
+// The way up: a shelf with a page of its own is a link, and a guide names the part it is under.
+const shelfHref = section?.page === undefined || section.page.id === pageId ? undefined : bookHref(book, section.page.id);
+const parent = bookParent(book, pageId);
 ---
 
 <BaseLayout breadcrumbs={breadcrumbs}>
@@ -105,10 +109,28 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                             pageId && (
                                 <Fragment>
                                     <li aria-hidden="true">›</li>
-                                    {/* Include the shelf in the breadcrumb when the page belongs to one. */}
-                                    {section && (
+                                    {/* Include the shelf in the breadcrumb when the page belongs to one and is not it. */}
+                                    {section && section.page?.id !== pageId && (
                                         <Fragment>
-                                            <li class="text-subtle">{section.label}</li>
+                                            <li class="text-subtle">
+                                                {shelfHref === undefined ? (
+                                                    section.label
+                                                ) : (
+                                                    <a href={shelfHref} class="transition-colors hover:text-link">
+                                                        {section.label}
+                                                    </a>
+                                                )}
+                                            </li>
+                                            <li aria-hidden="true">›</li>
+                                        </Fragment>
+                                    )}
+                                    {parent && (
+                                        <Fragment>
+                                            <li>
+                                                <a href={bookHref(book, parent.id)} class="transition-colors hover:text-link">
+                                                    {parent.title}
+                                                </a>
+                                            </li>
                                             <li aria-hidden="true">›</li>
                                         </Fragment>
                                     )}
@@ -121,11 +143,9 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                     </ol>
                 </nav>
 
-                <header class="mb-10 border-b border-line pb-8">
-                    {/* Use the book label when the page has no shelf. */}
-                    <div class="eyebrow">{section?.label ?? book.label}</div>
-                    <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">{heading}</h1>
-                    <p class="mt-4 text-base leading-relaxed text-muted">{lead}</p>
+                <header class="mb-8">
+                    <h1 class="display text-3xl font-semibold sm:text-4xl">{heading}</h1>
+                    {lead && <p class="mt-3 text-base leading-relaxed text-muted">{lead}</p>}
                     {
                         gist && (
                             <div class="docs-gist mt-6">
@@ -167,14 +187,12 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                 <div class="docs-body" set:html={html} />
 
                 {
-                    (prev || next) && (
+                    // The map leads everywhere itself.
+                    pageId !== "" && (prev || next) && (
                         <div class="mt-16 border-t border-line pt-8">
-                            {/* Label previous and next links when navigation is shelf-scoped. */}
-                            {section && <div class="eyebrow mb-4">More in {section.label}</div>}
                             <div class="flex items-stretch justify-between gap-4">
                                 {prev ? (
                                     <a href={bookHref(book, prev.id)} class="group flex flex-col gap-1">
-                                        <span class="eyebrow">Previous</span>
                                         <span class="text-sm font-medium text-content transition-colors group-hover:text-link">← {prev.title}</span>
                                     </a>
                                 ) : (
@@ -182,7 +200,6 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                                 )}
                                 {next && (
                                     <a href={bookHref(book, next.id)} class="group ml-auto flex flex-col gap-1 text-right">
-                                        <span class="eyebrow">Next</span>
                                         <span class="text-sm font-medium text-content transition-colors group-hover:text-link">{next.title} →</span>
                                     </a>
                                 )}

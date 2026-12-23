@@ -4,14 +4,9 @@ Everything a browser sees of a sandbox's netd and of the edge in front of it out
 
 - The only definition of those names and shapes. Both ends build it: [netd](../netd) answers the terminal and vitals
   paths, and the edge (`_platform/ingress`) answers the WebTransport session and sets the verdict header.
-- The browser view (`/system/browser-view`) is answered by the Node daemon until netd takes it over as it took the
-  terminal. Its messages are here already, so the daemon and the editor read one definition: every client message,
-  every server message, and the tag byte each picture of an older daemon's starts with (a window's picture is on its media socket). Its `state` carries one browser window whole, as
-  the contract's `BrowserSession` with its `seq`, which this crate passes through without reading.
-  Point mode's questions ride the same socket, each answered under the id it was asked with: `inspect` (the element
-  at a point of the picture: its role, name, text, selector, locator and box) and `capture` (a still of a rectangle of
-  the picture). Neither needs control of the window, so a viewer only watching may ask.
-- A connected computer's screen and terminals (2026-11-20) are the media socket's and the terminal's own protocols at
+- The browser view (`/system/browser-view`) is still answered by the Node daemon, but its messages are defined here so
+  daemon and editor read one definition. A viewer without control of the window may still inspect and capture.
+- A connected computer's screen and terminals are the media socket's and the terminal's own protocols at
   other paths: `/system/device-media/<device>/<session>` and `/system/device-terminal/<device>/<session>`, which netd
   carries down the uplink the computer's `intentic-remoted` dials at `/system/device-uplink`. The paths, the uplink's
   header and close codes, and the socket directory Node reaches remoted through are here, so netd, remoted and the
@@ -25,6 +20,6 @@ Everything a browser sees of a sandbox's netd and of the edge in front of it out
 
 ## Key files
 
-- [src/lib.rs](src/lib.rs) — every path, header, message and verdict, and the test that writes their TypeScript.
-- [Cargo.toml](Cargo.toml) — why the crate stands outside netd's workspace.
-- [../netd/src/vitals.rs](../netd/src/vitals.rs) — where netd answers the vitals this crate shapes.
+- [src/lib.rs](src/lib.rs): every path, header, message and verdict, and the test that writes their TypeScript.
+- [Cargo.toml](Cargo.toml): why the crate stands outside netd's workspace.
+- [../netd/src/vitals.rs](../netd/src/vitals.rs): where netd answers the vitals this crate shapes.

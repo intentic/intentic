@@ -176,7 +176,7 @@ const asksEveryTime = (matches: ReturnType<typeof matchCommand>, admin: AdminAsk
 const barredAsAdmin = async (services: Services, machine: string, admin: AdminAsk | undefined): Promise<string | undefined> =>
     admin === undefined ? undefined : await adminBarred(machine, services.hostHub.state(machine).facts, async () => await deviceScopesOf(services, machine));
 
-/* WHAT THE OWNER'S GUARDRAILS ANSWER WHERE A DEVICE CALL WOULD ASK (docs/architecture/guardrails.md). Asked only once a
+/* WHAT THE OWNER'S GUARDRAILS ANSWER WHERE A DEVICE CALL WOULD ASK. Asked only once a
    card would go up, so a command nothing holds costs nothing: `devices.commands`, or `devices.admin` for a run as
    administrator (possible at all only where the device's own `admin` switch is on: adminBarred), for this computer by its
    capability card. The floor is below every answer: wiping a disk or a home folder (`system.destructive`) asks every

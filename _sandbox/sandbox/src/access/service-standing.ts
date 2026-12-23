@@ -3,7 +3,7 @@ import { memberAccess } from "@intentic/sandbox-contract/schemas/members";
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 import type { Member } from "../auth/auth.js";
 
-/* WHETHER A SERVICE MAY STILL RUN, asked before unattended work starts a turn as it (docs/architecture/access.md).
+/* WHETHER A SERVICE MAY STILL RUN, asked before unattended work starts a turn as it.
    A service acts for its steward, so one whose steward left the roster (or no longer runs agents here), whose own record
    is gone, or whose profile is gone would reach nothing: its run is skipped with the reason instead, where the owner reads
    it on the automation's history or the link's task, rather than started and refused at every exit.

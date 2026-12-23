@@ -1,7 +1,7 @@
 import { procedure } from "../protocol/route-meta.js";
 import { AlertAnswerSchema, AlertDoneSchema, AlertRaiseSchema, AlertSchema, AlertsListSchema, AlertWaitSchema } from "../schemas/alerts.js";
 
-// Alerts (docs/architecture/alerts.md): the agent's `alerts` CLI raises one, waits on it and says what came of it, on the
+// Alerts: the agent's `alerts` CLI raises one, waits on it and says what came of it, on the
 // agent token; a person answers it on the card that floats over whatever they are doing. An answer sends words in the
 // owner's name, so reading and answering are the operating tier's.
 

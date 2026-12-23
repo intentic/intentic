@@ -83,7 +83,7 @@ export const trustClaims: TrustClaim[] = [
         title: "Self-hosted",
         line: "The platform never holds your code or keys.",
         tip: { title: "What it holds", body: "Your identity, your sandbox's name and URL, billing state and teammates' grants." },
-        evidence: { label: "See what it holds", href: "/docs/architecture/#what-each-part-holds" },
+        evidence: { label: "See what it holds", href: "/docs/security/" },
     },
     {
         glyph: "code",

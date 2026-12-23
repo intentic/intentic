@@ -7,7 +7,7 @@ import { publishRuntimeMilestone } from "../seams/runtime-feed.js";
 import { type AlertStore, createAlertStore } from "./alerts-store.js";
 
 export interface AlertsSlice {
-    // What needs a person's hand in the next few minutes (docs/architecture/alerts.md).
+    // What needs a person's hand in the next few minutes.
     readonly alerts: AlertStore;
 }
 

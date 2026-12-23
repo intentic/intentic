@@ -198,7 +198,7 @@ export const signInMethodsOf = (hasGoogle: boolean, config: Config): SignInMetho
 
 /* THE IDENTITY KEY: what the platform signs identity assertions with (sandbox.identityAssertion), and its public half,
 answered to every announce so each sandbox can verify them. IDENTITY_SIGNING_KEY when it is set; otherwise a key derived
-from BETTER_AUTH_SECRET with HKDF and a fixed label, as the hosted-standing hash key is (README), so a deployment that
+from BETTER_AUTH_SECRET with HKDF and a fixed label, as the hosted-standing hash key is, so a deployment that
 leaves it unset still lets the people it signs in by email into their sandboxes. (2026-10-26: production ran without
 one, and every member who signed in with a code met "try again in a moment" on every press, for good.) Rotating
 BETTER_AUTH_SECRET rotates a derived key; sandboxes learn the new public half at their next announce. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The in-sandbox environment command: put a tool the task needs into the sandbox image (docs/architecture/needs.md).
+// The in-sandbox environment command: put a tool the task needs into the sandbox image.
 // The steps are filed as a draft on the main tree at once, where the Environment card and a card in this chat both show
 // them, rather than waiting for this conversation's work to land; the owner approves that one tool, rebuilds, and the
 // conversation is continued once the running container has it. `install`, `remove` and `list` (environment-apps.mjs)

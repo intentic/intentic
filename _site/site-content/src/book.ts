@@ -1,6 +1,6 @@
-// A Book is one documentation tree: its own root path, rail and search scope. Two of them: the docs (docs.ts), written
-// by hand for every reader, and the API reference (reference.ts), generated from the wire contract but shaped like the
-// docs so downstream surfaces read both uniformly.
+// A Book is one documentation tree: its own root path, rail and search scope. Two of them: the docs (docs.ts), drawn from
+// the repository's map and guides, and the API reference (reference.ts), generated from the wire contract but shaped
+// like the docs so downstream surfaces read both uniformly.
 
 export interface BookPage {
     /** Route slug under the book's root; "" is the book's index. */
@@ -33,6 +33,8 @@ export interface BookSection {
     icon?: string;
     /** The page this shelf's nav row points at; always a real page. */
     entry: string;
+    /** The shelf's own page, when it has one: its label in the rail is the link to it. */
+    page?: BookPage;
     groups: BookGroup[];
 }
 
@@ -42,6 +44,11 @@ export interface Book {
     /** The top bar's label and the breadcrumb's root. */
     label: string;
     sections: BookSection[];
+}
+
+/** The page a nested page sits under, if it does. */
+export function bookParent(book: Book, id: string): BookPage | undefined {
+    return bookPages(book).find((page) => (page.children ?? []).some((child) => child.id === id));
 }
 
 /** A page with the shelf it sits on: what prev/next and search results need to say where they are. */
@@ -61,7 +68,10 @@ function walk(page: BookPage): BookPage[] {
 
 /** Every page in reading order, each carrying the shelf and group it belongs to. */
 export function bookPlacements(book: Book): BookPlacement[] {
-    return book.sections.flatMap((section) => section.groups.flatMap((group) => group.items.flatMap(walk).map((page) => ({ page, section, group }))));
+    return book.sections.flatMap((section) => {
+        const own = section.page === undefined ? [] : [{ page: section.page, section, group: { items: [section.page] } }];
+        return [...own, ...section.groups.flatMap((group) => group.items.flatMap(walk).map((page) => ({ page, section, group })))];
+    });
 }
 
 export function bookPages(book: Book): BookPage[] {
@@ -87,7 +97,7 @@ export function bookDestinations(book: Book): { label: string; href: string; des
         // Scent line from authored books; the generated API menu omits it and shows shelves as labels alone.
         description: section.tagline,
         icon: section.icon,
-        covers: section.groups.flatMap((group) => group.items.flatMap(walk)).map((page) => bookHref(book, page.id)),
+        covers: [...(section.page === undefined ? [] : [section.page]), ...section.groups.flatMap((group) => group.items.flatMap(walk))].map((page) => bookHref(book, page.id)),
     }));
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Alert, type AlertAnswer, type AlertOutcome, type AlertRaise, type AlertsList, isOpenAlert, isSendingAlert } from "@intentic/sandbox-contract/schemas/alerts";
 import { opt } from "../opt.js";
 
-// WHAT NEEDS A HAND IN THE NEXT FEW MINUTES (docs/architecture/alerts.md), in memory. Nothing here is worth keeping past
+// WHAT NEEDS A HAND IN THE NEXT FEW MINUTES, in memory. Nothing here is worth keeping past
 // a restart: an alert stands for minutes, and whoever raised it is a turn the restart ended too. Its clock is the
 // daemon's, so an answer and the lapse can never both win: the first to reach the store decides, and the other is told.
 

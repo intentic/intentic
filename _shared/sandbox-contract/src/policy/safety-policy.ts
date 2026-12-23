@@ -103,7 +103,7 @@ export const SafetyLogEntrySchema = z.object({
     decision: SafetyDecisionSchema.describe("What the judge decided."),
     sentence: z.string().describe("The judge's sentence."),
     // Not the same as decision: an unanswered ask becomes refused; this is where the unattended clause is audited.
-    // `queued`: the owner's guardrails queued it (docs/architecture/guardrails.md): a card went up, the call answered at
+    // `queued`: the owner's guardrails queued it: a card went up, the call answered at
     // once and the turn went on. Amended like `asked` once the owner answers.
     outcome: z
         .enum(["allowed", "asked", "queued", "refused"])

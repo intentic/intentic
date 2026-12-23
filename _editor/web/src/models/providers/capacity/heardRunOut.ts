@@ -5,7 +5,7 @@ import { sandboxNow } from "../../agent-status/sandboxClock";
 import { refusalsOf } from "./doorFacts";
 import { liveUsage, type PlanHeadroom, planHeadroom } from "../usage/usageStatus";
 
-// Run-outs shared across sandboxes (docs/architecture/account-routing.md, 2026-11-24): a spent allowance another of the
+// Run-outs shared across sandboxes: a spent allowance another of the
 // owner's sandboxes signed in to the same account met is on this sandbox's ledger as `source: "another-sandbox"`. The
 // reading already draws it spent (the contract's rule lays every standing refusal on); this says where it was seen, since
 // nothing this sandbox ran spent it.

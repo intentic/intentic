@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AN IDLE PROCESS STARTS NOTHING. Runs a long-lived command with every exec it or any descendant makes logged (the
 # preloaded exec-log.c beside this script), lets its startup settle, then watches it sit idle and fails naming every
-# process it started meanwhile. The rule it holds (docs/architecture/os.md, "Nothing polls"): what runs all day on an
+# process it started meanwhile. The rule it holds: what runs all day on an
 # Intentic OS machine, the system bar's `ic os watch` and the desktop shell first, waits on events, so a machine nobody
 # touches spawns nothing and wakes nothing. Ported from Omarchy's shell-idle-spawn-test.sh.
 #
@@ -113,7 +113,7 @@ done < "$WORK/window.log"
 if [ "${#unexpected[@]}" -gt 0 ]; then
     echo "FAIL: $1 started ${#unexpected[@]} process(es) in ${WINDOW}s of idling:"
     printf '%s\n' "${unexpected[@]}" | sort | uniq -c | sort -rn | head -40 | sed 's/^/  /'
-    echo "Wait on an event instead (docs/architecture/os.md, \"Nothing polls\"), or pass --allow with the reason."
+    echo "Wait on an event instead, or pass --allow with the reason."
     exit 1
 fi
 echo "PASS: $1 started nothing in ${WINDOW}s of idling"

@@ -108,7 +108,7 @@ export const configSchema = z.object({
             apiHost: z.string().default(`us.i.posthog.com`),
         })
         .prefault({}),
-    // Organisations (org/, docs/architecture/organisations.md). `creation` says who may start one: `operators` (an
+    // Organisations (org/). `creation` says who may start one: `operators` (an
     // address on ADMIN_EMAILS, proven the way ADMIN_SIGN_IN asks) or `anyone` signed in. Operators by default, so a
     // hosted platform grows organisations only when somebody decided to offer them; a self-hosted office sets `anyone`
     // or lists its IT staff as operators.
@@ -305,7 +305,7 @@ export const configSchema = z.object({
             build: z.string().default(`unreleased`),
         })
         .prefault({}),
-    // (2026-12-14) Shared links (share/, docs/architecture/platform.md "Shared links"): the encrypted copies a sandbox
+    // (2026-12-14) Shared links (share/): the encrypted copies a sandbox
     // hands over so a link opens while it is off. Every key is optional; with `origin` empty the platform keeps none,
     // `shareCreate` answers 503 and no host serves the viewer.
     share: z
@@ -377,10 +377,11 @@ export const configSchema = z.object({
                 .regex(/^(?:[A-Za-z0-9][A-Za-z0-9-]{0,34}[A-Za-z0-9])?$/)
                 .default(`intentic-solana-relayer`),
             // A CDP account policy (its id) attached to every member account the platform makes or finds, so CDP itself
-            // refuses to sign anything but USDC transfers (the rules are in the api README's wallet notes). Empty: none.
+            // refuses to sign anything but USDC transfers. Accept signEvmTypedData only for the USDC contracts; reject
+            // signEvmHash, signEvmTransaction, sendEvmTransaction and signEvmMessage. Never on the relayer. Empty: none.
             accountPolicyId: z.string().default(``),
             // (2026-12-21) The same for every member's Solana account: a policy of signSolTransaction rules (USDC's mint
-            // and the scheme's programs only; the api README's wallet notes). Its own setting, since an EVM-only policy
+            // and the programs a payment or withdrawal calls only; no sendSolTransaction, no signSolMessage). Its own setting, since an EVM-only policy
             // would leave a Solana account's signing unruled. Empty: none.
             solanaAccountPolicyId: z.string().default(``),
         })

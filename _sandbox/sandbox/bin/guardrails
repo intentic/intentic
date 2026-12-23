@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The in-sandbox guardrails command: what this sandbox stops for, read-only (docs/architecture/guardrails.md). The owner
+// The in-sandbox guardrails command: what this sandbox stops for, read-only. The owner
 // sets one posture, Comfort or Secure, an answer per use case and per item, a payment cap and a daily cap per
 // conversation for payments, on Sandbox ▸ Guardrails;
 // every gate reads them itself. This prints the posture and what each use case answers now with where that answer came

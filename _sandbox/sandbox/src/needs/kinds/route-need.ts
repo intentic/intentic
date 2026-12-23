@@ -8,7 +8,7 @@ import { peopleFor } from "../../account-routing/who-asks.js";
 import type { Services } from "../../composition.js";
 import type { AskContext, Answerer, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// A person's leave for this sandbox to act as them in another (docs/architecture/account-routing.md, 2026-11-24): their own
+// A person's leave for this sandbox to act as them in another: their own
 // contact there, which only they can give, and only from an editor signed in to both sandboxes: the card's press pairs the
 // two as that person's contacts (`POST /s2s/pairings` on both), then answers the need. Raised by a send that found no such
 // contact (account-routing/person-contact.ts), or by an agent asking ahead (`needs ask route`); met once the contact is

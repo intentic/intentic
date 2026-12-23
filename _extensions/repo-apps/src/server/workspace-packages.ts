@@ -107,17 +107,17 @@ export const readWorkspaceManifests = async (repoDir: string): Promise<Workspace
     return namedPackages(dirs, reads);
 };
 
-// The repository's map, docs/architecture/repo.json as the documentation extension writes it: its components in order,
-// each with the package directories it holds. Undefined without one, or with one that does not read as a map; a map
-// caught mid-write draws the graph by folder, as a repository without docs gets it.
+// The repository's map, docs/architecture/repo.json as the documentation extension writes it: its parts in order, each
+// with the package directories it holds, and the groups they sit in. The areas are the groups when it has them, which is
+// what its docs draw first, and the parts themselves otherwise. Undefined without a map, or with one that does not read
+// as one; a map caught mid-write draws the graph by folder, as a repository without docs gets it.
 const MAP_FILE = "docs/architecture/repo.json";
-const RepoMapFileSchema = z.object({ components: z.array(z.unknown()) });
+const RepoMapFileSchema = z.object({ components: z.array(z.unknown()), groups: z.array(z.unknown()).optional().catch(undefined) });
+const MapAreaSchema = z.object({ id: z.string(), name: z.string(), accent: z.string().optional().catch(undefined) });
 // A component that does not name itself in full is skipped, and so is what it lists; a listed dir that is not a string
 // is skipped alone.
-const MapComponentSchema = z.object({
-    id: z.string(),
-    name: z.string(),
-    accent: z.string().optional().catch(undefined),
+const MapComponentSchema = MapAreaSchema.extend({
+    group: z.string().optional().catch(undefined),
     packages: z
         .array(z.string().optional().catch(undefined))
         .optional()
@@ -130,23 +130,32 @@ interface RepoMap {
     readonly componentOf: ReadonlyMap<string, string>;
 }
 
+const areaOf = ({ id, name, accent }: z.infer<typeof MapAreaSchema>): WorkspaceComponent =>
+    accent === undefined ? { id, name } : { id, name, accent };
+
+const parsedEach = <T>(entries: readonly unknown[] | undefined, schema: z.ZodType<T>): T[] =>
+    (entries ?? []).flatMap((entry) => {
+        const parsed = schema.safeParse(entry);
+        return parsed.success ? [parsed.data] : [];
+    });
+
 const readRepoMap = async (repoDir: string): Promise<RepoMap | undefined> => {
     const text = await readFile(join(repoDir, MAP_FILE), "utf8").catch(undefinedIfMissing);
-    const listed = text === undefined ? undefined : parseJsonWith(text, RepoMapFileSchema)?.components;
-    const components: WorkspaceComponent[] = [];
+    const file = text === undefined ? undefined : parseJsonWith(text, RepoMapFileSchema);
+    const groups = parsedEach(file?.groups, MapAreaSchema);
+    const grouped = new Set(groups.map(({ id }) => id));
+    // A part in no listed group stands as an area of its own.
+    const parts = parsedEach(file?.components, MapComponentSchema);
+    const loose = parts.filter(({ group }) => group === undefined || !grouped.has(group));
     const componentOf = new Map<string, string>();
-    for (const entry of listed ?? []) {
-        const parsed = MapComponentSchema.safeParse(entry);
-        if (!parsed.success) {
-            continue;
-        }
-        const { id, name, accent, packages } = parsed.data;
-        components.push(accent === undefined ? { id, name } : { id, name, accent });
-        // A package two components claim stays with the first.
-        for (const dir of packages.filter((listedDir) => !componentOf.has(listedDir))) {
-            componentOf.set(dir, id);
+    for (const part of parts) {
+        const area = loose.includes(part) || part.group === undefined ? part.id : part.group;
+        // A package two parts claim stays with the first.
+        for (const dir of part.packages.filter((listedDir) => !componentOf.has(listedDir))) {
+            componentOf.set(dir, area);
         }
     }
+    const components = [...groups, ...loose].map(areaOf);
     return components.length > 0 ? { components, componentOf } : undefined;
 };
 
@@ -162,7 +171,7 @@ const declaredEdges = (found: readonly WorkspaceManifest[]): WorkspaceDepEdge[] 
     );
 };
 
-/** The declared graph: every package, placed in the repository map's component when there is one, and its edges. */
+/** The declared graph: every package, placed in the repository map's area when there is one, and its edges. */
 export const readPackageGraph = async (repoDir: string, found: readonly WorkspaceManifest[]): Promise<WorkspaceGraph> => {
     const map = await readRepoMap(repoDir);
     const packages: WorkspacePackage[] = found.map(({ name, dir }) => {

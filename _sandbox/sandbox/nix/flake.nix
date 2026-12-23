@@ -1,4 +1,4 @@
-# Intentic's packages for a sandbox's Nix profile: what nixpkgs lacks or lags (the README's "The Intentic flake").
+# Intentic's packages for a sandbox's Nix profile: what nixpkgs lacks or lags.
 #
 # A workspace's own flake (.intentic/config/nix/, written by bin/environment-nix.mjs) takes this one as its `intentic`
 # input from the image's copy at /opt/sandbox/nix, so the packages follow the image's release, and its nixpkgs follows

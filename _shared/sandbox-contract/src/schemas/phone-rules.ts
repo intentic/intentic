@@ -1,5 +1,4 @@
 // phone rules: what a paired phone holds its apps to by itself, what it reports back, and who may change either
-// (docs/architecture/phone-rules.md)
 import { z } from "zod";
 
 // THREE LAYERS, each where it can do its job. A RULE runs on the phone: it acts in the moment, offline, with no model. A

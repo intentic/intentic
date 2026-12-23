@@ -12,7 +12,7 @@ import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 
-// The organisation policy the active sandbox's daemon enforces (GET /org/policy; docs/architecture/organisations.md),
+// The organisation policy the active sandbox's daemon enforces (GET /org/policy),
 // read so the hub draws what the daemon will refuse: a hidden section leaves the index, a locked one is shown
 // read-only. Rendering only, never the boundary: the daemon refuses a locked change whatever this says. A personal
 // sandbox, or a daemon too old to have the route, reads as unbound, which changes nothing. Too old is known from the

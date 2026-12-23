@@ -14,7 +14,7 @@ import { freshRecord, type PhoneRecord } from "./phone-rules-store.js";
 import type { PhoneHeard } from "./phone-signals-store.js";
 import { createPhoneTime, holds, type PhoneTime } from "./phone-time.js";
 
-/* PHONE RULES (docs/architecture/phone-rules.md): what each paired phone is held to, kept here and held by the phone
+/* PHONE RULES: what each paired phone is held to, kept here and held by the phone
  * itself; what it reports back, handed to the automations that listen; apps closed for a while; and more time, given or
  * asked for.
  *

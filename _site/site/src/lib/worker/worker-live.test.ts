@@ -33,10 +33,11 @@ test("assets bypass live content while pages and downloads share the pending rea
             ["/features/connect/", "/docs/capabilities/"],
             ["/features/review.md", "/docs/review.md"],
             ["/features/chat/", "/"],
-            // A page folded into another lands on its section; the query string rides before the hash, the mirror on the page.
-            ["/docs/first-task/", "/docs/quickstart/#first-task"],
-            ["/docs/joining?from=invite", "/docs/access/?from=invite#joining"],
-            ["/docs/joining.md", "/docs/access.md"],
+            // A page folded into another lands there, the query string and the Markdown mirror with it.
+            ["/docs/first-task/", "/docs/quickstart/"],
+            ["/docs/joining?from=invite", "/docs/invite/?from=invite"],
+            ["/docs/joining.md", "/docs/invite.md"],
+            ["/docs/build/publish/", "/docs/publish-extension/"],
             ["/docs/big-picture/", "/docs/"],
         ];
         for (const [path, location] of moved) {

@@ -28,7 +28,7 @@ import { remotedControl, socketOf } from "./remoted-control.js";
    /system/device-terminal/<device>/<session> with a castd-format token; typed into, resized, its token refreshed in band
    (a socket left without one is closed 4002), and the device withdrawn under it. Then the same through the daemon's own
    remote-access.ts, with a stand-in machine agent whose `remoteStart` writes remoted's config and waits for its uplink,
-   as device/remote/remote.ts does. It also measures keystroke-to-echo over the whole path (remoted's README, "Measured").
+   as device/remote/remote.ts does. It also measures keystroke-to-echo over the whole path.
 
    Both binaries are debug builds by default; INTENTIC_NETD_BINARY and INTENTIC_REMOTED_BINARY name others, remoted's
    still a debug one: the 4002 check shortens its token grace through INTENTIC_REMOTED_TOKEN_GRACE_MS, which a release

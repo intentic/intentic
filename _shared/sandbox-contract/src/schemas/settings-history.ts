@@ -354,7 +354,7 @@ export const SETTINGS_HISTORY = [
     // Planning fan-outs by allowance became the only way (2026-11-25): off, a second child started on an account that could
     // not carry it, ran its allowance out and waited for the reset anyway. `subagentReservePercent` at 0 is the loosest plan.
     ...dropAll(["subagentBudget"]),
-    // The guardrails (2026-12-02, docs/architecture/guardrails.md): what the sandbox stops for is the owner's document under
+    // The guardrails (2026-12-02): what the sandbox stops for is the owner's document under
     // the auth root, never this agent-writable file, so the settings it replaced are retired rather than carried over: the
     // safety judge's switch (`sandbox.commands`), the project-install rule (`sandbox.installs`), proceeding without asking
     // (`agents.questions`), the floors for what strangers start (`outside.strangers`), and the rules on subagents

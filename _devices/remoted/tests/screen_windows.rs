@@ -4,7 +4,7 @@
 //!
 //! `measure` (ignored) streams one monitor at its native size while cast-win's `pattern` example draws motion on it
 //! (`REMOTED_MEASURE_PATTERN`, the path of `pattern.exe`), and prints frames per second, kilobits per second,
-//! capture-to-arrival latency and remoted's CPU: what cast-win's README numbers are. `REMOTED_MEASURE_HELPER=1`
+//! capture-to-arrival latency and remoted's CPU. `REMOTED_MEASURE_HELPER=1`
 //! measures the same through the lock screen and admin prompts helper.
 //!
 //! The helper is run here by hand, as this user rather than SYSTEM (no administrator needed): it then sees what this

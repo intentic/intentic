@@ -7,10 +7,10 @@ import { existsSync } from "node:fs";
 // Measured 2026-11-20 on rog (RTX 5080 Laptop, WSL2) in a container of the sandbox image started with `--gpus all`, a
 // page scrolled at 60 fps and watched through castd: Chromium took 0.15 cores at 1280x880 and 0.22 at 2560x1600 on the
 // GPU, against 1.61 and 2.32 in software, which at 2560x1600 managed only 51 fps. castd's own share was the same either
-// way. The castd README has the rest (WebGL, a page of blurred cards).
+// way.
 //
 // Only WSL2's GPU, and only NVIDIA's: Mesa's d3d12 driver renders through Windows' Direct3D 12 there, the one GPU path a
-// container on these machines has (the README says why VA-API and Vulkan are not), and on the Intel iGPU WebGL frames
+// container on these machines has, and on the Intel iGPU WebGL frames
 // never reached the X screen, so the adapter is named. A native Linux host's GPU is not used: nothing measured it.
 
 // Windows' user-mode Direct3D 12 and DXCore, and NVIDIA's driver beside them, as `--gpus=all` mounts them on WSL2.

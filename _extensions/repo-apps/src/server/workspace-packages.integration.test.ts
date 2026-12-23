@@ -120,6 +120,35 @@ test("each package is placed in the component the repository's map lists it unde
     await rm(dir, { recursive: true, force: true });
 });
 
+test("a map with groups places each package in its part's group, and a part in no listed group stands on its own", async () => {
+    const dir = await scaffold({
+        "pnpm-workspace.yaml": `packages:\n  - "_libs/*"\n`,
+        "_libs/ui/package.json": pkg("@shop/ui"),
+        "_libs/api/package.json": pkg("@shop/api"),
+        "_libs/kit/package.json": pkg("@shop/kit"),
+        "docs/architecture/repo.json": JSON.stringify({
+            groups: [{ id: "screens", name: "Screens", accent: "1" }, { id: "nameless" }],
+            components: [
+                { id: "front", name: "Storefront", group: "screens", packages: ["_libs/ui"] },
+                { id: "back", name: "Backend", group: "nameless", packages: ["_libs/api"] },
+                { id: "tools", name: "Tools", packages: ["_libs/kit"] },
+            ],
+        }),
+    });
+    const graph = await graphOf(dir);
+    expect(graph.components).toEqual([
+        { id: "screens", name: "Screens", accent: "1" },
+        { id: "back", name: "Backend" },
+        { id: "tools", name: "Tools" },
+    ]);
+    expect(graph.packages.map(({ name, component }) => [name, component])).toEqual([
+        ["@shop/api", "back"],
+        ["@shop/kit", "tools"],
+        ["@shop/ui", "screens"],
+    ]);
+    await rm(dir, { recursive: true, force: true });
+});
+
 test("a map that does not read as one draws the graph by folder", async () => {
     const dir = await scaffold({
         "pnpm-workspace.yaml": `packages:\n  - "_libs/*"\n`,

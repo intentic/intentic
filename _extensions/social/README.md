@@ -1,6 +1,6 @@
 # social
 
-A data-only extension that adds Reddit, X, YouTube, Facebook, Instagram and TikTok as browser capabilities, so the agent can act on each site as the owner through a signed-in browser.
+A data-only extension that adds connection cards for Reddit, X, YouTube, Facebook, Instagram and TikTok, so agents act there as you.
 
 ```mermaid
 flowchart LR
@@ -19,11 +19,8 @@ flowchart LR
 - X's messages are end-to-end encrypted: a browser new to them asks for the account's 4-digit chat passcode before any
   message opens. Its skill says so, and that a stored passcode is the secret `X_CHAT_PASSCODE`.
 - Automating an account may break the site's terms; each card's hint says so.
-- Each card states its site's one-message limit (`channel.messageLimit`: X 280, YouTube 5,000, Facebook 63,206,
-  Instagram 2,200, TikTok 4,000), which the approvals inbox counts a drafted post against; Reddit's is past anything
-  written, so it declares none. Reddit's card adds what a turn publishing an approved post there must know
-  (`channel.posting`): a comment's permalink nests the reply under that comment. None publishes posts itself, so every
-  approved post on these sites goes to an agent turn driving the signed-in browser.
+- A card with a message limit states it (`channel.messageLimit`), and the approvals inbox counts drafts against it.
+  Approved posts are published by an agent driving the browser.
 
 ## Key files
 
