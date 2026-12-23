@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { type ContentBlock, type McpServer, methods, type PromptResponse, RequestError } from "@agentclientprotocol/sdk/unstable";
 import { sessionUpdateEvent } from "@intentic/acp-events/events";
-import { proseBlocks } from "@intentic/acp-events/prose";
+import { messageBlocks, proseBlocks } from "@intentic/acp-events/prose";
 import { offeredChoice, recordOptions, thoughtFor } from "@intentic/acp-events/model";
 import { noteMode, planModeOf, recordModes } from "@intentic/acp-events/modes";
 import { sessionMissing } from "@intentic/acp-events/session-missing";
@@ -334,6 +334,7 @@ export const runTurn = async (connection: HarnessConnection, ask: TurnAsk, run: 
         },
     };
     const calls = new Map();
+    const nextMessage = messageBlocks();
     const unbind = connection.bindTurn(sessionId, {
         onUpdate: ({ update }) => {
             noteCall(calls, update);
@@ -343,6 +344,10 @@ export const runTurn = async (connection: HarnessConnection, ask: TurnAsk, run: 
             // Paths are read against the folder as its own place names it (a distro's are POSIX while this process is
             // Windows'), which the shared reading tells from the folder's shape.
             const event = sessionUpdateEvent(update, ask.cwd);
+            const closing = nextMessage(update);
+            if (closing !== undefined) {
+                publish(closing);
+            }
             if (event !== undefined) {
                 publish(event);
             }

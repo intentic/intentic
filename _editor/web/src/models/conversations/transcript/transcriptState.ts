@@ -20,6 +20,9 @@ export interface TranscriptState {
     // Monotonic id allocator kept in state, since allocating an id is itself a replayable transition.
     readonly nextId: number;
     readonly pending: PendingText | undefined;
+    // The row the attached run last wrote prose or thinking into, which is not always the last one: a message sent
+    // mid-sentence stands under the sentence, and the sentence goes on above it (liveBubbleOf).
+    readonly writing?: number;
     // The cursor a patch's index counts from: where the attached run's rows start. Re-derived from those rows on
     // every head (baseFor), so it can only ever restate what the rows themselves already say.
     readonly attached?: { readonly run: string; readonly base: number };
@@ -310,10 +313,11 @@ export const applyPatch = (state: TranscriptState, patch: TranscriptPatch, typew
     if (patch.op === `drop`) {
         return { ...state, messages: state.messages.filter((message) => message.id !== target.id), pending };
     }
+    const writing = patch.op === `text` || patch.op === `thinking` ? { writing: target.id } : {};
     if (patch.op === `text` && typewriter) {
-        return enqueueText(state, target.id, patch.text);
+        return { ...enqueueText(state, target.id, patch.text), ...writing };
     }
-    return { ...mapMessage(state, target.id, (message) => ({ ...readRow(patchedRow(message, patch)), id: message.id })), pending };
+    return { ...mapMessage(state, target.id, (message) => ({ ...readRow(patchedRow(message, patch)), id: message.id })), pending, ...writing };
 };
 
 // Typewriter is pure: the caller drives the clock, this only decides what a tick means.

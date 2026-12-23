@@ -26,6 +26,8 @@ import { isTimeSpent } from "../../../../models/conversations/transcript/turnTim
 // What the pane reads of its conversation to draw it.
 export interface PaneTranscriptHost {
     readonly messages: Readonly<Ref<readonly ChatMessage[]>>;
+    // The row the live run last wrote words into (TranscriptClock.writing).
+    readonly writing: Readonly<Ref<number | undefined>>;
     readonly streaming: Readonly<Ref<boolean>>;
     // A person ended the live turn (ConversationView.ending): nothing is being written any more, whatever still unwinds.
     readonly ending: Readonly<Ref<string | undefined>>;
@@ -57,7 +59,10 @@ const useNotices = (
     const notices = computed<NoticeLayout>((previous) =>
         noticeLayoutOf(turns.value, { incidentFolded: incidents.value.folded, liveTurn: liveTurn.value, pending }, previous),
     );
-    return { notices, liveTurn };
+    // The run being written, which a message sent into it draws as two turns or more: none of them is done before it is.
+    const liveRun = computed(() => (streaming.value ? turns.value.at(-1)?.messages[0]?.run : undefined));
+    const runsNow = (turn: ChatTurn): boolean => turn.id === liveTurn.value || (liveRun.value !== undefined && turn.messages[0]?.run === liveRun.value);
+    return { notices, runsNow };
 };
 
 // The markdown files a finished turn wrote, for the row that says which of them are notes (ChatTurnNotes). Not while it
@@ -80,7 +85,7 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     });
     const streaming = computed(() => pane.streaming.value && !endedOnFailure.value);
     // The bubble this turn writes into, if any (liveBubbleOf); recomputed per frame, scanning only the tail.
-    const liveBubble = computed(() => liveBubbleOf(messages.value));
+    const liveBubble = computed(() => liveBubbleOf(messages.value, pane.writing.value));
     // The status line belongs at the transcript's very end: inside the live bubble only while that bubble is the last row.
     // Rows drawn after it (a notice of a switched account, a rebase, a resumed turn) push it to the column's foot.
     const statusBelow = computed(() => liveBubble.value !== undefined && liveBubble.value !== messages.value.at(-1));
@@ -100,7 +105,7 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     // One row per refusal however often it was tried (chatIncidents.ts): the rows it folds are not drawn, and the row
     // drawn for it carries every attempt.
     const incidents = computed<ChatIncidents>((previous) => incidentsOf(messages.value, previous));
-    const { notices, liveTurn } = useNotices(turns, incidents, streaming, pane.pending);
+    const { notices, runsNow } = useNotices(turns, incidents, streaming, pane.pending);
     // Loading as the pane draws it: a read in flight over nothing painted, or rows the agents list says this chat owes that
     // no failed read has given up on (a read that failed says so, with a press to ask again). Never the invitation to
     // start a conversation: running chats opened on that after a phone woke, until the app was relaunched.
@@ -116,7 +121,8 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
         repeatedChecklists,
         incidents,
         notices,
-        liveTurn,
+        // Whether the turn's run is still going, for its receipt to say no ending yet.
+        runsNow,
         // The bubble currently being streamed into, by id.
         liveRow: computed(() => (streaming.value ? liveBubble.value?.id : undefined)),
         // True for the assistant bubble currently being streamed into.

@@ -135,6 +135,7 @@ describe("openingRows", () => {
     it("names the rows a turn's steers landed on, whatever the opener did", () => {
         const events: AgentEvent[] = [
             { kind: "delta", text: "on it" },
+            { kind: "text_end" },
             { kind: "steer", text: "and the tests", sentAt: SENT_AT + 1000 },
             { kind: "delta", text: "will do" },
             { kind: "steer", text: "and the docs", sentAt: SENT_AT + 2000 },

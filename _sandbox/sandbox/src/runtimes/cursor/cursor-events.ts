@@ -398,6 +398,30 @@ const liveShell = (): LiveShell => {
     };
 };
 
+// The model's prose as frames: streamed, or accumulated into the capture while a plan phase holds it back.
+const cursorProse = (capture: TurnCapture, holdText: boolean) => {
+    // Whether the model call under way has said prose no boundary has closed yet.
+    let saying = false;
+    return {
+        said: (text: string): AgentEvent[] => {
+            if (text === "") {
+                return [];
+            }
+            if (holdText) {
+                capture.planText = (capture.planText ?? "") + text;
+                return [];
+            }
+            saying = true;
+            return [{ kind: "delta", text }];
+        },
+        over: (): AgentEvent[] => {
+            const said = saying;
+            saying = false;
+            return said ? [{ kind: "text_end" }] : [];
+        },
+    };
+};
+
 export const createCursorEventMapper = (
     cwd: string,
     holdText = false,
@@ -407,19 +431,16 @@ export const createCursorEventMapper = (
     const capture: TurnCapture = {};
     const cards = cardLedger(cwd);
     const subagents = cursorSubagents(cards);
+    const prose = cursorProse(capture, holdText);
 
     const map = (update: InteractionUpdate): AgentEvent[] => {
         switch (update.type) {
-            case "text-delta": {
-                if (update.text === "") {
-                    return [];
-                }
-                if (holdText) {
-                    capture.planText = (capture.planText ?? "") + update.text;
-                    return [];
-                }
-                return [{ kind: "delta", text: update.text }];
-            }
+            case "text-delta":
+                return prose.said(update.text);
+            // One model call and its tools are over (the SDK's model-step boundaries): its prose ends here, since the next
+            // call may answer a message said meanwhile with more prose and nothing between them.
+            case "step-completed":
+                return prose.over();
             case "thinking-delta":
                 return update.text === "" ? [] : [{ kind: "thinking", text: update.text }];
             case "tool-call-started": {
@@ -469,7 +490,7 @@ export const createCursorEventMapper = (
             // Silently dropped, each already covered elsewhere:
             // partial-tool-call: argument streaming, rendered from the started frame
             // token-delta: a running count; usage reports properly at the end
-            // step-* / summary*: the loop's own bookkeeping
+            // step-started / summary*: the loop's own bookkeeping
             // user-message-appended: this turn's own prompt echoed back
             default:
                 return [];

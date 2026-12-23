@@ -41,6 +41,7 @@ describe("foldTurn", () => {
     it("writes a mid-turn steer down as a user row, with the answer to it beneath", () => {
         const events: AgentEvent[] = [
             { kind: "delta", text: "on it" },
+            { kind: "text_end" },
             { kind: "steer", text: "and the tests", sentAt: SENT_AT + 1000, attachments: [`${STATE_DIR}/records/artifacts/attachments/u1/spec.md`] },
             { kind: "delta", text: "will do" },
         ];
@@ -48,6 +49,68 @@ describe("foldTurn", () => {
             { role: "assistant", text: "on it" },
             { role: "user", text: "and the tests", sentAt: SENT_AT + 1000, attachments: [".intentic/records/artifacts/attachments/u1/spec.md"] },
             { role: "assistant", text: "will do" },
+        ]);
+    });
+
+    // The model gets a message between its requests, so the sentence it lands in was written without it: whole, above.
+    it("keeps a sentence a steer lands in whole above it, and draws what the turn does next beneath", () => {
+        const events: AgentEvent[] = [
+            { kind: "delta", text: "You" },
+            { kind: "steer", text: "I pushed", sentAt: SENT_AT + 1000 },
+            { kind: "delta", text: "'ve picked the account." },
+            { kind: "steer", text: "and deployed", sentAt: SENT_AT + 2000 },
+            { kind: "delta", text: " Checking." },
+            { kind: "text_end" },
+            { kind: "tool_call", id: "t1", name: "Read", category: "read", status: "completed" },
+            { kind: "delta", text: "Both seen" },
+        ];
+        expect(foldOf("deploy", events).slice(1)).toEqual([
+            { role: "assistant", text: "You've picked the account. Checking." },
+            { role: "user", text: "I pushed", sentAt: SENT_AT + 1000 },
+            { role: "user", text: "and deployed", sentAt: SENT_AT + 2000 },
+            { role: "assistant", text: "Both seen", tools: [{ id: "t1", name: "Read", category: "read", status: "completed" }] },
+        ]);
+    });
+
+    it("keeps the thought a steer lands in with the reply it was for", () => {
+        const events: AgentEvent[] = [
+            { kind: "thinking", text: "The branch " },
+            { kind: "steer", text: "I pushed", sentAt: SENT_AT + 1000 },
+            { kind: "thinking", text: "is behind." },
+            { kind: "delta", text: "Rebasing." },
+            { kind: "text_end" },
+            { kind: "delta", text: "Seen." },
+        ];
+        expect(foldOf("deploy", events).slice(1)).toEqual([
+            { role: "assistant", text: "Rebasing.", thinking: "The branch is behind." },
+            { role: "user", text: "I pushed", sentAt: SENT_AT + 1000 },
+            { role: "assistant", text: "Seen." },
+        ]);
+    });
+
+    it("draws what follows a steer sent while a call runs beneath it, the call's result still landing above", () => {
+        const events: AgentEvent[] = [
+            { kind: "tool_call", id: "t1", name: "Bash", category: "execute", status: "in_progress" },
+            { kind: "steer", text: "I pushed", sentAt: SENT_AT + 1000 },
+            { kind: "tool_call_update", id: "t1", status: "completed" },
+            { kind: "delta", text: "Seen." },
+        ];
+        expect(foldOf("deploy", events).slice(1)).toEqual([
+            { role: "assistant", text: "", tools: [{ id: "t1", name: "Bash", category: "execute", status: "completed" }] },
+            { role: "user", text: "I pushed", sentAt: SENT_AT + 1000 },
+            { role: "assistant", text: "Seen." },
+        ]);
+    });
+
+    it("keeps both a cut sentence and the message under it when the turn is stopped there", () => {
+        const events: AgentEvent[] = [
+            { kind: "delta", text: "You've pi" },
+            { kind: "steer", text: "stop", sentAt: SENT_AT + 1000 },
+        ];
+        expect(foldTurn(openingOf("deploy"), events, "stopped").slice(1)).toMatchObject([
+            { role: "assistant", text: "You've pi" },
+            { role: "user", text: "stop" },
+            { role: "notice", text: "Stopped." },
         ]);
     });
 
@@ -908,6 +971,29 @@ describe("patches", () => {
             "replace",
             "replace",
         ]);
+    });
+
+    it("reproduce a sentence that goes on above the messages that landed in it", () => {
+        const events: AgentEvent[] = [
+            { kind: "delta", text: "You" },
+            { kind: "steer", text: "I pushed", sentAt: SENT_AT + 1 },
+            { kind: "delta", text: "'ve picked" },
+            { kind: "steer", text: watchWakePrompt({ outcome: "met", id: "w1", note: "CI", elapsed: "1m", command: "gh run view", exitCode: 0, output: "ok" }), sentAt: SENT_AT + 2 },
+            { kind: "delta", text: " it." },
+            { kind: "text_end" },
+            { kind: "todos", items: [{ content: "a", status: "pending" }] },
+            { kind: "usage", costUsd: 1 },
+        ];
+        const { folded, applied, patches } = replay(openingOf("go"), events);
+        expect(applied).toEqual(folded);
+        expect(folded.map((row) => [row.role, row.text])).toEqual([
+            ["user", "go"],
+            ["assistant", "You've picked it."],
+            ["user", "I pushed"],
+            ["notice", expect.stringContaining("CI")],
+            ["assistant", ""],
+        ]);
+        expect(patches.map((patch) => patch.op)).toEqual(["append", "text", "append", "text", "append", "text", "append", "replace", "replace"]);
     });
 
     // A subagent thinks a token at a time; sending the spawning card whole each time would resend every child it holds.

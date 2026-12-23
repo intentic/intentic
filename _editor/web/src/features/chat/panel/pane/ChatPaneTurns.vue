@@ -78,7 +78,7 @@ const {
     repeatedChecklists,
     incidents,
     notices,
-    liveTurn,
+    runsNow,
     isStreaming,
     liveRow,
     showTurnStatus,
@@ -96,6 +96,7 @@ const {
     staleness,
 } = usePaneTranscript({
     messages,
+    writing: computed(() => conversation.value.transcript.writing.value),
     streaming,
     ending,
     awaitingDecision,
@@ -316,7 +317,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                     <NoticeReceipt
                         v-if="notices.receipts.get(turn.id)"
                         :receipt="notices.receipts.get(turn.id)!"
-                        :live="liveTurn === turn.id"
+                        :live="runsNow(turn)"
                         :incidents="incidents.drawn"
                         :home="home"
                     />

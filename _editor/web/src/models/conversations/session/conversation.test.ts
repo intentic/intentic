@@ -1061,8 +1061,8 @@ describe(`Conversation`, () => {
         expect(second).toMatchObject({ role: `assistant`, text: `second answer`, thinking: `next`, usage: { costUsd: 0.2 } });
     });
 
-    // A steer absorbed mid-turn produces no `usage` boundary; the model just keeps writing, so the reply opens a new
-    // bubble below the steer rather than continuing the one above.
+    // A steer absorbed mid-turn produces no `usage` boundary; the model finishes the sentence it was writing, above the
+    // steer, and the reply opens a new bubble below it.
     it(`steers mid-turn: the message lands where the turn took it and the answer opens below it`, async () => {
         const conversation = new Conversation(`c1`);
         const run = liveRun({ prompt: `2+3?` });
@@ -1098,7 +1098,14 @@ describe(`Conversation`, () => {
         emit({ kind: `steer`, text: `2+6?`, sentAt: 1_767_225_600_000 });
         await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(3));
 
-        // Absorbed mid-turn: no usage boundary, so the model's words open a new bubble below.
+        // The sentence it landed in goes on above it, still the row being written.
+        emit({ kind: `delta`, text: `, easily` });
+        await waitFor(() => expect(conversation.transcript.messages.value[1]?.text).toBe(`5, easily`));
+        expect(conversation.transcript.messages.value).toHaveLength(3);
+        expect(conversation.transcript.writing.value).toBe(conversation.transcript.messages.value[1]!.id);
+
+        // Absorbed mid-turn: no usage boundary, so the model's next words open a new bubble below.
+        emit({ kind: `text_end` });
         emit({ kind: `delta`, text: `8` });
         await waitFor(() => expect(conversation.transcript.messages.value[3]?.text).toBe(`8`));
         emit({ kind: `usage`, costUsd: 0.1 });
@@ -1109,7 +1116,7 @@ describe(`Conversation`, () => {
 
         expect(conversation.transcript.messages.value.map(({ role, text }) => ({ role, text }))).toEqual([
             { role: `user`, text: `2+3?` },
-            { role: `assistant`, text: `5` },
+            { role: `assistant`, text: `5, easily` },
             { role: `user`, text: `2+6?` },
             { role: `assistant`, text: `8` },
         ]);
@@ -1122,6 +1129,7 @@ describe(`Conversation`, () => {
         daemon.mockImplementation(
             turnDaemon([
                 { kind: `delta`, text: `looking` },
+                { kind: `text_end` },
                 { kind: `steer`, text: `check the tests too`, sentAt: 1_767_225_600_000 },
                 { kind: `delta`, text: `will do` },
                 { kind: `done` },

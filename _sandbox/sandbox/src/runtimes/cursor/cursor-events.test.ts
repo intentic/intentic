@@ -20,6 +20,20 @@ test("assistant prose streams as deltas, and a plan phase captures it instead", 
     expect(planning.capture().planText).toBe("hello world");
 });
 
+// The next model call may answer a message said meanwhile with more prose and nothing between the two.
+test("a model call's prose ends with it, once, and a plan phase's or a silent call's says nothing", () => {
+    const over = update({ type: "step-completed", stepId: 1, stepDurationMs: 5 });
+    const mapper = createCursorEventMapper(CWD);
+    expect([textDelta, textDelta, over, over, textDelta, over].flatMap((each) => mapper.map(each)).map((frame) => frame.kind)).toEqual([
+        "delta",
+        "delta",
+        "text_end",
+        "delta",
+        "text_end",
+    ]);
+    expect([textDelta, over].flatMap((each) => createCursorEventMapper(CWD, true).map(each))).toEqual([]);
+});
+
 test("a shell call opens a Bash card, not a card headed `shell`", () => {
     const mapper = createCursorEventMapper(CWD);
     const frames = mapper.map(

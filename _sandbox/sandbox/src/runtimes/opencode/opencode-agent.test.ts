@@ -269,6 +269,7 @@ test("a turn maps OpenCode's events onto session, thinking, tool cards, deltas, 
         { kind: "tool_call_update", id: "c1", status: "completed", content: [{ type: "text", text: "1 passed" }] },
         { kind: "delta", text: "Added " },
         { kind: "delta", text: "the route." },
+        { kind: "text_end" },
         { kind: "usage", inputTokens: 1300, outputTokens: 250, cacheReadTokens: 800, cacheCreationTokens: 120, costUsd: 0.375 },
         { kind: "done" },
     ]);
@@ -289,8 +290,10 @@ test("a resumed turn says no session, and a block that ends with more than its d
     expect(await collect(createOpenCodeAgent(runner), request)).toEqual([
         { kind: "delta", text: "Hel" },
         { kind: "delta", text: "lo." },
+        { kind: "text_end" },
         { kind: "thinking", text: "Quietly reasoned." },
         { kind: "delta", text: "Second block." },
+        { kind: "text_end" },
         { kind: "done" },
     ]);
 });

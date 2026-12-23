@@ -96,6 +96,19 @@ describe(`liveBubbleOf`, () => {
         ];
         expect(liveBubbleOf(messages)).toBeUndefined();
     });
+
+    it(`is the bubble a message landed under while it was being written, until the run opens one beneath`, () => {
+        const messages: ChatMessage[] = [
+            { id: 1, role: `user`, text: `go`, run: `r1` },
+            { id: 2, role: `assistant`, text: `You`, run: `r1` },
+            { id: 3, role: `user`, text: `I pushed`, run: `r1` },
+        ];
+        expect(liveBubbleOf(messages, 2)?.id).toBe(2);
+        expect(liveBubbleOf([...messages, { id: 4, role: `assistant`, text: `Seen.`, run: `r1` }], 2)?.id).toBe(4);
+        // An answer already given is not the one a new turn writes into, before or after that turn's rows arrive.
+        expect(liveBubbleOf([...messages, { id: 4, role: `user`, text: `next` }], 2)).toBeUndefined();
+        expect(liveBubbleOf([...messages, { id: 4, role: `user`, text: `next`, run: `r2` }], 2)).toBeUndefined();
+    });
 });
 
 const task = (content: string, status: TodoItem["status"], activeForm?: string): TodoItem => ({

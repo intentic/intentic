@@ -1,6 +1,7 @@
 import { interruptAssistant } from "./transcript-interruption.js";
 import { settledRequests } from "../policy/request-status.js";
 import type { AgentEvent } from "../events/agent-events.js";
+import { type CardPlace, cardOf, ended, ownFields, resultWords } from "./transcript-cards.js";
 import { drawInline, type InlineEvent, supersedeEarlier } from "./transcript-inline.js";
 import {
     REQUEST_FIELDS,
@@ -31,6 +32,11 @@ import { installRow, landedRow, type SyncFacts, syncLine } from "./land-rows.js"
 // runtime's own Agent/Task tool) is named by that call's id, so its card is found at once. A spawned one is named by its
 // own conversation id, and every door that spawns one answers with that id (the spawn tool's `child`, the `agents
 // spawn` CLI's first line), so its frames wait until a card's result names it, then ride that card from there on.
+//
+// A message said into the turn while the model is mid-sentence stands under that sentence, never through it: a runtime
+// hands it to the model between requests, so the block being written was written without it and is finished in its own
+// row, above. What the turn does next is drawn beneath the message (2026-12-23: replies were cut mid-word, and the rest
+// of the sentence read as the answer to words the model had not seen).
 
 export type TurnEnding = "settled" | "stopped";
 
@@ -38,45 +44,9 @@ export type TurnEnding = "settled" | "stopped";
 export const COMPACTED_NOTICE = "Context compacted to free up space.";
 export const compactedRow = (): TranscriptRow => ({ role: "notice", text: COMPACTED_NOTICE, noticeCode: noticeCode({ code: "compacted" }) });
 
-// Where a tool card lives: its row, and the parent card it nests under when it's a helper's own call.
-interface CardPlace {
-    readonly tool: TranscriptTool;
-    readonly row: number;
-    readonly parent?: string;
-}
-
 // Strips undefined fields, so spreading a partial frame never overwrites a field an earlier frame already set.
 const defined = <T extends object>(value: T): Partial<T> =>
     Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
-
-// A card's own fields: what a `tool` patch carries, so a delegation's growing subtree never rides one.
-const ownFields = ({ children: _children, thinking: _thinking, ...own }: TranscriptTool): TranscriptTool => own;
-
-// Everything a card's result said, as one string: what a subagent waiting for its card is looked for in.
-const resultWords = (tool: TranscriptTool): string =>
-    (tool.content ?? [])
-        .filter((entry) => entry.type === "text")
-        .map((entry) => entry.text)
-        .join("\n");
-
-// Whether a call's status is final: the moment it turns so is when its result arrived.
-const ended = (status: TranscriptTool["status"]): boolean => status === "completed" || status === "failed" || status === "interrupted";
-
-// `at` is the fold's clock reading as the call is seen, absent for a fold without one; a call that arrives already
-// finished started and ended in that same moment, as far as anyone here can tell.
-const cardOf = (event: Extract<AgentEvent, { kind: "tool_call" }>, at: number | undefined): TranscriptTool => ({
-    id: event.id,
-    name: event.name,
-    category: event.category,
-    status: event.status,
-    ...(event.target !== undefined ? { target: event.target } : {}),
-    ...(event.description !== undefined ? { description: event.description } : {}),
-    ...(event.locations !== undefined ? { locations: event.locations } : {}),
-    ...(event.content !== undefined ? { content: event.content } : {}),
-    ...(event.input !== undefined ? { input: event.input } : {}),
-    ...(event.server !== undefined ? { server: event.server } : {}),
-    ...(at !== undefined ? { startedAt: at, ...(ended(event.status) ? { endedAt: at } : {}) } : {}),
-});
 
 // Whether a just-retired prose bubble says exactly what the plan about to be drawn says, so the request can take its
 // place instead of the same markdown appearing twice in a row.
@@ -116,8 +86,11 @@ export class TranscriptFold {
     readonly steerRows: number[] = [];
     // Whether anything was steered in, whoever spoke: a retract may not take back an opening something followed.
     private steeredIn = false;
-    // Index of the open assistant bubble; always the last row, since every other row kind closes it first.
+    // Index of the open assistant bubble: the last row, since every other row kind closes it first, except a message that
+    // arrived while its prose was being written (`writing`), which stands beneath it.
     private bubble: number | undefined;
+    // Whether the open bubble's prose or thinking is mid-block, so its next words go on there whatever stands under it.
+    private writing = false;
     private readonly cards = new Map<string, CardPlace>();
     // A subagent's own id to the card of the call that started it, once that card is known.
     private readonly placed = new Map<string, string>();
@@ -172,7 +145,7 @@ export class TranscriptFold {
                 if (event.text.length === 0) {
                     return [];
                 }
-                const [index, opened] = this.open();
+                const [index, opened] = this.openProse();
                 this.rows[index]!.text += event.text;
                 return [...opened, { op: "text", index, text: event.text }];
             }
@@ -180,17 +153,13 @@ export class TranscriptFold {
                 if (event.text.length === 0) {
                     return [];
                 }
-                const [index, opened] = this.open();
+                const [index, opened] = this.openProse();
                 const row = this.rows[index]!;
                 row.thinking = `${row.thinking ?? ""}${event.text}`;
                 return [...opened, { op: "thinking", index, text: event.text }];
             }
             case "text_end":
-                // A block with no prose has no boundary; retiring here would split a card from its report.
-                if (this.bubble !== undefined && this.rows[this.bubble]!.text.length > 0) {
-                    this.bubble = undefined;
-                }
-                return [];
+                return this.endBlock();
             case "tool_call": {
                 const [index, opened] = this.open();
                 const tool = cardOf(event, this.now?.());
@@ -393,9 +362,8 @@ export class TranscriptFold {
         this.steeredIn = true;
         const unspoken = unspokenPromptRow(event.text);
         if (unspoken !== undefined) {
-            return this.pushRow(unspoken);
+            return this.pushSteer(unspoken);
         }
-        // A steer also closes the bubble, or the next answer would print over it mid-call.
         const row: TranscriptRow = { role: "user", text: event.text, sentAt: event.sentAt };
         for (const key of ["attachments", "editorContext", "messageId", "errand"] as const) {
             if (event[key] !== undefined) {
@@ -407,7 +375,7 @@ export class TranscriptFold {
         if (event.voice === "sandbox") {
             row.speaker = { kind: "sandbox" };
         }
-        const patches = this.pushRow(row);
+        const patches = this.pushSteer(row);
         // Anchors pair by position with the checkpoints only a person's steer reserves.
         if (event.voice === undefined) {
             this.steerRows.push(this.rows.length - 1);
@@ -597,9 +565,11 @@ export class TranscriptFold {
         }
     }
 
-    // Returns the bubble frames write to, opening a fresh assistant row when the last one was retired.
+    // Returns the bubble frames write to, opening a fresh assistant row when the last one was retired or has a message
+    // under it, which whatever comes next belongs beneath.
     private open(): [number, TranscriptPatch[]] {
-        if (this.bubble !== undefined) {
+        this.writing = false;
+        if (this.bubble !== undefined && this.bubble === this.rows.length - 1) {
             return [this.bubble, []];
         }
         const row: TranscriptRow = { role: "assistant", text: "", ...(this.now === undefined ? {} : { openedAt: this.now() }) };
@@ -608,11 +578,28 @@ export class TranscriptFold {
         return [this.bubble, [{ op: "append", row: structuredClone(row) }]];
     }
 
-    // Retires the open bubble; one that ended empty is dropped rather than kept as a row, and it's always last so
-    // nothing above shifts.
+    // The bubble the model's next words go into: the one it is mid-block in, even under a message that landed meanwhile.
+    private openProse(): [number, TranscriptPatch[]] {
+        const at: [number, TranscriptPatch[]] = this.writing && this.bubble !== undefined ? [this.bubble, []] : this.open();
+        this.writing = true;
+        return at;
+    }
+
+    // The prose block is over. One with no prose has no boundary; retiring here would split a card from its report.
+    private endBlock(): TranscriptPatch[] {
+        this.writing = false;
+        if (this.bubble !== undefined && this.rows[this.bubble]!.text.length > 0) {
+            this.bubble = undefined;
+        }
+        return [];
+    }
+
+    // Retires the open bubble; one that ended empty is dropped rather than kept as a row, and it's always last (a bubble
+    // with a message under it has words) so nothing above shifts.
     private closeBubble(): TranscriptPatch[] {
         const index = this.bubble;
         this.bubble = undefined;
+        this.writing = false;
         if (index === undefined) {
             return [];
         }
@@ -624,12 +611,20 @@ export class TranscriptFold {
     }
 
     // Pushes a row that is not the open bubble; closes the bubble first so order stays: what came before, then this.
-    // A row other than a user's is stamped with when it landed, unless it came with its own moment.
     private pushRow(given: TranscriptRow): TranscriptPatch[] {
-        const closed = this.closeBubble();
+        return [...this.closeBubble(), ...this.addRow(given)];
+    }
+
+    // A message said into the turn: under the block being written, which goes on above it, else after everything said.
+    private pushSteer(given: TranscriptRow): TranscriptPatch[] {
+        return this.writing ? this.addRow(given) : this.pushRow(given);
+    }
+
+    // A row other than a user's is stamped with when it landed, unless it came with its own moment.
+    private addRow(given: TranscriptRow): TranscriptPatch[] {
         const row = given.role === "user" || given.openedAt !== undefined || this.now === undefined ? given : { ...given, openedAt: this.now() };
         this.rows.push(row);
-        return [...closed, { op: "append", row: structuredClone(row) }];
+        return [{ op: "append", row: structuredClone(row) }];
     }
 
     // A card takes the open bubble and closes it; `into` reuses an existing row (a plan's own prose) instead of opening

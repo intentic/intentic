@@ -31,6 +31,7 @@ import { type ShellRoute, shellPaneOf, shellRouteOf } from "./shell/opencode-she
 import { type CallAsk, EACH_CALL, type Person, personOfTurn } from "../../agent/person/person.js";
 import { doorJobSeed, tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import type { PermissionAsk, SessionJudge, SessionJudges } from "./opencode-permissions.js";
+import { openCodeProse } from "./opencode-prose.js";
 import { isToolEvent, sessionNotice, sessionOf, stepTokens, tokensOf, toolCards, type TurnView, unreportedTokens } from "./opencode-frames.js";
 import { errorDetail, executionErrorFrame, type FailureTarget, isModelInvalid } from "./opencode-failures.js";
 import { mcpServersOf, mcpToolNameOf, openCodeMounts, type OpenCodeMounts } from "./opencode-mcp.js";
@@ -736,22 +737,7 @@ async function* streamTurn(
     const cards = toolCards(context.view);
     // The subagents this turn's calls start, and their sessions' events put under those calls.
     const subagents = openCodeSubagents(cards, spend.usage);
-    // What text each block already streamed, so a block that ended with more than its deltas carried sends the rest.
-    const streamed = new Map<string, number>();
-    const text = function* (block: string, chunk: string, kind: "delta" | "thinking"): Generator<AgentEvent> {
-        streamed.set(block, (streamed.get(block) ?? 0) + chunk.length);
-        if (kind === "delta" && holdText) {
-            capture.planText = (capture.planText ?? "") + chunk;
-        } else {
-            yield { kind, text: chunk };
-        }
-    };
-    const rest = function* (block: string, whole: string, kind: "delta" | "thinking"): Generator<AgentEvent> {
-        const before = streamed.get(block) ?? 0;
-        if (whole.length > before) {
-            yield* text(block, whole.slice(before), kind);
-        }
-    };
+    const prose = openCodeProse(capture, holdText);
 
     for await (const event of events) {
         if (event.type === "intentic.frame" || event.type === "intentic.failed" || event.type === "intentic.session") {
@@ -767,16 +753,16 @@ async function* streamTurn(
         }
         switch (event.type) {
             case "session.text.delta":
-                yield* text(`t:${event.data.assistantMessageID}:${String(event.data.ordinal)}`, event.data.delta, "delta");
+                yield* prose.said("delta", event.data, event.data.delta);
                 break;
             case "session.text.ended":
-                yield* rest(`t:${event.data.assistantMessageID}:${String(event.data.ordinal)}`, event.data.text, "delta");
+                yield* prose.ended("delta", event.data, event.data.text);
                 break;
             case "session.reasoning.delta":
-                yield* text(`r:${event.data.assistantMessageID}:${String(event.data.ordinal)}`, event.data.delta, "thinking");
+                yield* prose.said("thinking", event.data, event.data.delta);
                 break;
             case "session.reasoning.ended":
-                yield* rest(`r:${event.data.assistantMessageID}:${String(event.data.ordinal)}`, event.data.text, "thinking");
+                yield* prose.ended("thinking", event.data, event.data.text);
                 break;
             case "session.step.ended":
                 spend.step(stepTokens(event), event.id);

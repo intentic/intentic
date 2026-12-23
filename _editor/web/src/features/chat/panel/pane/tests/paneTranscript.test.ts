@@ -27,6 +27,7 @@ const ROWS: readonly ChatMessage[] = [
 const paneOf = (rows: readonly ChatMessage[] = ROWS) => {
     const state = {
         messages: ref<readonly ChatMessage[]>(rows),
+        writing: ref<number | undefined>(),
         streaming: ref(false),
         ending: ref<string | undefined>(),
         awaitingDecision: ref(false),
@@ -110,6 +111,32 @@ describe(`the live turn`, () => {
         expect(pane.isStreaming(ROWS[3]!)).toBe(true);
         expect(pane.statusBelow.value).toBe(true);
         expect(pane.showTurnStatus.value).toBe(true);
+    });
+});
+
+describe(`a message sent into the live turn mid-sentence`, () => {
+    const SPLIT: readonly ChatMessage[] = [
+        { id: 1, role: `user`, text: `deploy`, run: `r1` },
+        { id: 2, role: `assistant`, text: `You`, run: `r1` },
+        { id: 3, role: `user`, text: `I pushed`, run: `r1` },
+    ];
+
+    it(`leaves the sentence above it the row being written, the working line at the foot`, () => {
+        const { state, pane } = paneOf(SPLIT);
+        state.streaming.value = true;
+        state.writing.value = 2;
+        expect(pane.isStreaming(SPLIT[1]!)).toBe(true);
+        expect(pane.statusBelow.value).toBe(true);
+        expect(pane.showTurnStatus.value).toBe(true);
+    });
+
+    it(`says neither half is done until the run is, and an earlier run's turn is`, () => {
+        const { state, pane } = paneOf([{ id: 8, role: `user`, text: `before`, run: `r0` }, ...SPLIT]);
+        state.streaming.value = true;
+        expect(pane.turns.value.map(pane.runsNow)).toEqual([false, true, true]);
+
+        state.streaming.value = false;
+        expect(pane.turns.value.map(pane.runsNow)).toEqual([false, false, false]);
     });
 });
 

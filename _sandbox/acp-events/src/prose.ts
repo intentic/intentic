@@ -1,3 +1,4 @@
+import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { opt } from "./opt.js";
 
@@ -28,5 +29,22 @@ export const proseBlocks = (): ((frame: AgentEvent) => AgentEvent | undefined) =
             return { kind: "text_end", ...opt("parentToolUseId", thread === "" ? undefined : thread) };
         }
         return undefined;
+    };
+};
+
+/**
+ * One turn's messages told apart by the id their chunks carry, where an agent gives one: answers the `text_end` owed
+ * before a chunk of another message. The next message can answer words the person said meanwhile with more prose and
+ * nothing between the two, which would otherwise read on as the sentence before them.
+ */
+export const messageBlocks = (): ((update: SessionUpdate) => AgentEvent | undefined) => {
+    let saying: string | undefined;
+    return (update) => {
+        if (update.sessionUpdate !== "agent_message_chunk" || update.messageId == null || update.messageId === saying) {
+            return undefined;
+        }
+        const another = saying !== undefined;
+        saying = update.messageId;
+        return another ? { kind: "text_end" } : undefined;
     };
 };

@@ -464,12 +464,15 @@ export const turnsOf = (messages: readonly ChatMessage[], previous: readonly Cha
 
 // Bubble a live turn is writing into, found by scanning back to the last USER row (or another sandbox's words), not the
 // last assistant row anywhere, since a later turn's answer already has one above it. Any other notice is stepped over, not
-// stopped at.
-export const liveBubbleOf = (messages: readonly ChatMessage[]): ChatMessage | undefined => {
+// stopped at. A message said into the run mid-sentence stands under the sentence, which goes on above it: until the run
+// opens a row beneath, the bubble is still the one it was `writing`, told from an earlier turn's by the run both carry.
+export const liveBubbleOf = (messages: readonly ChatMessage[], writing?: number): ChatMessage | undefined => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
         const entry = messages[index]!;
         if (entry.role === `user` || fromSandbox(entry)) {
-            return undefined;
+            return writing === undefined || entry.run === undefined
+                ? undefined
+                : messages.findLast((message) => message.id === writing && message.role === `assistant` && message.run === entry.run);
         }
         if (entry.role === `assistant`) {
             return entry;

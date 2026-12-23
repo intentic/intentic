@@ -47,6 +47,9 @@ export class TranscriptClock {
 
     readonly messages: ComputedRef<readonly ChatMessage[]> = computed(() => this.state.value.messages);
 
+    // The row the live run last wrote words into (TranscriptState.writing).
+    readonly writing: ComputedRef<number | undefined> = computed(() => this.state.value.writing);
+
     // No frame handle kept; an idle tick just returns. The fallback timer is held so it can't fire twice.
     private clockArmed = false;
     private clockFallback: ReturnType<typeof setTimeout> | undefined;
