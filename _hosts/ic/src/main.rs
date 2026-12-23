@@ -707,13 +707,16 @@ enum EngineCommand {
         json: bool,
     },
     /// Which daemon the engine runs: `dockerd`, or `engined`, a fork of Kiri that starts containers faster and keeps
-    /// them running when it crashes. Each has its own images, volumes and containers. Without one, says which it is
+    /// them running when it crashes. This device's sandboxes are carried over to it. Without one, says which it is
     Daemon {
         /// dockerd or engined
         daemon: Option<String>,
         /// The build of engined to run (what engine/daemon/build.sh makes), put into the engine first
         #[arg(long, requires = "daemon")]
         from: Option<std::path::PathBuf>,
+        /// Carry nothing over: the sandboxes stay with the daemon they are on, and the other comes up with what it has
+        #[arg(long, requires = "daemon")]
+        leave: bool,
         /// Skip the confirmation: changing it stops everything on the engine
         #[arg(short = 'y', long = "yes")]
         yes: bool,
@@ -2152,9 +2155,10 @@ fn execute(mut cli: Cli) -> i32 {
             Some(EngineCommand::Daemon {
                 daemon,
                 from,
+                leave,
                 yes,
                 json,
-            }) => engine::run_daemon(daemon.as_deref(), from.as_deref(), yes, json),
+            }) => engine::run_daemon(daemon.as_deref(), from.as_deref(), leave, yes, json),
             Some(EngineCommand::Hold) => engine::run_hold(),
             Some(EngineCommand::Restart { wsl, quiet, app }) => {
                 engine::run_restart(wsl, quiet, app)
@@ -2291,7 +2295,13 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
 fn recovers_an_interrupted_move(command: &Command) -> bool {
     match command {
         Command::Engine {
-            command: Some(EngineCommand::Move { .. }),
+            command:
+                Some(
+                    EngineCommand::Move { .. }
+                    | EngineCommand::Daemon {
+                        daemon: Some(_), ..
+                    },
+                ),
         } => true,
         Command::Docker(DockerCommand::Prepare { dry_run, .. }) => !*dry_run,
         Command::Sandbox(command) => match command {

@@ -6,15 +6,17 @@ Subject: [PATCH] Linux: `kiri daemon` takes dockerd's flags
 So that it can be started in dockerd's place by what already starts dockerd:
 --host (unix and tcp), --tlsverify and its certificates, --data-root,
 --config-file, --pidfile, --group, --bip, --default-address-pool, --log-opt,
---mtu, --default-network-opt and --host-gateway-ip. One it does not know ends
-it, as with dockerd.
+--mtu, --default-network-opt, --host-gateway-ip and --restart (false: nothing
+it holds is started as it comes up). One it does not know ends it, as with
+dockerd.
 
 tcp:// is served over TLS to clients with a certificate of the given CA, and
 only so (daemon/remote.rs).
 
 With any of them it keeps to what dockerd does: no container domains on ports
 80 and 443, no containerd API, no update checks, no crash reports; everything
-is under --data-root; `docker info` says what a client of dockerd looks at;
+is under --data-root, and a volume's Mountpoint is where the host has it there;
+`docker info` says what a client of dockerd looks at;
 container logs are written as they come rather than once a second. Without any,
 nothing changes.
 
@@ -191,7 +193,7 @@ index dbd381a..af664f5 100644
                  | NETWORK
                  | POD_ID
 diff --git a/crates/kiri/src/daemon/api.rs b/crates/kiri/src/daemon/api.rs
-index cb6fb9a..fca012c 100644
+index cb6fb9a..c5a107e 100644
 --- a/crates/kiri/src/daemon/api.rs
 +++ b/crates/kiri/src/daemon/api.rs
 @@ -751,7 +751,7 @@ pub const ENGINE_VERSION: &str = "28.0.0";
@@ -298,6 +300,33 @@ index cb6fb9a..fca012c 100644
      }
      let addrs: Vec<std::net::SocketAddr> = (host, 0).to_socket_addrs().ok()?.collect();
      addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).map(|a| a.ip().to_string())
+@@ -4219,7 +4279,7 @@ fn volume_json(v: &super::volumes::Volume) -> Value {
+     json!({
+         "Name": v.name,
+         "Driver": "local",
+-        "Mountpoint": super::volumes::guest_path(&v.name),
++        "Mountpoint": super::volumes::host_path(&super::volumes::guest_path(&v.name)),
+         "CreatedAt": time::rfc3339(std::time::UNIX_EPOCH + Duration::from_nanos(v.created_ns)),
+         "Labels": if v.labels.is_object() { v.labels.clone() } else { json!({}) },
+         "Scope": "local",
+@@ -5574,7 +5634,7 @@ fn list(req: &Request, engine: &Engine) -> Result<Value, Error> {
+             "Labels": if c.spec.labels.is_object() { c.spec.labels.clone() } else { json!({}) },
+             "HostConfig": {"NetworkMode": c.spec.network_mode},
+             "NetworkSettings": {"Networks": endpoints(c, networks)},
+-            "Mounts": c.spec.mount_info,
++            "Mounts": super::volumes::host_mounts(&c.spec.mount_info),
+         });
+         if let Some(distro) = spec_wsl_distro(&c.spec) {
+             row["KiriWslDistro"] = json!(distro);
+@@ -5691,7 +5751,7 @@ fn inspect(c: &Container, nets: &[super::network::Network], anon_vols: &[String]
+             "GroupAdd": super::hostopts::inspect(&c.spec.host_opts, "GroupAdd"),
+         },
+         "NetworkSettings": network_settings(c, nets),
+-        "Mounts": c.spec.mount_info,
++        "Mounts": super::volumes::host_mounts(&c.spec.mount_info),
+     });
+     v["ExecIDs"] = Value::Null;
+     v["AppArmorProfile"] = json!(super::apparmor::inspect_profile(
 diff --git a/crates/kiri/src/daemon/builder.rs b/crates/kiri/src/daemon/builder.rs
 index 3dd726b..a7dfe83 100644
 --- a/crates/kiri/src/daemon/builder.rs
@@ -379,10 +408,36 @@ index b08860e..bf88fa7 100644
          let d = scratch("keep-storage");
          let f = d.join("daemon.json");
 diff --git a/crates/kiri/src/daemon/engine.rs b/crates/kiri/src/daemon/engine.rs
-index 9c4f0d6..e6132d6 100644
+index 9c4f0d6..1bd016f 100644
 --- a/crates/kiri/src/daemon/engine.rs
 +++ b/crates/kiri/src/daemon/engine.rs
-@@ -7528,6 +7528,7 @@ impl Engine {
+@@ -5053,6 +5053,7 @@ impl Engine {
+         let saved = records.saved;
+         let now = SystemTime::now();
+         let mut restart = Vec::new();
++        let autostart = super::flags::starts_containers();
+         // What the last daemon left running (engine/outlive.rs).
+         #[cfg(target_os = "linux")]
+         let survivor = self.find_survivor();
+@@ -5133,7 +5134,7 @@ impl Engine {
+                         c.oom_killed = oom;
+                         c.finished = Some(from_ns(at_ns));
+                         c.vm_stopped = false;
+-                        if outlive::restarts_after(&c, code) {
++                        if autostart && outlive::restarts_after(&c, code) {
+                             c.restart_count = c.restart_count.saturating_add(1);
+                             c.restart_pending = true;
+                             restart.push(c.id.clone());
+@@ -5144,7 +5145,7 @@ impl Engine {
+                 if c.spec.auto_remove {
+                     to_remove.push(c.id.clone());
+                 }
+-                if comes_back(&c) && !c.restart_pending {
++                if autostart && comes_back(&c) && !c.restart_pending {
+                     // Pending until it starts, also while held: a stop in the meantime cancels it.
+                     c.restart_pending = true;
+                     restart.push(c.id.clone());
+@@ -7528,6 +7529,7 @@ impl Engine {
                          if n.icc_disabled() {
                              net6_opts.push(format!("{}=1", kiri_proto::net_opts::NO_ICC));
                          }
@@ -390,7 +445,7 @@ index 9c4f0d6..e6132d6 100644
                          net6_opts.push(format!("{}={}", kiri_proto::net_opts::NETWORK, n.name));
                      }
                      Err(e) => {
-@@ -9331,6 +9332,7 @@ impl Engine {
+@@ -9331,6 +9333,7 @@ impl Engine {
          if net.icc_disabled() {
              opts.push(format!("{}=1", kiri_proto::net_opts::NO_ICC));
          }
@@ -400,10 +455,10 @@ index 9c4f0d6..e6132d6 100644
              #[cfg(test)]
 diff --git a/crates/kiri/src/daemon/flags.rs b/crates/kiri/src/daemon/flags.rs
 new file mode 100644
-index 0000000..f9395d9
+index 0000000..b9b0724
 --- /dev/null
 +++ b/crates/kiri/src/daemon/flags.rs
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,299 @@
 +//! `kiri daemon` with dockerd's flags: the daemon in dockerd's place, under
 +//! whatever ran dockerd until now (a WSL distro's keeper, an init script).
 +//!
@@ -459,6 +514,10 @@ index 0000000..f9395d9
 +    /// networks people make, where `--mtu` is the default bridge's.
 +    pub network_mtu: Option<u32>,
 +    pub host_gateway: Option<Ipv4Addr>,
++    /// `--restart=false`: containers with a restart policy stay as they are
++    /// when the daemon comes up. dockerd deprecated it and still takes it; it
++    /// is how a daemon is opened for what it holds, with nothing on it woken.
++    pub leave_stopped: bool,
 +}
 +
 +static FLAGS: OnceLock<Flags> = OnceLock::new();
@@ -466,6 +525,11 @@ index 0000000..f9395d9
 +/// The flags the daemon was started with, if with any.
 +pub fn get() -> Option<&'static Flags> {
 +    FLAGS.get()
++}
++
++/// Whether the restart policies start containers as the daemon comes up.
++pub fn starts_containers() -> bool {
++    !get().is_some_and(|f| f.leave_stopped)
 +}
 +
 +/// Takes the flags, before anything reads a setting and before the first
@@ -507,12 +571,16 @@ index 0000000..f9395d9
 +            None => (arg.as_str(), None),
 +        };
 +        // `--flag value` is `--flag=value`, but for a switch.
-+        if matches!(name, "--tlsverify" | "--tls") {
-+            verify = match given.as_deref() {
++        if matches!(name, "--tlsverify" | "--tls" | "--restart") {
++            let on = match given.as_deref() {
 +                None | Some("true" | "1") => true,
 +                Some("false" | "0") => false,
 +                Some(v) => return Err(format!("invalid argument {v:?} for {name}")),
 +            };
++            match name {
++                "--restart" => f.leave_stopped = !on,
++                _ => verify = on,
++            }
 +            continue;
 +        }
 +        if !KNOWN.contains(&name) {
@@ -655,6 +723,9 @@ index 0000000..f9395d9
 +        assert_eq!(f.log_opts["max-size"], "20m");
 +        assert_eq!(f.host_gateway, Some(Ipv4Addr::new(169, 254, 231, 1)));
 +        assert_eq!(f.group.as_deref(), Some("998"));
++        assert!(!f.leave_stopped);
++        assert!(read("--host=unix:///s --restart=false").unwrap().leave_stopped);
++        assert!(!read("--host=unix:///s --restart").unwrap().leave_stopped);
 +    }
 +
 +    #[test]
@@ -1141,6 +1212,19 @@ index 4049b0e..a01af4a 100644
      #[test]
      fn default_bridge_skips_a_subnet_an_interface_address_uses() {
          // docker0 with 172.17.0.1/16 and no carrier, as in #489: its route
+diff --git a/crates/kiri/src/daemon/ops.rs b/crates/kiri/src/daemon/ops.rs
+index 5ebe330..58ed09b 100644
+--- a/crates/kiri/src/daemon/ops.rs
++++ b/crates/kiri/src/daemon/ops.rs
+@@ -597,7 +597,7 @@ fn system_df_with(engine: &Engine, wake: bool) -> Result<Value, Error> {
+             json!({
+                 "Name": v.name,
+                 "Driver": "local",
+-                "Mountpoint": super::volumes::guest_path(&v.name),
++                "Mountpoint": super::volumes::host_path(&super::volumes::guest_path(&v.name)),
+                 "Labels": v.labels,
+                 "Scope": "local",
+                 "Options": {},
 diff --git a/crates/kiri/src/daemon/remote.rs b/crates/kiri/src/daemon/remote.rs
 new file mode 100644
 index 0000000..2261c94
@@ -1513,6 +1597,58 @@ index 0000000..2261c94
 +        }
 +    }
 +}
+diff --git a/crates/kiri/src/daemon/volumes.rs b/crates/kiri/src/daemon/volumes.rs
+index d035bc9..2c5c6d9 100644
+--- a/crates/kiri/src/daemon/volumes.rs
++++ b/crates/kiri/src/daemon/volumes.rs
+@@ -15,6 +15,32 @@ pub fn guest_path(name: &str) -> String {
+     format!("/var/lib/kiri/volumes/{name}/_data")
+ }
+ 
++/// The same folder as the host has it, for whoever asks Docker where a volume
++/// is. With a `--data-root` the agent's data lies in there, and only the
++/// agent sees it at `/var/lib/kiri` (`guest::linux_agent_data`).
++pub fn host_path(guest: &str) -> String {
++    host_path_in(super::flags::get().and_then(|f| f.data_root.as_deref()), guest)
++}
++
++fn host_path_in(data_root: Option<&std::path::Path>, guest: &str) -> String {
++    match data_root.zip(guest.strip_prefix("/var/lib/kiri/")) {
++        Some((root, rest)) => root.join("agent").join(rest).to_string_lossy().into_owned(),
++        None => guest.to_owned(),
++    }
++}
++
++/// A container's mounts as `docker inspect` lists them, its volumes where the
++/// host has them.
++pub fn host_mounts(info: &[serde_json::Value]) -> Vec<serde_json::Value> {
++    let mut info = info.to_vec();
++    for mount in info.iter_mut().filter(|m| m["Type"] == "volume") {
++        if let Some(source) = mount["Source"].as_str().map(host_path) {
++            mount["Source"] = source.into();
++        }
++    }
++    info
++}
++
+ /// Docker's rule: `[a-zA-Z0-9][a-zA-Z0-9_.-]*`.
+ pub fn valid_name(name: &str) -> bool {
+     name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+@@ -265,6 +291,14 @@ mod tests {
+     use super::*;
+     use serde_json::json;
+ 
++    #[test]
++    fn a_volume_is_where_the_host_has_it() {
++        let root = std::path::Path::new("/data/engine");
++        assert_eq!(host_path_in(Some(root), &guest_path("pg")), "/data/engine/agent/volumes/pg/_data");
++        assert_eq!(host_path_in(None, &guest_path("pg")), guest_path("pg"));
++        assert_eq!(host_path_in(Some(root), "/srv/files"), "/srv/files");
++    }
++
+     #[test]
+     fn local_options_like_docker() {
+         let o = local_options(&json!({"type": "none", "o": "bind", "device": "/Users/me/data"})).unwrap();
 diff --git a/crates/kiri/src/guest.rs b/crates/kiri/src/guest.rs
 index dc2d294..045dfbe 100644
 --- a/crates/kiri/src/guest.rs

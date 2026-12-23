@@ -57,6 +57,13 @@ on:
         required: false
         default: false
         type: boolean
+      engined-artifact:
+        description: >-
+          The artifact with a build of engined (engined.yml). With one, the engine's move test also carries the sandbox from
+          dockerd to engined and back.
+        required: false
+        default: ""
+        type: string
       timeout-minutes:
         required: false
         default: 45
@@ -256,6 +263,11 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}
           path: windows-artifacts
+      - uses: ./.github/actions/download-artifact-retry
+        if: ${{ inputs.engined-artifact != '' }}
+        with:
+          name: ${{ inputs.engined-artifact }}
+          path: windows-artifacts
 
       # Restart Manager ends the Tao event loop without ExitRequested. Exercise those exact shipped bytes
       # before tier 1, then uninstall so its first-install assertions still start from a clean machine.
@@ -313,10 +325,12 @@ jobs:
           $engineArgs = @("engine", "--ic-bin", "windows-artifacts/ic-windows-amd64.exe", "--engine-tarball", (Resolve-Path windows-artifacts/intentic-engine-*-x86_64.tar.gz).Path)
           if ($env:SANDBOX_E2E_IMAGE) { $engineArgs += @("--sandbox-image", $env:SANDBOX_E2E_IMAGE) }
           if ($env:DEEP -eq "true") { $engineArgs += "--move" }
+          if ($env:ENGINED -eq "true") { $engineArgs += @("--engined-tarball", (Resolve-Path windows-artifacts/engined-*-x86_64.tar.gz).Path) }
           node _tools/desktop-smoke-windows/dist/main.js @engineArgs
         if: ${{ inputs.engine || inputs.engine-only || inputs.engine-move }}
         env:
           DEEP: ${{ (inputs.deep && !inputs.engine-only) || inputs.engine-move }}
+          ENGINED: ${{ inputs.engined-artifact != '' }}
           # Teardown removes the engine's temporary home, including its default logs. Keep these outside it.
           INTENTIC_LOG_DIR: ${{ runner.temp }}/windows-engine-logs
 

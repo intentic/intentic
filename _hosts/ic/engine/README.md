@@ -30,9 +30,17 @@ daemon engined`. The choice is a word in the distro (`/etc/intentic-engine/daemo
 Everything else on this page is the keeper's and is the same for both: the network, the forwards, the disk, and how the
 engine stops and is handed over. engined takes dockerd's flags so that it can be.
 
-- **Each keeps its own images, volumes and containers**, on the same disk. Changing the daemon carries nothing across.
+- **Each keeps its own images, volumes and containers**, on the same disk. The sandboxes go along when the daemon is
+  changed ([carry.rs](../src/engine/carry.rs)): the other daemon is started beside the running one
+  ([rootfs/side](rootfs/side), in a network namespace of its own so their bridges never meet), takes the images and
+  unpacks them while the sandboxes run, then the volumes with them stopped. On the XFS data disk a volume is cloned, not
+  written out again: 600 MB in 20,000 files took 1.4 s and 2 MB of disk. On an older engine's ext4 disk it is a full
+  copy.
 - **Changing it is a planned stop**: the sandboxes are told, dockerd or engined ends them in order, and the other one
-  starts. When the other one does not come up, ic goes back to the first.
+  starts. When the other one does not come up, or a sandbox does not, everything goes back to the first, also when the
+  `ic` doing it was killed. The daemon that was left keeps its copies for 7 days (`ic engine cleanup`).
+- **Other containers stay behind**, stopped, and are back when the daemon is changed back. `--leave` leaves the sandboxes
+  behind too.
 - **The choice without its binaries does not start the engine.** dockerd would come up in its place with none of the
   sandboxes made on engined, and Intentic would take them for gone.
 
@@ -380,13 +388,14 @@ bash _tools/scripts/build/build-intentic-engine.sh
 ```
 
 Output: `intentic-engine-<version>-x86_64.tar.gz` and a `.sha256` sidecar beside it (about 53 MB). The release attaches
-both to the GitHub release next to the `ic` binaries; CI's and the nightly's Windows build put it into the artifact the
+both to the GitHub release next to the `ic` binaries, and [engined](daemon/README.md#how-it-gets-to-a-pc) beside them; CI's and the nightly's Windows build put it into the artifact the
 Windows smoke's tier 4 runs.
 
 ## Update policy
 
 `ic engine update` replaces only the static Linux docker binaries inside an existing distro so `/var/lib/docker` in the
 distro VHDX is kept, and the Windows CLI and its buildx plugin beside them; the keeper itself is refreshed by every start.
+An engine on engined that follows ic's builds gets this ic's one too, at the same two moments as the rest.
 A running engine is handed over with its sandboxes running when it has live restore and both dockers are of one release
 (29.9.x to 29.9.y; Docker supports no more than that): the keeper ends dockerd, becomes the new keeper and starts the new
 dockerd, and connections the sandboxes have open to the network stay open. Any other running engine tells its sandboxes,

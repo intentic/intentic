@@ -26,6 +26,8 @@ export interface EngineTierOptions {
     readonly tarball: string;
     readonly sandboxImage: string;
     readonly webOrigin: string;
+    /** engined-<version>-x86_64.tar.gz (`build-engined.sh`): with it, the moved sandbox also crosses to engined and back. */
+    readonly engined: string | undefined;
     /** The deep run's part: a sandbox moved onto the engine and back. Minutes, since the sandbox image crosses once. */
     readonly move: boolean;
 }
@@ -74,6 +76,7 @@ const engineInputsReady = async (harness: Harness, options: EngineTierOptions): 
     for (const [what, path] of [
         [`ic.exe`, options.icBin],
         [`the engine's rootfs`, options.tarball],
+        ...(options.engined === undefined ? [] : [[`engined`, options.engined] as const]),
     ] as const) {
         if (!existsSync(path)) {
             harness.fail(`no ${what} at ${path}`, `The Windows build job puts both into the artifact this workflow downloads.`);
@@ -323,8 +326,40 @@ const assertOriginalKey = (harness: Harness, expected: string, received: RunResu
     }
 };
 
+// `ic engine daemon` changes what the engine runs and takes its sandboxes along (_hosts/ic/src/engine/carry.rs): the same
+// container, its files and its key on the other daemon, reached from Windows as before.
+const daemonBothWays = async (harness: Harness, { ic, docker }: MoveContext, fixture: MoveFixture, engined: string): Promise<void> => {
+    const { container, stamp, keyCommand, keyBefore } = fixture;
+    for (const [daemon, given] of [
+        [`engined`, [`--from`, engined]],
+        [`dockerd`, []],
+    ] as const) {
+        harness.section(`its daemon changed to ${daemon}`);
+        const changed = await ic([`engine`, `daemon`, daemon, ...given, `--yes`], MOVE_MS);
+        const runs = await ic([`engine`, `daemon`, `--json`], 60_000);
+        if (changed.code !== 0 || !runs.stdout.includes(`"daemon":"${daemon}"`)) {
+            harness.fail(`ic engine daemon ${daemon} exited ${changed.code}`, `${said(changed)}\n${said(runs)}`);
+            return;
+        }
+        harness.pass(`the engine runs ${daemon}`);
+        const carried = await docker([`exec`, container, `cat`, MARKER]);
+        if (carried.code === 0 && carried.stdout.trim() === stamp) {
+            harness.pass(`the sandbox and its file are on ${daemon}`);
+        } else {
+            harness.fail(`the sandbox on ${daemon} does not hold the file written before`, said(carried));
+        }
+        assertOriginalKey(harness, keyBefore, await docker(keyCommand), `on ${daemon}`);
+        const port = (await docker([`port`, container])).stdout.match(/127\.0\.0\.1:(\d+)/)?.[1];
+        await harness.untilTrue(
+            120,
+            `Windows reaches the sandbox's daemon on ${daemon} (127.0.0.1:${port ?? `no port`})`,
+            async () => port !== undefined && (await httpStatus(`http://127.0.0.1:${port}/health`)) === 200,
+        );
+    }
+};
+
 const moveBothWays = async (harness: Harness, context: MoveContext): Promise<void> => {
-    const { ic, status, docker } = context;
+    const { ic, status, docker, options } = context;
     const fixture = await createMoveFixture(harness, context);
     if (fixture === undefined) {
         return;
@@ -362,6 +397,10 @@ const moveBothWays = async (harness: Harness, context: MoveContext): Promise<voi
             `Windows reaches the moved sandbox's daemon at 127.0.0.1:${port}`,
             async () => (await httpStatus(`http://127.0.0.1:${port}/health`)) === 200,
         );
+    }
+
+    if (options.engined !== undefined) {
+        await daemonBothWays(harness, context, fixture, options.engined);
     }
 
     harness.section(`moved back to Docker Desktop`);

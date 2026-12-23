@@ -3,8 +3,8 @@
 A fork of [Kiri](https://github.com/libracoder/kiri) that the engine can run in dockerd's place: the same Docker API, and
 containers that start in a tenth of the time and outlive a crash of their daemon.
 
-It is a choice and not the default. `ic engine daemon engined` puts a PC's engine on it and `ic engine daemon dockerd` puts
-it back ([ic's side](../../src/engine/daemon.rs), [the keeper's](../rootfs/intentic-engine)).
+It is a choice and not the default. `ic engine daemon engined` puts a PC's engine on it, with its sandboxes, and `ic engine
+daemon dockerd` puts it back ([ic's side](../../src/engine/daemon.rs), [the keeper's](../rootfs/intentic-engine)).
 
 ## Why a fork
 
@@ -22,7 +22,15 @@ removes. Kiri as it is could not take dockerd's place here for three reasons, an
 A fourth is for WSL alone: `--gpus=all` is served from the CDI spec [the keeper](../rootfs/intentic-engine) writes, as
 dockerd does it, so a container gets `nvidia-smi` and does not get the GPU driver on its library path.
 
-Someone who runs Kiri as Kiri sees no change from the first three, so each could go upstream. None has been offered yet.
+A fifth came out of the trial with a real sandbox: a folder that `-v` mounts and that is gone is made again at every
+start, as dockerd does. Kiri made it only with the container, and a sandbox mounts one under `/run`, so none came back
+after the engine restarted.
+
+A patch Kiri takes is one we stop carrying, so they were offered on 2026-12-23. The two small ones are pull requests:
+[the mount folder](https://github.com/libracoder/kiri/pull/1578) and [the GPU](https://github.com/libracoder/kiri/pull/1579).
+Kiri wants larger changes agreed first, so [containers that outlive the daemon](https://github.com/libracoder/kiri/issues/1580)
+and [dockerd's flags](https://github.com/libracoder/kiri/issues/1581) are questions for now. The name is ours alone. Drop a
+patch here when the Kiri version in `pins.toml` has it.
 
 ## What it gains
 
@@ -43,10 +51,17 @@ volume and builds after the first are as fast on either.
 
 ## What to know before using it
 
-- **No sandbox of ours has lived on it yet.** It was tried with small containers, Compose, Docker in Docker, builds and
-  the GPU, for hours and not for weeks.
+- **One real sandbox has lived on it, for hours and not for weeks, and no agent has worked in it.** On omen on
+  2026-12-23 a sandbox was carried to it and back several times. On it, git, npm, Docker inside, the browser, a terminal,
+  the GPU, restarts, memory and CPU limits changed live, the network fence and a backup worked as on dockerd, and it ran
+  on while engined was replaced and while it was killed (back after 1.8 s).
+- **Going to it the first time takes minutes, most of them with the sandbox running.** With the PC at full load, one
+  sandbox (7.8 GB of image, 1.8 GB of files) took 8.8 minutes and was out of reach for 85 s of them. Going back took 38 s,
+  28 s of them out of reach. engined unpacks an image for the first container made from it, so the switch has it do that
+  before it stops anything; in the first trial, without, the sandbox was out of reach for 158 s.
 - **It has its own storage.** Images, volumes and containers made on dockerd are not on it, and the other way round.
-  Changing the daemon moves nothing: what was there is back when it is changed back.
+  Changing the daemon carries Intentic's sandboxes across and nothing else: other containers are back when it is changed
+  back.
 - **The first build takes longer.** BuildKit is part of dockerd; here it is a container (`buildx_buildkit_kiri-build0`)
   whose image is fetched at the first build, from the internet.
 - **It answers as Docker 28.** `docker version` says 28.0.0 with API 1.48, whatever dockerd's version is.
@@ -75,10 +90,26 @@ For a newer Kiri, set its version and commit in [pins.toml](pins.toml) before `p
 daemon takes over running containers only from an agent that speaks its protocol (`PROTOCOL` in Kiri's `kiri-proto`);
 from any other it ends them and starts them again.
 
-Try a build on a PC with `ic engine daemon engined --from <tarball>`. With `IC_ENGINE_DISTRO` set to another name, `ic
-engine install` first makes a second engine that shares nothing with the real one.
+A pull request that changes any of this compiles it ([engined.yml](../../../../.github/workflows/engined.yml)), and the
+nightly Windows run carries a sandbox to it and back. Try a build on a PC with `ic engine daemon engined --from
+<tarball>`. With `IC_ENGINE_DISTRO` set to another name, `ic engine install` first makes a second engine that shares
+nothing with the real one.
 
-There is no release of engined to fetch yet: `ic` asks for a build (`--from`).
+## How it gets to a PC
+
+Every release of Intentic attaches the build whose version [pins.toml](pins.toml) has, and `ic` asks its own release for
+it by name. It is trusted as our other downloads are: `SHA256SUMS` lists it, the release key signs that list for that one
+release, and `ic` checks both before the engine gets it ([release.rs](../../src/engine/release.rs)). The release also
+attests which commit and workflow it came from (`gh attestation verify <tarball> --repo intentic/intentic`).
+
+**A version is compiled once.** The next release takes the tarball from the one before while the version is the same
+([build-engined.sh](../../../../_tools/scripts/build/build-engined.sh)), so a PC fetches it again only when it changed. A
+change to the fork therefore needs a new version: `patches_sha256` in pins.toml holds the patches a version was made of,
+the build refuses others, and `build.sh patches` says when to raise `revision`. `ENGINED_VERSION` in
+[pins.rs](../../src/engine/pins.rs) follows it, held equal by a test.
+
+An engine on engined gets the newer build with `ic engine update`, or at its first start after ic was updated. One that was
+handed a build with `--from` keeps it until it is asked for another.
 
 ## Licence
 

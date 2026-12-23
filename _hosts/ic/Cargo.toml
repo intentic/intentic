@@ -29,6 +29,9 @@ aws-lc-rs = "1"
 # The recovery kit's passphrase (sandbox/backup_kit.rs), stretched with Argon2id: memory-hard, which a passphrase a person
 # types needs and aws-lc-rs's PBKDF2 is not. Without default features: no password-hash strings, no RNG of its own.
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+# The BLAKE2b-512 a release's minisign signature is over (engine/release.rs). argon2 already builds it, so naming it adds
+# no crate.
+blake2 = { version = "0.10", default-features = false }
 # hkem/1 (X25519 + ML-KEM-1024, docs/architecture/cryptography.md) for a move's handshake (sandbox/device_move/wire.rs),
 # the same bytes the TypeScript suites make. On the aws-lc-rs above, so it adds no crate; by path, so every build of ic
 # needs the repository's `_shared/pq-suite` beside `_hosts/ic` (each one builds from a whole checkout).

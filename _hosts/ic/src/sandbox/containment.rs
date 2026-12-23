@@ -87,6 +87,23 @@ impl Live {
     pub fn names_caps(self) -> bool {
         self.memory.is_some() || self.cpus.is_some()
     }
+
+    /// A container's env saying what a live reshape put in force: what is made again from its env alone, on another
+    /// engine or computer, is then made with the swap and the caps it ran with. Pure.
+    pub fn written_into(self, env: &[String]) -> Vec<String> {
+        let shape = Shape::from_env(env)
+            .with_live_swap(Some(self.ask()))
+            .with_live_caps(self.memory, self.cpus);
+        let mut framed = shape::with_swap_env(env.join("\0").as_bytes(), shape.swap.as_deref());
+        if self.names_caps() {
+            framed = shape::with_caps_env(&framed, &shape);
+        }
+        String::from_utf8_lossy(&framed)
+            .split('\0')
+            .filter(|pair| !pair.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
 }
 
 /// What bounds a running sandbox's swap, as the kernel inside it holds it, and the swap a live reshape wrote into it.
@@ -221,9 +238,26 @@ pub fn listed_fields(reading: &Reading) -> Vec<(&'static str, Value)> {
 /// What a live reshape left in `container`, its swap and, since 2026-12-09, its caps (works on a stopped container too:
 /// the file is on its own filesystem, which `docker cp` reads either way). None when there is none.
 pub fn live_override(container: &str) -> Option<Live> {
+    read_override(|path| docker::cp_out(container, shape::WORKLOAD_BOUNDS_OVERRIDE, path).is_none())
+}
+
+/// [`live_override`] of a container on an engine that need not be the one in use.
+pub fn live_override_on(on: &docker::Target, container: &str) -> Option<Live> {
+    let from = format!("{container}:{}", shape::WORKLOAD_BOUNDS_OVERRIDE);
+    read_override(|path| {
+        docker::capture_on(
+            on,
+            &["cp", &from, &path.to_string_lossy()],
+            docker::READ_LIMIT,
+        )
+        .is_ok_and(|ran| ran.code == Some(0))
+    })
+}
+
+fn read_override(copy_to: impl FnOnce(&std::path::Path) -> bool) -> Option<Live> {
     let dir = tempfile::tempdir().ok()?;
     let path = dir.path().join("workload-bounds.json");
-    if docker::cp_out(container, shape::WORKLOAD_BOUNDS_OVERRIDE, &path).is_some() {
+    if !copy_to(&path) {
         return None;
     }
     override_live(&std::fs::read_to_string(&path).ok()?)
@@ -1012,6 +1046,32 @@ mod tests {
         assert_eq!(parse_in_use(""), InUse::default());
         assert!(IN_USE_SCRIPT.contains("memory.current"));
         assert!(IN_USE_SCRIPT.contains("inactive_file"));
+    }
+
+    #[test]
+    fn what_is_made_again_from_the_env_alone_keeps_what_a_live_reshape_set() {
+        let env =
+            |pairs: &[&str]| -> Vec<String> { pairs.iter().map(|pair| pair.to_string()).collect() };
+        let made = env(&["SANDBOX_CPUS=4", "SANDBOX_SWAP=2g", "HOST_SSH_KEY=a\nb"]);
+        let written = |text: &str| {
+            override_live(text)
+                .expect("an override")
+                .written_into(&made)
+        };
+        assert_eq!(
+            written("{\"default\":true,\"swapGib\":3,\"memoryGib\":12,\"cpus\":6}"),
+            env(&["HOST_SSH_KEY=a\nb", "SANDBOX_MEMORY=12g", "SANDBOX_CPUS=6"])
+        );
+        // Back to the defaults, live: no variable, so the next engine derives them.
+        assert_eq!(
+            written("{\"default\":true,\"swapGib\":3,\"memoryGib\":null,\"cpus\":null}"),
+            env(&["HOST_SSH_KEY=a\nb"])
+        );
+        // The swap alone was changed: the caps stay as the env has them.
+        assert_eq!(
+            written("{\"swapGib\":4}"),
+            env(&["SANDBOX_CPUS=4", "HOST_SSH_KEY=a\nb", "SANDBOX_SWAP=4g"])
+        );
     }
 
     #[test]

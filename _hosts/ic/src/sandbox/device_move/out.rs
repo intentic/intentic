@@ -84,7 +84,7 @@ fn plan_with(slug: &str, measure: bool, recipe_wanted: bool, log: &Log) -> Resul
     if !docker::container_exists(&container) {
         bail!("{}", crate::sandbox::missing(slug));
     }
-    let inspect = moves::inspect_on(&on, &container)?;
+    let inspect = moves::inspect_sandbox_on(&on, &container)?;
     let env = moves::env_of(&inspect);
     let Some(image) = moves::env_value(&env, "SANDBOX_IMAGE") else {
         bail!("{slug} predates the run contract, so it cannot be made again on another computer — run `ic sandbox update {slug}` once, then move it.");

@@ -1,4 +1,4 @@
-use std::io::{IsTerminal, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -25,6 +25,9 @@ const KEEPER: &str = include_str!("../../engine/rootfs/intentic-engine");
 const KEEPER_PATH: &str = "/usr/local/bin/intentic-engine";
 /// What a removal runs first: dockerd's bridges, routes and rules out of WSL's shared network namespace.
 const TEARDOWN: &str = include_str!("../../engine/rootfs/teardown");
+/// Runs the daemon the engine does not run, beside the one it does (carry.rs).
+const SIDE: &str = include_str!("../../engine/rootfs/side");
+const SIDE_PATH: &str = "/usr/local/bin/intentic-engine-side";
 const TEARDOWN_PATH: &str = "/usr/local/bin/intentic-engine-teardown";
 
 /// The distro this account's engine runs in: the record's, else the one a new install would import.
@@ -276,6 +279,15 @@ fn start_internal(quiet: bool) -> Result<(), String> {
         if let Err(problem) = upgrade_in_place(&mut record) {
             ui::note(&format!(
                 "the engine was not updated ({problem}); starting the docker it has."
+            ));
+        }
+    } else if engined_is_behind(&record) {
+        if !quiet {
+            ui::detail(&format!("updating engined to {}", pins::ENGINED_VERSION));
+        }
+        if let Err(problem) = renew_engined(&mut record) {
+            ui::note(&format!(
+                "engined was not updated ({problem}); starting the one it has."
             ));
         }
     }
@@ -655,8 +667,7 @@ pub fn set_daemon(next: Daemon, build: Option<&Path>) -> Result<(), String> {
     let before = daemon()?.daemon;
     let answers = engine_answers(&record);
     if let Some(build) = build {
-        ui::detail("putting engined into the engine's distro");
-        install_engined(&record.distro, build)?;
+        put_engined(build)?;
     }
     if before == next {
         if !answers {
@@ -675,7 +686,7 @@ pub fn set_daemon(next: Daemon, build: Option<&Path>) -> Result<(), String> {
     if answers {
         pause_sandboxes(
             &record,
-            "`ic engine daemon` starts the engine on another daemon; the sandbox is back when it is changed back.",
+            "`ic engine daemon --leave` starts the engine on another daemon; the sandbox is back when it is changed back.",
         );
         end_in_order()?;
     } else {
@@ -697,6 +708,106 @@ pub fn set_daemon(next: Daemon, build: Option<&Path>) -> Result<(), String> {
             ),
         }
     })
+}
+
+/// A build of engined put into the engine's distro (daemon.rs `INSTALL`).
+pub fn put_engined(build: &Path) -> Result<(), String> {
+    let record =
+        EngineRecord::load().ok_or("the intentic engine is not installed on this device.")?;
+    ui::detail("putting engined into the engine's distro");
+    install_engined(&record.distro, build)
+}
+
+/// How long the daemon beside has to answer: containerd and an index to read, on a disk the sandboxes are using.
+const BESIDE_WAIT: Duration = Duration::from_secs(90);
+
+/// `daemon` up beside the one the engine runs (rootfs/side), reached as the engine is, on a port of its own.
+pub fn beside(daemon: Daemon) -> Result<super::Beside, String> {
+    let record =
+        EngineRecord::load().ok_or("the intentic engine is not installed on this device.")?;
+    write_into_distro(&record.distro, SIDE_PATH, SIDE)?;
+    let port = free_port()?.to_string();
+    let mut command = Command::new("wsl.exe");
+    intentic_bounded::no_window(&mut command);
+    let mut child = command
+        .args(["-d", &record.distro, "-u", "root", "--exec", SIDE_PATH])
+        .args([daemon.id(), daemon.data(), &port])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("wsl.exe: {error}"))?;
+    let env = EngineEnv {
+        host: format!("tcp://127.0.0.1:{port}"),
+        pipe: None,
+        ..env_of(&record)
+    };
+    let deadline = Instant::now() + BESIDE_WAIT;
+    // allow(product-polling): a dockerd in the distro answering on its TCP port has no signal to wait on from Windows; asked a few times a second while it starts, bounded, once per switch.
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            let mut said = String::new();
+            if let Some(mut stderr) = child.stderr.take() {
+                let _ = stderr.read_to_string(&mut said);
+            }
+            return Err(format!(
+                "{} did not start beside the engine: {}",
+                daemon.id(),
+                nonempty(&said, "it ended without a word").trim()
+            ));
+        }
+        let up =
+            docker::engine_with_env(&env.host, &env.cert_path, &env.bin, Duration::from_secs(5))
+                .up();
+        if up {
+            return Ok(super::Beside::new(docker::Target::Intentic(env), child));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    drop(super::Beside::new(docker::Target::Intentic(env), child));
+    Err(format!(
+        "{} did not answer beside the engine within {} seconds (/var/log/intentic-side.log in its distro).",
+        daemon.id(),
+        BESIDE_WAIT.as_secs()
+    ))
+}
+
+/// A port nothing on this PC's loopback has now.
+fn free_port() -> Result<u16, String> {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(|error| format!("no free port on 127.0.0.1: {error}"))
+}
+
+pub fn engine_disk() -> Result<super::EngineDisk, String> {
+    let (code, said, stderr) = wsl::run_wsl(
+        &[
+            "-d",
+            &distro(),
+            "-u",
+            "root",
+            "--exec",
+            "sh",
+            "-c",
+            super::daemon::DISK,
+        ],
+        Duration::from_secs(30),
+    )?;
+    super::daemon::disk(&said)
+        .filter(|_| code == 0)
+        .map(|disk| super::EngineDisk {
+            free: crate::checks::windows_free_bytes()
+                .0
+                .map_or(disk.free, |free| free.min(disk.free)),
+            ..disk
+        })
+        .ok_or_else(|| {
+            format!(
+                "the engine's disk could not be read: {}",
+                nonempty(&stderr, &said).trim()
+            )
+        })
 }
 
 fn install_engined(distro: &str, build: &Path) -> Result<(), String> {
@@ -757,7 +868,26 @@ fn upgrade_in_place(record: &mut EngineRecord) -> Result<(), String> {
         install_cli()?;
     }
     ensure_buildx()?;
+    if engined_is_behind(record) {
+        renew_engined(record)?;
+    }
     record.version = pins::ENGINE_VERSION.to_string();
+    record.save()
+}
+
+/// Whether the engine follows ic's engined (mod.rs `follow_engined`) and this ic goes with another build of it.
+fn engined_is_behind(record: &EngineRecord) -> bool {
+    fetch::release().is_some()
+        && record
+            .engined
+            .as_deref()
+            .is_some_and(|has| has != pins::ENGINED_VERSION)
+}
+
+/// This ic's build of engined put into the engine's distro.
+fn renew_engined(record: &mut EngineRecord) -> Result<(), String> {
+    install_engined(&record.distro, &fetch::ensure_engined(&mut |_, _| {})?)?;
+    record.engined = Some(pins::ENGINED_VERSION.to_string());
     record.save()
 }
 
@@ -1224,6 +1354,7 @@ fn write_record(port: u16, active: bool, distro: &str) -> Result<EngineRecord, S
         distro: distro.to_string(),
         pipe: None,
         wsl: existing_wsl(),
+        engined: EngineRecord::load().and_then(|record| record.engined),
     };
     record.save()?;
     Ok(record)
@@ -1622,6 +1753,7 @@ mod tests {
             distro: "intentic-engine".into(),
             pipe: None,
             wsl: Vec::new(),
+            engined: None,
         };
         let waiting = not_answering(&record, Duration::from_secs(120), true);
         assert!(waiting.contains("keeper is already running in the intentic-engine distro"));

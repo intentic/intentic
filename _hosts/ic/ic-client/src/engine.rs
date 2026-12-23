@@ -82,6 +82,10 @@ pub struct EngineRecord {
     /// The WSL distros this engine serves as their Docker (`ic engine wsl enable`, ic's engine/wsl_integration.rs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wsl: Vec<String>,
+    /// The build of engined the engine runs, when it is one that follows ic's (`ic engine daemon engined`, ic's
+    /// engine/mod.rs `follow_engined`). Missing on dockerd, and for a build handed in with `--from`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engined: Option<String>,
 }
 
 fn yes() -> bool {
@@ -269,6 +273,7 @@ mod tests {
             distro: "intentic-engine".to_string(),
             pipe: Some("npipe:////./pipe/intentic-engine.me".to_string()),
             wsl: vec!["Ubuntu".to_string()],
+            engined: Some("0.3.4-intentic.1".to_string()),
         };
         let json = serde_json::to_string(&record).unwrap();
         let back: EngineRecord = serde_json::from_str(&json).unwrap();

@@ -80,6 +80,7 @@ const main = async (): Promise<number> => {
         await runEngineTier(harness, {
             icBin,
             tarball,
+            engined: flag(argv, `engined-tarball`),
             sandboxImage: flag(argv, `sandbox-image`) ?? `ghcr.io/intentic/sandbox:stable`,
             webOrigin: flag(argv, `web-origin`) ?? `https://app.intentic.dev`,
             move: present(argv, `move`),

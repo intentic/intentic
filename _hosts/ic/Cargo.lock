@@ -488,6 +488,7 @@ version = "0.0.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
+ "blake2",
  "clap",
  "getrandom 0.4.3",
  "http",

@@ -70,7 +70,7 @@ node _tools/desktop-smoke-windows/dist/main.js outage [--editor-dist <_editor/we
 node _tools/desktop-smoke-windows/dist/main.js setup [--sandbox-image <ref>] [--ic-bin <ic.exe>] [--web-origin <url>]
 node _tools/desktop-smoke-windows/dist/main.js agents [--turn-seconds <n>]
 node _tools/desktop-smoke-windows/dist/main.js engine --ic-bin <ic.exe> --engine-tarball <intentic-engine-*.tar.gz> \
-    [--sandbox-image <ref>] [--web-origin <url>] [--move]
+    [--sandbox-image <ref>] [--web-origin <url>] [--move [--engined-tarball <engined-*.tar.gz>]]
 node _tools/desktop-smoke-windows/dist/main.js teardown
 ```
 
@@ -85,6 +85,6 @@ reads `INTENTIC_AGENT_AUTH_VOLUME` and stands the turn down without it. `teardow
 - [src/tier-setup.ts](src/tier-setup.ts) — tier 2: the installed `connect.ps1` brings a sandbox up.
 - [src/tier-agents.ts](src/tier-agents.ts) — tier 3: the sandbox is reachable, gated, and runs a turn.
 - [src/tier-engine.ts](src/tier-engine.ts) — tier 4: Intentic's engine installs, publishes to Windows, and carries a
-  sandbox across and back.
+  sandbox across and back, between dockerd and engined too where it is given a build of that.
 - [src/doctor.ts](src/doctor.ts) — whether this machine can answer what the tiers ask.
 - [src/harness.ts](src/harness.ts) — per-assertion deadlines and the failure count.

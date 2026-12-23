@@ -4,6 +4,7 @@
 #   build.sh [out-dir]        build it: Kiri at the pinned commit, patches/ on it
 #   build.sh source <dir>     the patched source as a git checkout, a commit per patch, to change or rebase
 #   build.sh patches <dir>    write that checkout's commits back into patches/
+#   build.sh name             the tarball's name, which has the version in it
 #
 # KIRI_SOURCE names a clone to take Kiri from instead of its own address.
 set -euo pipefail
@@ -17,6 +18,13 @@ pin() {
 }
 COMMIT="$(pin kiri_commit)"
 VERSION="$(pin kiri_version)-intentic.$(pin revision)"
+NAME="engined-$VERSION"
+
+# One version is one source: a release that carried a version already is fetched again rather than built again
+# (_tools/scripts/build/build-engined.sh).
+patches_sha256() {
+  cat "$ROOT"/patches/*.patch | sha256sum | awk '{ print $1 }'
+}
 
 source_into() {
   if [ -e "$1" ] && [ -n "$(ls -A "$1")" ]; then
@@ -35,6 +43,10 @@ source_into() {
 }
 
 case "${1:-}" in
+  name)
+    echo "$NAME-x86_64.tar.gz"
+    exit
+    ;;
   source)
     source_into "${2:?which folder}"
     echo "Kiri $(pin kiri_version) with $(git -C "$2" rev-list --count "$COMMIT..HEAD") patches in $2"
@@ -44,16 +56,23 @@ case "${1:-}" in
     rm -f "$ROOT"/patches/*.patch
     git -C "${2:?which folder}" format-patch -q --no-signature --zero-commit --no-stat -N -o "$ROOT/patches" "$COMMIT"
     ls "$ROOT/patches"
+    if [ "$(patches_sha256)" != "$(pin patches_sha256)" ]; then
+      sed -i "s/^patches_sha256 = .*/patches_sha256 = \"$(patches_sha256)\"/" "$ROOT/pins.toml"
+      echo "changed: raise \`revision\` in pins.toml if engined $VERSION was ever in a release"
+    fi
     exit
     ;;
 esac
 
+if [ "$(patches_sha256)" != "$(pin patches_sha256)" ]; then
+  echo "error: patches/ is not what pins.toml calls $VERSION: raise \`revision\` and set patches_sha256 = \"$(patches_sha256)\"" >&2
+  exit 1
+fi
 OUT_DIR="${1:-$(git -C "$ROOT" rev-parse --show-toplevel)/_hosts/ic/dist-bin}"
 mkdir -p "$OUT_DIR"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 source_into "$WORK/src"
-NAME="engined-$VERSION"
 mkdir "$WORK/$NAME"
 
 # The compiler reads the source and answers on stdout: what it writes stays in the container, and this user owns the rest.

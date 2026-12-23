@@ -200,9 +200,14 @@ pub fn run_mode(word: Option<&str>, json: bool) -> Result<()> {
 pub fn run_daemon(
     word: Option<&str>,
     build: Option<&std::path::Path>,
+    leave: bool,
     yes: bool,
     json: bool,
 ) -> Result<()> {
+    // A switch cut off before is undone first: which daemon is the one in use is what it left half changed.
+    if word.is_some() {
+        super::moves::recover(false)?;
+    }
     let now = super::daemon().map_err(Fail::from)?;
     let Some(word) = word else {
         if json {
@@ -234,23 +239,39 @@ pub fn run_daemon(
             "--from is a build of engined; dockerd comes with ic.".to_string(),
         ));
     }
+    let given = build.is_some();
+    let fetched = if daemon::wants_build(&now, next, given, pins::ENGINED_VERSION) {
+        fetch_engined(now.engined.as_deref())?
+    } else {
+        None
+    };
+    let build = build.or(fetched.as_deref());
+    // Whether a later ic may bring its own build of engined here.
+    let follow = || {
+        let on = next == Daemon::Engined && !given && fetch::release().is_some();
+        super::follow_engined(on).map_err(Fail::from)
+    };
     match daemon::plan(&now, next, build.is_some()) {
         Plan::Nothing => {
+            follow()?;
             ui::done(&format!("The engine already runs {}.", next.id()));
             return Ok(());
         }
-        Plan::NoBuild => {
-            return Err(Fail(
-                "there is no engined in this engine yet, and no release of it to fetch. Build one (_hosts/ic/engine/daemon/build.sh) and name it: ic engine daemon engined --from <engined-…-x86_64.tar.gz>"
-                    .to_string(),
-            ))
+        Plan::Renew => {
+            ui::act(&format!(
+                "Putting the new build of {} into the engine",
+                next.id()
+            ));
+            super::set_daemon(next, build).map_err(Fail::from)?;
+            follow()?;
+            ui::done(&format!("The intentic engine runs {}.", next.id()));
+            return Ok(());
         }
-        Plan::Renew => {}
-        Plan::Switch => {
+        Plan::Switch if leave => {
             if !ui::confirm(
                 &format!("Run the intentic engine on {}?", next.id()),
                 &format!(
-                    "Everything on it stops first. {next} and {now} each keep their own images, volumes and containers: the sandboxes here now are not carried across, and are back when you go back (ic engine daemon {now}).",
+                    "Everything on it stops, and stays with {now}: the sandboxes here now are back when you go back (ic engine daemon {now} --leave). The ones {next} kept from before run instead.",
                     next = next.id(),
                     now = now.daemon.id()
                 ),
@@ -259,18 +280,50 @@ pub fn run_daemon(
                 ui::cancelled();
                 return Ok(());
             }
+            ui::act(&format!("Putting the intentic engine on {}", next.id()));
+            super::carry::leave(next, build)?;
+        }
+        Plan::Switch => {
+            if !super::carry::run(now.daemon, next, build, yes)? {
+                ui::cancelled();
+                return Ok(());
+            }
         }
     }
-    ui::act(&format!("Putting the intentic engine on {}", next.id()));
-    super::set_daemon(next, build).map_err(Fail::from)?;
+    follow()?;
     ui::done(&format!("The intentic engine runs {}.", next.id()));
-    if next != now.daemon {
-        ui::later(&[(
-            "go back to the sandboxes you had".to_string(),
-            format!("ic engine daemon {}", now.daemon.id()),
-        )]);
-    }
+    ui::later(&[(
+        "go back".to_string(),
+        format!("ic engine daemon {}", now.daemon.id()),
+    )]);
     Ok(())
+}
+
+/// This ic's build of engined in the cache. Where it cannot be had, the one the engine has (`installed`) does.
+fn fetch_engined(installed: Option<&str>) -> Result<Option<std::path::PathBuf>> {
+    ui::act("Getting engined for the intentic engine");
+    let mut shown = 0;
+    let got = fetch::ensure_engined(&mut |done, total| {
+        let percent = done * 100 / total.max(1);
+        if percent != shown {
+            shown = percent;
+            ui::step("fetch", &format!("downloading engined: {percent}%"));
+        }
+    });
+    match (got, installed) {
+        (Ok(file), _) => Ok(Some(file)),
+        (Err(problem), Some(version)) => {
+            ui::note(&format!(
+                "engined {} could not be fetched ({problem}); using the {version} this engine has.",
+                pins::ENGINED_VERSION
+            ));
+            Ok(None)
+        }
+        (Err(problem), None) => Err(Fail(format!(
+            "engined {} could not be fetched: {problem}",
+            pins::ENGINED_VERSION
+        ))),
+    }
 }
 
 /// `ic engine stop --until-app-opens`: down until the desktop app's next start (`HoldKind::Closed`).

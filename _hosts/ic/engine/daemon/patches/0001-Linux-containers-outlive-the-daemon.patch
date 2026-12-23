@@ -2592,10 +2592,3 @@ index 1ea7c2c..abaae02 100644
      }
  
      /// Measures `n` sequential round trips over the agent connection.
-diff --git a/stack.log b/stack.log
-new file mode 100644
-index 0000000..a9f489e
---- /dev/null
-+++ b/stack.log
-@@ -0,0 +1 @@
-+sh: line 0: can't open /checkstack-each.sh: no such file

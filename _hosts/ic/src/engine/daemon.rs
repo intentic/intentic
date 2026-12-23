@@ -1,7 +1,7 @@
 //! Which daemon the engine runs: Docker's own `dockerd`, or `engined`, our fork of Kiri (engine/daemon), which speaks
 //! the same API (`ic engine daemon`). Each keeps its images, volumes and containers in a folder of its own on the
-//! engine's disk and sees nothing of the other's, so changing it is a planned stop and a start, and changing it back
-//! finds everything as it was left. The keeper (engine/rootfs/intentic-engine) reads the choice from the distro.
+//! engine's disk and sees nothing of the other's; the sandboxes are taken along when it changes (carry.rs). The keeper
+//! (engine/rootfs/intentic-engine) reads the choice from the distro.
 
 use super::moves::DOCKER_DATA;
 
@@ -70,6 +70,21 @@ for bin in engined-init engined; do
 done
 cp "$work/LICENSE" "$work/NOTICE" "$work/CHANGES" "$work/version" /usr/local/share/engined/"#;
 
+/// Prints what [`disk`] reads: the filesystem Docker's data is on, and the KiB a process may still write there. Both
+/// daemons' folders are on the same one (rootfs/intentic-engine, `use_data_disk`).
+pub(super) const DISK: &str =
+    "stat -f -c %T /var/lib/docker && df -Pk /var/lib/docker | awk 'NR == 2 { print $4 }'";
+
+/// Pure: [`DISK`]'s answer.
+pub(super) fn disk(said: &str) -> Option<super::EngineDisk> {
+    let mut lines = said.lines().map(str::trim);
+    let filesystem = lines.next()?;
+    Some(super::EngineDisk {
+        shares_blocks: filesystem == "xfs",
+        free: lines.next()?.parse::<u64>().ok()?.checked_mul(1024)?,
+    })
+}
+
 /// Pure: [`READ`]'s answer.
 pub(super) fn chosen(said: &str) -> Chosen {
     let mut lines = said.lines().map(str::trim);
@@ -93,16 +108,17 @@ pub enum Plan {
     Renew,
     /// The engine stops in order and starts on the other daemon.
     Switch,
-    /// `engined` is asked for, and there is no build of it: neither in the distro nor given.
-    NoBuild,
+}
+
+/// Pure: whether `next` runs a build of engined that has to be fetched first: none was given, and the distro has another
+/// than `pinned` or none.
+pub fn wants_build(now: &Chosen, next: Daemon, given: bool, pinned: &str) -> bool {
+    next == Daemon::Engined && !given && now.engined.as_deref() != Some(pinned)
 }
 
 /// Pure.
-pub fn plan(now: &Chosen, next: Daemon, build_given: bool) -> Plan {
-    if next == Daemon::Engined && now.engined.is_none() && !build_given {
-        return Plan::NoBuild;
-    }
-    match (now.daemon == next, build_given) {
+pub fn plan(now: &Chosen, next: Daemon, new_build: bool) -> Plan {
+    match (now.daemon == next, new_build) {
         (true, true) => Plan::Renew,
         (true, false) => Plan::Nothing,
         (false, _) => Plan::Switch,
@@ -115,6 +131,15 @@ mod tests {
 
     const KEEPER: &str = include_str!("../../engine/rootfs/intentic-engine");
     const BUILD: &str = include_str!("../../engine/daemon/build.sh");
+
+    #[test]
+    fn the_disk_says_what_a_copy_takes() {
+        let xfs = disk("xfs\n1000\n").unwrap();
+        assert!(xfs.shares_blocks && xfs.free == 1_024_000);
+        assert!(!disk("ext2/ext3\n1000\n").unwrap().shares_blocks);
+        assert_eq!(disk("xfs\n"), None);
+        assert_eq!(disk(""), None);
+    }
 
     #[test]
     fn a_distro_nobody_chose_in_runs_dockerd() {
@@ -164,20 +189,36 @@ mod tests {
     }
 
     #[test]
-    fn engined_needs_a_build_and_a_new_build_of_it_is_no_switch() {
+    fn engined_is_fetched_when_the_distro_has_another_and_a_new_build_of_it_is_no_switch() {
         let bare = chosen("\n\n");
-        assert_eq!(plan(&bare, Daemon::Engined, false), Plan::NoBuild);
+        assert!(wants_build(&bare, Daemon::Engined, false, "2"));
+        assert!(!wants_build(&bare, Daemon::Engined, true, "2"));
+        assert!(!wants_build(&bare, Daemon::Dockerd, false, "2"));
+        assert!(wants_build(
+            &chosen("dockerd\n1\n"),
+            Daemon::Engined,
+            false,
+            "2"
+        ));
+        assert!(!wants_build(
+            &chosen("dockerd\n2\n"),
+            Daemon::Engined,
+            false,
+            "2"
+        ));
+        // Chosen, and its binaries gone: the keeper does not start, and choosing it again brings them.
+        assert!(wants_build(
+            &chosen("engined\n\n"),
+            Daemon::Engined,
+            false,
+            "2"
+        ));
         assert_eq!(plan(&bare, Daemon::Engined, true), Plan::Switch);
         assert_eq!(plan(&bare, Daemon::Dockerd, false), Plan::Nothing);
         let on_it = chosen("engined\n1\n");
         assert_eq!(plan(&on_it, Daemon::Engined, true), Plan::Renew);
         assert_eq!(plan(&on_it, Daemon::Engined, false), Plan::Nothing);
         assert_eq!(plan(&on_it, Daemon::Dockerd, false), Plan::Switch);
-        // Chosen, and its binaries gone: the keeper does not start, and choosing it again says what is missing.
-        assert_eq!(
-            plan(&chosen("engined\n\n"), Daemon::Engined, false),
-            Plan::NoBuild
-        );
     }
 
     #[test]

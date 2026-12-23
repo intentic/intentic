@@ -94,7 +94,14 @@ pub fn skip_welcome() {
 /// `Wsl/Service/WSAETIMEDOUT` while the PC's WSL was busy, and the same call a moment later ran).
 pub fn run_wsl(args: &[&str], limit: Duration) -> Result<(i32, String, String), String> {
     let run = || -> Result<(i32, String, String), String> {
-        let output = crate::docker::run_bounded("wsl.exe", args, limit).map_err(|fail| fail.0)?;
+        let mut output =
+            crate::docker::run_bounded("wsl.exe", args, limit).map_err(|fail| fail.0)?;
+        if output.timed_out && output.stdout.is_empty() && output.stderr.is_empty() {
+            output.stderr = format!(
+                "WSL did not answer within {} seconds. Try again when this PC is less busy.",
+                limit.as_secs()
+            );
+        }
         Ok((
             output.code.unwrap_or(-1),
             without_nuls(output.stdout),

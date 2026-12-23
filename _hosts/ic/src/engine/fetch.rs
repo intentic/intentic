@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::paths;
 use super::pins;
+use super::release;
 use crate::fetch as http_fetch;
 
 /// Where a fetch ahead of a setup is, the engine's or the image's (`ic image prefetch`), for the desktop app's bar.
@@ -210,6 +211,46 @@ pub fn ensure_pinned(url: &str, name: &str, sha256: &str) -> Result<PathBuf, Str
     paths::ensure_dir(&dir)?;
     let file = dir.join(name);
     download_pinned(url, &file, sha256, &mut |_, _| {})?;
+    Ok(file)
+}
+
+/// The release this ic is of, whose assets go with it; `None` for a build from source, which has none unless
+/// `IC_ENGINE_RELEASE_TAG` names one.
+pub fn release() -> Option<String> {
+    if crate::VERSION != "0.0.0" {
+        return Some(crate::VERSION.to_string());
+    }
+    let tag = std::env::var("IC_ENGINE_RELEASE_TAG").ok()?;
+    Some(tag.trim_start_matches('v').to_string()).filter(|tag| !tag.is_empty())
+}
+
+/// This ic's build of engined in the engine cache, fetched when it is not there yet. A copy that is there is checked
+/// against the release's signed SHA256SUMS too (release.rs), before it goes into the engine.
+pub fn ensure_engined(progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, String> {
+    let version = release().ok_or(
+        "this ic was built from source, so no release of it has an engined. Build one (_hosts/ic/engine/daemon/build.sh) and name it with --from.",
+    )?;
+    let dir = paths::cache_dir().ok_or("could not find this account's home folder.")?;
+    paths::ensure_dir(&dir)?;
+    let asset = |name: &str| {
+        format!("https://github.com/intentic/intentic/releases/download/v{version}/{name}")
+    };
+    // In a folder of their own: these are only believed for the run that fetched them.
+    let work = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let text = |name: &str| {
+        let file = work.path().join(name);
+        fetch_resumed(&asset(name), &file, &mut |_, _| {})?;
+        std::fs::read_to_string(&file).map_err(|error| format!("{name} of v{version}: {error}"))
+    };
+    let sums = text("SHA256SUMS")?;
+    let want = release::digest_of(
+        pins::ENGINED_NAME,
+        &sums,
+        &text("SHA256SUMS.sig")?,
+        &version,
+    )?;
+    let file = dir.join(pins::ENGINED_NAME);
+    download_pinned(&asset(pins::ENGINED_NAME), &file, &want, progress)?;
     Ok(file)
 }
 

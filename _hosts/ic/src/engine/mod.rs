@@ -6,6 +6,7 @@
 //! and only the move switches the PC onto it.
 
 pub mod background;
+pub mod carry;
 pub mod choice;
 mod commands;
 mod compact;
@@ -37,6 +38,7 @@ pub(crate) mod wsl_errors;
 
 #[cfg(windows)]
 mod relay;
+mod release;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -573,6 +575,95 @@ pub fn set_daemon(next: daemon::Daemon, build: Option<&std::path::Path>) -> Resu
     #[cfg(not(windows))]
     {
         let _ = (next, build);
+        Err(DAEMON_IS_WINDOWS_ONLY.to_string())
+    }
+}
+
+/// A build of engined put into the engine's distro. What runs keeps running what it runs.
+pub fn install_engined(build: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::put_engined(build)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = build;
+        Err(DAEMON_IS_WINDOWS_ONLY.to_string())
+    }
+}
+
+/// Whether the engine's engined follows this ic's own: `ic engine update`, and a start after ic is updated, then put the
+/// build in that this ic goes with. One handed in with `--from` stays until another is asked for.
+pub fn follow_engined(on: bool) -> Result<(), String> {
+    let mut record =
+        EngineRecord::load().ok_or("the intentic engine is not installed on this device.")?;
+    record.engined = on.then(|| pins::ENGINED_VERSION.to_string());
+    record.save()
+}
+
+/// Nothing runs on it but what this ic started there: a daemon's own few seconds, with room for a busy disk.
+const BESIDE_ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// The daemon the engine does not run, up beside the one it does for as long as this is held (rootfs/side).
+pub struct Beside {
+    target: crate::docker::Target,
+    child: std::process::Child,
+}
+
+impl Beside {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn new(target: crate::docker::Target, child: std::process::Child) -> Beside {
+        Beside { target, child }
+    }
+
+    pub fn target(&self) -> &crate::docker::Target {
+        &self.target
+    }
+
+    pub fn end(self) {}
+}
+
+impl Drop for Beside {
+    /// Its stdin closing ends it, in order; it is waited for, since the engine may change to it next.
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        if !matches!(
+            intentic_bounded::wait_within(&mut self.child, BESIDE_ENDS_WITHIN),
+            Ok(Some(_))
+        ) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+pub fn beside(daemon: daemon::Daemon) -> Result<Beside, String> {
+    #[cfg(windows)]
+    {
+        windows::beside(daemon)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = daemon;
+        Err(DAEMON_IS_WINDOWS_ONLY.to_string())
+    }
+}
+
+/// The engine's disk: the bytes that can still be written (in the distro, and on the Windows drive under it, whichever is
+/// less), and whether two files can share blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EngineDisk {
+    pub free: u64,
+    pub shares_blocks: bool,
+}
+
+pub fn engine_disk() -> Result<EngineDisk, String> {
+    #[cfg(windows)]
+    {
+        windows::engine_disk()
+    }
+    #[cfg(not(windows))]
+    {
         Err(DAEMON_IS_WINDOWS_ONLY.to_string())
     }
 }

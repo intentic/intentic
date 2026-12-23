@@ -235,6 +235,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # engined, the daemon a PC's engine can run in dockerd's place, which ic fetches from its own release and checks against the
+  # release's signed sums (_hosts/ic/engine/daemon).
+  engined:
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/engined.yml
+
   # The agents that run on a person's own computer (intentic-machine, intentic-keyring, and the Windows installer's
   # intentic-files), compiled AHEAD OF TIME on each platform they ship for: Bun's compiler does not cross-compile, so a
   # platform's machine code is made on that platform (compile-agent.sh says what it buys). GitHub's hosted runners,
@@ -682,14 +692,14 @@ jobs:
   # stitching (release-images.sh needs both halves, so sandbox-arm64 and images-amd64 both gate it — merging
   # without one would fail after the GitHub release already went out), and the attestations.
   publish:
-    needs: [plan, windows-verify, windows-away, sandbox-arm64, images-amd64, linux-build, ic-build-more]
+    needs: [plan, windows-verify, windows-away, sandbox-arm64, images-amd64, linux-build, ic-build-more, engined]
     # THE ONE WAY PAST windows-verify: the repository variable RELEASE_SKIP_WINDOWS_VERIFY set to EXACTLY the version
     # being released lets this job publish though windows-verify failed (it must have run: skipped means no Windows
     # build to ship), or, with WINDOWS_UNIT_LANE=off, though it never ran: then `windows-away` passing is that check.
     # It exists for a Windows machine nobody can reach (a locked session no job can unlock, 2026-11-21), not for a candidate that failed its smoke. Pinned to one version so a forgotten variable never waves
     # a later release through; delete it once that version is out. `!cancelled()` because a failed need otherwise
     # skips this job before the expression is read.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.windows-verify.result == 'success' || (needs.windows-verify.result == 'failure' && needs.plan.outputs.version != '' && vars.RELEASE_SKIP_WINDOWS_VERIFY == needs.plan.outputs.version) || (needs.windows-verify.result == 'skipped' && needs.windows-away.result == 'success')) && needs.sandbox-arm64.result == 'success' && needs.images-amd64.result == 'success' && needs.linux-build.result == 'success' && needs.ic-build-more.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.windows-verify.result == 'success' || (needs.windows-verify.result == 'failure' && needs.plan.outputs.version != '' && vars.RELEASE_SKIP_WINDOWS_VERIFY == needs.plan.outputs.version) || (needs.windows-verify.result == 'skipped' && needs.windows-away.result == 'success')) && needs.sandbox-arm64.result == 'success' && needs.images-amd64.result == 'success' && needs.linux-build.result == 'success' && needs.ic-build-more.result == 'success' && needs.engined.result == 'success' }}
     runs-on: [self-hosted, intentic, desktop]
     container:
       # Still ci-desktop rather than ci-base: the assemble step re-runs verify-desktop-bundle.sh over the
@@ -786,12 +796,17 @@ jobs:
         with:
           name: ic-release-binaries-more
           path: _hosts/ic/dist-bin
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: engined
+          path: _hosts/ic/dist-bin
       # Two jobs now build the five, so the set is counted before anything is tagged: a shim asks this Release for
-      # its platform's binary by name, and a missing one is a one-liner that 404s for everyone on that platform.
-      - name: Every platform's ic is here
+      # its platform's binary by name, and a missing one is a one-liner that 404s for everyone on that platform. The
+      # windows ic asks it for engined, by the name its own source has.
+      - name: Every platform's ic is here, and engined
         shell: bash
         run: |
-          for name in ic-linux-amd64 ic-linux-arm64 ic-windows-amd64.exe ic-darwin-amd64 ic-darwin-arm64; do
+          for name in ic-linux-amd64 ic-linux-arm64 ic-windows-amd64.exe ic-darwin-amd64 ic-darwin-arm64 "$(bash _hosts/ic/engine/daemon/build.sh name)"; do
             [ -f "_hosts/ic/dist-bin/$name" ] || { echo "::error::_hosts/ic/dist-bin/$name is missing"; exit 1; }
           done
       - uses: ./.github/actions/ghcr-login

@@ -68,6 +68,11 @@ pub const DOCKER_BUILDX_URL: &str =
 pub const DOCKER_BUILDX_SHA256: &str =
     "4fe4cc38adf48169132749b6ca22a990928db0118e3407584ee553723115d287";
 
+/// The build of engined, our fork of Kiri, this ic goes with: engine/daemon/pins.toml's Kiri and `revision`. Every release
+/// attaches it (_tools/scripts/build/build-engined.sh).
+pub const ENGINED_VERSION: &str = "0.3.4-intentic.1";
+pub const ENGINED_NAME: &str = "engined-0.3.4-intentic.1-x86_64.tar.gz";
+
 /// The engine cache's name for a pinned download: its URL's last segment, which carries its version.
 pub fn cached_name(url: &str) -> String {
     url.rsplit('/').next().unwrap_or("download").to_string()
@@ -79,8 +84,9 @@ pub const CLI_EXTRACT: &str = "docker-cli-extract";
 /// Whether `name` is a download the engine cache keeps under its version, of a version this build does not pin: nothing
 /// asks for it by that name any more. A file the cache never named is not. Pure.
 pub fn superseded(name: &str) -> bool {
-    const VERSIONED: [(&str, &str); 5] = [
+    const VERSIONED: [(&str, &str); 6] = [
         ("intentic-engine-", "-x86_64.tar.gz"),
+        ("engined-", "-x86_64.tar.gz"),
         ("docker-cli-", ".zip"),
         ("docker-linux-", ".tgz"),
         ("buildx-v", ".windows-amd64.exe"),
@@ -88,6 +94,7 @@ pub fn superseded(name: &str) -> bool {
     ];
     let pinned = [
         TARBALL_NAME.to_string(),
+        ENGINED_NAME.to_string(),
         cli_zip_name(),
         linux_tgz_name(),
         cached_name(DOCKER_BUILDX_WINDOWS_URL),
@@ -139,6 +146,7 @@ mod tests {
     fn only_a_download_of_another_version_is_superseded() {
         for pinned in [
             TARBALL_NAME.to_string(),
+            ENGINED_NAME.to_string(),
             cli_zip_name(),
             linux_tgz_name(),
             cached_name(DOCKER_BUILDX_WINDOWS_URL),
@@ -150,6 +158,7 @@ mod tests {
         }
         for old in [
             "intentic-engine-1.1.0-x86_64.tar.gz",
+            "engined-0.3.4-intentic.0-x86_64.tar.gz",
             "docker-cli-29.5.0.zip",
             "docker-linux-29.5.0.tgz",
             "buildx-v0.30.0.windows-amd64.exe",
@@ -196,5 +205,38 @@ mod tests {
             "alpine_sha256 must be hex"
         );
         let _ = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engine/pins.toml");
+    }
+    /// The engine's own build of engined and the one this ic asks its release for are one version, and that version is
+    /// these patches: the release hands on the build it made before for as long as the version is the same.
+    #[test]
+    fn engined_is_the_build_its_pins_and_patches_say() {
+        let toml = include_str!("../../engine/daemon/pins.toml");
+        assert_eq!(
+            ENGINED_VERSION,
+            format!(
+                "{}-intentic.{}",
+                pin_value(toml, "kiri_version"),
+                pin_value(toml, "revision")
+            )
+        );
+        assert_eq!(
+            ENGINED_NAME,
+            format!("engined-{ENGINED_VERSION}-x86_64.tar.gz")
+        );
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engine/daemon/patches");
+        let mut patches: Vec<PathBuf> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        patches.sort();
+        let all: Vec<u8> = patches
+            .iter()
+            .flat_map(|patch| std::fs::read(patch).unwrap())
+            .collect();
+        assert_eq!(
+            crate::util::sha256_hex(&all),
+            pin_value(toml, "patches_sha256"),
+            "`engine/daemon/build.sh patches` writes it, and says when `revision` has to be raised"
+        );
     }
 }

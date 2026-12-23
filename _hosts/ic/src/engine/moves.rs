@@ -68,7 +68,7 @@ pub struct Journal {
 #[serde(rename_all = "camelCase")]
 pub struct Made {
     pub slug: String,
-    /// The engine it was made on (a [`Kind`] id).
+    /// The engine it was made on: a [`Kind`] id, or a [`super::daemon::Daemon`]'s.
     pub on: String,
     pub name: String,
     /// A container rather than a volume.
@@ -85,12 +85,12 @@ fn made_by_a_move(journal: &Journal, slug: &str, on: &str, name: &str) -> bool {
 }
 
 /// `name` written down as made on `on` for `slug`, once.
-fn note_made(slug: &str, on: Kind, name: &str, container: bool) -> Result<()> {
+fn note_made(slug: &str, on: &str, name: &str, container: bool) -> Result<()> {
     update_journal(|journal| {
-        if !made_by_a_move(journal, slug, on.id(), name) {
+        if !made_by_a_move(journal, slug, on, name) {
             journal.made.push(Made {
                 slug: slug.to_string(),
-                on: on.id().to_string(),
+                on: on.to_string(),
                 name: name.to_string(),
                 container,
             });
@@ -120,7 +120,7 @@ pub struct Moving {
     pub to: String,
     pub started: u64,
     pub heartbeat: u64,
-    /// The engine it carries from (a [`Kind`] id). An entry of ic 1.429.0 or older names only `to`.
+    /// The engine it carries from: a [`Kind`] id, or a [`super::daemon::Daemon`]'s (carry.rs). An entry of ic 1.429.0 or older names only `to`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     /// The move's own log, where its rollback adds its line.
@@ -277,7 +277,7 @@ pub(crate) fn update_journal(change: impl FnOnce(&mut Journal)) -> Result<()> {
     save_journal(&journal)
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     sandbox::now_ms()
 }
 
@@ -387,7 +387,16 @@ pub fn run(args: Args) -> Result<()> {
         return Ok(());
     }
     let source = ready_source(from)?;
-    let plan = plan(&source, &target, from, to, &log)?;
+    let plan = plan(&source, Some(&target), from.name(), &log)?;
+    if to == Kind::Intentic {
+        if let Some(sandbox) = plan
+            .sandboxes
+            .iter()
+            .find(|sandbox| uses_gpu(&sandbox.inspect, &env_of(&sandbox.inspect)))
+        {
+            bail!("{} uses this device's GPU, which the intentic engine cannot pass through yet. It stays on Docker Desktop, and so does this device: nothing was moved.", sandbox.slug);
+        }
+    }
     for (slug, kept_by) in &plan.left_alone {
         ui::note(&format!("{slug} is kept by ic on {kept_by}, which reaches Docker Desktop by itself: it stays there."));
     }
@@ -458,7 +467,7 @@ pub fn run(args: Args) -> Result<()> {
             records.push((sandbox.slug.clone(), record));
         }
         let mut carry = Carried::new(sandbox);
-        match move_one(sandbox, &source, &target, to, &mut carry, &log) {
+        match move_one(sandbox, &source, &target, to.id(), &mut carry, &log) {
             Ok(()) => carried.push(carry),
             Err(Fail(reason)) => {
                 failure = Some(format!("{}: {reason}", sandbox.slug));
@@ -477,7 +486,7 @@ pub fn run(args: Args) -> Result<()> {
             ),
         );
         for carry in carried.iter().rev() {
-            undo(carry, &source, Some(&target), to, &log);
+            undo(carry, &source, Some(&target), to.id(), &log);
             if let Some((_, record)) = records.iter().find(|(slug, _)| *slug == carry.slug) {
                 let _ = crate::record::write(&carry.slug, record);
             }
@@ -495,7 +504,7 @@ pub fn run(args: Args) -> Result<()> {
     }
     switch(to)?;
     docker::adopt_target(&target);
-    update_journal(|journal| record_finished(journal, &carried, from, to, now_ms()))?;
+    update_journal(|journal| record_finished(journal, &carried, from.id(), to.id(), now_ms()))?;
     drop(locks);
     if to == Kind::DockerDesktop {
         // Nothing runs on our engine now but the copies kept for the days: it rests until cleanup needs it.
@@ -528,23 +537,29 @@ pub fn run(args: Args) -> Result<()> {
 
 /// A move that carried every sandbox, written down as finished: what it made is the sandboxes now, and the source's
 /// copies are kept for [`KEEP_DAYS`]. Pure.
-fn record_finished(journal: &mut Journal, carried: &[Carried], from: Kind, to: Kind, now: u64) {
+pub(super) fn record_finished(
+    journal: &mut Journal,
+    carried: &[Carried],
+    from: &str,
+    to: &str,
+    now: u64,
+) {
     journal.moving = None;
     let remove_after = now + KEEP_DAYS * DAY_MS;
     for carry in carried {
         // What it made on the target is the sandbox now, no longer a copy to clear away.
-        forget_made(journal, &carry.slug, to.id(), None);
+        forget_made(journal, &carry.slug, to, None);
         // A move back makes the copies the earlier move left on this engine the live ones again, and the record of
         // them is over.
         for earlier in journal.moved.iter_mut() {
-            if earlier.slug == carry.slug && earlier.from == to.id() && !earlier.removed {
+            if earlier.slug == carry.slug && earlier.from == to && !earlier.removed {
                 earlier.removed = true;
             }
         }
         journal.moved.push(Moved {
             slug: carry.slug.clone(),
-            from: from.id().to_string(),
-            to: to.id().to_string(),
+            from: from.to_string(),
+            to: to.to_string(),
             at: now,
             containers: carry
                 .renamed
@@ -715,61 +730,14 @@ pub fn recover(explicit: bool) -> Result<bool> {
             log.line(line);
         }
     };
-    let ended = match recovery_of(&moving, super::in_use()) {
-        Recovery::Forget => "its entry named no engine this ic knows, so it was dropped and nothing else touched".to_string(),
-        Recovery::Finish { from, to, carried } => {
-            update_journal(|journal| record_finished(journal, &carried, from, to, now_ms()))?;
-            format!(
-                "it had carried every sandbox and switched this device to {}, so it was recorded as finished; {}'s copies stay, stopped, for {KEEP_DAYS} days",
-                to.name(),
-                from.name()
-            )
-        }
-        Recovery::Undo { from, to, carried } => {
-            let source = ready_source(from)?;
-            let target = reachable(to);
-            if target.is_none() {
-                said(&format!("{} does not answer: what the move made there stays recorded, for the next move to replace.", to.name()));
-            }
-            let mut locks = Vec::new();
-            for carry in &carried {
-                if let Ok(lock) = crate::sandbox::lock::hold_for_person(&carry.slug) {
-                    locks.push(lock);
-                }
-            }
-            let fallback;
-            let into = match &log {
-                Some(log) => log,
-                None => {
-                    fallback = Log::create_named("engine", "move")?;
-                    &fallback
-                }
-            };
-            for carry in carried.iter().rev() {
-                undo(carry, &source, target.as_ref(), to, into);
-            }
-            drop(locks);
-            format!("rolled back: every sandbox it had begun is back on {}", from.name())
-        }
-        Recovery::Legacy { switched: true, .. } => {
-            "this device had already switched engines, so its sandboxes run there; nothing was undone".to_string()
-        }
-        Recovery::Legacy {
-            from,
-            to,
-            switched: false,
-        } => {
-            let source = ready_source(from)?;
-            let (given, names) = give_back_legacy(&source, from, &said)?;
-            if to == Kind::Intentic {
-                note_legacy_leftovers(&source, &names, to, &said);
-            }
-            if given.is_empty() {
-                format!("rolled back: no container on {} was set aside by it", from.name())
-            } else {
-                format!("rolled back: {} back on {} by their own names", given.join(", "), from.name())
-            }
-        }
+    let ended = if let Some((from, to)) = super::carry::between(&moving) {
+        let log = match &log {
+            Some(log) => log,
+            None => &Log::create_named("engine", "daemon")?,
+        };
+        super::carry::recover(&moving, from, to, log)?
+    } else {
+        undo_a_move(&moving, &log, &said)?
     };
     update_journal(|journal| {
         if journal
@@ -790,9 +758,69 @@ pub fn recover(explicit: bool) -> Result<bool> {
     Ok(true)
 }
 
+/// A move between two engines put right, as [`recovery_of`] says. Answers what became of it.
+fn undo_a_move(moving: &Moving, log: &Option<Log>, said: &dyn Fn(&str)) -> Result<String> {
+    Ok(match recovery_of(moving, super::in_use()) {
+        Recovery::Forget => "its entry named no engine this ic knows, so it was dropped and nothing else touched".to_string(),
+        Recovery::Finish { from, to, carried } => {
+            update_journal(|journal| record_finished(journal, &carried, from.id(), to.id(), now_ms()))?;
+            format!(
+                "it had carried every sandbox and switched this device to {}, so it was recorded as finished; {}'s copies stay, stopped, for {KEEP_DAYS} days",
+                to.name(),
+                from.name()
+            )
+        }
+        Recovery::Undo { from, to, carried } => {
+            let source = ready_source(from)?;
+            let target = reachable(to);
+            if target.is_none() {
+                said(&format!("{} does not answer: what the move made there stays recorded, for the next move to replace.", to.name()));
+            }
+            let mut locks = Vec::new();
+            for carry in &carried {
+                if let Ok(lock) = crate::sandbox::lock::hold_for_person(&carry.slug) {
+                    locks.push(lock);
+                }
+            }
+            let fallback;
+            let into = match log {
+                Some(log) => log,
+                None => {
+                    fallback = Log::create_named("engine", "move")?;
+                    &fallback
+                }
+            };
+            for carry in carried.iter().rev() {
+                undo(carry, &source, target.as_ref(), to.id(), into);
+            }
+            drop(locks);
+            format!("rolled back: every sandbox it had begun is back on {}", from.name())
+        }
+        Recovery::Legacy { switched: true, .. } => {
+            "this device had already switched engines, so its sandboxes run there; nothing was undone".to_string()
+        }
+        Recovery::Legacy {
+            from,
+            to,
+            switched: false,
+        } => {
+            let source = ready_source(from)?;
+            let (given, names) = give_back_legacy(&source, from, said)?;
+            if to == Kind::Intentic {
+                note_legacy_leftovers(&source, &names, to, said);
+            }
+            if given.is_empty() {
+                format!("rolled back: no container on {} was set aside by it", from.name())
+            } else {
+                format!("rolled back: {} back on {} by their own names", given.join(", "), from.name())
+            }
+        }
+    })
+}
+
 /// The log of the move itself, opened to add to: the one its entry names, else (an entry of an older ic) the newest
 /// move log written since it started. None when there is none to be had, which is said on the terminal alone.
-fn log_of(moving: &Moving) -> Option<Log> {
+pub(super) fn log_of(moving: &Moving) -> Option<Log> {
     if let Some(path) = moving.log.as_deref() {
         if let Ok(log) = Log::append(std::path::Path::new(path)) {
             return Some(log);
@@ -997,7 +1025,7 @@ fn note_legacy_leftovers(source: &Target, names: &[String], to: Kind, said: &dyn
         .map(|line| line.trim().to_string())
         .collect();
     for (slug, volume) in legacy_leftovers(&sources, &on_target, &load_journal(), to.id()) {
-        if note_made(&slug, to, &volume, false).is_ok() {
+        if note_made(&slug, to.id(), &volume, false).is_ok() {
             said(&format!(
                 "{volume} on {} is this move's partial copy: written down for the next move to replace",
                 to.name()
@@ -1063,7 +1091,7 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
     if journal.moving.is_some() {
         return Ok(());
     }
-    let mut removed: Vec<(String, u64)> = Vec::new();
+    let mut removed = super::carry::clean_up(&due);
     for moved in &due {
         if moved.from == DEVICE_FROM {
             for container in &moved.containers {
@@ -1109,15 +1137,7 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
         if !answers(&engine) {
             continue;
         }
-        for container in &moved.containers {
-            let _ = docker::capture_on(&engine, &["rm", "-f", container], docker::READ_LIMIT);
-        }
-        for volume in &moved.volumes {
-            let _ = docker::capture_on(&engine, &["volume", "rm", volume], docker::READ_LIMIT);
-        }
-        for image in &moved.images {
-            let _ = docker::capture_on(&engine, &["image", "rm", image], docker::READ_LIMIT);
-        }
+        remove_copies(&engine, moved);
         if !acted {
             ui::act("clean up moved copies");
             acted = true;
@@ -1145,7 +1165,7 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
         if !answers(&engine) {
             continue;
         }
-        match cleanup_intentic_leftovers(&engine, kind, now) {
+        match cleanup_intentic_leftovers(&engine, kind.id(), kind != super::in_use(), now) {
             Ok((images, helpers)) if images > 0 || helpers > 0 => {
                 if !acted {
                     ui::act("clean up moved copies");
@@ -1182,6 +1202,38 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
     Ok(())
 }
 
+/// What `moved` left on `engine`, removed.
+pub(super) fn remove_copies(engine: &Target, moved: &Moved) {
+    let remove = |args: &[&str]| {
+        let _ = docker::capture_on(engine, args, docker::READ_LIMIT);
+    };
+    for container in &moved.containers {
+        remove(&["rm", "-f", container]);
+    }
+    remove_parked(engine, &moved.slug);
+    for volume in &moved.volumes {
+        remove(&["volume", "rm", volume]);
+    }
+    for image in &moved.images {
+        remove(&["image", "rm", image]);
+    }
+}
+
+/// The version parked for a rollback when `slug`'s sandbox moved away from `engine`, removed: with the sandbox gone from
+/// there it has nothing to go back to, and it holds the volumes (2026-12-23, a move back within a day of a restart was
+/// refused as "volume is in use").
+fn remove_parked(engine: &Target, slug: &str) {
+    let there = docker::capture_on(
+        engine,
+        &["container", "inspect", &sandbox::container_of(slug)],
+        docker::READ_LIMIT,
+    );
+    if there.is_ok_and(|ran| ran.code == Some(1)) {
+        let parked = sandbox::parked_of(slug);
+        let _ = docker::capture_on(engine, &["rm", "-f", &parked], docker::READ_LIMIT);
+    }
+}
+
 pub(crate) const IMAGE_SOURCE_LABEL: &str = "org.opencontainers.image.source";
 pub(crate) const INTENTIC_SOURCE: &str = "https://github.com/intentic/intentic";
 pub(crate) const SANDBOX_REPOSITORY: &str = "ghcr.io/intentic/sandbox";
@@ -1202,15 +1254,16 @@ pub fn stale_helper(
     }
 }
 
-/// Remove the stopped ic egress helpers whose sandbox is gone from `kind`'s engine and, when this device's sandboxes left
-/// that engine, ic's own images nothing there uses (superseded.rs `left_behind`): the engine in use has its own tidy, which
+/// Remove the stopped ic egress helpers whose sandbox is gone from the engine called `id` and, when this device's
+/// sandboxes `left` that engine, ic's own images nothing there uses (superseded.rs `left_behind`): the engine in use has its own tidy, which
 /// knows its sandboxes' rollback targets and staged builds. Never a volume, and no image is ever force-removed.
 ///
 /// (2026-12-22) The images step asked `docker ps` for `{{.ImageID}}`, a field its format does not have, so on any engine
 /// with a container it failed every day, and what it was for (8 GB and more per sandbox) stayed.
-fn cleanup_intentic_leftovers(
+pub(super) fn cleanup_intentic_leftovers(
     target: &Target,
-    kind: Kind,
+    id: &str,
+    left: bool,
     now: bool,
 ) -> std::result::Result<(usize, usize), String> {
     let ask = |args: &[&str]| {
@@ -1230,12 +1283,12 @@ fn cleanup_intentic_leftovers(
             ask: &ask,
             published: &crate::image_cache::published,
             home: &home,
-            seen: &format!("unused-images-{}.json", kind.id()),
+            seen: &format!("unused-images-{id}.json"),
             now: now_ms(),
             grace: if now { 0 } else { superseded::GRACE_MS },
             dry_run: false,
         },
-        kind != super::in_use(),
+        left,
     )
 }
 
@@ -1379,7 +1432,7 @@ fn ready_source(from: Kind) -> Result<Target> {
     Ok(source)
 }
 
-fn answers(target: &Target) -> bool {
+pub(super) fn answers(target: &Target) -> bool {
     docker::capture_on(
         target,
         &["version", "--format", "{{.Server.Os}}"],
@@ -1434,27 +1487,52 @@ fn switch(to: Kind) -> Result<()> {
 
 /// One sandbox and what lives beside it, read off the engine it leaves.
 #[derive(Debug, Clone)]
-struct Sandbox {
-    slug: String,
-    container: String,
+pub(super) struct Sandbox {
+    pub(super) slug: String,
+    pub(super) container: String,
     /// The whole `docker inspect` of its container.
     inspect: Value,
     /// The image its container runs (SANDBOX_IMAGE), and the base it composes against when that is another image here.
-    images: Vec<String>,
+    pub(super) images: Vec<String>,
     /// Containers beside it: the Windows deploy target, an old tunnel sidecar.
-    companions: Vec<(String, Value)>,
+    pub(super) companions: Vec<(String, Value)>,
     /// Every named volume those containers mount, with whether it holds a Docker engine's data.
-    volumes: Vec<(String, bool)>,
+    pub(super) volumes: Vec<(String, bool)>,
     bytes: u64,
+    /// The images' part of `bytes`.
+    pub(super) image_bytes: u64,
 }
 
-struct Plan {
-    sandboxes: Vec<Sandbox>,
-    left_alone: Vec<(String, String)>,
-    bytes: u64,
+#[cfg(test)]
+impl Sandbox {
+    pub(super) fn for_test(slug: &str, image_bytes: u64) -> Sandbox {
+        Sandbox {
+            slug: slug.to_string(),
+            container: sandbox::container_of(slug),
+            inspect: Value::Null,
+            images: Vec::new(),
+            companions: vec![(format!("{DIND_PREFIX}{slug}"), Value::Null)],
+            volumes: Vec::new(),
+            bytes: image_bytes,
+            image_bytes,
+        }
+    }
 }
 
-fn plan(source: &Target, target: &Target, from: Kind, to: Kind, log: &Log) -> Result<Plan> {
+pub(super) struct Plan {
+    pub(super) sandboxes: Vec<Sandbox>,
+    pub(super) left_alone: Vec<(String, String)>,
+    pub(super) bytes: u64,
+}
+
+/// The sandboxes of this side on `source`, which its messages call `from`, each with what goes along. Without a `target`
+/// to look at, every image counts as one to copy.
+pub(super) fn plan(
+    source: &Target,
+    target: Option<&Target>,
+    from: &str,
+    log: &Log,
+) -> Result<Plan> {
     let listed = docker::capture_on(
         source,
         &[
@@ -1468,11 +1546,7 @@ fn plan(source: &Target, target: &Target, from: Kind, to: Kind, log: &Log) -> Re
         docker::READ_LIMIT,
     )?;
     if listed.code != Some(0) {
-        bail!(
-            "{} would not list its containers: {}",
-            from.name(),
-            listed.stderr
-        );
+        bail!("{from} would not list its containers: {}", listed.stderr);
     }
     let names: Vec<String> = listed
         .stdout
@@ -1486,9 +1560,9 @@ fn plan(source: &Target, target: &Target, from: Kind, to: Kind, log: &Log) -> Re
     for slug in sandbox::slugs_of(&names) {
         let container = sandbox::container_of(&slug);
         if !names.contains(&container) {
-            bail!("an interrupted update left {slug} set aside on {} — start it (`ic sandbox start {slug}`) before moving.", from.name());
+            bail!("an interrupted update left {slug} set aside on {from} — start it (`ic sandbox start {slug}`) before moving.");
         }
-        let inspect = inspect_on(source, &container)?;
+        let inspect = inspect_sandbox_on(source, &container)?;
         let env = env_of(&inspect);
         if let side::Stamp::Side(kept) = side::stamp_in(env.join("\0").as_bytes()) {
             if !kept.same(&here) {
@@ -1497,9 +1571,6 @@ fn plan(source: &Target, target: &Target, from: Kind, to: Kind, log: &Log) -> Re
             }
         }
         mounted_key_file(&inspect)?;
-        if to == Kind::Intentic && uses_gpu(&inspect, &env) {
-            bail!("{slug} uses this device's GPU, which the intentic engine cannot pass through yet. It stays on Docker Desktop, and so does this device: nothing was moved.");
-        }
         let Some(image) = env_value(&env, "SANDBOX_IMAGE") else {
             bail!("{slug} predates the run contract, so it cannot be made again on another engine — run `ic sandbox update {slug}` once, then move.");
         };
@@ -1529,15 +1600,16 @@ fn plan(source: &Target, target: &Target, from: Kind, to: Kind, log: &Log) -> Re
                 }
             }
         }
-        let mut size = 0u64;
-        for (volume, _) in &volumes {
-            size += volume_bytes(source, volume, &image).unwrap_or(0);
-        }
-        for image in &images {
-            if !same_image(source, target, image) {
-                size += image_bytes(source, image).unwrap_or(0);
-            }
-        }
+        let in_volumes: u64 = volumes
+            .iter()
+            .filter_map(|(volume, _)| volume_bytes(source, volume, &image))
+            .sum();
+        let in_images: u64 = images
+            .iter()
+            .filter(|image| !target.is_some_and(|target| same_image(source, target, image)))
+            .filter_map(|image| image_bytes(source, image))
+            .sum();
+        let size = in_volumes + in_images;
         log.line(&format!(
             "{slug}: {} volumes, {} bytes",
             volumes.len(),
@@ -1552,6 +1624,7 @@ fn plan(source: &Target, target: &Target, from: Kind, to: Kind, log: &Log) -> Re
             companions,
             volumes,
             bytes: size,
+            image_bytes: in_images,
         });
     }
     Ok(Plan {
@@ -1609,15 +1682,24 @@ pub struct Carried {
     created_containers: Vec<String>,
     /// Every volume carried, by name: what the source keeps for the days.
     #[serde(default)]
-    volumes: Vec<String>,
+    pub(super) volumes: Vec<String>,
 }
 
 impl Carried {
-    fn new(sandbox: &Sandbox) -> Carried {
+    pub(super) fn new(sandbox: &Sandbox) -> Carried {
         Carried {
             slug: sandbox.slug.clone(),
             ..Carried::default()
         }
+    }
+
+    pub(super) fn slug(&self) -> &str {
+        &self.slug
+    }
+
+    /// Whether anything was made on the other engine.
+    pub(super) fn made_anything(&self) -> bool {
+        !(self.created_volumes.is_empty() && self.created_containers.is_empty())
     }
 }
 
@@ -1625,54 +1707,15 @@ fn move_one(
     sandbox: &Sandbox,
     source: &Target,
     target: &Target,
-    to: Kind,
+    to: &str,
     carry: &mut Carried,
     log: &Log,
 ) -> Result<()> {
     let slug = &sandbox.slug;
     log.section(&format!("moving {slug}"));
-    // Stopped and set aside, the sandbox first and what lives beside it after.
-    let mut aside: Vec<(String, &Value)> = vec![(sandbox.container.clone(), &sandbox.inspect)];
-    aside.extend(
-        sandbox
-            .companions
-            .iter()
-            .map(|(name, inspect)| (name.clone(), inspect)),
-    );
-    for (name, inspect) in &aside {
-        let moved = format!("{name}{MOVED_SUFFIX}");
-        if inspect["State"]["Running"].as_bool() == Some(true) {
-            carry.running.push(name.clone());
-        }
-        // Written down before the stop and the rename, so an ic killed between them is undone by the next one.
-        carry.renamed.push((name.clone(), moved.clone()));
-        keep_progress(carry)?;
-        say(slug, "stopping", json!({ "container": name }));
-        run_on(
-            source,
-            &["stop", "-t", "60", name],
-            Duration::from_secs(120),
-        )?;
-        let _ = run_on(source, &["rm", "-f", &moved], docker::READ_LIMIT);
-        run_on(source, &["rename", name, &moved], docker::READ_LIMIT)?;
-    }
-
-    // The companions' own files (an SSH key the deploy target was given lives in its container, not on a volume) go
-    // across as images of themselves.
+    let companion_images = set_aside(sandbox, source, carry)?;
     let mut images = sandbox.images.clone();
-    let mut companion_images = Vec::new();
-    for (name, _) in &sandbox.companions {
-        let image = format!("intentic-moved-{}:{}", name, now_ms());
-        carry.committed.push(image.clone());
-        keep_progress(carry)?;
-        run_on(
-            source,
-            &["commit", &format!("{name}{MOVED_SUFFIX}"), &image],
-            Duration::from_secs(600),
-        )?;
-        images.push(image.clone());
-        companion_images.push(image);
-    }
+    images.extend(companion_images.iter().cloned());
     let missing: Vec<String> = images
         .iter()
         .filter(|image| !same_image(source, target, image))
@@ -1718,8 +1761,67 @@ fn move_one(
         carry.volumes.push(volume.clone());
         keep_progress(carry)?;
     }
+    bring_up(sandbox, &companion_images, target, to, carry)
+}
 
-    // The sandbox's network, then a stopped placeholder the reshape makes the sandbox from.
+/// The sandbox stopped and set aside on `source`, itself first and what lives beside it after. Answers an image of each
+/// companion: its own files (an SSH key the deploy target was given lives in its container, not on a volume) go across
+/// in it.
+pub(super) fn set_aside(
+    sandbox: &Sandbox,
+    source: &Target,
+    carry: &mut Carried,
+) -> Result<Vec<String>> {
+    let slug = &sandbox.slug;
+    let mut aside: Vec<(String, &Value)> = vec![(sandbox.container.clone(), &sandbox.inspect)];
+    aside.extend(
+        sandbox
+            .companions
+            .iter()
+            .map(|(name, inspect)| (name.clone(), inspect)),
+    );
+    for (name, inspect) in &aside {
+        let moved = format!("{name}{MOVED_SUFFIX}");
+        if inspect["State"]["Running"].as_bool() == Some(true) {
+            carry.running.push(name.clone());
+        }
+        // Written down before the stop and the rename, so an ic killed between them is undone by the next one.
+        carry.renamed.push((name.clone(), moved.clone()));
+        keep_progress(carry)?;
+        say(slug, "stopping", json!({ "container": name }));
+        run_on(
+            source,
+            &["stop", "-t", "60", name],
+            Duration::from_secs(120),
+        )?;
+        let _ = run_on(source, &["rm", "-f", &moved], docker::READ_LIMIT);
+        run_on(source, &["rename", name, &moved], docker::READ_LIMIT)?;
+    }
+    let mut images = Vec::new();
+    for (name, _) in &sandbox.companions {
+        let image = format!("intentic-moved-{}:{}", name, now_ms());
+        carry.committed.push(image.clone());
+        keep_progress(carry)?;
+        run_on(
+            source,
+            &["commit", &format!("{name}{MOVED_SUFFIX}"), &image],
+            Duration::from_secs(600),
+        )?;
+        images.push(image);
+    }
+    Ok(images)
+}
+
+/// The sandbox made again on `target`, where its images and volumes are, and run as it was: its network, then a stopped
+/// placeholder the reshape makes the sandbox from, then what lived beside it.
+pub(super) fn bring_up(
+    sandbox: &Sandbox,
+    companion_images: &[String],
+    target: &Target,
+    to: &str,
+    carry: &mut Carried,
+) -> Result<()> {
+    let slug = &sandbox.slug;
     ensure_network_on(target, slug)?;
     let placeholder = placeholder_args(&sandbox.inspect, &sandbox.container, &sandbox.images[0]);
     let refs: Vec<&str> = placeholder.iter().map(String::as_str).collect();
@@ -1753,7 +1855,7 @@ fn move_one(
     heartbeat();
 
     // What lived beside it, as it was.
-    for ((name, inspect), image) in sandbox.companions.iter().zip(&companion_images) {
+    for ((name, inspect), image) in sandbox.companions.iter().zip(companion_images) {
         let args = clone_args(inspect, name, image);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         run_on(target, &refs, Duration::from_secs(120))?;
@@ -1777,7 +1879,7 @@ fn move_one(
 /// Put a sandbox back as it was on the source: what the target got is removed, and the source's copies take their
 /// names back and run again if they ran. Best effort, and said when a step fails. Without a `target` (it does not
 /// answer: an interrupted move's recovery) nothing is removed there, and what the move made stays recorded as [`Made`].
-fn undo(carry: &Carried, source: &Target, target: Option<&Target>, to: Kind, log: &Log) {
+pub(super) fn undo(carry: &Carried, source: &Target, target: Option<&Target>, to: &str, log: &Log) {
     log.section(&format!("undoing {}", carry.slug));
     if let Some(target) = target {
         remove_made(carry, target, to, log);
@@ -1806,7 +1908,7 @@ fn undo(carry: &Carried, source: &Target, target: Option<&Target>, to: Kind, log
 
 /// `moved` renamed back to `name` on the source, when the move got that far: a container still under its own name was
 /// never set aside (its rename is written down before it is made), and is left as it is. Answers whether it renamed.
-fn give_back(source: &Target, name: &str, moved: &str) -> Result<bool> {
+pub(super) fn give_back(source: &Target, name: &str, moved: &str) -> Result<bool> {
     let there = |container: &str| {
         docker::capture_on(
             source,
@@ -1824,7 +1926,7 @@ fn give_back(source: &Target, name: &str, moved: &str) -> Result<bool> {
 
 /// What a sandbox's move made on the target, removed. Removed only when the engine says so: what it refused stays
 /// recorded as made ([`Made`]), for the next move to replace.
-fn remove_made(carry: &Carried, target: &Target, to: Kind, log: &Log) {
+pub(super) fn remove_made(carry: &Carried, target: &Target, to: &str, log: &Log) {
     let mut gone: Vec<String> = Vec::new();
     let mut removed = |args: &[&str], name: &str| {
         let ran = docker::capture_on(target, args, docker::READ_LIMIT);
@@ -1846,16 +1948,16 @@ fn remove_made(carry: &Carried, target: &Target, to: Kind, log: &Log) {
     for volume in &carry.created_volumes {
         removed(&["volume", "rm", "-f", volume], volume);
     }
-    let _ = update_journal(|journal| forget_made(journal, &carry.slug, to.id(), Some(&gone)));
+    let _ = update_journal(|journal| forget_made(journal, &carry.slug, to, Some(&gone)));
 }
 
 /// A volume of the same name on the target is one an earlier move left there (a copy it kept, or one it made and never
 /// finished: [`Made`]), which this move supersedes, or an empty one, which holds nothing to lose; anything else is
 /// somebody else's, which it refuses to touch.
-fn prepare_volume(
+pub(super) fn prepare_volume(
     source: &Target,
     target: &Target,
-    to: Kind,
+    to: &str,
     slug: &str,
     volume: &str,
     helper: &str,
@@ -1868,9 +1970,9 @@ fn prepare_volume(
     let left_by_us = journal.moved.iter().any(|moved| {
         !moved.removed
             && moved.slug == slug
-            && moved.from == to.id()
+            && moved.from == to
             && moved.volumes.iter().any(|v| v == volume)
-    }) || made_by_a_move(&journal, slug, to.id(), volume);
+    }) || made_by_a_move(&journal, slug, to, volume);
     let empty = (exists && !left_by_us)
         .then(|| volume_empty(target, volume, helper))
         .flatten();
@@ -1880,13 +1982,14 @@ fn prepare_volume(
             for moved in journal
                 .moved
                 .iter()
-                .filter(|moved| moved.slug == slug && !moved.removed && moved.from == to.id())
+                .filter(|moved| moved.slug == slug && !moved.removed && moved.from == to)
             {
                 for container in &moved.containers {
                     let _ = docker::capture_on(target, &["rm", "-f", container], docker::READ_LIMIT);
                 }
             }
             clear_leftovers(target, &journal, slug, to);
+            remove_parked(target, slug);
             run_on(target, &["volume", "rm", volume], docker::READ_LIMIT)?;
         }
         VolumeAction::Adopt => run_on(target, &["volume", "rm", volume], docker::READ_LIMIT)?,
@@ -1900,13 +2003,13 @@ fn prepare_volume(
 
 /// What a move for `slug` cut off before its undo left running or standing on the target and holding its volumes: its
 /// copy helpers, and the containers it recorded as made. Best effort: `volume rm` after it says what still holds one.
-fn clear_leftovers(target: &Target, journal: &Journal, slug: &str, to: Kind) {
+fn clear_leftovers(target: &Target, journal: &Journal, slug: &str, to: &str) {
     let mut names = vec![helper_name(slug, "write"), helper_name(slug, "read")];
     names.extend(
         journal
             .made
             .iter()
-            .filter(|made| made.container && made.slug == slug && made.on == to.id())
+            .filter(|made| made.container && made.slug == slug && made.on == to)
             .map(|made| made.name.clone()),
     );
     for name in names {
@@ -2046,7 +2149,7 @@ pub fn copy(args: CopyArgs) -> Result<()> {
     let mut args = args;
     let mut placeholders: Vec<(String, Value)> = Vec::new();
     for name in &args.containers {
-        let inspect = inspect_on(&source, name)?;
+        let inspect = inspect_sandbox_on(&source, name)?;
         if inspect["State"]["Running"].as_bool() == Some(true) {
             bail!(
                 "{name} is running on {}: stop it first, so its volumes are copied as they stay.",
@@ -2582,12 +2685,23 @@ fn carry_images(
     if rest.is_empty() {
         return Ok(());
     }
-    let total: u64 = rest
-        .iter()
+    stream_images(source, target, &rest, slug, log)
+}
+
+/// `docker save | docker load` of `images`, all in one stream: a layer they share crosses once.
+pub(super) fn stream_images(
+    source: &Target,
+    target: &Target,
+    images: &[impl AsRef<str>],
+    slug: &str,
+    log: &Log,
+) -> Result<()> {
+    let images = images.iter().map(AsRef::as_ref);
+    let total: u64 = images
+        .clone()
         .filter_map(|image| image_bytes(source, image))
         .sum();
-    let mut save: Vec<&str> = vec!["save"];
-    save.extend(rest.iter().copied());
+    let save: Vec<&str> = std::iter::once("save").chain(images).collect();
     pipe(
         archive_command(source, &save),
         archive_command(target, &["load", "-q"]),
@@ -2731,6 +2845,17 @@ pub(crate) fn inspect_on(on: &Target, name: &str) -> Result<Value> {
         .and_then(|all| all.first())
         .cloned()
         .ok_or_else(|| Fail(format!("docker said nothing about {name}")))
+}
+
+/// A sandbox's container as [`inspect_on`] has it, its env saying the shape in force. The env is all of the shape that a
+/// sandbox made again elsewhere starts from, and a live reshape changes the container without it (2026-12-23, a switch of
+/// the engine's daemon on omen: a sandbox held to 12 GB and 6 CPUs came out with this PC's defaults).
+pub(crate) fn inspect_sandbox_on(on: &Target, container: &str) -> Result<Value> {
+    let mut inspect = inspect_on(on, container)?;
+    if let Some(live) = crate::sandbox::containment::live_override_on(on, container) {
+        inspect["Config"]["Env"] = json!(live.written_into(&env_of(&inspect)));
+    }
+    Ok(inspect)
 }
 
 pub(crate) fn env_of(inspect: &Value) -> Vec<String> {
@@ -3082,7 +3207,7 @@ const BEAT_EVERY: Duration = Duration::from_secs(60);
 /// limits (listing and hashing a volume's files, up to 30 minutes; sizing it; the reshape on the other engine). _(2026-11-20)
 /// Their heartbeat came only between steps, so one longer than [`STALE_HEARTBEAT_MS`] read as a move whose ic had died, and
 /// every other ic run, a second move included, went ahead beside a move still copying._
-fn beating<T>(work: impl FnOnce() -> T) -> T {
+pub(super) fn beating<T>(work: impl FnOnce() -> T) -> T {
     beating_with(BEAT_EVERY, heartbeat, work)
 }
 
@@ -3106,7 +3231,7 @@ fn heartbeat() {
 
 /// A sandbox's progress written into the move's entry, with a heartbeat: before each step that changes the source, so
 /// an ic killed at any point leaves what its successor needs to undo it ([`recover`]).
-fn keep_progress(carry: &Carried) -> Result<()> {
+pub(super) fn keep_progress(carry: &Carried) -> Result<()> {
     update_journal(|journal| {
         if let Some(moving) = journal.moving.as_mut() {
             record_progress(moving, carry);
@@ -3133,11 +3258,11 @@ pub(crate) fn say(slug: &str, step: &str, detail: Value) {
     }));
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
+pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-fn gigabytes(bytes: u64) -> String {
+pub(super) fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1_000_000_000.0)
 }
 
@@ -3673,8 +3798,8 @@ mod tests {
         record_finished(
             &mut journal,
             &[first, second],
-            Kind::DockerDesktop,
-            Kind::Intentic,
+            Kind::DockerDesktop.id(),
+            Kind::Intentic.id(),
             5,
         );
         assert_eq!(journal.moving, None);

@@ -1,0 +1,43 @@
+# engined, the daemon Intentic's engine can run in dockerd's place: our fork of Kiri (_hosts/ic/engine/daemon), as a
+# tarball in this run's `engined` artifact. release.yml calls it for the build it attaches, which is the latest release's own
+# while the version is the same (build-engined.sh). A change to the fork compiles it here before it lands, so a patch that no
+# longer applies or builds is found on its pull request rather than by a release.
+#
+# On a GitHub-hosted runner: it needs docker and nothing of the fleet's caches, and no job a pull request controls ever ran on
+# the machine whose build people's PCs will run.
+name: engined
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - _hosts/ic/engine/daemon/**
+      - _tools/scripts/build/build-engined.sh
+      - .github/workflows/engined.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # `gh attestation verify`, on the release asset it hands on.
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash _tools/scripts/build/build-engined.sh $MODE
+        env:
+          # A called workflow keeps its caller's event, so a pull request is the one caller that compiles in any case.
+          MODE: ${{ github.event_name == 'pull_request' && '--build' || '' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: engined
+          path: _hosts/ic/dist-bin/engined-*-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7

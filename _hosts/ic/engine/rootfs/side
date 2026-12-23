@@ -1,0 +1,98 @@
+#!/bin/sh
+# `side <dockerd|engined> <data root> <port>`: the daemon the engine does not run, up beside the one it does, so that `ic engine
+# daemon` can carry sandboxes from one to the other and clear away what it left behind (src/engine/carry.rs, which hands
+# this to the distro's shell). In the foreground, and for as long as its stdin is open: an ic that ends takes it along.
+#
+# - It has the data root it would have as the engine's own, and a network of its own. The two cut their networks from the
+#   same addresses, and each makes the bridges of every network it knows as it starts.
+# - `--restart=false`: nothing it holds starts. What ran on it when it was last the engine's stays stopped.
+# - It answers with the engine's own certificate on 127.0.0.1:<port> of this distro, so of Windows. Not on a socket
+#   anything else on this PC finds.
+set -eu
+
+DAEMON="$1"
+DATA="$2"
+PORT="$3"
+TLS_DIR="/etc/intentic-engine/tls"
+STATE="/run/intentic-engine/side"
+NS_NAME="intentic-side"
+NS="/run/netns/$NS_NAME"
+LOG="/var/log/intentic-side.log"
+
+if ! command -v "$DAEMON" >/dev/null 2>&1; then
+  echo "$DAEMON is not in this engine" >&2
+  exit 3
+fi
+if ! command -v socat >/dev/null 2>&1 && ! apk add --no-cache socat passt >/dev/null 2>&1; then
+  echo "this engine has no socat, and could not fetch it" >&2
+  exit 3
+fi
+
+mkdir -p "$STATE"
+# One at a time. The one before may still be ending, its ic killed.
+exec 9>"$STATE/lock"
+if command -v flock >/dev/null 2>&1 && ! timeout 90 flock 9; then
+  echo "another $DAEMON is still up beside the engine's own" >&2
+  exit 4
+fi
+# The one thing that would destroy what it is opened for: two daemons on one data root.
+if [ "$(cat /run/intentic-engine/daemon 2>/dev/null)" = "$DAEMON" ] && pgrep -x "$DAEMON" >/dev/null 2>&1; then
+  echo "$DAEMON is what this engine runs" >&2
+  exit 5
+fi
+
+end() {
+  trap - EXIT TERM INT
+  [ -z "${waiting:-}" ] || pkill -P "$waiting" 2>/dev/null || true
+  for pid in ${daemon:-} ${forward:-} ${way_out:-}; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  umount "$NS" 2>/dev/null || true
+  rm -rf "$NS" "$STATE/run" "$STATE/daemon.json" "$STATE/docker.sock" "$STATE/pid"
+}
+trap end EXIT
+trap 'exit 0' TERM INT
+
+umount "$NS" 2>/dev/null || true
+rm -rf "$NS" "$STATE/run" "$STATE/pid" "$STATE/docker.sock"
+mkdir -p /run/netns
+: >"$NS"
+unshare --net="$NS" true
+nsenter -n"$NS" ip link set lo up
+
+# Its way out, for an image it has to fetch. Without one it can still take what it is handed.
+if command -v pasta >/dev/null 2>&1; then
+  pasta -f --config-net --netns "$NS" --runas 0:0 -m 65520 -t none -u none -T none -U none -q \
+    </dev/null >/dev/null 2>&1 9>&- &
+  way_out=$!
+fi
+
+echo '{"live-restore":false}' >"$STATE/daemon.json"
+set -- "--host=unix://$STATE/docker.sock" "--host=tcp://127.0.0.1:$PORT" --tlsverify \
+  "--tlscacert=$TLS_DIR/ca.pem" "--tlscert=$TLS_DIR/server-cert.pem" "--tlskey=$TLS_DIR/server-key.pem" \
+  "--data-root=$DATA" "--config-file=$STATE/daemon.json" "--pidfile=$STATE/pid" --restart=false \
+  --bip=192.168.239.1/24 --default-address-pool=base=192.168.240.0/20,size=26 \
+  --log-opt=max-size=20m --log-opt=max-file=3
+if [ "$DAEMON" = "engined" ]; then
+  set -- engined daemon "$@"
+else
+  set -- dockerd "$@" "--exec-root=$STATE/run"
+  [ ! -d "$DATA/image/overlay2" ] || set -- "$@" --storage-driver=overlay2
+fi
+: >"$LOG"
+nsenter -n"$NS" "$@" </dev/null >>"$LOG" 2>&1 9>&- &
+daemon=$!
+socat -d0 TCP-LISTEN:"$PORT",bind=127.0.0.1,reuseaddr,fork "TCP:127.0.0.1:$PORT,netns=$NS_NAME,retry=100,interval=0.05" \
+  </dev/null >/dev/null 2>&1 9>&- &
+forward=$!
+
+# Its stdin closing is the end; so is the daemon's own.
+exec 3<&0
+( exec 9>&-; cat <&3 >/dev/null; kill "$$" ) &
+waiting=$!
+code=0
+wait "$daemon" || code=$?
+daemon=""
+echo "$DAEMON ended ($code): $(grep -vE 'level=(info|debug)' "$LOG" | tail -n 1)" >&2
+exit 1

@@ -989,10 +989,14 @@ flowchart LR
     `docker` at our engine (ic, the desktop app, the machine agent alike). A PC's setup installs it active; on a PC
     whose sandboxes are still on Docker Desktop, it installs it inactive and switches nothing, since those sandboxes
     would otherwise vanish from every `docker` this account runs: the setup's next step moves them, and the move switches.
-  - **Its daemon (2026-12-22).** `ic engine daemon engined --from <build>` runs the engine on our fork of Kiri instead of
-    dockerd, and `ic engine daemon dockerd` goes back. It stops everything on the engine and carries nothing across: each
-    daemon has its own images, volumes and containers. dockerd is what every engine runs until its owner changes it.
-    `ic engine status --json` says which one runs (`daemon`). See [engine/daemon](engine/daemon/README.md).
+  - **Its daemon (2026-12-22).** `ic engine daemon engined` runs the engine on our fork of Kiri instead of dockerd, and
+    `ic engine daemon dockerd` goes back. Each daemon has its own images, volumes and containers, so the sandboxes are
+    carried over: images while they run, then each stopped, its volumes cloned inside the engine and the sandbox made
+    again there; whatever fails on the way puts all of it back. `--leave` changes the daemon without them. ic takes
+    engined from its own release and checks it against the release's signed `SHA256SUMS` first
+    ([src/engine/release.rs](src/engine/release.rs)); `--from <build>` hands one in instead. dockerd is what every engine
+    runs until its owner changes it. `ic engine status --json` says which one runs (`daemon`). See
+    [engine/daemon](engine/daemon/README.md).
   - **Moving between engines.** `ic engine move --to intentic|docker-desktop` carries every sandbox this side of the
     PC keeps: stopped and set aside as `<name>.moved`, its exact image across by `docker save | docker load`, each
     volume by a tar stream checked against a list of every file and its size, then made again by the ordinary reshape

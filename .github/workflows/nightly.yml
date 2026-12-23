@@ -509,12 +509,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The fork of Kiri the engine can run in dockerd's place, for the tier that carries a sandbox to it and back: the last
+  # release's build while main has the same version (engined.yml).
+  engined:
+    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'desktop-windows' || inputs.only == 'desktop-engine-move' }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/engined.yml
+
   # Nightly Windows coverage runs installer/deep-link/uninstall, bundled-script setup, host-authenticated agent turns and engine tiers.
   # Setup uses direct tokens without platform/Cloudflare; agent turns need the once-connected INTENTIC_AGENT_AUTH_VOLUME.
   # Missing auth names the requirement and skips only the turn. The 120-minute deep budget includes pulling the full sandbox image.
   # ci.yml runs dispatch smoke; release.yml verifies the real-version installer before publishing.
   desktop-windows:
-    needs: [desktop-windows-build]
+    # Not a reason to skip it: without a build of engined the tiers run as they did before there was one.
+    needs: [desktop-windows-build, engined]
     # Not while WINDOWS_UNIT_LANE=off says the one windows-desktop runner is away: queued for it, this job only waits
     # until GitHub drops it a day later.
     if: ${{ !cancelled() && needs.desktop-windows-build.result == 'success' && vars.WINDOWS_UNIT_LANE != 'off' && ((inputs.only || 'all') == 'all' || inputs.only == 'desktop-windows' || inputs.only == 'desktop-engine' || inputs.only == 'desktop-engine-move') }}
@@ -528,6 +538,7 @@ jobs:
       engine: true
       engine-only: ${{ inputs.only == 'desktop-engine' || inputs.only == 'desktop-engine-move' }}
       engine-move: ${{ inputs.only == 'desktop-engine-move' }}
+      engined-artifact: ${{ needs.engined.result == 'success' && 'engined' || '' }}
       timeout-minutes: 150
 
   # The published images are readable WITHOUT a credential — the one thing no other job here can see. Every job
