@@ -23,6 +23,8 @@ The engine is the program that drives the model. The same model behaves differen
 
 On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor, or connects Ollama or LM Studio on the computer that hosts it. For any other OpenAI-compatible server, add a **Model endpoint**.
 
+The same panel offers a **decision model**: a small one that cannot chat and answers quick questions, such as which model a new chat or a subagent should run on.
+
 ## Good to know
 
 - A turn spends your provider's allowance. **Sandbox ▸ Records ▸ Usage** shows what each account, model and job spent.

@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
+import { basename } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Capability, LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { packFragment } from "../../image/packs.js";
 import { opt } from "../../opt.js";
-import { estimatedModelMemory, fitsBudget, llamaServerMissing, localModelBudget } from "../../endpoints/local-model-fit.js";
+import { decisionMsOf, measureDecisions } from "../../endpoints/decisions/decision-speed.js";
+import { estimatedModelMemory, fitsBudget, heldByLocalModels, llamaServerMissing, localModelBudget } from "../../endpoints/local-model-fit.js";
 import { llamaServerProcesses } from "../../endpoints/local-model-load.js";
 import {
     abortWeights,
@@ -19,6 +22,7 @@ import {
 } from "../../endpoints/local-model-weights.js";
 import {
     fitsAgentTurn,
+    isDecisionEntry,
     localModelEndpointConfig,
     localModelLabel,
     localModelPort,
@@ -40,11 +44,21 @@ import { localModelPanelKey } from "../../ports/panel-keys.js";
 
 const weightsPath = (ctx: CapabilityCtx, source: LocalModelSource): string => localModelWeightsPath(ctx.workspace.root, source);
 
+// Two models serve at once at most, one of each: the chat model, and a decision model beside it, which is a fraction of
+// its size, answers other questions, and would be no use if every chat pushed it out. Within a slot the newest wins.
+type Slot = "chat" | "decisions";
+// What a server is started as: its slot, and the window it is given.
+interface Serving {
+    readonly slot: Slot;
+    readonly window: number;
+}
+const servingOf = (config: LocalModelConfig): Serving => ({ slot: isDecisionEntry(config) ? "decisions" : "chat", window: localModelWindow(config) });
+
 // This handler's own ledgers, keyed by ENTRY, unlike the weights cache's, which are keyed by destination path: one
-// download can be what several entries are waiting on, while a job, a failure and the one serving slot belong to an entry.
+// download can be what several entries are waiting on, while a job, a failure and a serving slot belong to an entry.
 const jobs = new Map<string, { readonly promise: Promise<void>; readonly abort: AbortController }>();
 const failures = new Map<string, string>();
-let selectedModelId: string | undefined;
+const selected = new Map<Slot, string>();
 let serverSwitch = Promise.resolve();
 
 // serverCommand's flags, each pinned against a bug:
@@ -52,17 +66,28 @@ let serverSwitch = Promise.resolve();
 //   --parallel 1 llama.cpp defaults to 4 slots, each reserving the full window again
 //   --cache-type q8_0 halves the reservation at negligible quality cost
 //   --jinja curated models carry their own chat/tool template in the GGUF
-export const serverCommand = (path: string, port: number, window: number): string =>
-    `llama-server -m '${path}' --host 127.0.0.1 --port ${port} --ctx-size ${window} --parallel 1 --cache-type-k q8_0 --cache-type-v q8_0 --jinja`;
+// And for a decision model, which reads a whole question as one batch and refuses one that does not fit it:
+//   --batch-size, --ubatch-size the window itself, so what the window holds is what it can be asked
+//   --threads a few: on a busy host eight of them waited on each other and a one-second answer took ten (2026-12-22)
+const DECISION_THREADS = 4;
+export const serverCommand = (path: string, port: number, { slot, window }: Serving, cpus = availableParallelism()): string =>
+    [
+        `llama-server -m '${path}' --host 127.0.0.1 --port ${port} --ctx-size ${window} --parallel 1 --cache-type-k q8_0 --cache-type-v q8_0 --jinja`,
+        ...(slot === "decisions" ? [`--batch-size ${window} --ubatch-size ${window} --threads ${Math.min(DECISION_THREADS, Math.max(1, Math.floor(cpus / 2)))}`] : []),
+    ].join(" ");
 
-// Fits at all, the one figure a start is refused on (local-model-fit.ts): the sandbox's memory. The connect view's
-// offers are held to full speed as well, so it never offers what this refuses.
-const admitModel = async (path: string, window: number): Promise<void> => {
-    const [weightsBytes, budget] = await Promise.all([fileSize(path), localModelBudget()]);
+// Fits at all, the one figure a start is refused on (local-model-fit.ts): the sandbox's memory, less what the other
+// slot's model holds, which this start does not free. The connect view's offers are held to full speed as well, so it
+// never offers what this refuses.
+const admitModel = async (path: string, { slot, window }: Serving): Promise<void> => {
+    const [weightsBytes, budget, held] = await Promise.all([fileSize(path), localModelBudget(), heldByLocalModels()]);
     const estimated = estimatedModelMemory(weightsBytes, window);
-    if (!fitsBudget(budget.budgetBytes, weightsBytes, window)) {
+    const beside = slot === "decisions" ? held.chat : held.decisions;
+    // Zero is a budget nobody could measure, which admits anything; a measured one stays above it however full it is.
+    const left = budget.budgetBytes <= 0 ? 0 : Math.max(1, budget.budgetBytes - beside);
+    if (!fitsBudget(left, weightsBytes, window)) {
         throw new Error(
-            `model start refused before it could exhaust the sandbox: ${gb(estimated)} estimated for weights + ${localModelWindowLabel(window)} KV cache, but the sandbox's memory allows ${gb(budget.budgetBytes)}. Reduce the conversation window or choose smaller weights.`,
+            `model start refused before it could exhaust the sandbox: ${gb(estimated)} estimated for weights + ${localModelWindowLabel(window)} KV cache, but the sandbox's memory allows ${gb(left)}. Reduce the conversation window or choose smaller weights.`,
         );
     }
 };
@@ -81,11 +106,13 @@ const serializeServerSwitch = async (work: () => Promise<void>): Promise<void> =
     }
 };
 
-const stopOtherServers = async (ctx: CapabilityCtx, id: string): Promise<void> => {
-    const others = (await ctx.capabilities.list()).filter((capability) => capability.kind === "localmodel" && capability.id !== id);
+const stopOtherServers = async (ctx: CapabilityCtx, id: string, slot: Slot): Promise<void> => {
+    const others = (await ctx.capabilities.list()).filter(
+        (capability) => capability.kind === "localmodel" && capability.id !== id && servingOf(capability.config).slot === slot,
+    );
     for (const other of others) {
         stopWatching(other.id);
-        // one serving model at a time is the invariant this loop establishes
+        // one serving model in a slot is the invariant this loop establishes
         await ctx.panels.stop(localModelPanelKey(other.id));
         // A stopped endpoint must not stay routable just because its last catalog survived on disk.
         // paired with the panel stop above
@@ -101,11 +128,11 @@ const serverHealthy = async (port: number): Promise<boolean> =>
         () => false,
     );
 
-const startServer = async (ctx: CapabilityCtx, id: string, path: string, window: number): Promise<void> => {
+const startServer = async (ctx: CapabilityCtx, id: string, path: string, serving: Serving): Promise<void> => {
     const key = localModelPanelKey(id);
     // Stop-then-start, not a no-op: the panel can't say which weights or window the running process has.
     await ctx.panels.stop(key);
-    await ctx.panels.start(key, { command: serverCommand(path, localModelPort(id), window), cwd: ctx.workspace.root });
+    await ctx.panels.start(key, { command: serverCommand(path, localModelPort(id), serving), cwd: ctx.workspace.root });
 };
 
 // Polls /health rather than awaiting the process: "up" and "loaded" differ by minutes, and only loaded lets the catalog
@@ -132,7 +159,7 @@ const waitUntilServing = async (ctx: CapabilityCtx, id: string, signal: AbortSig
 // Held outside `jobs` on purpose: folding it in would block a second Update on the whole load via `jobs.has`.
 const servings = new Map<string, AbortController>();
 
-const syncWhenServing = (ctx: CapabilityCtx, id: string): void => {
+const syncWhenServing = (ctx: CapabilityCtx, id: string, slot: Slot, path: string): void => {
     servings.get(id)?.abort();
     const abort = new AbortController();
     servings.set(id, abort);
@@ -140,9 +167,13 @@ const syncWhenServing = (ctx: CapabilityCtx, id: string): void => {
         .then(async (serving) => {
             if (serving && !abort.signal.aborted) {
                 await ctx.syncEndpoints();
-                // Read once it serves, which queues its tool-call test (endpoint-tool-calls.ts) whether or not a
-                // translator sync read it just now.
-                await ctx.endpointModels.models(id, localModelEndpointConfig(id));
+                // Read once it serves, which queues a chat model's tool-call test (endpoint-tool-calls.ts) whether or not
+                // a translator sync read it just now.
+                const { others = [] } = await ctx.endpointModels.models(id, localModelEndpointConfig(id));
+                const [decider] = others;
+                if (slot === "decisions" && decider !== undefined && decisionMsOf(basename(path)) === undefined) {
+                    await measureDecisions(basename(path), localModelEndpointConfig(id), decider.id);
+                }
             }
         })
         .catch((error: unknown) => {
@@ -164,9 +195,9 @@ const stopWatching = (id: string): void => {
 
 // Fetches, serves, then syncs the translator once actually serving: the route's sync ran too early to say so, and
 // nothing else re-checks. Never throws; a second Update joins the job already in flight.
-const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSource, destination: string, window: number): void => {
-    // Most recently restored or updated entry owns the one model slot.
-    selectedModelId = id;
+const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSource, destination: string, serving: Serving): void => {
+    // Most recently restored or updated entry owns its slot.
+    selected.set(serving.slot, id);
     if (jobs.has(id)) {
         return;
     }
@@ -184,13 +215,13 @@ const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSou
         }
         await serializeServerSwitch(async () => {
             // A newer selection while this download ran wins the serving slot; the bytes stay cached regardless.
-            if (selectedModelId !== id) {
+            if (selected.get(serving.slot) !== id) {
                 return;
             }
-            await admitModel(destination, window);
-            await stopOtherServers(ctx, id);
-            await startServer(ctx, id, destination, window);
-            syncWhenServing(ctx, id);
+            await admitModel(destination, serving);
+            await stopOtherServers(ctx, id, serving.slot);
+            await startServer(ctx, id, destination, serving);
+            syncWhenServing(ctx, id, serving.slot, destination);
         });
     })()
         .catch((error: unknown) => {
@@ -263,10 +294,13 @@ export const localModelHandler: CapabilityHandler = {
         }
         const path = weightsPath(ctx, source);
         const held = await weightsReady(path);
-        const window = localModelWindow(model);
-        startInBackground(ctx, id, source, path, window);
-        // Named here, while fresh: the memory cost, the turn-fits check, and the silent "custom" fallback.
-        yield { kind: "log", message: `Conversation window: ${localModelWindowLabel(window)} tokens${windowAdvice(window)}` };
+        const serving = servingOf(model);
+        startInBackground(ctx, id, source, path, serving);
+        // Named here, while fresh: the memory cost, the turn-fits check, and the silent "custom" fallback. A decision
+        // model holds no conversation, so its window is nobody's choice to weigh.
+        if (serving.slot === "chat") {
+            yield { kind: "log", message: `Conversation window: ${localModelWindowLabel(serving.window)} tokens${windowAdvice(serving.window)}` };
+        }
         // Last line from apply; everything after this is `status`, the surface that survives a refresh.
         yield {
             kind: "log",
@@ -300,8 +334,11 @@ export const localModelHandler: CapabilityHandler = {
             return { state: "pending", detail: "rebuild required" };
         }
         if (await serverHealthy(localModelPort(id))) {
+            const { slot, window } = servingOf(model);
+            if (slot === "decisions") {
+                return { state: "active", detail: `${localModelLabel(model)} · decisions` };
+            }
             // Window joins the model name: two rows on the same weights can be a working agent or a helper-only rung.
-            const window = localModelWindow(model);
             return { state: "active", detail: `${localModelLabel(model)} · ${localModelWindowLabel(window)} window${windowNote(window)}` };
         }
         const held = await weightsReady(path);
@@ -309,7 +346,8 @@ export const localModelHandler: CapabilityHandler = {
         if (jobs.has(id) || ctx.panels.running(localModelPanelKey(id))) {
             return { state: "pending", detail: held ? "loading the model" : "fetching the model, gigabytes, leave it running", settling: true };
         }
-        if (selectedModelId !== undefined && selectedModelId !== id) {
+        const slotHolder = selected.get(servingOf(model).slot);
+        if (slotHolder !== undefined && slotHolder !== id) {
             return { state: "pending", detail: "standby; press Update to make this the active local model" };
         }
         if (!held) {
@@ -320,8 +358,9 @@ export const localModelHandler: CapabilityHandler = {
     // Weights and any part file stay, janitor's to clean; the catalog entry goes, so a re-added name doesn't inherit a
     // stale list. The job always stops; the download only if no other entry shares its file.
     remove: async (ctx, id, config) => {
-        if (selectedModelId === id) {
-            selectedModelId = undefined;
+        const { slot } = servingOf(config as LocalModelConfig);
+        if (selected.get(slot) === id) {
+            selected.delete(slot);
         }
         jobs.get(id)?.abort.abort();
         stopWatching(id);
@@ -413,13 +452,13 @@ export const wakeLocalModel = async (ctx: CapabilityCtx, id: string, timeoutMs: 
         if (!(await weightsReady(path)) || (await llamaServerMissing())) {
             return false;
         }
-        const window = localModelWindow(capability.config as LocalModelConfig);
+        const serving = servingOf(capability.config);
         if (!(await weightsTrusted(source, path))) {
             // Weights fetched before the pin are read once before they serve. The full start does that in the
             // background, and this turn waits on it no longer than a wake may: hashing gigabytes is not a turn's to hold.
-            startInBackground(ctx, id, source, path, window);
+            startInBackground(ctx, id, source, path, serving);
         } else if (!ctx.panels.running(localModelPanelKey(id))) {
-            await startServer(ctx, id, path, window);
+            await startServer(ctx, id, path, serving);
         }
         return await waitUntilServing(ctx, id, AbortSignal.timeout(timeoutMs));
     } catch (error) {
@@ -437,9 +476,15 @@ export const startLocalModelsIfEnabled = async (ctx: CapabilityCtx): Promise<voi
     }
     for (const entry of entries) {
         const source = localModelSource(entry.config);
-        if (source === undefined || ctx.panels.running(localModelPanelKey(entry.id))) {
+        if (source === undefined) {
             continue;
         }
-        startInBackground(ctx, entry.id, source, weightsPath(ctx, source), localModelWindow(entry.config));
+        const serving = servingOf(entry.config);
+        if (!ctx.panels.running(localModelPanelKey(entry.id))) {
+            startInBackground(ctx, entry.id, source, weightsPath(ctx, source), serving);
+        } else if (serving.slot === "decisions") {
+            // Adopted from the last daemon, which took its measured speed with it.
+            syncWhenServing(ctx, entry.id, serving.slot, weightsPath(ctx, source));
+        }
     }
 };

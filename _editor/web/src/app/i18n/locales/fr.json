@@ -3174,6 +3174,7 @@
         "catalogOptions": {
             "exitCountry": "{country} — {share} % de la capacité",
             "localModel": "{model}, poids {size}",
+            "localModelDecisions": "{model}, poids {size} · décisions uniquement",
             "localModelInstant": "{model}, poids {size} · téléchargé en une minute, tâches rapides uniquement"
         },
         "connectionRows": {
@@ -4930,6 +4931,7 @@
             "filterByProvider": "Filtrer par fournisseur",
             "helperOnlyNoTools": "Tâches auxiliaires uniquement : son serveur indique qu'il ne peut pas appeler d'outils",
             "helperOnlyQuickJobs": "Tâches auxiliaires uniquement : trop petit pour gérer un chat",
+            "decisionsOnly": "Décisions uniquement",
             "loadingModels": "Chargement des modèles…",
             "modelPicker": "Sélecteur de modèle",
             "models2": "{count} modèles",
@@ -6354,6 +6356,7 @@
             "refusedTitle": "{destination} a refusé la connexion"
         },
         "localModelLane": {
+            "answersIn": "répond en {seconds} s",
             "bestHere": "Meilleur choix",
             "chatsNeedMemory": "Les chats demandent une fenêtre de {window} : {memory} de mémoire libre en plus",
             "chatsNeedWindow": "Les chats demandent une fenêtre de {window}",
@@ -6365,6 +6368,7 @@
             "deleteHeader": "Supprimer {label} téléchargé ?",
             "gettingReady": "Préparation — {received} sur {total}",
             "gettingReadyPlain": "Préparation…",
+            "freeBelow": "Gratuit sous {revenue} de chiffre d'affaires annuel",
             "jobChats": "Chats",
             "jobQuick": "Petites tâches",
             "loading": "{label} est ajouté et se charge",
@@ -7887,6 +7891,7 @@
             "addFallback": "Ajouter un modèle de repli",
             "autoReadsIt": "Auto les lit",
             "guidance": "Consignes",
+            "first": "{model} d'abord",
             "guided": "guidé",
             "howAutoChooses": "Comment Auto choisit",
             "nothingJudgingCommandsAt": "Rien ne juge de commandes en ce moment : ceci n'est donc pas utilisé.",

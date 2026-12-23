@@ -57,6 +57,14 @@ export const helperOverflow = (prompt: string, room: number, declared: DeclaredW
     );
 };
 
+// The same check for typed questions (engines/decision.ts), against the whole window: a decision model answers by picking,
+// so no room is kept for a reply. No larger window is advised, since the one it is served with is what it was sized to
+// (schemas/capabilities.ts LOCAL_DECISION_WINDOW).
+export const decisionOverflow = (request: string, declared: DeclaredWindow | undefined): string | undefined =>
+    declared === undefined || request.length <= charsOfTokens(declared.window)
+        ? undefined
+        : `this question is about ${withCommas(tokensOfChars(request.length))} tokens and the model reads ${withCommas(declared.window)} at once.`;
+
 export interface ContextShortfall {
     // What the server said it will accept; what the turn was measured against.
     readonly window: number;
@@ -105,7 +113,9 @@ export const servedEndpointModel = async (
     }
     const catalog = await services.endpointModels.models(id, config);
     const resolved = routedModel(catalog, model);
-    const row = catalog.models.find((entry) => entry.id === resolved);
+    // One that writes no text is served beside the list, and is itself wherever it is named: a helper's rung is bounded by
+    // its window, and a turn on it is refused by name.
+    const row = catalog.others?.find((entry) => entry.id === model) ?? catalog.models.find((entry) => entry.id === resolved) ?? catalog.others?.[0];
     return row === undefined ? undefined : { row, onACard: capability?.kind === "localmodel" };
 };
 

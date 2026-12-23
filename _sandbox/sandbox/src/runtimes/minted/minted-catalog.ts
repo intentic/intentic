@@ -1,3 +1,4 @@
+import { writesTextByName } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import type { MintedProvider, MintedVariant } from "@intentic/sandbox-contract/models/provider-specs";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
@@ -24,12 +25,11 @@ const MODELS_TTL_MS = 60_000;
 // that an outage does not hold a picker open.
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
-// Non-chat rows a vendor lists beside its chat models; an embedding/etc. model in the picker is a row whose every turn
-// fails. Meta lists its whole platform (`sam-3.1`, `muse-image-2.0`, `muse-video-2.0`, `muse-voice-transcribe-1.0`,
-// `muse-realtime-voice-1.0`), and with the first of those left in, an image segmenter's 3.1 outranked Spark's 1.3 and
-// was the model a fresh Meta conversation opened on. Z.ai sells `glm-image`, `glm-ocr`, `glm-asr-2512` and `cogview-4` beside GLM.
-const NOT_CHAT = /embed|whisper|tts|audio|rerank|moderation|image|video|voice|transcribe|realtime|(?:^|[-/])(?:sam|ocr|asr)(?:-|$)|cogview|cogvideo/i;
-const isChatModel = (model: Model): boolean => !NOT_CHAT.test(model.id);
+// A vendor lists its whole platform beside its chat models, and every turn on one of the others fails. Meta's
+// (`sam-3.1`, `muse-image-2.0`, `muse-voice-transcribe-1.0`): with the first of those left in, an image segmenter's 3.1
+// outranked Spark's 1.3 and was the model a fresh Meta conversation opened on. Z.ai's: `glm-image`, `glm-ocr`,
+// `glm-asr-2512`, `cogview-4`.
+const isChatModel = (model: Model): boolean => writesTextByName(model.id);
 
 // Label for a model with no vendor-published name; the id itself is never touched. A repo-qualified id keeps only its
 // last segment.

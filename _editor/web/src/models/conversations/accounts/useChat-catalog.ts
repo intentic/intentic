@@ -15,6 +15,7 @@ import {
     runnableReadFailure,
     providerCommands,
     providerDefaultModel,
+    otherModels,
     providerModels,
     providerModelsState,
     readCatalogsWith,
@@ -75,6 +76,21 @@ const readModels = (p: AgentProvider): Promise<ProcedureOutput<`providers.models
         : sandboxRpc.providers.models({ provider: p as NativeProvider });
 };
 
+const optionOf = (entry: ProcedureOutput<`providers.models`>[`models`][number]): ModelOption => {
+    const option: ModelOption = {
+        label: entry.label,
+        value: entry.id,
+        ...(entry.efforts !== undefined ? { efforts: entry.efforts } : {}),
+        ...(entry.description !== undefined ? { description: entry.description } : {}),
+        ...(entry.badges !== undefined ? { badges: entry.badges } : {}),
+        ...(entry.foldedInto !== undefined ? { foldedInto: entry.foldedInto } : {}),
+        ...(entry.produces !== undefined ? { produces: entry.produces } : {}),
+    };
+    const served = entry.helperOnly === undefined ? option : { ...option, helperOnly: entry.helperOnly };
+    // An endpoint's Reasoning field, as the daemon resolved it for this model (effortScale.ts reads it).
+    return entry.reasoning === undefined ? served : { ...served, reasoning: entry.reasoning };
+};
+
 // Loads a provider's catalog, then repoints any selection (conversation or persisted default) no longer offered to
 // the live default. Claude-Code-harness ids are translator-mapped, not catalog ids, and stay untouched.
 const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
@@ -95,26 +111,13 @@ const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
         return;
     }
     providerModelsState.value = { ...providerModelsState.value, [target]: `loaded` };
+    // Before the guard below: an endpoint may serve a decision model and nothing a chat can run on.
+    otherModels.value = { ...otherModels.value, [target]: (body.others ?? []).map(optionOf) };
     // The daemon's catalog is never empty; this guard stops a selection from ever being pinned to nothing.
     if (body.models.length === 0) {
         return;
     }
-    providerModels.value = {
-        ...providerModels.value,
-        [target]: body.models.map((entry) => {
-            const option: ModelOption = {
-                label: entry.label,
-                value: entry.id,
-                ...(entry.efforts !== undefined ? { efforts: entry.efforts } : {}),
-                ...(entry.description !== undefined ? { description: entry.description } : {}),
-                ...(entry.badges !== undefined ? { badges: entry.badges } : {}),
-                ...(entry.foldedInto !== undefined ? { foldedInto: entry.foldedInto } : {}),
-            };
-            const served = entry.helperOnly === undefined ? option : { ...option, helperOnly: entry.helperOnly };
-            // An endpoint's Reasoning field, as the daemon resolved it for this model (effortScale.ts reads it).
-            return entry.reasoning === undefined ? served : { ...served, reasoning: entry.reasoning };
-        }),
-    };
+    providerModels.value = { ...providerModels.value, [target]: body.models.map(optionOf) };
     providerDefaultModel.value = { ...providerDefaultModel.value, [target]: body.default };
     // Moves an open chat off a model this catalog no longer offers (renamed, retired, or a rung the provider has
     // stopped serving) and back onto it when the next read lists it again. Reversible because the two cases are

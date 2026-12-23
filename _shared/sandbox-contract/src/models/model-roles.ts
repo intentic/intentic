@@ -1,6 +1,7 @@
 import { MODEL_ROLE_ID, MODEL_ROLE_ID_MAX, type ModelRoleContribution } from "@intentic/extension-manifest";
 import { z } from "zod";
 import { entryId } from "../schemas/internal.js";
+import type { ModelKind } from "./endpoints/model-kinds.js";
 
 // Every job that picks a model, one row per job; the unit is the role, not a difficulty tier. A job runs on the setup it
 // was put on (model-setups.ts), an ordered fallback ladder it shares with every other job put there; a job on none, or
@@ -30,7 +31,14 @@ export interface ModelRoleSpec {
     // The default preset for this job in a fresh sandbox, also offered when placing it again:
     // what the work needs, not what it costs today.
     readonly setup: PresetSetup;
+    // The kinds of model that can do it; absent is a model that writes text, which is most jobs. A setup is shared, so its
+    // models of any other kind are stepped over (model-pins.ts jobPins).
+    readonly accepts?: readonly ModelKind[];
 }
+
+const TEXT_ONLY: readonly ModelKind[] = ["text"];
+// One question with a fixed list of answers: a decision model answers it in one pass, a text model by naming one.
+const DECIDES: readonly ModelKind[] = ["decisions", "text"];
 
 // Ids are wire-stable (`AgentTurn.job`, `runRole`); order is the settings page's: one-shot helpers first, then whole sessions,
 // then the enabled extensions' jobs.
@@ -52,7 +60,8 @@ export const CORE_MODEL_ROLES = [
         setup: "low",
     },
     {
-        // Prompt includes the command about to run, which may be attacker-controlled; a small model can be swayed.
+        // Prompt includes the command about to run, which may be attacker-controlled; a small model can be swayed. It takes
+        // no decision model for the same reason: the best local one got 10 of 16 commands right (2026-12-22).
         id: "safety-judge",
         label: "Safety judge",
         blurb: "Which model reads your safety policy before a flagged command runs.",
@@ -67,6 +76,7 @@ export const CORE_MODEL_ROLES = [
         kind: "helper",
         icon: "check-square",
         setup: "medium",
+        accepts: DECIDES,
     },
     {
         // Reads a whole conversation (capped tool output) once, so a small model with a large window suits it best.
@@ -108,6 +118,7 @@ export const CORE_MODEL_ROLES = [
         kind: "helper",
         icon: "sparkles",
         setup: "low",
+        accepts: DECIDES,
     },
     {
         // Asked only when a spawned subagent nobody placed could take one of a runner's last free slots while this
@@ -118,6 +129,7 @@ export const CORE_MODEL_ROLES = [
         kind: "helper",
         icon: "server",
         setup: "low",
+        accepts: DECIDES,
     },
     {
         // What draws when an agent calls the `images` tool (the daemon's agent/run/images/): only a model that makes pictures
@@ -129,6 +141,7 @@ export const CORE_MODEL_ROLES = [
         kind: "helper",
         icon: "image",
         setup: "medium",
+        accepts: ["image"],
     },
     {
         // Started by a person's press on a failure the app cannot settle by itself (agentFix.ts in the editor): a sync that
@@ -179,6 +192,9 @@ export const isCoreModelRole = (id: string): id is CoreModelRole => CORE_IDS.has
 /** One of the sandbox's own jobs by id, or undefined for an extension's (or nobody's). */
 export const coreModelRole = (id: string): ModelRoleSpec | undefined => CORE_MODEL_ROLES.find((role) => role.id === id);
 
+/** The kinds of model a job takes: its own row's, else text, which every extension's job runs on. */
+export const jobAccepts = (id: ModelRole): readonly ModelKind[] => coreModelRole(id)?.accepts ?? TEXT_ONLY;
+
 // A string, not the table's enum (2026-11-26): an extension's job is named by its declaration, which the contract cannot
 // list. A run naming a job nobody declares opens on the caller's own model, as a run naming none does.
 export const ModelRoleSchema = z
@@ -197,6 +213,10 @@ export const ModelRoleEntrySchema = z.object({
     icon: z.string().min(1).describe("A name from the host's icon set."),
     setup: z.enum(PRESET_SETUPS).describe("The preset it runs on until it is placed, and where it goes when placed again."),
     extension: z.string().min(1).optional().describe("The extension that declares it (`publisher.name`); absent on the sandbox's own jobs."),
+    accepts: z
+        .array(z.string())
+        .optional()
+        .describe("The kinds of model that can do it, in the words of a model's `produces`; absent is a model that writes text."),
     enabled: z.boolean().describe("False while the extension that declares it is switched off: its job is not shown, and the owner's choice for it is kept."),
     // (2026-12-21) Where the owner's placements put it now (model-setups.ts `withPlacements`): a job on a rung is one the
     // owner runs, which the daemon asks before it starts an extension's job unasked (its extensions/problems/).
@@ -268,7 +288,8 @@ export const contributedModelRole = (declared: ModelRoleContribution, extension:
 });
 
 /** The sandbox's own jobs as served. */
-export const coreModelRoleEntries = (): ModelRoleEntry[] => CORE_MODEL_ROLES.map((role) => ({ ...role, enabled: true }));
+export const coreModelRoleEntries = (): ModelRoleEntry[] =>
+    CORE_MODEL_ROLES.map(({ accepts, ...role }: ModelRoleSpec) => ({ ...role, ...(accepts === undefined ? {} : { accepts: [...accepts] }), enabled: true }));
 
 // (2026-11-26) The six jobs this table held for extensions until they declared them in their manifests
 // (`contributes.modelRoles`), as the table had them, by the extension that now declares each. Frozen, and read only where

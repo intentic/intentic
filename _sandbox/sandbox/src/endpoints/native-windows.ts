@@ -46,6 +46,7 @@ const OllamaShowSchema = z.object({
     serving_context_length: z.number().optional(),
     remote_host: z.string().optional(),
     remote_model: z.string().optional(),
+    capabilities: z.array(z.string()).optional(),
 });
 type OllamaShow = z.infer<typeof OllamaShowSchema>;
 const TrainedLengthSchema = z.number().positive();
@@ -53,19 +54,30 @@ const LmStudioModelsSchema = z.object({
     models: z.array(
         z.object({
             key: z.string(),
+            type: z.string().optional(),
             max_context_length: z.number().positive().nullish(),
             loaded_instances: z.array(z.object({ id: z.string(), config: z.object({ context_length: z.number().positive() }) })).optional(),
         }),
     ),
 });
 
-// What a native API says of one model: who serves it, the window it runs or will run with, and what it was trained for.
+// What a native API says of one model: who serves it, the window it runs or will run with, what it was trained for, and
+// what it gives back (models/endpoints/model-kinds.ts) where it says that and it is not plain text.
 export interface NativeWindow {
     readonly servedBy: NonNullable<Model["servedBy"]>;
     readonly contextWindow?: number;
     readonly contextWindowSource?: NonNullable<Model["contextWindowSource"]>;
     readonly contextWindowMax?: number;
+    readonly produces?: readonly string[];
 }
+
+// Ollama's capabilities (types/model/capability.go) and LM Studio's model types, as what a model gives back. Only a
+// decision model and an embedding one are told by them: `image`, `audio` and `vision` are said of what a model reads too.
+const GIVES_BACK: Readonly<Record<string, string>> = { completion: "text", llm: "text", decision: "decisions", embedding: "embeddings" };
+const producesOf = (said: readonly string[] | undefined): readonly string[] | undefined => {
+    const kinds = (said ?? []).flatMap((word) => GIVES_BACK[word] ?? []);
+    return kinds.length === 0 ? undefined : kinds;
+};
 
 // One native route's answer, parsed where it arrives. Undefined is every way of not having it: a server that is the
 // other program or neither, one that did not answer in time, a body in a shape we don't know.
@@ -144,13 +156,14 @@ const ollamaWindows = async (
         ids.map(async (id): Promise<readonly [string, NativeWindow]> => {
             const show = await nativeRead(OllamaShowSchema, config, "/api/show", fetchImpl, { body: JSON.stringify({ model: id }), signal });
             const served = loaded.get(id);
+            const produces = opt("produces", producesOf(show?.capabilities));
             if (served !== undefined) {
                 const max = trainedMax(show?.model_info);
-                return [id, { servedBy: "ollama", contextWindow: served, contextWindowSource: "reported", ...opt("contextWindowMax", max) }];
+                return [id, { servedBy: "ollama", contextWindow: served, contextWindowSource: "reported", ...opt("contextWindowMax", max), ...produces }];
             }
             // No answer for a model the server lists: nothing is assumed of it, since it may be a cloud model or one
             // the server's environment sizes, and this read cannot tell.
-            return [id, show === undefined ? { servedBy: "ollama" } : unloadedOllamaWindow(show)];
+            return [id, show === undefined ? { servedBy: "ollama" } : { ...unloadedOllamaWindow(show), ...produces }];
         }),
     );
     return new Map(windows);
@@ -160,7 +173,11 @@ const ollamaWindows = async (
 const lmStudioWindows = (listed: z.infer<typeof LmStudioModelsSchema>): Map<string, NativeWindow> => {
     const windows = new Map<string, NativeWindow>();
     for (const model of listed.models) {
-        const known = { servedBy: "lmstudio" as const, ...opt("contextWindowMax", model.max_context_length ?? undefined) };
+        const known = {
+            servedBy: "lmstudio" as const,
+            ...opt("contextWindowMax", model.max_context_length ?? undefined),
+            ...opt("produces", producesOf(model.type === undefined ? undefined : [model.type])),
+        };
         const instances = model.loaded_instances ?? [];
         for (const instance of instances) {
             windows.set(instance.id, { ...known, contextWindow: instance.config.context_length, contextWindowSource: "reported" });

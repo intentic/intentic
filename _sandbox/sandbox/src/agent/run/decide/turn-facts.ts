@@ -2,7 +2,6 @@ import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
-import type { HelperOnly } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { Rule, SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
@@ -27,6 +26,7 @@ import { cacheCold, offSpentAccount, placeCold } from "../../providers/accounts/
 import { type ReachedRoute, routeWithinReach } from "./account-reach.js";
 import { handPicked } from "../turn/holds/spent-door.js";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { type NoTurn, noTurnOf } from "../../../endpoints/endpoint-catalog.js";
 import { endpointConfigOf } from "../../../endpoints/local-model.js";
 import { routingFor } from "../../../conversations/registry/routing.js";
 import { type DeclaredWindow, servedEndpointModel, windowOf } from "../../prompt/window/context-budget.js";
@@ -66,9 +66,9 @@ export interface AdmittedTurnFacts {
     readonly repoChecks: readonly Rule[];
     // What the model publishes as its window; undefined for every native provider and an unknown endpoint model.
     readonly declared: DeclaredWindow | undefined;
-    // Set where the endpoint's catalog marks the model as able to run one-shot jobs only, never a turn; absent for
-    // every native provider and every model nothing has said that of.
-    readonly helperOnly?: { readonly label: string; readonly reason: HelperOnly };
+    // Set where the endpoint's catalog marks the model as able to run one-shot jobs only, never a turn, or as writing no
+    // text; absent for every native provider and every model nothing has said that of.
+    readonly helperOnly?: { readonly label: string; readonly reason: NoTurn };
     // The reasoning profile the endpoint's Reasoning field declares for the model the turn resolves to (its default
     // where the turn names none), with that model's label for the refusal that names it. Absent for every native
     // provider and every model the field does not profile, whose effort the turn's runtime judges alone.
@@ -464,7 +464,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         services.perf.track("turn.plan.guardrails", {}, () => guardrailsOf(services)),
     ]);
     const declared = windowOf(served);
-    const helperOnly = served?.row.helperOnly;
+    const helperOnly = served === undefined ? undefined : noTurnOf(served.row);
     const [installed, setup, roles, areas, skillCatalog, contextNote, repoChecks, fresh, homeNote, speakerNote] = await manifests(
         services,
         input,

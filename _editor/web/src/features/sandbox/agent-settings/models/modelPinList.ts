@@ -23,8 +23,11 @@ export interface PinnedList {
     readonly knobs: boolean;
     // Whether an entry may name the account that pays (a setup's), read by the picker to offer the accounts.
     readonly accounts: boolean;
-    // Whether every job this list feeds is a one-shot helper, the only kind a helper-only model may be pinned to.
-    readonly helperJobs: boolean;
+    // Whether every job this list feeds is a one-shot helper, the only kind a helper-only model may be pinned to. Read as
+    // the jobs stand, like the next: one is dragged onto a list long after the list was made.
+    readonly helperJobs: ComputedRef<boolean>;
+    // Whether any job this list feeds takes decisions, so a decision model may be pinned to it.
+    readonly decisions: ComputedRef<boolean>;
     readonly entries: ComputedRef<readonly PinnedEntry[]>;
     // Every entry already in the list, so the picker can offer it without letting one be pinned twice. An entry naming
     // its account takes nothing: the same model on any account, or on another, is an entry of its own.
@@ -43,7 +46,8 @@ export function pinnedList<T>(list: {
     readonly detail?: (pin: ModelPin) => string | undefined;
     readonly knobs?: boolean;
     readonly accounts?: boolean;
-    readonly helperJobs?: boolean;
+    readonly helperJobs?: () => boolean;
+    readonly decisions?: () => boolean;
 }): PinnedList {
     const entries = computed<readonly PinnedEntry[]>(() => {
         const seen = new Map<string, number>();
@@ -69,7 +73,8 @@ export function pinnedList<T>(list: {
     return {
         knobs: list.knobs === true,
         accounts: list.accounts === true,
-        helperJobs: list.helperJobs === true,
+        helperJobs: computed(() => list.helperJobs?.() === true),
+        decisions: computed(() => list.decisions?.() === true),
         entries,
         taken: computed(() =>
             entries.value.flatMap((entry) => (entry.choice === undefined || pinnedAccount(entry.choice) !== undefined ? [] : [modelPinKey(entry.choice)])),

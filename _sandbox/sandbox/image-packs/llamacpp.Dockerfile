@@ -2,9 +2,9 @@
 # Upstream runtime CPU dispatch avoids -march=native SIGILL. arm64 needs glibc >=2.38 and GLIBCXX_3.4.32; older bases need a source build.
 # Keep binary and libraries together in /opt/llamacpp for $ORIGIN; expose the executable through a symlink.
 # Bump version and both digests together. Pins must accept typeless tool schemas; server API changes can break local-model tool calls.
-ARG LLAMACPP_VERSION=b11146
-ARG LLAMACPP_SHA256_X64=c150306eb16b5ab696f76a8bdf810c35fd98a24e82158742e6fa28f420ff8410
-ARG LLAMACPP_SHA256_ARM64=4aeda6fe68831547e49b7fa87607383ca5352b3d72ca5f70d52ed265f58c131f
+ARG LLAMACPP_VERSION=b13665
+ARG LLAMACPP_SHA256_X64=d1e44bf679332f12a788d4bd10206e906450feccfdfdfe1c046895f321b47b40
+ARG LLAMACPP_SHA256_ARM64=aa9e7530260006892eace86dabbd4b881f402108525eebbd0729190b499edba7
 # libgomp1 is ggml's OpenMP runtime and libssl3 is the server's TLS: both are pulled in today by g++ and curl
 # in the core image, and both are named here anyway so this pack does not depend on another layer's dependency
 # graph. The `--version` at the end is the gate both architectures answer to: an unrunnable binary is the exact

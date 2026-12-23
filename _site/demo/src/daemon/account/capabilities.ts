@@ -12,6 +12,7 @@ import type { RemoteRefs } from "@intentic/sandbox-contract/schemas/git/remote-r
 import { Frames, refuse } from "@intentic/contract-serve";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
+import { LOCAL_DECISION_WINDOW, localDecisionModel } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { derivedModelId } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { demoCapabilities } from "../../fixture/sandbox";
@@ -334,6 +335,9 @@ const ollamaModels = (): SandboxHandlerOutput<`endpoints`, `models`> => ({
 
 const servesOllama = (endpoint: CapabilitySummary): boolean => endpoint.kind === `endpoint` && String(endpoint.config[`baseUrl`] ?? ``).includes(`11434`);
 
+// The decision model a local entry runs, when that is what it runs: it answers typed questions and is never chatted with.
+const decisionModelOf = (row: CapabilitySummary) => (row.kind === `localmodel` ? localDecisionModel(String(row.config[`model`] ?? ``)) : undefined);
+
 /** The connection already pointed at the laptop's Ollama, if one is: what the host-servers scan names beside it. */
 export const ollamaConnection = (): string | undefined => connections().find(servesOllama)?.id;
 
@@ -350,6 +354,10 @@ export const endpointModels = (id: string): SandboxHandlerOutput<`endpoints`, `m
     }
     if (servesOllama(endpoint)) {
         return ollamaModels();
+    }
+    const decider = decisionModelOf(endpoint);
+    if (decider !== undefined) {
+        return { models: [], default: ``, others: [{ id: decider.id, label: decider.label, contextWindow: LOCAL_DECISION_WINDOW, produces: [`decisions`] }] };
     }
     const listed = endpoint.kind === `localmodel` ? [String(endpoint.config[`model`] ?? `qwen3-coder-30b`)] : [`gpt-oss-120b`, `qwen3-coder-480b`];
     const models = listed.map((model) => ({ id: model, label: model }));
@@ -395,6 +403,6 @@ export const runnableEndpoints = () =>
             return [];
         }
         const beside = row.kind === `endpoint` ? keyProviderFor(String(row.config[`baseUrl`] ?? ``))?.beside : undefined;
-        const listed = { id: endpointProvider(row.id), label: row.id, kind: row.kind };
+        const listed = { id: endpointProvider(row.id), label: row.id, kind: row.kind, ...(decisionModelOf(row) === undefined ? {} : { produces: [`decisions`] }) };
         return [beside === undefined ? listed : { ...listed, beside }];
     });

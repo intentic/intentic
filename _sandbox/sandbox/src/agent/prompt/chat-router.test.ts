@@ -11,7 +11,7 @@ import { AgentDomainRefusedError, assertAgentExecutionContext, createAgentExecut
 import { rootExecutionService } from "../../workload/agent-execution.testing.js";
 import type { RoleAsk } from "../../engines/role-answer.js";
 import { readRoleAnswer } from "../../engines/role-answer.js";
-import type { RouteVerdict } from "./chat-router.js";
+import type { RouteVerdict } from "./chat-route-decision.js";
 
 /* THE ROUTER, at the seam it spends: askRoleModel is mocked so a test can hand back a reply and see what the router
    makes of it, and the offer is mocked so a test can state what is connected. One reading answers both halves, so what
@@ -22,6 +22,8 @@ const ask = jest.fn<(prompt: string) => Promise<string>>();
 const roles: string[] = [];
 const executions: AgentExecutionContext[] = [];
 const modelSet = jest.fn<() => boolean>(() => true);
+// What each ask handed over as typed questions, for a setup that reaches a decision model.
+const decisions: RoleAsk<RouteVerdict>["decision"][] = [];
 // The rung the mocked walk lands on, and the key the answer reports it back as.
 const RUNG = { provider: "claude", model: "haiku" };
 const RUNG_KEY = modelPinKey(RUNG);
@@ -36,10 +38,12 @@ jest.doMock("../models/role-model.js", () => ({
         assertAgentExecutionContext(execution);
         executions.push(execution);
         roles.push(role);
+        decisions.push(request.decision);
         const prompt = typeof request.prompt === "string" ? request.prompt : request.prompt(4_000);
         return { value: readRoleAnswer(request.answer, await ask(prompt)), choice: RUNG, skipped: [] };
     },
     roleModelIsSet: async () => modelSet(),
+    presetListsNow: async () => ({ low: [{ provider: "claude", model: "claude-haiku-4-5" }], medium: [], high: [{ provider: "claude", model: "claude-opus-5", effort: "high" }] }),
 }));
 
 const offer = jest.fn<() => ModelOffer>();
@@ -120,6 +124,7 @@ beforeEach(() => {
     ask.mockReset();
     warn.mockReset();
     roles.splice(0);
+    decisions.length = 0;
     executions.length = 0;
     modelSet.mockReturnValue(true);
     offer.mockReset();
@@ -280,6 +285,33 @@ test("the reading a chat spends carries the guidance the owner saved in settings
     ask.mockResolvedValue("model: claude:claude-opus-5");
     await routeChat(services({ guidance: "Cheap work goes to Haiku." }), MODEL_ONLY, undefined);
     expect(ask.mock.calls[0]?.[0]).toContain("Cheap work goes to Haiku.");
+});
+
+test("a setup's decision model is put the same chat as typed questions, and the owner's lists say what the weight runs on", async () => {
+    ask.mockResolvedValue("role: backend\nmodel: claude:claude-opus-5");
+    await routeChat(services(), { ...BOTH, folder: "marketing", planMode: true }, undefined);
+    expect(decisions[0]?.request.state).toBe(
+        [
+            "Opening message: the invoice totals are off in billing",
+            "",
+            "Facts about the chat:",
+            "- Opened in the folder `marketing`.",
+            "- The chat opens in plan mode: it is being asked to think the work through before touching anything.",
+        ].join("\n"),
+    );
+    expect(decisions[0]?.read({ role: { choice: "backend", probability: 0.9 }, weight: { choice: "heavy", probability: 0.9 } })).toEqual({
+        role: { id: "backend", token: "backend" },
+        model: { pick: { provider: "claude", model: "claude-opus-5", effort: "high" }, token: "heavy" },
+    });
+});
+
+test("written preferences for the model choice are sentences, so only a model that reads them is asked", async () => {
+    ask.mockResolvedValue("role: backend\nmodel: claude:claude-opus-5");
+    await routeChat(services({ guidance: "Cheap work goes to Haiku." }), BOTH, undefined);
+    expect(decisions).toEqual([undefined]);
+    // They say nothing about roles.
+    await routeChat(services({ guidance: "Cheap work goes to Haiku." }), ROLE_ONLY, undefined);
+    expect(Object.keys(decisions[1]?.request.questions ?? {})).toEqual(["role"]);
 });
 
 test("nothing connected is answered plainly, with no model asked at all", async () => {

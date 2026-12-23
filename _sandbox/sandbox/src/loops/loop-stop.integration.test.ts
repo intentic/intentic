@@ -29,7 +29,7 @@ jest.doMock("../agent/models/role-model.js", () => ({
     },
     roleModelIsSet: async () => modelSet(),
 }));
-const { evaluateStop } = await import("./loop-stop.js");
+const { evaluateStop, judgeDecision } = await import("./loop-stop.js");
 
 // No output document and judge-only checks: neither filesystem reads nor command execution belong in this suite.
 const loop = (checks: Loop["checks"] = [{ kind: "judge", rubric: "The suite passes with proof." }]): Loop => ({
@@ -92,6 +92,23 @@ test("a CONTINUE verdict short-circuits the remaining judges", async () => {
     ]), params())).toEqual({ done: false, detail: "CONTINUE Verification is still missing." });
     expect(ask).toHaveBeenCalledTimes(1);
     expect(executions).toHaveLength(1);
+});
+
+// A loop ended early leaves work nobody looks at again; one more round costs one more round.
+test("a decision model may keep a loop going, with the reason the next round is told, and never end it", () => {
+    const { request, read } = judgeDecision("The suite passes.", "Show the passing run.", "Fixed one test, three still fail.");
+    expect(request.state).toContain("RUBRIC: Show the passing run.");
+    expect(request.state).toContain("Fixed one test, three still fail.");
+    const answers = (choice: string, probability: number, why = "open", whyProbability = 0.9) => ({
+        finished: { choice, probability },
+        why: { choice: why, probability: whyProbability },
+    });
+    expect(read(answers("continue", 0.98))).toEqual({ done: false, detail: "CONTINUE: The report itself names something still open or short of the rubric." });
+    expect(read(answers("continue", 0.98, "unproven"))).toEqual({ done: false, detail: "CONTINUE: The report describes no check showing that the rubric is met." });
+    // Sure that it goes on, not sure why: no reason is made up for it.
+    expect(read(answers("continue", 0.98, "unproven", 0.4))).toEqual({ done: false, detail: "CONTINUE: The report does not show that the rubric is met." });
+    expect(() => read(answers("done", 0.99))).toThrow("read the job as finished, which only a model that writes text may rule");
+    expect(() => read(answers("continue", 0.55))).toThrow(`was 55% sure of "continue"`);
 });
 
 test("an unset verdict role stays not-done without admitting unplaced execution", async () => {

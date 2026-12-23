@@ -10,6 +10,7 @@ import {
     type WatchSource,
     watchSentence,
 } from "@intentic/sandbox-contract/schemas/automations";
+import { turnPins } from "@intentic/sandbox-contract/models/model-pins";
 import { isPresetSetup, ladderPins, setupLadder, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
 import type { PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { AutomationNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
@@ -136,7 +137,7 @@ const rungWords = (it: Automation): string | undefined => {
     } else {
         readLatestCatalogs(ladder.pins);
     }
-    const [first] = ladderPins(ladder, roleSources.value);
+    const [first] = turnPins(ladderPins(ladder, roleSources.value), roleSources.value);
     return first === undefined ? name : t(`needs.automation.rungFirst`, { rung: name, model: modelLabelFor(first.provider, first.model) });
 };
 

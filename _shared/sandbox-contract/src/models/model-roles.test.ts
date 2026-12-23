@@ -1,6 +1,8 @@
 import { AgentTurnSchema } from "../schemas/agent.js";
 import {
     contributedModelRole,
+    coreModelRoleEntries,
+    jobAccepts,
     jobFields,
     CORE_MODEL_ROLES,
     EXTENSION_ROLES_BEFORE_CONTRIBUTIONS,
@@ -21,6 +23,16 @@ test("the page reads one-shots first, then whole sessions, in the table's own or
 test("every job is suggested a preset, and the cheap one is never suggested for a whole session", () => {
     expect(CORE_MODEL_ROLES.every((role) => PRESET_SETUPS.includes(role.setup))).toBe(true);
     expect(new Set<string>(CORE_MODEL_ROLES.filter((role) => role.kind === `run`).map((role) => role.setup)).has(`low`)).toBe(false);
+});
+
+// The safety judge stays with models that write text: it rules on words written to mislead it, and on those a decision
+// model was right 10 times in 16 (2026-12-22).
+test("three jobs take a decision model, the picture job a model that draws, and every other one text alone", () => {
+    const taking = (kind: string): string[] => coreModelRoleEntries().filter((role) => role.accepts?.includes(kind) === true).map((role) => role.id);
+    expect(taking("decisions")).toEqual(["loop-verdict", "model-router", "subagent-sizing"]);
+    expect(taking("image")).toEqual(["image"]);
+    expect(jobAccepts("safety-judge")).toEqual(["text"]);
+    expect(jobAccepts("somebody-elses-job")).toEqual(["text"]);
 });
 
 // (2026-11-26) Six jobs left the table for their extensions' manifests; what a daemon from before served stays readable.

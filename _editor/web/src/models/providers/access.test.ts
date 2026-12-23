@@ -1,7 +1,7 @@
 // Pins that access.ts treats an endpoint as ready by existing, and accessKnown as gating both reads landing before either
 // is trusted.
 import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { accessKnown, firstReadyProvider, loopSignedOut, providerReady, providerReadyOn, runningHarness } from "./access";
+import { accessKnown, anyProviderReady, firstReadyProvider, loopSignedOut, providerReady, providerReadyOn, runningHarness } from "./access";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
 import { acpProviders, endpointProviders, endpointsLoaded, perProvider } from "./providerCatalog";
 import { advertisedLoops } from "./offeredLoops";
@@ -26,6 +26,15 @@ it(`counts a configured endpoint as ready: it carries its own credential`, () =>
     expect(providerReady(OLLAMA)).toBe(true);
     expect(providerReadyOn(OLLAMA, `claude-code`)).toBe(true);
     expect(providerReadyOn(OLLAMA, `native`)).toBe(true);
+});
+
+// A sandbox whose one model takes decisions has nothing a chat can run on, and says so rather than opening a chat on it.
+it(`counts weights that only take decisions as connected, and as nothing a chat can run on`, () => {
+    endpointProviders.value = [{ id: OLLAMA, label: `d1`, kind: `localmodel`, produces: [`decisions`] }];
+
+    expect(providerReady(OLLAMA)).toBe(true);
+    expect(providerReadyOn(OLLAMA, `native`)).toBe(false);
+    expect(anyProviderReady()).toBe(false);
 });
 
 // Two independent reads: accounts return in one hop, endpoints take a capability read and a catalog fetch.

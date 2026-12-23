@@ -4,7 +4,7 @@ import { useNow } from "@intentic/ui/async";
 import { computed, type ComputedRef } from "vue";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
-import { acpProviders, endpointProviders } from "../../../models/providers/providerCatalog";
+import { acpProviders, endpointProviders, writesText } from "../../../models/providers/providerCatalog";
 import { accessKnown, providerReady } from "../../../models/providers/access";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -45,7 +45,7 @@ const noAccountConnected = computed(
     () =>
         accessKnown.value &&
         acpProviders.value.length === 0 &&
-        !endpointProviders.value.some((endpoint) => providerReady(endpoint.id)) &&
+        !endpointProviders.value.some((endpoint) => providerReady(endpoint.id) && writesText(endpoint.id)) &&
         !Object.values(providerAccounts.value).some((accounts) => accounts.length > 0) &&
         !Object.values(translatorAccounts.value).some((subscriptions) => subscriptions.length > 0),
 );

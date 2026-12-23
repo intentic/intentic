@@ -73,8 +73,10 @@ import { carried, CONSTRAINTS, constraintsOf, holdsRef, isAny, isTypeName, TYPES
    - what stands beside `anyOf`/`oneOf` is dropped (OLD :922, NEW json-schema.cpp:259), and `not` and `if` are not read
      at all, so `{"not": {}}` (zod's never) reads as anything.
 
-   Measured means run: the converter and grammar parser of four builds (c05aa69f of 2025-12, acecd560~1, the b11146
-   the sandbox's image pins, 7f6ead10) were compiled and fed each construct above, then the projection of each.
+   Measured means run: the converter and grammar parser of four builds (c05aa69f of 2025-12, acecd560~1, b11146,
+   7f6ead10) were compiled and fed each construct above, then the projection of each. The b13665 the sandbox's image
+   pins took the projection of 184 generated schemas (schema-fuzz.testing.ts), as a grammar and through Qwen3.5's
+   template, and refused none (2026-12-23).
 
    `grammarUnsafe` is the subset both generations read the same way. grammar-safe-schema.ts projects a schema into it
    and is held to this check on every schema it returns, and the suites hold every tool the daemon serves to it. */

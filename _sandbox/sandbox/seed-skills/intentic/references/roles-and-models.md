@@ -154,6 +154,13 @@ is a default, though, and a model chosen for the turn wins.
   **Refactors**, **Documentation runs**, **Acceptance runs**). A helper with no models does not run. A run with none
   opens on a connected provider. **Images** keeps only models that can draw (`make_image`). Records ▸ Usage shows **Cost
   by job**.
+- A **decision model** answers a question by picking one of the answers it is given, with how sure it is, and writes
+  nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** offers the ones this machine has room
+  for (d1 2B, d3 nano), downloaded and run on its processor beside a chat model. **New chat routing**, **Subagent
+  sizing** and **Loop verdicts** ask it first, wherever they are placed, and their chips say so ("d1 2B first"). An
+  answer it is unsure of goes to the next model on the rung. On **Loop verdicts** it can only send a loop on, never end
+  it. It never picks an account, and **Safety judge** never asks one. A decision model an endpoint serves (Ollama, LM
+  Studio, OpenRouter) is added to a rung by hand.
 - What is connected at all is Sandbox ▸ Models: every account, subscription, local model and endpoint, and what needs a
   person (sign in again, verify, an admin's seat). Connecting is the owner's: send them there. A static key (Cursor,
   Devin, Z.ai, Meta, an endpoint) and a connector card can be kept in the **connections hub** on the owner's computer

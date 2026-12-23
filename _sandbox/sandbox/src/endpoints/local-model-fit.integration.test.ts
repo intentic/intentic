@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
+import { LOCAL_DECISION_MODELS, LOCAL_DECISION_WINDOW } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { estimatedModelMemory, fitsBudget, localModelFit, runsAtFullSpeed } from "./local-model-fit.js";
 
@@ -31,6 +32,21 @@ test("every curated model is priced at every window, and held says what is alrea
     await writeFile(join(root, STATE_DIR, "local/cache/models", file), "weights");
     const second = await localModelFit(root, IDLE);
     expect(second.options.find((option) => option.model === LOCAL_MODEL_INSTANT.id)?.held).toBe(true);
+});
+
+// They run beside a chat model, at the one window they are served with, so each has one price and is no offer of the chat's.
+test("every decision model is priced at the window it is served with, with the licence its weights come under", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fit-"));
+    const { decisions, budgetBytes, options } = await localModelFit(root, IDLE);
+    expect(decisions?.map((row) => row.model)).toEqual(LOCAL_DECISION_MODELS.map((choice) => choice.id));
+    for (const row of decisions ?? []) {
+        expect(row.totalBytes).toBe(estimatedModelMemory(row.weightsBytes, LOCAL_DECISION_WINDOW));
+        expect(row.fits).toBe(fitsBudget(budgetBytes, row.weightsBytes, LOCAL_DECISION_WINDOW));
+        expect(row.licence.url).toStartWith("https://");
+        // Nothing timed it on this machine yet.
+        expect(row).not.toHaveProperty("decisionMs");
+        expect(options.map((option) => option.model)).not.toContain(row.model);
+    }
 });
 
 // The offer is the whole point of the route: a model plus the window it was priced at, addable verbatim.

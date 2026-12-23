@@ -2,7 +2,7 @@ import type { AgentTurn, ModelPin } from "@intentic/sandbox-contract/schemas/age
 import { AUTOMATION_JOB_SETUP, automationJob } from "@intentic/sandbox-contract/schemas/automations";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
-import { ladderPinsNow, pinsNow } from "../../agent/models/role-model.js";
+import { ladderPinsNow, pinsNow, textPins } from "../../agent/models/role-model.js";
 import { pinnedRunModel } from "../../agent/models/run-role-model.js";
 import type { Services } from "../../composition.js";
 import type { AutomationRecord } from "../automations-store.js";
@@ -29,11 +29,14 @@ const keepsToolList = (rung: ModelPin): boolean => capabilitiesOf(rung.provider,
 
 // The models a wake may run on, best first: its job's rung on the model ladder (automation-rung.ts), as that rung stands
 // now, a preset worked out from what is connected. A record still holding a list of its own, which could not move onto a
-// rung when the ladder was full, runs on that list as before.
+// rung when the ladder was full, runs on that list as before. Less a decision model, which a rung may hold for other jobs.
 const wakeLadder = async (services: Services, automation: AutomationRecord): Promise<readonly ModelPin[]> =>
-    automation.models !== undefined
-        ? pinsNow(services, automation.models)
-        : ladderPinsNow(services, roleLadder(await services.sandboxSettings.get(), automationJob(automation.id), AUTOMATION_JOB_SETUP));
+    textPins(
+        services,
+        automation.models !== undefined
+            ? await pinsNow(services, automation.models)
+            : await ladderPinsNow(services, roleLadder(await services.sandboxSettings.get(), automationJob(automation.id), AUTOMATION_JOB_SETUP)),
+    );
 
 /** What a wake opens a conversation on that is not its own to run (watch/assistant-target.ts); undefined when nothing can serve. */
 export const wakePin = async (services: Services, automation: AutomationRecord): Promise<ModelPin | undefined> => {

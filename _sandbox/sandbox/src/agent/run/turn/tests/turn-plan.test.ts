@@ -195,6 +195,23 @@ test("a model whose server cannot call tools is refused before anything is sent,
     );
 });
 
+test("a turn on a model that writes no text is refused before anything is sent", async () => {
+    const router = { id: "router", kind: "endpoint" as const, config: { baseUrl: "http://127.0.0.1:8080/v1", protocol: "openai" as const } };
+    const services = servicesWith({
+        logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
+        capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [router], get: async () => router }),
+        endpointModels: {
+            models: async () => ({ models: [{ id: "llama", label: "llama" }], others: [{ id: "d1", label: "d1 2B", produces: ["decisions"] }], default: "llama" }),
+            forget: async () => {},
+        },
+    });
+    expect(await planTurn(services, turn({ agent: "endpoint/router", model: "d1" }), context)).toMatchObject({
+        ok: false,
+        code: "model-helper-only",
+        message: "d1 2B writes no text, so it cannot run a chat and nothing was sent. Pick a model that can for this chat.",
+    });
+});
+
 // An endpoint removed under a conversation that last ran on it (2026-11-09): the turn used to be accepted, set up, and
 // failed uncoded by the credential resolver seconds later, a crash in Attention whose Continue could only fail again.
 test("a turn on an endpoint no longer connected is refused before anything is sent, and says the ways on", async () => {

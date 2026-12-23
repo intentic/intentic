@@ -3174,6 +3174,7 @@
         "catalogOptions": {
             "exitCountry": "{country} — {share}% of capacity",
             "localModel": "{model}, weights {size}",
+            "localModelDecisions": "{model}, weights {size} · decisions only",
             "localModelInstant": "{model}, weights {size} · downloads in a minute, quick jobs only"
         },
         "connectionRows": {
@@ -4930,6 +4931,7 @@
             "filterByProvider": "Filter by provider",
             "helperOnlyNoTools": "Helper jobs only: its server says it can't call tools",
             "helperOnlyQuickJobs": "Helper jobs only: too small to run a chat",
+            "decisionsOnly": "Decisions only",
             "loadingModels": "Loading models…",
             "modelPicker": "Model picker",
             "models2": "{count} models",
@@ -6354,6 +6356,7 @@
             "refusedTitle": "{destination} turned the sign-in down"
         },
         "localModelLane": {
+            "answersIn": "answers in {seconds} s",
             "bestHere": "Best fit",
             "chatsNeedMemory": "Chats need a {window} window: {memory} more free memory",
             "chatsNeedWindow": "Chats need a {window} window",
@@ -6365,6 +6368,7 @@
             "deleteHeader": "Delete the downloaded {label}?",
             "gettingReady": "Getting it ready — {received} of {total}",
             "gettingReadyPlain": "Getting it ready…",
+            "freeBelow": "Free below {revenue} yearly revenue",
             "jobChats": "Chats",
             "jobQuick": "Quick jobs",
             "loading": "{label} is added and loading",
@@ -7887,6 +7891,7 @@
             "addFallback": "Add a fallback model",
             "autoReadsIt": "Auto reads it",
             "guidance": "Guidance",
+            "first": "{model} first",
             "guided": "guided",
             "howAutoChooses": "How Auto chooses",
             "nothingJudgingCommandsAt": "Nothing is judging commands at the moment, so this is not in use.",

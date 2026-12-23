@@ -3,6 +3,7 @@ import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts
 import type { PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
+import { LOCAL_DECISION_MODELS, LOCAL_DECISION_WINDOW } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { LOCAL_MODEL_KV_BYTES_PER_TOKEN, LOCAL_MODEL_WINDOWS, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { deskEdition, freshEdition } from "../mode";
 import { DESK_REPOS } from "./desk";
@@ -219,6 +220,19 @@ export const demoLocalModelFit = (): LocalModelFitResponse => {
         })),
         instant: { model: instant.id, context: `65536` },
         best: { model: best.id, context: `65536` },
+        decisions: LOCAL_DECISION_MODELS.map((choice) => {
+            const totalBytes = demoTotal(choice.weightsBytes, LOCAL_DECISION_WINDOW);
+            return {
+                model: choice.id,
+                label: choice.label,
+                weightsBytes: choice.weightsBytes,
+                held: false,
+                totalBytes,
+                fits: totalBytes <= DEMO_BUDGET_BYTES,
+                fullSpeed: totalBytes <= DEMO_FULL_SPEED_BYTES,
+                licence: choice.licence,
+            };
+        }),
         prefetch: demoPrefetching
             ? { model: instant.id, state: `downloading`, receivedBytes: Math.round(instant.weightsBytes * 0.4), totalBytes: instant.weightsBytes }
             : { model: instant.id, state: `idle`, receivedBytes: 0, totalBytes: 0 },

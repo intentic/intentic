@@ -25,9 +25,19 @@ test("an older config that asked for a GPU composes the CPU fragment and no dire
 });
 
 test("llama-server serves on the CPU with no GPU flags and no load log", () => {
-    const command = serverCommand("/models/m.gguf", 12_345, 100_000);
+    const command = serverCommand("/models/m.gguf", 12_345, { slot: "chat", window: 100_000 });
     expect(command).not.toMatch(/--gpu-layers|-ngl|--fit|--log-file/);
     expect(command).toContain("--ctx-size 100000");
+});
+
+// A decision model reads its whole question in one batch and refuses a longer one, so the batch is the window. On a busy
+// machine more threads wait on each other than work (2026-12-22), so it takes a few however many there are.
+test("a decision model reads its whole window at once, on a few threads", () => {
+    const decisions = { slot: "decisions", window: 2_048 } as const;
+    expect(serverCommand("/models/d1.gguf", 12_345, decisions, 24)).toContain("--ctx-size 2048");
+    expect(serverCommand("/models/d1.gguf", 12_345, decisions, 24)).toEndWith("--batch-size 2048 --ubatch-size 2048 --threads 4");
+    expect(serverCommand("/models/d1.gguf", 12_345, decisions, 1)).toEndWith("--threads 1");
+    expect(serverCommand("/models/m.gguf", 12_345, { slot: "chat", window: 100_000 }, 24)).not.toMatch(/--batch-size|--threads/);
 });
 
 // Every field must echo, `url` included: nothing here is a credential, and an incomplete echo would vault a field into

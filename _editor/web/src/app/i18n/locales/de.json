@@ -3174,6 +3174,7 @@
         "catalogOptions": {
             "exitCountry": "{country} — {share} % der Kapazität",
             "localModel": "{model}, Gewichte {size}",
+            "localModelDecisions": "{model}, Gewichte {size} · nur für Entscheidungen",
             "localModelInstant": "{model}, Gewichte {size} · in einer Minute geladen, nur für schnelle Aufgaben"
         },
         "connectionRows": {
@@ -4930,6 +4931,7 @@
             "filterByProvider": "Nach Anbieter filtern",
             "helperOnlyNoTools": "Nur für Hilfsaufgaben: Laut seinem Server kann es keine Werkzeuge aufrufen",
             "helperOnlyQuickJobs": "Nur für Hilfsaufgaben: zu klein für einen Chat",
+            "decisionsOnly": "Nur für Entscheidungen",
             "loadingModels": "Modelle werden geladen…",
             "modelPicker": "Modellauswahl",
             "models2": "{count} Modelle",
@@ -6354,6 +6356,7 @@
             "refusedTitle": "{destination} hat die Anmeldung abgelehnt"
         },
         "localModelLane": {
+            "answersIn": "antwortet in {seconds} s",
             "bestHere": "Beste Wahl",
             "chatsNeedMemory": "Chats brauchen ein {window}-Fenster: {memory} mehr freier Speicher",
             "chatsNeedWindow": "Chats brauchen ein {window}-Fenster",
@@ -6365,6 +6368,7 @@
             "deleteHeader": "Heruntergeladenes {label} löschen?",
             "gettingReady": "Wird vorbereitet — {received} von {total}",
             "gettingReadyPlain": "Wird vorbereitet…",
+            "freeBelow": "Kostenlos unter {revenue} Jahresumsatz",
             "jobChats": "Chats",
             "jobQuick": "Kleine Aufgaben",
             "loading": "{label} wurde hinzugefügt und wird geladen",
@@ -7887,6 +7891,7 @@
             "addFallback": "Ausweichmodell hinzufügen",
             "autoReadsIt": "Auto liest sie",
             "guidance": "Vorgaben",
+            "first": "zuerst {model}",
             "guided": "geführt",
             "howAutoChooses": "Wie Auto wählt",
             "nothingJudgingCommandsAt": "Gerade beurteilt nichts Befehle, das hier ist also nicht in Gebrauch.",

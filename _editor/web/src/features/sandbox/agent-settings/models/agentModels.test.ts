@@ -79,9 +79,10 @@ jest.doMock(`../../../../models/providers/access`, () => ({ accessKnown, provide
 // Empty `providerModels` unless a test fills it: puts every model on the static effort scale, the state every fixture
 // here assumes, and leaves the presets nothing to suggest from.
 const providerModels = ref<Record<string, readonly { value: string; label: string; helperOnly?: string }[]>>({});
+const endpointProviders = ref<readonly { id: string; label: string; kind: `endpoint` | `localmodel`; produces?: readonly string[] }[]>([]);
 jest.doMock(`../../../../models/providers/providerCatalog`, () => ({
     ...providerCatalogOriginal,
-    endpointProviders: ref([]),
+    endpointProviders,
     providerModels,
     demandCatalog: () => undefined,
     modelOptionsFor: (provider: string) => CATALOGS[provider] ?? [],
@@ -102,6 +103,7 @@ let opened:
           readonly knobs?: boolean;
           readonly taken?: unknown;
           readonly helperJobs?: boolean;
+          readonly decisions?: boolean;
       }
     | undefined;
 let answer: { pick: (pin: unknown) => void; configure: (pin: unknown) => void } | undefined;
@@ -109,7 +111,7 @@ jest.doMock(`./ModelPinPicker.vue`, () => ({
     // `__esModule` so the SFC interop reads `.default` the way it would off the real component.
     __esModule: true,
     default: defineComponent({
-        props: { open: Boolean, anchor: Object, header: String, pin: Object, current: Object, knobs: Boolean, taken: Array, helperJobs: Boolean },
+        props: { open: Boolean, anchor: Object, header: String, pin: Object, current: Object, knobs: Boolean, taken: Array, helperJobs: Boolean, decisions: Boolean },
         emits: [`update:open`, `pick`, `configure`],
         setup(props, { emit }) {
             opened = props;
@@ -203,6 +205,8 @@ afterEach(() => {
     connected.value = [`codex`, `claude`];
     accessKnown.value = true;
     providerModels.value = {};
+    endpointProviders.value = [];
+    providerCatalogOriginal.otherModels.value = {};
     opened = undefined;
     answer = undefined;
     doc = undefined;
@@ -211,6 +215,7 @@ afterEach(() => {
 });
 
 const labelOf = (role: string): string => MODEL_ROLES.find((spec) => spec.id === role)!.label;
+const setupHolding = (role: string): string => ({ low: `Low`, medium: `Medium`, high: `High` })[MODEL_ROLES.find((spec) => spec.id === role)!.setup];
 const suggestedOn = (setup: string): string[] => MODEL_ROLES.filter((role) => role.setup === setup).map((role) => role.label);
 // Every job on the preset suggested for it: the shape most tests start from.
 const SUGGESTED_PLACES = Object.fromEntries(MODEL_ROLES.map((role) => [role.id, role.setup]));
@@ -476,6 +481,38 @@ test("a model that cannot run a turn is offered only to a setup that feeds nothi
     button(card(host, `High`), `Add a model to High`).click();
     await flush();
     expect(opened?.helperJobs).toBe(false);
+});
+
+// An installed decision model is asked first by the jobs that take one and by no other, wherever they are placed. No setup
+// lists it, so the job's own chip is where that is said.
+test("a job that takes decisions names the installed decision model it asks first", async () => {
+    const D1 = `endpoint/d1`;
+    settings.value = { ...settings.value, roleSetups: SUGGESTED_PLACES };
+    connected.value = [...connected.value, D1];
+    endpointProviders.value = [{ id: D1, label: `d1`, kind: `localmodel`, produces: [`decisions`] }];
+    providerCatalogOriginal.otherModels.value = { [D1]: [{ label: `d1 2B`, value: `d1-2B`, produces: [`decisions`] }] };
+    const host = await mountPage();
+
+    expect(chip(host, labelOf(`subagent-sizing`)).textContent).toContain(`D1 2B first`);
+    expect(chip(host, labelOf(COMMIT)).textContent).not.toContain(`first`);
+
+    // Only a setup that feeds such a job is offered one to pin.
+    button(card(host, setupHolding(`subagent-sizing`)), `Add a model to ${setupHolding(`subagent-sizing`)}`).click();
+    await flush();
+    expect(opened?.decisions).toBe(true);
+});
+
+test("a job placed while the page is open changes what its setup may be given", async () => {
+    settings.value = { ...settings.value, roleSetups: { [COMMIT]: `low` } };
+    const host = await mountPage();
+    button(card(host, `Low`), `Add a model to Low`).click();
+    await flush();
+    expect([opened?.helperJobs, opened?.decisions]).toEqual([true, false]);
+
+    // Loop verdicts takes a decision model; a session is a whole turn, which a helper-only model cannot run.
+    settings.value = { ...settings.value, roleSetups: { [COMMIT]: `low`, "loop-verdict": `low`, "loop-iteration": `low` } };
+    await flush();
+    expect([opened?.helperJobs, opened?.decisions]).toEqual([false, true]);
 });
 
 test("a second press on the trigger that opened the picker closes it", async () => {

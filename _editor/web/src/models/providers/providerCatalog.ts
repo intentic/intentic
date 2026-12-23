@@ -11,6 +11,7 @@ import {
     providerLabel,
 } from "@intentic/sandbox-contract/models/agent-catalog";
 import { KEY_PROVIDERS, keyBeside, keyNamedByDefault } from "@intentic/sandbox-contract/models/key-providers";
+import { makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { compareModelIds, familyOf } from "@intentic/sandbox-contract/models/model-order";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
@@ -36,6 +37,8 @@ export interface ModelOption extends CatalogOption {
     // The row this id is one thinking level of, which offers that level on its effort meter: listed nowhere a model is
     // picked, and still named where a chat is already pinned to it.
     readonly foldedInto?: string;
+    // What it gives back, where its server says (contract models/endpoints/model-kinds.ts); absent means text.
+    readonly produces?: readonly string[];
 }
 
 // Seeds one slot per native provider; a missing key would silently read as undefined since
@@ -46,6 +49,9 @@ export const perProvider = <T>(seed: (provider: NativeProvider) => T): Record<Ag
 // Daemon-owned model catalog per provider; empty only until the first load.
 // Shallow, as every list the daemon answers with is: replaced whole on each read, and read a row at a time by the picker.
 export const providerModels = sandboxShallowRef<Record<AgentProvider, ModelOption[]>>(() => perProvider<ModelOption[]>(() => []));
+// What each provider serves that writes no text (a decision model, one that draws): kept beside the list above, whose
+// every reader takes a row for one a chat can run on.
+export const otherModels = sandboxShallowRef<Record<AgentProvider, readonly ModelOption[]>>(() => perProvider<readonly ModelOption[]>(() => []));
 // Each provider's daemon-resolved default model id; empty only until the first load.
 export const providerDefaultModel = sandboxRef<Record<AgentProvider, string>>(() => perProvider(() => ``));
 // Per-provider fetch state, so the picker can show a spinner/retry instead of a silently-empty list.
@@ -168,7 +174,13 @@ export const nativeReady = sandboxRef<readonly AgentProvider[]>(() => []);
 
 // Installed model endpoints; `kind` distinguishes local weights from a remote server, for display only. `beside` is the
 // sign-in a vendor's API key is the per-token alternative to, as the daemon names it (providers.contract.ts).
-export const endpointProviders = sandboxRef<readonly { id: string; label: string; kind: "endpoint" | "localmodel"; beside?: string }[]>(() => []);
+// `produces` is what it gives back where that is known before its server answers: weights installed to take decisions.
+export const endpointProviders = sandboxRef<
+    readonly { id: string; label: string; kind: "endpoint" | "localmodel"; beside?: string; produces?: readonly string[] }[]
+>(() => []);
+
+/** Whether a chat can run on this provider at all: everything but an endpoint whose model writes no text. */
+export const writesText = (provider: AgentProvider): boolean => makes(endpointProviders.value.find((endpoint) => endpoint.id === provider) ?? {}, `text`);
 
 // The provider a key endpoint is filed under (an Anthropic key under Claude): where Sandbox ▸ Models draws it as a row of
 // that provider's card and the picker offers it beside that provider's accounts. Undefined for anything else, and for a
@@ -293,7 +305,7 @@ export const modelLabelFor = (provider: AgentProvider, modelId: string): string 
     if (modelId === ``) {
         return providerDisplayLabel(provider);
     }
-    const option = modelOptionsFor(provider).find((entry) => entry.value === modelId);
+    const option = [...modelOptionsFor(provider), ...(otherModels.value[provider] ?? [])].find((entry) => entry.value === modelId);
     if (option !== undefined) {
         return option.label;
     }

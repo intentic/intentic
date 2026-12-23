@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
+import { jobAccepts, type ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { type ActionItem, Button, InlineRename, OverflowActions, type Tip, type TipRow } from "@intentic/ui";
 import { computed, inject, onMounted, useTemplateRef, watch } from "vue";
@@ -70,7 +70,9 @@ const list = pinnedList({
     // Each entry may name the account that pays; the picker offers them, "Any account" first.
     accounts: true,
     // A model that cannot run a turn may sit only on a setup that feeds nothing but one-shot jobs.
-    helperJobs: setup.roles.length > 0 && setup.roles.every((role) => kindOf(role) === `helper`),
+    helperJobs: () => setup.roles.length > 0 && setup.roles.every((role) => kindOf(role) === `helper`),
+    // A decision model may sit on any setup with a job for it; the setup's other jobs step over it.
+    decisions: () => setup.roles.some((role) => jobAccepts(role).includes(`decisions`)),
 });
 
 // An empty list says what it means for the jobs on it, which differs per kind of job: a one-shot does not run, a whole
@@ -244,7 +246,7 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
             v-if="setup.pins.length > 0"
             bare
             :entries="list.entries.value"
-            :note-thinking="list.helperJobs"
+            :note-thinking="list.helperJobs.value"
             @promote="list.promote"
             @remove="list.remove"
             @edit="(index: number, anchor: HTMLElement) => emit(`open`, list, index, anchor)"

@@ -11,7 +11,7 @@ import { useT } from "@intentic/ui/i18n";
 const t = useT();
 
 const emit = defineEmits<{ "update:open": [boolean]; pick: [ModelPin]; configure: [ModelPin] }>();
-const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs } = defineProps<{
+const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs, decisions } = defineProps<{
     open: boolean;
     // The trigger the panel hangs off: the row being edited, or the list's own Add button.
     anchor?: HTMLElement | undefined;
@@ -29,6 +29,8 @@ const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs }
     taken?: readonly string[];
     // Whether the list feeds one-shot helper jobs only, where a helper-only model may be picked.
     helperJobs?: boolean;
+    // Whether the list feeds a job that takes decisions, where a decision model may be picked.
+    decisions?: boolean;
 }>();
 </script>
 
@@ -49,6 +51,7 @@ const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs }
             :accounts="accounts"
             :taken="taken"
             :helper-jobs="helperJobs"
+            :decisions="decisions"
             @pick="emit(`pick`, $event)"
             @configure="emit(`configure`, $event)"
             @close="emit(`update:open`, false)"

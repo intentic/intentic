@@ -2,16 +2,17 @@ import { errorMessage } from "@intentic/base/errors";
 import { BULLET, FENCE } from "@intentic/sandbox-contract/text/model-answer";
 import type { ChatRoute, ChatRouteAsk, ModelPick } from "@intentic/sandbox-contract/schemas/chat-route";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
-import { type ModelOffer, offerLines, type ParsedPick, parseModelPick, replyFields } from "@intentic/sandbox-contract/models/model-offer";
+import { type ModelOffer, offerLines, parseModelPick, replyFields } from "@intentic/sandbox-contract/models/model-offer";
 import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { Services } from "../../composition.js";
 import { reachableRoles } from "../../roles/role-reach.js";
 import { autoOffer } from "../models/auto-offer.js";
-import type { RoleAnswer } from "../../engines/role-answer.js";
-import { askRoleModel, roleModelIsSet } from "../models/role-model.js";
+import type { RoleAnswer, RoleDecision } from "../../engines/role-answer.js";
+import { askRoleModel, presetListsNow, roleModelIsSet } from "../models/role-model.js";
 import { AgentDomainRefusedError, withAgentExecution } from "../../workload/agent-execution.js";
 import { RoleModelUnsetError } from "../../seams/role-model-unset.js";
+import { type Asked, NONE, roleFacts, routeDecision, type RouteVerdict, type SiteOf } from "./chat-route-decision.js";
 
 // What a new chat opens on, read once from the message it opens with: which role handles it, and which model,
 // effort and account it runs on. Two questions, one classification each over a list this sandbox supplies, and ONE
@@ -30,41 +31,24 @@ const MESSAGE_MAX_CHARS = 600;
 // A sent message is held back for this long at most; the caller's own wait is longer, so this deadline, not the wire,
 // is what ends a slow reading.
 const ROUTE_DEADLINE_MS = 5_000;
-const NONE = "none";
 
 type RoleVerdict = NonNullable<ChatRoute["role"]>;
 type ModelVerdict = NonNullable<ChatRoute["model"]>;
-
-// What is left for a model to answer once each half has answered what it can on its own. A half that settled itself —
-// the only runnable model, a folder naming one role — is absent here, so it is never put to the judge, and a half
-// the chat never asked about is absent for the same reason.
-export interface Asked {
-    readonly offer?: ModelOffer;
-    readonly roles?: readonly Role[];
-}
 
 const excerpt = (text: string): string => {
     const clean = text.trim();
     return clean.length <= MESSAGE_MAX_CHARS ? clean : `${clean.slice(0, MESSAGE_MAX_CHARS)}\n… (truncated)`;
 };
 
-// One line per role: its own brief, then what it carries, where it starts, and which sites it speaks through — words a
-// message could echo. Account ids are excluded; only their sites are (`reddit`, not `reddit-work`).
-export const candidateLine = (role: Role, siteOf: (capability: string) => string | undefined): string => {
-    const facts = [
-        ...(role.brief === undefined ? [] : [role.brief.trim().replace(/\.$/u, "")]),
-        ...(role.context === undefined
-            ? []
-            : [`Carries: ${role.context.repos.length === 0 ? "the workspace repository only" : role.context.repos.join(", ")}`]),
-        ...(role.workspace?.startIn === undefined ? [] : [`Starts in: ${role.workspace.startIn}`]),
-        ...(role.capabilities.length === 0 ? [] : [`Speaks through: ${[...new Set(role.capabilities.map((id) => siteOf(id) ?? id))].join(", ")}`]),
-    ];
+// One line per role: its name, then what it says of itself (roleFacts).
+export const candidateLine = (role: Role, siteOf: SiteOf): string => {
+    const facts = roleFacts(role, siteOf);
     const name = role.label === undefined || role.label === role.id ? role.id : `${role.id} (${role.label})`;
-    return `- ${name}${facts.length === 0 ? "" : `: ${facts.join(". ")}.`}`;
+    return `- ${name}${facts === "" ? "" : `: ${facts}`}`;
 };
 
 // What a role is, and why `none` costs nothing. Only shown to a reading that is choosing one.
-const roleAdvice = (roles: readonly Role[] | undefined, siteOf: (capability: string) => string | undefined): readonly string[] =>
+const roleAdvice = (roles: readonly Role[] | undefined, siteOf: SiteOf): readonly string[] =>
     roles === undefined
         ? []
         : [
@@ -147,7 +131,7 @@ export const routerPrompt = (
     asked: Asked,
     now: number,
     guidance = ``,
-    siteOf: (capability: string) => string | undefined = () => undefined,
+    siteOf: SiteOf = () => undefined,
 ): string =>
     [
         headline(asked),
@@ -159,13 +143,6 @@ export const routerPrompt = (
         excerpt(ask.prompt),
         ...replyContract(asked),
     ].join(`\n`);
-
-// What one reply was read as. Each half is undefined when it wasn't asked for; inside the role half, an undefined
-// `id` is a deliberate `none` rather than a failure.
-export interface RouteVerdict {
-    readonly model?: ParsedPick;
-    readonly role?: { readonly id: string | undefined; readonly token: string };
-}
 
 // Wrapper words a model reaches for anyway around a bare id: a fence, a label, a bullet, quotes, a trailing period.
 const LABEL = /^(?:role|id|answer)\s*:\s*/iu;
@@ -247,7 +224,7 @@ const pickWords = (pick: ModelPick, label: string): string => {
 // Site an account id belongs to; only browser accounts have one, everything else is named by its id.
 const siteLookup = (
     capabilities: readonly { readonly id: string; readonly kind: string; readonly config: unknown }[],
-): ((id: string) => string | undefined) => {
+): SiteOf => {
     const sites = new Map(
         capabilities.flatMap((capability) => {
             const platform = capability.kind === "browser" ? (capability.config as { readonly platform?: string }).platform : undefined;
@@ -341,6 +318,22 @@ const halves = (
     };
 };
 
+// The reading as typed questions, or nothing where the owner wrote preferences for the model choice: those are sentences,
+// and only a model that reads sentences can follow them.
+const typedAsk = async (
+    services: Services,
+    ask: ChatRouteAsk,
+    asked: Asked,
+    guidance: string,
+    siteOf: SiteOf = () => undefined,
+): Promise<RoleDecision<RouteVerdict> | undefined> => {
+    if (asked.offer !== undefined && guidance.trim() !== ``) {
+        return undefined;
+    }
+    const state = [`Opening message: ${excerpt(ask.prompt)}`, ...chatFacts(ask, asked)].join(`\n`);
+    return routeDecision(asked, state, siteOf, asked.offer === undefined ? undefined : await presetListsNow(services));
+};
+
 // `held` is the asker's areas, undefined for an unfenced one: the role half picks only from roles that person may
 // actually wear, since routing onto one they cannot use would open the chat on a role every message is refused by.
 // `asker` is the signed-in person's email, undefined for the owner's own tools: the model half picks only from the AI
@@ -366,17 +359,19 @@ export const routeChat = async (
         return settled;
     }
     const siteOf = asked.roles === undefined ? undefined : siteLookup(await services.capabilities.list());
+    const guidance = settings.autoModelGuidance;
     const deadline = AbortSignal.any([...(signal === undefined ? [] : [signal]), AbortSignal.timeout(ROUTE_DEADLINE_MS)]);
     try {
         if (!(await roleModelIsSet(services, "model-router"))) {
             return { ...settled, ...routingOff(asked) };
         }
+        const decision = await typedAsk(services, ask, asked, guidance, siteOf);
         const answer = await withAgentExecution(services.agentExecution, { localCwd: services.workspace.root }, (execution) =>
             askRoleModel(
                 services,
                 execution,
                 "model-router",
-                { prompt: routerPrompt(ask, asked, Date.now(), settings.autoModelGuidance, siteOf), answer: routeAnswer(asked) },
+                { prompt: routerPrompt(ask, asked, Date.now(), guidance, siteOf), answer: routeAnswer(asked), decision },
                 deadline,
             ),
         );

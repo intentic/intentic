@@ -5,7 +5,8 @@ import { once } from "node:events";
 import { basename, dirname, join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import { undefinedIfMissing, errorMessage } from "@intentic/base/errors";
-import { type Capability, LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LocalModelConfigSchema, localModelChoice } from "@intentic/sandbox-contract/schemas/capabilities";
+import { localWeights } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
+import { type Capability, LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LocalModelConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { LocalModelPrefetch } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { opt } from "../opt.js";
 import { type LocalModelSource, localModelSource, localModelWeightsPath } from "./local-model.js";
@@ -310,7 +311,7 @@ export const deleteLocalModelWeights = async (
     capabilities: readonly Capability[],
 ): Promise<WeightsDeleteRefusal | undefined> => {
     // Curated picks only: their file names are this codebase's, never a path somebody typed.
-    const source = localModelChoice(model) === undefined ? undefined : localModelSource({ model, context: LOCAL_MODEL_WINDOW_DEFAULT });
+    const source = localWeights(model) === undefined ? undefined : localModelSource({ model, context: LOCAL_MODEL_WINDOW_DEFAULT });
     if (source === undefined) {
         return "unknown-model";
     }

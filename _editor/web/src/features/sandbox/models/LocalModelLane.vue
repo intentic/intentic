@@ -5,13 +5,14 @@ import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { windowWord } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
 import { LOCAL_MODEL_WINDOW_DEFAULT, type CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Await, basePx, Button, ConfirmDialog, Icon, type IconName, Meter, Row, RowNote, SkeletonRows, StatusBadge, type StatusVariant, ui } from "@intentic/ui";
+import { Await, basePx, Button, ConfirmDialog, Icon, Meter, Row, RowNote, SkeletonRows, StatusBadge, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { suggestName } from "../../../models/capabilities/tiles";
-import { LOCAL_ADD, readyEndpoint } from "./localModelWatch";
+import { LOCAL_ADD, readyEndpoint } from "./local/localModelWatch";
+import { deciderRung, DETAIL_ICON, DETAIL_TONE, DOT, rungDetail, rungStatus } from "./local/localRungs";
 import { deleteLocalModelWeights } from "./useLocalModelFit";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
@@ -27,6 +28,8 @@ import { here, page } from "../../../lib/routes/links";
 // - "Can it chat" is worked out from the window it was priced at, not from its tier alone: a work model squeezed under
 //   the window an agent turn needs is quick jobs only, and its row says what memory would change that, instead of a
 //   pitch promising chats over a warning taking them back.
+// - A decision model (contract models/endpoints/model-kinds.ts) is a rung of its own kind: it runs beside a chat model, writes
+//   nothing, and does the jobs that pick one of a few answers, so those jobs are what its ticks name.
 //
 // A rung that has been taken reports instead of offering: the add writes a manifest entry in seconds and the server
 // then loads for minutes, so the press that looks finished is the start of the wait, not the end of it.
@@ -59,6 +62,9 @@ const failure = computed(() => adding.failure.value?.detail ?? adding.failure.va
 const gb = (bytes: number) => localModelGb(bytes);
 
 const optionOf = (model: string | undefined) => fit?.options.find((option) => option.model === model);
+const deciderOf = (model: string | undefined) => fit?.decisions?.find((option) => option.model === model);
+// A model of either kind, for what both have: a name, and weights that cost a download and are given back.
+const weightsOf = (model: string | undefined) => optionOf(model) ?? deciderOf(model);
 
 // Matched on the weights, never on the entry's id: two entries naming one model are not two models, they are one
 // server slot with a loser, so the second is a dead row in the model picker.
@@ -116,51 +122,16 @@ watch(readyEndpoint, (provider) => {
     }
 });
 
-// A taken rung's state as a short word in a tag; the daemon's own sentence, where it has one worth reading, goes under
-// the facts (rungDetail).
-const rungStatus = (entry: CapabilitySummary): { variant: StatusVariant; label: string; icon?: IconName } => {
-    const { state } = entry.status;
-    if (state === `active`) {
-        return { variant: `success`, label: t(`connect.localModelLane.ready`) };
-    }
-    // `inactive` cannot reach this lane (nothing here switches a model off), so it reads as the wait it most resembles.
-    return state === `error`
-        ? { variant: `danger`, label: t(`connect.localModelLane.statusFailed`) }
-        : { variant: `info`, label: t(`ui.status.starting`), icon: `spinner` };
-};
-
-// A serving row's sentence ("<weights> · <window>") is already said by the rung's name and facts, so it gets no line.
-// Anything else the daemon says (a pending step, a failure) is read whole.
-const rungDetail = (entry: CapabilitySummary): { tone: `warning` | `danger` | `muted`; text: string } | undefined => {
-    const { state, detail } = entry.status;
-    if (detail === undefined || detail === `` || state === `active`) {
-        return undefined;
-    }
-    return { tone: state === `error` ? `danger` : `muted`, text: detail };
-};
-
-// The lead dot, as every connection row in the panel draws one: grey on offer or on its way, green serving, red failed.
-const DOT: Record<CapabilitySummary[`status`][`state`], string> = {
-    active: `bg-success`,
-    error: `bg-danger`,
-    pending: `bg-content/25`,
-    inactive: `bg-content/25`,
-};
-
-const DETAIL_TONE = { warning: `text-warning`, danger: `text-danger`, muted: `text-subtle` } as const;
-const DETAIL_ICON: Record<`warning` | `danger` | `muted`, IconName> = {
-    warning: `exclamation-triangle`,
-    danger: `exclamation-circle`,
-    muted: `spinner`,
-};
-
 const addModel = async (model: string, context: string): Promise<void> => {
     if (busy.value !== undefined || installedFor(model) !== undefined) {
         return;
     }
-    const label = optionOf(model)?.label ?? humanizeModelId(model);
-    const id = suggestName(card, installed.value, optionOf(model)?.label);
-    const chat = canChat(model, context);
+    const label = weightsOf(model)?.label ?? humanizeModelId(model);
+    const id = suggestName(card, installed.value, weightsOf(model)?.label);
+    const decides = deciderOf(model) !== undefined;
+    const chat = !decides && canChat(model, context);
+    // One decision model serves at a time, so the one this takes over from goes; its download stays.
+    const replaced = decides ? installed.value.find((entry) => deciderOf(String(entry.config[`model`])) !== undefined) : undefined;
     await adding.run({
         // The follower puts this away when the server finishes loading.
         keep: true,
@@ -169,11 +140,14 @@ const addModel = async (model: string, context: string): Promise<void> => {
         done: () => t(`connect.localModelLane.loading`, { label }),
         failed: t(`connect.localModelLane.couldntStart`, { label }),
         task: async (report) => {
-            await add({ id, kind: `localmodel`, config: { model, context } }, (line) => {
+            await add({ id, kind: `localmodel`, config: decides ? { model } : { model, context } }, (line) => {
                 if (typeof line[`message`] === `string`) {
                     report.progress(line[`message`] as string);
                 }
             });
+            if (replaced !== undefined) {
+                await remove.mutateAsync(replaced.id);
+            }
             return { model, label, chat };
         },
     });
@@ -194,14 +168,14 @@ interface Discard {
 }
 const asked = ref<Discard>();
 // Only a rung with something to give back has the press: an entry, or weights on disk.
-const discardable = (model: string): boolean => installedFor(model) !== undefined || optionOf(model)?.held === true;
+const discardable = (model: string): boolean => installedFor(model) !== undefined || weightsOf(model)?.held === true;
 // The press's own name, said by its tooltip and to a screen reader: which of the two it does.
 const discardWords = (model: string): string =>
     installedFor(model) === undefined
         ? t(`connect.localModelLane.deleteDownload`)
-        : t(`connect.localModelLane.removeModel`, { label: optionOf(model)?.label ?? humanizeModelId(model) });
+        : t(`connect.localModelLane.removeModel`, { label: weightsOf(model)?.label ?? humanizeModelId(model) });
 const ask = (model: string): void => {
-    const option = optionOf(model);
+    const option = weightsOf(model);
     asked.value = {
         model,
         label: option?.label ?? humanizeModelId(model),
@@ -270,7 +244,7 @@ const runFor = (model: string): { note?: string; failure?: string } => ({
         (discarding.operation.value?.tag === model ? discardFailure.value : undefined),
 });
 const unplaced = computed(() => {
-    const offered = new Set(rungs.value.map((rung) => rung.model));
+    const offered = new Set(rows.value.map((rung) => rung.model));
     const adds = adding.operation.value?.tag;
     const discards = discarding.operation.value?.tag;
     return {
@@ -289,9 +263,17 @@ const hasBelow = (rung: { warn: string | undefined; detail: unknown; quickJobs: 
     (rung.quickJobs && rung.installed?.status.state === `active`) ||
     (rung.installed === undefined && fit?.prefetch.state === `downloading` && fit.prefetch.model === rung.model);
 
-const nothingFits = computed(() => fit !== undefined && fit.instant === undefined && fit.best === undefined);
+const nothingFits = computed(() => fit !== undefined && fit.instant === undefined && fit.best === undefined && deciders.value.length === 0);
 // Two offers that name the same model collapse into one: a small machine would otherwise be handed the same row twice.
 const bestIsInstant = computed(() => fit?.best !== undefined && fit.best.model === fit.instant?.model);
+
+// The decision models this machine has room for beside a chat model, and any already taken. A daemon from before them
+// offers none.
+const deciders = computed(() =>
+    (fit?.decisions ?? [])
+        .map((option) => deciderRung(option, installedFor(option.model), room.value))
+        .filter((rung) => rung.installed !== undefined || rung.fits),
+);
 
 // The rungs in reading order, each carrying whatever entry already holds its weights so the row below decides between
 // an offer and a report once, not twice.
@@ -320,9 +302,12 @@ const rungs = computed(() => {
             status: taken === undefined ? undefined : rungStatus(taken),
             detail: taken === undefined ? undefined : rungDetail(taken),
             costs: costsOf(offer.model, offer.context, taken !== undefined),
+            speed: undefined,
+            licence: undefined,
         };
     });
 });
+const rows = computed(() => [...rungs.value, ...deciders.value]);
 </script>
 
 <template>
@@ -385,7 +370,7 @@ const rungs = computed(() => {
                         }}
                     </p>
 
-                    <Row v-for="rung in rungs" v-else :key="rung.key" :data-local-model="rung.key" indent>
+                    <Row v-for="rung in fit.serverReady ? rows : []" :key="rung.key" :data-local-model="rung.key" indent>
                         <template #lead="{ mark }">
                             <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(mark) }">
                                 <span class="h-1.5 w-1.5 rounded-full" :class="rung.installed ? DOT[rung.installed.status.state] : `bg-content/25`" />
@@ -394,11 +379,14 @@ const rungs = computed(() => {
                         <!-- Name and jobs start where a connection row's do (past its rename box's border and padding), so a model added
                              from the capability card, listed under these, lines up with them. -->
                         <template #title>
-                            <span class="block min-w-0 truncate px-[calc(0.25rem+1px)]">{{ rung.label }}</span>
+                            <span class="flex min-w-0 flex-wrap items-baseline gap-x-3 px-[calc(0.25rem+1px)]">
+                                <span class="min-w-0 truncate">{{ rung.label }}</span>
+                                <a v-if="rung.licence" :href="rung.licence.url" target="_blank" rel="noopener" :class="ui.textButton({ size: `xs`, tone: `quiet` })">{{ rung.licence.words }}</a>
+                            </span>
                         </template>
                         <!-- What it can do, a tick or a cross each, in the same order on every rung so the two compare at a glance; then the best fit's tag. -->
                         <template #description>
-                            <span class="flex min-w-0 flex-wrap items-center gap-x-3 px-[calc(0.25rem+1px)]">
+                            <span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-[calc(0.25rem+1px)]">
                                 <span
                                     v-for="job in rung.jobs"
                                     :key="job.key"
@@ -410,6 +398,7 @@ const rungs = computed(() => {
                                     <Icon :name="job.can ? `check` : `times`" :class="job.can ? `text-success` : ``" />{{ job.label }}
                                 </span>
                                 <StatusBadge v-if="rung.best" variant="primary" :label="t(`connect.localModelLane.bestHere`)" size="xs" />
+                                <span v-if="rung.speed" class="shrink-0 tabular-nums">{{ rung.speed }}</span>
                             </span>
                         </template>
                         <!-- Its costs in fixed columns, so the two rungs' memory and download stand under each other. Its window is not one of

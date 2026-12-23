@@ -2,7 +2,7 @@
 // what it runs on. What a conversation wearing one may reach is access, not the card.
 import { z } from "zod";
 import { jobIdFor } from "../models/job-ids.js";
-import { type ModelSource, readyChain } from "../models/model-pins.js";
+import { type ModelSource, readyChain, turnPins } from "../models/model-pins.js";
 import { ladderPins, roleLadder, type SetupLadder, type SetupSettings } from "../models/model-setups.js";
 import { type ModelPin, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
@@ -248,10 +248,10 @@ export const roleJob = (id: string): string => jobIdFor(ROLE_JOB_PREFIX, id);
 /** What a role runs on before anything connected is read: a list its card still holds, else the setup its job is on. */
 export const roleCardLadder = (card: Pick<Role, "id" | "models">, settings: SetupSettings): SetupLadder =>
     card.models !== undefined && card.models.length > 0 ? { kind: "pins", pins: card.models } : roleLadder(settings, roleJob(card.id));
-// That ladder filtered to connected providers, deduplicated. Empty (on none, or every provider disconnected) means the
+// That ladder filtered to connected providers and to models a chat can run on, deduplicated. Empty (on none, or every provider disconnected) means the
 // role has no opinion: the caller decides, not "run nothing".
 export const roleModels = (card: Pick<Role, "id" | "models">, settings: SetupSettings, sources: readonly ModelSource[]): readonly ModelPin[] =>
-    readyChain(sources, ladderPins(roleCardLadder(card, settings), sources));
+    readyChain(sources, turnPins(ladderPins(roleCardLadder(card, settings), sources), sources));
 // Which role a new chat belongs to is asked with what it runs on, in one reading: chat-route.ts.
 // The one stock role id; lives here because the daemon and the automations form are separate packages that must
 // agree on it exactly, or a Visitor chat pins to a card nobody creates.

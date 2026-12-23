@@ -6,6 +6,7 @@ import PrimeVue from "primevue/config";
 import { createApp, effectScope, h, nextTick, ref } from "vue";
 import { localModelGb } from "@intentic/capability-catalog";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
+import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { IconStub } from "@intentic/ui/testing";
 
@@ -17,11 +18,11 @@ const add = jest.fn(async () => undefined);
 const remove = { mutateAsync: jest.fn(async (_id: string) => undefined) };
 jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities, add, remove }) }));
 const deleteLocalModelWeights = jest.fn(async (_model: string) => undefined);
-jest.doMock(`./useLocalModelFit`, () => ({ deleteLocalModelWeights }));
+jest.doMock("./useLocalModelFit", () => ({ deleteLocalModelWeights }));
 jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
 
 const refresh = jest.fn(async () => undefined);
-const { startLocalModelWatch } = await import("./localModelWatch");
+const { startLocalModelWatch } = await import("./local/localModelWatch");
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { default: LocalModelLane } = await import("./LocalModelLane.vue");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
@@ -251,6 +252,82 @@ describe(`what a rung can do`, () => {
         app.unmount();
         el.remove();
         expect(ready).toEqual([]);
+    });
+});
+
+// A decision model is a rung of its own: beside a chat model, for the jobs that pick one of a few answers, never a chat.
+describe(`a decision model`, () => {
+    const [D1, D3] = LOCAL_DECISION_MODELS;
+    const deciders: NonNullable<LocalModelFitResponse[`decisions`]> = LOCAL_DECISION_MODELS.map(({ id, label, weightsBytes, licence }) => ({
+        model: id,
+        label,
+        weightsBytes,
+        licence,
+        held: false,
+        totalBytes: 2_100_000_000,
+        fits: true,
+        fullSpeed: true,
+    }));
+    const DECIDING: LocalModelFitResponse = { ...FIT, decisions: deciders };
+
+    const mounted = (fit: LocalModelFitResponse, installed: CapabilitySummary[], ready: string[] = []): HTMLElement => {
+        capabilities.value = installed;
+        const el = document.createElement(`div`);
+        document.body.append(el);
+        const app = createApp({ render: () => h(LocalModelLane, { fit, onReady: (provider: string) => ready.push(provider) }) });
+        app.use(PrimeVue);
+        app.component(`Icon`, IconStub);
+        app.directive(`tooltip`, {});
+        app.mount(el);
+        return el;
+    };
+    const row = (el: HTMLElement, model: string): HTMLElement | null => el.querySelector(`[data-local-model="${model}"]`);
+    const settle = async (): Promise<void> => {
+        for (let i = 0; i < 5; i += 1) {
+            await nextTick();
+            await Promise.resolve();
+        }
+    };
+
+    beforeEach(() => {
+        add.mockClear();
+        remove.mutateAsync.mockClear();
+    });
+    afterEach(() => {
+        document.body.innerHTML = ``;
+    });
+
+    it(`names the jobs it does and the terms it comes under, before it is taken`, () => {
+        const offered = row(mounted(DECIDING, []), D1!.id)!;
+        expect([...offered.querySelectorAll(`[data-job]`)].map((job) => job.getAttribute(`data-job`))).toEqual([`loop-verdict`, `model-router`, `subagent-sizing`]);
+        const terms = offered.querySelector<HTMLAnchorElement>(`a[href="${D1!.licence.url}"]`);
+        expect(terms?.textContent).toContain(`$10M`);
+        // Not measured until it has run here.
+        expect(offered.textContent).not.toContain(`answers in`);
+    });
+
+    it(`leaves out one the machine has no room for, and keeps one already taken`, () => {
+        const cramped = { ...DECIDING, decisions: deciders.map((entry) => ({ ...entry, fullSpeed: false })) };
+        expect(row(mounted(cramped, []), D1!.id)).toBeNull();
+        expect(row(mounted(cramped, [localModel(`d1`, D1!.id, { state: `active` })]), D1!.id)?.textContent).toContain(`Ready`);
+    });
+
+    it(`takes over from the decision model already here, and is never handed to a chat`, async () => {
+        const ready: string[] = [];
+        const el = mounted(DECIDING, [localModel(`d3`, D3!.id, { state: `active` }), localModel(`chat`, WORK, { state: `active` })], ready);
+        el.querySelector<HTMLButtonElement>(`[${`data-local-model-start="${D1!.id}"`}]`)!.click();
+        await settle();
+        // Its window is not the reader's to set, so none is sent.
+        expect(add.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{ id: expect.any(String), kind: `localmodel`, config: { model: D1!.id } }]);
+        expect(remove.mutateAsync.mock.calls).toEqual([[`d3`]]);
+        capabilities.value = [localModel(`d1`, D1!.id, { state: `active` })];
+        await settle();
+        expect(ready).toEqual([]);
+    });
+
+    it(`says how long one answer took here, once it has run`, () => {
+        const measured = { ...DECIDING, decisions: deciders.map((entry) => ({ ...entry, held: true, decisionMs: 640 })) };
+        expect(row(mounted(measured, []), D1!.id)?.textContent).toContain(`answers in 0.6 s`);
     });
 });
 

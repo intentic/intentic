@@ -1,6 +1,9 @@
 import type { AgentProvider, ModelPin } from "../schemas/agent.js";
 import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
+import { drawsNatively } from "./agent-catalog.js";
+import { kindsOf, takesKind } from "./endpoints/model-kinds.js";
 import { latestInLine } from "./model-order.js";
+import { jobAccepts, type ModelRole } from "./model-roles.js";
 import type { FleetCapacity, ModelRef } from "./plan-pools.js";
 
 // The order to try models in for a job's setup (model-setups.ts), shared by daemon and browser so both agree what a job
@@ -21,6 +24,11 @@ export interface ModelSource {
     // The effort tiers each of those models publishes, by id; a model that publishes none, or a caller that read none, is
     // absent.
     readonly efforts?: Readonly<Record<string, readonly string[]>> | undefined;
+    // What its models give back, by id, where its server says (endpoints/model-kinds.ts): a decision model it serves is named here
+    // and not in `models`, which are the ones that write text. A model absent here writes text.
+    readonly produces?: Readonly<Record<string, readonly string[]>> | undefined;
+    // Weights this sandbox downloaded and serves itself, rather than a server the owner pointed it at.
+    readonly installed?: boolean | undefined;
     // Its connected accounts by id, where the caller has read them: an entry naming an account not among them is stepped
     // over (readyChain). Absent where nobody read them, which judges no entry's account; a caller walking a list that
     // names one reads them (the daemon's run-role-model.ts, the editor's roleModel.ts).
@@ -103,6 +111,37 @@ export const followLatest = (pins: readonly ModelPin[], sources: readonly ModelS
 
 /** Whether a list has an entry that must be resolved against its provider's models before it runs. */
 export const followsLatest = (pins: readonly ModelPin[]): boolean => pins.some((pin) => pin.latest === true);
+
+/** What an entry's model gives back: what its server says, else text, and pictures where its loop draws. */
+export const pinKinds = (sources: readonly ModelSource[], pin: ModelPin): readonly string[] => {
+    const kinds = kindsOf({ produces: sources.find((source) => source.provider === pin.provider)?.produces?.[pin.model] });
+    return drawsNatively(pin.provider, pin.harness ?? "native") ? [...kinds, "image"] : kinds;
+};
+
+/** The entries of a list that can run a turn: a setup is shared with jobs that take a decision model, and no turn can. */
+export const turnPins = (pins: readonly ModelPin[], sources: readonly ModelSource[]): readonly ModelPin[] =>
+    pins.filter((pin) => pinKinds(sources, pin).includes("text"));
+
+// The decision models this sandbox serves itself, as entries of a list.
+const installedDeciders = (sources: readonly ModelSource[]): readonly ModelPin[] =>
+    sources
+        .filter((source) => source.ready && source.installed === true)
+        .flatMap((source) =>
+            Object.entries(source.produces ?? {}).flatMap(([model, produces]) => (produces.includes("decisions") ? [{ provider: source.provider, model }] : [])),
+        );
+
+/**
+ * What one job makes of its setup, which other jobs share: the models of a kind it takes, in the setup's order. A job
+ * that takes decisions asks this sandbox's own decision model first, unless the setup already says where one goes:
+ * downloading one is asking for these jobs to run on it, and a setup worked out from what is connected could not name it.
+ * A list written empty is a job switched off, which is read before this (model-setups.ts `ladderIsEmpty`).
+ */
+export const jobPins = (role: ModelRole, pins: readonly ModelPin[], sources: readonly ModelSource[]): readonly ModelPin[] => {
+    const accepts = jobAccepts(role);
+    const taken = pins.filter((pin) => takesKind(accepts, pinKinds(sources, pin)));
+    const named = taken.some((pin) => pinKinds(sources, pin).includes("decisions"));
+    return !accepts.includes("decisions") || named ? taken : [...installedDeciders(sources), ...taken];
+};
 
 // Filters pinned entries to ready providers only, and an entry naming an account to one still connected; there is no
 // floor beneath a written list, so an account left unnamed is never reached. Returns whole pins, not bare pairs, since

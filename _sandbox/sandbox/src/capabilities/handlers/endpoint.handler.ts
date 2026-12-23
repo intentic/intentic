@@ -1,6 +1,8 @@
 import { isVaulted } from "@intentic/sandbox-contract/policy/capability-secrets";
+import { makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opt } from "../../opt.js";
+import type { EndpointModels } from "../../endpoints/endpoint-catalog.js";
 import type { CapabilityHandler } from "../capability.js";
 
 // A key long enough that its last four characters say which key it is without saying much of it: every vendor's key is
@@ -12,6 +14,14 @@ const HINTED_KEY_LENGTH = 20;
 // a read that bypassed the vault would hand in.
 const keyHintOf = (apiKey: string | undefined): string | undefined =>
     apiKey === undefined || isVaulted(apiKey) || apiKey.trim().length < HINTED_KEY_LENGTH ? undefined : apiKey.trim().slice(-4);
+
+// The models it serves that something here can be put to: the ones a chat picks, and the ones a job's typed question goes
+// to (contract models/endpoints/model-kinds.ts). Nothing where it serves neither.
+const servedWords = ({ models, others = [] }: EndpointModels): string | undefined => {
+    const deciding = others.filter((model) => makes(model, "decisions")).length;
+    const words = [...(models.length === 0 ? [] : [`${models.length} model${models.length === 1 ? "" : "s"}`]), ...(deciding === 0 ? [] : [`${deciding} for decisions`])];
+    return words.length === 0 ? undefined : words.join(", ");
+};
 
 // A model API the user pointed us at (Ollama, vLLM, a gateway); this holds only where it is and how to reach it. apply
 // and status are the same probe, deliberately not fatal: the server being down yet is ordinary, so the config is stored
@@ -41,7 +51,8 @@ export const endpointHandler: CapabilityHandler = {
     rename: { carry: async (ctx, from) => ctx.endpointModels.forget(from) },
     async *apply(ctx, id, config) {
         const catalog = await ctx.endpointModels.models(id, config as EndpointConfig);
-        if (catalog.models.length === 0) {
+        const served = servedWords(catalog);
+        if (served === undefined) {
             yield {
                 kind: "log",
                 message: `Stored ${id}, it published no models yet. Check the server is running at that URL and has a model loaded; the entry re-probes on every visit.`,
@@ -50,16 +61,20 @@ export const endpointHandler: CapabilityHandler = {
         }
         yield {
             kind: "log",
-            message: `${id} serves ${catalog.models.length} model${catalog.models.length === 1 ? "" : "s"} (${catalog.default} by default), it appears as a provider in the chat picker.`,
+            message:
+                catalog.models.length === 0
+                    ? `${id} serves ${served}, which the jobs that take one can be put on in Sandbox ▸ Agent ▸ Jobs.`
+                    : `${id} serves ${served} (${catalog.default} by default), it appears as a provider in the chat picker.`,
         };
     },
     status: async (ctx, id, config) => {
         const catalog = await ctx.endpointModels.models(id, config as EndpointConfig);
-        if (catalog.models.length === 0) {
+        const served = servedWords(catalog);
+        if (served === undefined) {
             // Pending, not error: nothing published is usually a server still starting, not the owner's fault.
             return { state: "pending", detail: "no models yet" };
         }
-        return { state: "active", detail: `${catalog.models.length} models` };
+        return { state: "active", detail: served };
     },
     // Drops the persisted catalog too, so a later endpoint with the same name doesn't inherit a stale model list.
     remove: async (ctx, id) => {

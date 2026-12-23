@@ -50,7 +50,9 @@ const emit = defineEmits<{ ready: [provider: string]; stopPrefetch: []; chat: []
 const { capabilities } = useCapabilities();
 
 // The models the lane below offers, which it also reports on once taken; listed above as well, they would be said twice.
-const offered = computed(() => new Set([fit?.instant?.model, fit?.best?.model].filter((model): model is string => model !== undefined)));
+const offered = computed(
+    () => new Set([fit?.instant?.model, fit?.best?.model, ...(fit?.decisions ?? []).map((option) => option.model)].filter((model): model is string => model !== undefined)),
+);
 // A capability's config is open-ended; the model it serves is read through a schema, not assumed.
 const ModelConfigSchema = z.object({ model: z.string() });
 const entryOf = (provider: string) => {

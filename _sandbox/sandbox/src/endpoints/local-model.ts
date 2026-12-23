@@ -1,11 +1,6 @@
 import { traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import {
-    type Capability,
-    type EndpointConfig,
-    LOCAL_MODEL_WINDOW_DEFAULT,
-    type LocalModelConfig,
-    localModelChoice,
-} from "@intentic/sandbox-contract/schemas/capabilities";
+import { LOCAL_DECISION_WINDOW, localDecisionModel, localWeights } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
+import { type Capability, type EndpointConfig, LOCAL_MODEL_WINDOW_DEFAULT, type LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opt } from "../opt.js";
 import { statePath } from "../state-paths.js";
 
@@ -67,7 +62,7 @@ export const localModelSource = (config: LocalModelConfig): LocalModelSource | u
     }
     const repo = segments.slice(0, 2).join("/");
     const path = segments.slice(2).join("/");
-    const curated = localModelChoice(config.model);
+    const curated = localWeights(config.model);
     return { repo, path, file: segments.at(-1) ?? "", ...opt("revision", curated?.revision), ...opt("sha256", curated?.sha256) };
 };
 
@@ -80,10 +75,15 @@ export const localModelWeightsPath = (root: string, source: LocalModelSource): s
 // Display name for the picker and card: the file name, minus extension.
 export const localModelLabel = (config: LocalModelConfig): string => (localModelSource(config)?.file ?? config.model).replace(/\.gguf$/i, "");
 
+// Whether an entry runs a curated decision model, which no chat can use and which serves beside the chat model rather
+// than in its place.
+export const isDecisionEntry = (config: Pick<LocalModelConfig, "model">): boolean => localDecisionModel(config.model) !== undefined;
+
 // The one place that resolves the token window; the start flag, card status and apply line must all agree. `custom`
-// with no number falls back to the default rung rather than refusing, since a window always has an answer.
+// with no number falls back to the default rung rather than refusing, since a window always has an answer. A decision
+// model has the one window it is served at, whatever a form left in the field.
 export const localModelWindow = (config: LocalModelConfig): number =>
-    config.context === "custom" ? (config.contextTokens ?? Number(LOCAL_MODEL_WINDOW_DEFAULT)) : Number(config.context);
+    isDecisionEntry(config) ? LOCAL_DECISION_WINDOW : config.context === "custom" ? (config.contextTokens ?? Number(LOCAL_MODEL_WINDOW_DEFAULT)) : Number(config.context);
 
 // Formats as `64k` rather than `65536`; a value that is not a whole multiple of 1024 keeps its raw digits instead of
 // rounding.

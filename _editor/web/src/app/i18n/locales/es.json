@@ -3174,6 +3174,7 @@
         "catalogOptions": {
             "exitCountry": "{country} — {share}% de la capacidad",
             "localModel": "{model}, pesos de {size}",
+            "localModelDecisions": "{model}, pesos de {size} · solo para decisiones",
             "localModelInstant": "{model}, pesos de {size} · se descarga en un minuto, solo para tareas rápidas"
         },
         "connectionRows": {
@@ -4930,6 +4931,7 @@
             "filterByProvider": "Filtrar por proveedor",
             "helperOnlyNoTools": "Solo tareas auxiliares: su servidor indica que no puede usar herramientas",
             "helperOnlyQuickJobs": "Solo tareas auxiliares: demasiado pequeño para un chat",
+            "decisionsOnly": "Solo decisiones",
             "loadingModels": "Cargando modelos…",
             "modelPicker": "Selector de modelo",
             "models2": "{count} modelos",
@@ -6354,6 +6356,7 @@
             "refusedTitle": "{destination} rechazó el inicio de sesión"
         },
         "localModelLane": {
+            "answersIn": "responde en {seconds} s",
             "bestHere": "Mejor opción",
             "chatsNeedMemory": "Los chats necesitan una ventana de {window}: {memory} más de memoria libre",
             "chatsNeedWindow": "Los chats necesitan una ventana de {window}",
@@ -6365,6 +6368,7 @@
             "deleteHeader": "¿Borrar {label} descargado?",
             "gettingReady": "Preparándolo: {received} de {total}",
             "gettingReadyPlain": "Preparándolo…",
+            "freeBelow": "Gratis por debajo de {revenue} de ingresos anuales",
             "jobChats": "Chats",
             "jobQuick": "Tareas rápidas",
             "loading": "{label} se ha añadido y se está cargando",
@@ -7887,6 +7891,7 @@
             "addFallback": "Añadir un modelo de respaldo",
             "autoReadsIt": "Auto las lee",
             "guidance": "Indicaciones",
+            "first": "primero {model}",
             "guided": "guiado",
             "howAutoChooses": "Cómo elige Auto",
             "nothingJudgingCommandsAt": "Ahora mismo nada está juzgando comandos, así que esto no está en uso.",

@@ -2,7 +2,9 @@ import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cachedAsync } from "@intentic/base/held";
 import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
+import { byKind, kindsByName, makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { compareUnrankedModelIds } from "@intentic/sandbox-contract/models/model-order";
+import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type EndpointConfig, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type HelperOnly, type Model, ModelSchema } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
@@ -38,12 +40,20 @@ import { nativeLists, nativeWindows } from "./native-windows.js";
 //     documented REST API, not run here).
 // A model's window is therefore read, never set, by a turn: native-windows.ts says where each server publishes it.
 
+// What an endpoint serves: the models a chat can run on, and beside them the ones that write no text (a decision model,
+// one that draws or embeds), each saying what it gives back (models/endpoints/model-kinds.ts).
+export interface EndpointModels {
+    readonly models: Model[];
+    readonly others?: Model[];
+    readonly default: string;
+}
+
 export interface EndpointCatalog {
     // This endpoint's models, newest/strongest first; default is "" exactly when models is empty. Each row carries the
     // reasoning profile its endpoint's Reasoning field resolves to for it, read from `config` on every call.
     // `fresh` asks the server again instead of answering from the list held: for the one caller that has just changed
     // what the server serves.
-    readonly models: (id: string, config: EndpointConfig, options?: { readonly fresh?: boolean }) => Promise<{ models: Model[]; default: string }>;
+    readonly models: (id: string, config: EndpointConfig, options?: { readonly fresh?: boolean }) => Promise<EndpointModels>;
     // Drops an endpoint's cache and persisted list, since its config changed or it was removed.
     readonly forget: (id: string) => Promise<void>;
 }
@@ -53,11 +63,12 @@ const MODELS_TTL_MS = 60_000;
 // Long enough for a cold remote gateway, short enough that a dead endpoint doesn't hold up the boot render.
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
-// Non-chat rows to exclude from the picker, same filter and reason as the Kimi catalog: a chat turn against them fails.
-// Google's key lists its image, video, music and grounded-answer models beside the chat ones (imagen, veo, lyria, aqa):
-// a first Gemini key read as 46 rows, a reader opened the picker on them and closed it (session replay, 2026-11-16).
-const isChatModel = (model: Model): boolean =>
-    !/(embedding|embed|whisper|tts|audio|rerank|moderation|image-generation|imagen|veo-|lyria|(?:^|\/)aqa$)/i.test(model.id);
+// OpenRouter lists its text models unless other kinds are asked for, so the ones a job here can use from a connection are
+// (model-roles.ts `accepts`), rather than all of its hundreds; any other server lists what it has.
+const modelsUrl = (config: EndpointConfig): string => {
+    const url = `${versionedBase(config.baseUrl)}/models`;
+    return new URL(url).hostname === "openrouter.ai" ? `${url}?output_modalities=text,decisions` : url;
+};
 
 // Both protocols answer GET {base}/v1/models the same; a display_name gets a named row, otherwise label-only.
 const ModelsResponseSchema = z.object({
@@ -67,6 +78,9 @@ const ModelsResponseSchema = z.object({
             display_name: z.string().optional(),
             // vLLM's per-row field; beats the server-wide probe below when present.
             max_model_len: z.number().positive().optional(),
+            // What the model gives back, in OpenRouter's words, which llama.cpp repeats; other servers leave it out.
+            architecture: z.object({ output_modalities: z.array(z.string()).optional() }).nullish(),
+            owned_by: z.string().nullish(),
         }),
     ),
 });
@@ -78,7 +92,7 @@ const WindowPropsSchema = z.object({
     default_generation_settings: z.object({ n_ctx: z.number().positive().optional() }).optional(),
     n_ctx: z.number().positive().optional(),
 });
-// What the chat template can express (llama.cpp's common/jinja/caps.cpp, on /props since before the pinned b11146).
+// What the chat template can express (llama.cpp's common/jinja/caps.cpp, on /props since before b11146).
 // llama.cpp parses a reply's tool calls only when `supports_tool_calls` holds, and a request's tools are dropped without
 // a word when it does not (ggml-org/llama.cpp#27129), so false is the one answer that gates; absent or true does not.
 const CapsPropsSchema = z.object({ chat_template_caps: z.object({ supports_tool_calls: z.boolean().optional() }) });
@@ -119,9 +133,18 @@ export const helperOnlyOf = (id: string, toolCalls: boolean | undefined): Helper
     return INSTANT_FILES.has(fileOf(id)) ? "instant-tier" : undefined;
 };
 
-// Why a turn on a helper-only row was refused, in words the owner can act on: why this model cannot, what to do for the
-// chat, and where the model is still useful.
-export const helperOnlyRefusal = (label: string, reason: HelperOnly): string => {
+// Why no turn runs on a row: only good for one-shot jobs, or it writes no text at all (models/endpoints/model-kinds.ts).
+export type NoTurn = HelperOnly | "no-text";
+
+/** Why the served row can run no turn; undefined where it can. */
+export const noTurnOf = (row: Model): NoTurn | undefined => (makes(row, "text") ? row.helperOnly : "no-text");
+
+// Why a turn on such a row was refused, in words the owner can act on: why this model cannot, what to do for the chat,
+// and where the model is still useful.
+export const helperOnlyRefusal = (label: string, reason: NoTurn): string => {
+    if (reason === "no-text") {
+        return `${label} writes no text, so it cannot run a chat and nothing was sent. Pick a model that can for this chat.`;
+    }
     const why =
         reason === "no-tool-calls"
             ? `${label} cannot call tools: its server reports a chat template with no tool calling, and an agent turn is made of tool calls`
@@ -168,16 +191,31 @@ export const servedWindowFix = (row: Model): string | undefined => {
 };
 
 // The row's label, never the id: a bare id stands as-is, a path-shaped one (llama-server's weights path) keeps only the
-// last segment, minus .gguf.
+// last segment, minus .gguf. A decision model the sandbox offers goes by the name it was offered under.
 const labelFor = (id: string): string => {
-    const name = (id.split("/").at(-1) ?? "").replace(/\.gguf$/i, "");
-    return name === "" ? id : name;
+    const file = id.split("/").at(-1) ?? "";
+    const offered = LOCAL_DECISION_MODELS.find((choice) => choice.id.endsWith(`/${file}`));
+    const name = file.replace(/\.gguf$/i, "");
+    return offered?.label ?? (name === "" ? id : name);
+};
+
+type ListedModel = z.infer<typeof ModelsResponseSchema>["data"][number];
+
+const isText = (kinds: readonly string[]): boolean => kinds.length === 1 && kinds[0] === "text";
+
+// What a row gives back: its server's own word, on the program's native API or on the list, else what its name says.
+// llama.cpp lists text for every model with no other head it knows, one that cannot write included (tools/server/README.md
+// at b13665), so its plain text is no answer.
+const producesOf = (entry: ListedModel, native: readonly string[] | undefined): readonly string[] => {
+    const listed = entry.architecture?.output_modalities ?? [];
+    const said = native ?? (entry.owned_by === "llamacpp" && isText(listed) ? [] : listed);
+    return said.length === 0 ? kindsByName(entry.id) : said;
 };
 
 const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<Model[]> => {
     // Every read at once: the probes are independent of the models list, so silence costs one timeout.
     const [response, props, lists] = await Promise.all([
-        fetchImpl(`${versionedBase(config.baseUrl)}/models`, {
+        fetchImpl(modelsUrl(config), {
             headers: endpointHeaders(config),
             signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
             // allow(silent-catch): a server that cannot be reached discovers nothing, and the catalog falls back to the persisted list (see the top of this file).
@@ -214,8 +252,13 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
             ...opt("contextWindowMax", served?.contextWindowMax),
             ...opt("servedBy", served?.servedBy),
         };
-        // Server-wide like the window: one llama-server serves one model, with one template.
-        const helperOnly = helperOnlyOf(entry.id, props.toolCalls);
+        const produces = producesOf(entry, served?.produces);
+        if (!isText(produces)) {
+            model.produces = [...produces];
+        }
+        // Server-wide like the window: one llama-server serves one model, with one template. A template says nothing of a
+        // model that writes no text, which no turn is offered to begin with.
+        const helperOnly = makes(model, "text") ? helperOnlyOf(entry.id, props.toolCalls) : undefined;
         if (helperOnly !== undefined) {
             model.helperOnly = helperOnly;
         }
@@ -225,13 +268,13 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
 
 // The default is what a turn that names no model runs on, so it is the first row that can run one; a server serving
 // only helper-only rows still names its first, which the turn's refusal then explains.
-const ordered = (models: readonly Model[]): { models: Model[]; default: string } => {
-    const list = models.filter(isChatModel).toSorted((left, right) => compareUnrankedModelIds(left.id, right.id));
-    return { models: list, default: (list.find((model) => model.helperOnly === undefined) ?? list[0])?.id ?? "" };
+const ordered = (rows: readonly Model[]): EndpointModels => {
+    const { models, others } = byKind(rows.toSorted((left, right) => compareUnrankedModelIds(left.id, right.id)));
+    return { models, ...(others.length === 0 ? {} : { others }), default: (models.find((model) => model.helperOnly === undefined) ?? models[0])?.id ?? "" };
 };
 
 export interface EndpointCatalogOptions {
-    // Called when a read finds a different list from the one last persisted: a model pulled on the server after its card
+    // Called when a read finds a different list of chat models from the one last persisted: a model pulled on the server after its card
     // was added, or a server that was down when it was. The translator renders its entries from these lists, so it has
     // to be told, or the new model is listed in the picker and refused by the proxy.
     readonly onChanged?: (id: string) => void;
@@ -248,7 +291,7 @@ export const createEndpointCatalog = (
     options: EndpointCatalogOptions = {},
 ): EndpointCatalog => {
     // Only a list the server itself answered with is held, so the next read re-probes instead of pinning a stale list.
-    const cache = cachedAsync<string, { readonly value: { models: Model[]; default: string }; readonly discovered: boolean }>({
+    const cache = cachedAsync<string, { readonly value: EndpointModels; readonly discovered: boolean }>({
         ttlMs: MODELS_TTL_MS,
         keep: (read) => read.discovered,
     });
@@ -269,8 +312,8 @@ export const createEndpointCatalog = (
                 if (discovered.length > 0) {
                     const value = ordered(discovered);
                     await mkdir(dirname(persistPath(id)), { recursive: true });
-                    const before = await persisted(id).read();
-                    await persisted(id).update(() => value.models);
+                    const before = byKind(await persisted(id).read()).models;
+                    await persisted(id).update(() => [...value.models, ...(value.others ?? [])]);
                     if (!sameIds(before, value.models)) {
                         options.onChanged?.(id);
                     }

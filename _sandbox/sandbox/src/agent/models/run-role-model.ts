@@ -8,7 +8,7 @@ import { roleCardLadder } from "@intentic/sandbox-contract/schemas/roles";
 import type { Services } from "../../composition.js";
 import { declaredSuggestion } from "./declared-roles.js";
 import { failingStreak } from "./role-model-health.js";
-import { ladderPinsNow, pinsNow } from "./role-model.js";
+import { ladderPinsNow, pinsNow, textPins } from "./role-model.js";
 import { rungCapacity, withNamedAccounts } from "./role-model-quota.js";
 
 // Resolves which of a `run` role's pinned models this sandbox can actually start; read once before the session starts,
@@ -51,7 +51,7 @@ export const pinnedRunModel = async (services: Services, written: readonly Model
         return undefined;
     }
     // A setup's ladder was resolved on the way here, and passes through.
-    const pinned = await pinsNow(services, written);
+    const pinned = await textPins(services, await pinsNow(services, written));
     return headOf(services, readyChain(await withNamedAccounts(services, await readinessSources(services), pinned), pinned));
 };
 

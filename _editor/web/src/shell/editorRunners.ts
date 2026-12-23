@@ -16,7 +16,7 @@ import { startWindowSteps } from "../features/browsers/windowSteps";
 import { startChatQueues } from "../features/chat/session/chatQueues";
 import { startIdleRebuildWatch } from "../features/capabilities/connect/hosts/idleRebuildWatch";
 import { followPhoneWake } from "../features/capabilities/connect/phoneWake";
-import { startLocalModelWatch } from "../features/sandbox/models/localModelWatch";
+import { startLocalModelWatch } from "../features/sandbox/models/local/localModelWatch";
 import { startVerificationWatch } from "../features/sandbox/models/useAccountVerification";
 import { PEER_DOORS, usePeerConnect } from "../models/sandbox/devices/usePeerConnect";
 import { startChatTabCommands } from "../features/chat/tabs/chatTabCommands";

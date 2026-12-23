@@ -1,3 +1,4 @@
+import type { DecisionAnswers, DecisionRequest } from "./decision.js";
 import { isDeclinedAnswer, isFailureSentence, isSelfIdentityAnswer, withoutToolCallStandIns } from "./failure-sentences.js";
 
 // Shared contract for helper replies (titles, commit subjects, permission-card text, verdicts): askRoleModel
@@ -16,6 +17,17 @@ export interface RoleAnswer<T> {
     readonly unusable: (value: T) => string | undefined;
 }
 
+// The same ask as typed questions, for a job whose answer is one of a fixed list: what a decision model is put, where the
+// setup reaches one. `read` throws UnusableAnswerError for an answer the job will not act on (not sure enough, or one only
+// a model that writes text may give), and the walk goes on to the next model.
+export interface RoleDecision<T> {
+    readonly request: DecisionRequest;
+    // The most a decision model may take where another model is left to ask, for a job somebody waits on: a slow one must
+    // not spend the deadline the next needs. Absent waits as long as the job does.
+    readonly patienceMs?: number;
+    readonly read: (answers: DecisionAnswers) => T;
+}
+
 // A prompt paired with the answer contract it must satisfy.
 export interface RoleAsk<T> {
     // A fixed prompt, or one built to the room the rung being asked actually has (role-model.ts walks the chain and
@@ -24,6 +36,8 @@ export interface RoleAsk<T> {
     // spend what is there instead of a constant chosen against a 200k window.
     readonly prompt: string | ((room: number) => string);
     readonly answer: RoleAnswer<T>;
+    // Absent on an ask no decision model may answer, whose setup's decision models are then stepped over.
+    readonly decision?: RoleDecision<T> | undefined;
 }
 
 // Checks one rung's raw reply for a failure sentence first, then runs it through the answer contract: a plain Error is

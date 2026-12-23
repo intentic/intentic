@@ -11,7 +11,14 @@ import { createEndpointCatalog, servedWindowFix } from "./endpoint-catalog.js";
 
 // props undefined means a server with no /props route (every non-llama.cpp gateway); it 404s like the real one instead
 // of answering.
-const catalogOf = async (data: readonly { id: string; display_name?: string; max_model_len?: number }[], props?: unknown) => {
+interface Row {
+    readonly id: string;
+    readonly display_name?: string;
+    readonly max_model_len?: number;
+    readonly owned_by?: string;
+    readonly architecture?: { readonly output_modalities: readonly string[] };
+}
+const catalogOf = async (data: readonly Row[], props?: unknown) => {
     const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
     const fetchImpl = (async (url: string) => {
         if (String(url).endsWith("/props")) {
@@ -36,7 +43,7 @@ test("a plain id stands as it is, and a published display name still wins", asyn
     expect(catalog.models.map((model) => model.label)).toEqual(["Llama-3-8B", "Qwen3 Coder", "gpt-4o-mini"]);
 });
 
-test("a vendor's image, video, music and grounded-answer models are left out, its chat models kept", async () => {
+test("a vendor's image, video, music and grounded-answer models stand beside its chat models, not among them", async () => {
     const catalog = await catalogOf([
         { id: "models/gemini-3-pro-preview" },
         { id: "models/imagen-4.0-generate-001" },
@@ -46,6 +53,13 @@ test("a vendor's image, video, music and grounded-answer models are left out, it
         { id: "models/gemini-embedding-001" },
     ]);
     expect(catalog.models.map((model) => model.id)).toEqual(["models/gemini-3-pro-preview"]);
+    expect(Object.fromEntries((catalog.others ?? []).map((model) => [model.id, model.produces]))).toEqual({
+        "models/aqa": [],
+        "models/gemini-embedding-001": ["embeddings"],
+        "models/imagen-4.0-generate-001": ["image"],
+        "models/lyria-realtime-exp": ["audio"],
+        "models/veo-3.0-generate-001": ["video"],
+    });
 });
 
 // Refuse turns that exceed the server's advertised capacity.
@@ -265,6 +279,73 @@ test("the curated quick-jobs model is helper-only by its weights file, and a tur
 
 // The persisted list is what answers once the server stops; a write that truncated it in place would leave a crash's
 // half-record there. A rename gives the new list its own file, which the link to the old one shows.
+// (2026-12-22) A decision model answers typed questions and nothing else: listed as a chat model it was every chat's
+// default on its card, and every message to it a 501.
+test("a decision model is known by what its server says it gives back, and is no chat's default", async () => {
+    const d1 = `${WORKSPACE_ROOT}/.intentic/local/cache/models/d1-2B-Q4_K_M.gguf`;
+    const catalog = await catalogOf([{ id: d1, owned_by: "llamacpp", architecture: { output_modalities: ["decisions"] } }], {
+        default_generation_settings: { n_ctx: 2_048 },
+        chat_template_caps: { supports_tool_calls: false },
+    });
+    expect(catalog).toEqual({
+        models: [],
+        others: [{ id: d1, label: "d1 2B", contextWindow: 2_048, contextWindowSource: "reported", produces: ["decisions"] }],
+        default: "",
+    });
+});
+
+test("llama.cpp's plain text is what it says of any model it has no other word for, so the name is asked too", async () => {
+    const said = { owned_by: "llamacpp", architecture: { output_modalities: ["text"] } };
+    const catalog = await catalogOf([
+        { id: "/m/Qwen3.5-2B-Q4_K_M.gguf", ...said },
+        { id: "/m/bge-reranker-v2-m3.gguf", ...said },
+    ]);
+    expect(catalog.models.map((model) => model.label)).toEqual(["Qwen3.5-2B-Q4_K_M"]);
+    expect(catalog.others?.map((model) => model.produces)).toEqual([["rerank"]]);
+});
+
+test("Ollama and LM Studio say a decision model on their own APIs", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
+    const listed = async (routes: Readonly<Record<string, unknown>>, shows: Readonly<Record<string, unknown>> = {}) =>
+        createEndpointCatalog(dir, nativeFetch([{ id: "qwen3:32b" }, { id: "d1" }], routes, shows)).models(`host-${Object.keys(routes)[0]}`, {
+            baseUrl: "http://host.docker.internal:11434/v1",
+            protocol: "openai",
+        });
+    const ollama = await listed({ "/api/ps": { models: [] } }, { "qwen3:32b": QWEN_SHOW, d1: { ...QWEN_SHOW, capabilities: ["decision"] } });
+    const lmStudio = await listed({
+        "/api/v1/models": {
+            models: [
+                { type: "llm", key: "qwen3:32b", max_context_length: 40_960, loaded_instances: [] },
+                { type: "decision", key: "d1", max_context_length: 8_192, loaded_instances: [] },
+            ],
+        },
+    });
+    for (const catalog of [ollama, lmStudio]) {
+        expect(catalog.models.map((model) => model.id)).toEqual(["qwen3:32b"]);
+        expect(catalog.others?.map((model) => [model.id, model.produces])).toEqual([["d1", ["decisions"]]]);
+    }
+});
+
+test("OpenRouter is asked for its decision models too, which its plain list leaves out", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
+    const asked: string[] = [];
+    const rows = [
+        { id: "openai/gpt-6-luna", architecture: { output_modalities: ["text"] } },
+        { id: "openai/gpt-6-luna-decisions", architecture: { output_modalities: ["decisions"] } },
+    ];
+    const fetchImpl = Object.assign(
+        async (url: string | URL | Request): Promise<Response> => {
+            asked.push(String(url));
+            return new URL(String(url)).pathname.endsWith("/models") ? jsonOf({ data: rows }) : new Response("not found", { status: 404 });
+        },
+        { preconnect: () => undefined },
+    );
+    const catalog = await createEndpointCatalog(dir, fetchImpl).models("router", { baseUrl: "https://openrouter.ai/api/v1", protocol: "openai" });
+    expect(asked).toContain("https://openrouter.ai/api/v1/models?output_modalities=text,decisions");
+    expect(catalog.models.map((model) => model.id)).toEqual(["openai/gpt-6-luna"]);
+    expect(catalog.others?.map((model) => model.id)).toEqual(["openai/gpt-6-luna-decisions"]);
+});
+
 test("the last known list is replaced whole, never rewritten in place", async () => {
     const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
     await writeFile(join(dir, "local.json"), JSON.stringify([{ id: "old", label: "old" }]));

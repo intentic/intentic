@@ -4,8 +4,8 @@ import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { noteHarnessAccountsRead } from "../../providers/computer/computerHarnesses";
 import { advertisedLoops } from "../../providers/offeredLoops";
 import { providerAccounts } from "../../providers/providerAccounts";
-import { acpProviders, nativeReady, perProvider, providerModels } from "../../providers/providerCatalog";
-import { pickerSource } from "./pickerSource";
+import { acpProviders, endpointProviders, nativeReady, otherModels, perProvider, providerModels } from "../../providers/providerCatalog";
+import { decidingSource, pickerSource } from "./pickerSource";
 
 // The one model picker asks the same questions of its providers on either side of the app (pickerSource.ts). In a folder
 // window where this computer runs agents the answers are the coding agents installed here, judged from what the sidecar
@@ -77,5 +77,40 @@ describe(`the model picker's source in a sandbox`, () => {
     it(`is the sandbox's vendors, as it always was`, () => {
         setDaemonRoutes([`agent.run`, `agents.list`]);
         expect(pickerSource.value.kind).toBe(`sandbox`);
+    });
+});
+
+// A decision model answers a chat with a refusal, so nothing a chat picks from may name one; a list that feeds a job
+// taking decisions offers it, saying what it is.
+describe(`a decision model`, () => {
+    const D1 = `endpoint/d1`;
+    const SERVER = `endpoint/lm-studio`;
+    const JUDGE = { label: `d1 2B`, value: `/cache/d1.gguf`, produces: [`decisions`] };
+
+    beforeEach(() => {
+        setDaemonRoutes([`agent.run`, `agents.list`]);
+        // One this sandbox runs itself, which serves nothing else, and a server that holds a chat model beside its own.
+        endpointProviders.value = [
+            { id: D1, label: `d1`, kind: `localmodel`, produces: [`decisions`] },
+            { id: SERVER, label: `lm-studio`, kind: `endpoint` },
+        ];
+        providerModels.value = { ...perProvider(() => []), [SERVER]: [{ label: `Gemma`, value: `gemma` }] };
+        otherModels.value = { [D1]: [JUDGE], [SERVER]: [JUDGE, { label: `Voice`, value: `tts`, produces: [`speech`] }] };
+    });
+    const rows = (source: typeof decidingSource): string[] =>
+        source.entries().filter((entry) => entry.provider.startsWith(`endpoint/`)).map((entry) => `${entry.provider} ${entry.label}`);
+
+    it(`is on no list a chat picks from, nor is what serves only that`, () => {
+        const source = pickerSource.value;
+        expect(rows(source)).toEqual([`${SERVER} Gemma`]);
+        expect(source.offered(SERVER)).not.toContain(D1);
+        expect(source.runnable(D1)).toBe(false);
+    });
+
+    it(`is offered to a list that feeds a job taking decisions, and the models of no other kind are`, () => {
+        expect(rows(decidingSource)).toEqual([`${SERVER} Gemma`, `${D1} d1 2B`, `${SERVER} d1 2B`]);
+        expect(decidingSource.entries().find((entry) => entry.provider === D1)).toMatchObject({ decides: true, description: `Decisions only` });
+        expect(decidingSource.offered(SERVER)).toContain(D1);
+        expect(decidingSource.runnable(D1)).toBe(true);
     });
 });

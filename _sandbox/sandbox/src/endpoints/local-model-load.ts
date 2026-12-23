@@ -1,5 +1,6 @@
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { readdir, readFile } from "node:fs/promises";
+import { basename } from "node:path";
 
 // The one scan for this sandbox's own llama-server processes, which the idle sweep and the fit's "what a start frees"
 // both read.
@@ -8,6 +9,8 @@ export interface LlamaServerProcess {
     readonly pid: number;
     // The `--port` it was told to bind, which is what ties a process to an entry (localModelPort).
     readonly port: number;
+    // The weights file it was started on (`-m`), by name: which of the curated models it is.
+    readonly weights: string;
     // Resident memory: what stopping it gives back to the host.
     readonly residentBytes: number;
 }
@@ -56,7 +59,8 @@ export const llamaServerProcesses = async (proc: ProcReads = liveProc): Promise<
                     return undefined;
                 }
                 const pid = Number(entry);
-                return { pid, port, residentBytes: await residentOf(pid, proc) };
+                const model = argv.indexOf("-m");
+                return { pid, port, weights: basename(model >= 0 ? (argv[model + 1] ?? "") : ""), residentBytes: await residentOf(pid, proc) };
             }),
     );
     return found.filter((server) => server !== undefined);

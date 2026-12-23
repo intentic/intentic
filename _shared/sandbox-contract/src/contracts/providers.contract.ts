@@ -28,6 +28,10 @@ export const RunnableProvidersSchema = z.object({
                 // provider, as one more way to pay for the same models. Where it runs, never what holds the key. A string,
                 // so a provider a newer daemon names reaches an older editor as one it does not file, not a listing it refuses.
                 beside: z.string().optional(),
+                // What it gives back, in a model's own words (ModelSchema `produces`), where the sandbox knows it before
+                // its server is asked: weights it downloaded to take decisions. Absent means text, so no reader may take a
+                // provider for one a chat can run on without looking.
+                produces: z.array(z.string()).optional(),
             }),
         )
         .describe("Model endpoints, already prefixed `endpoint/`."),

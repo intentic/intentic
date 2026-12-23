@@ -34,7 +34,10 @@ import { coreRoles, shownRoles } from "../../../../models/jobs/modelRoles";
 import { useModelRoles } from "../../../../models/jobs/useModelRoles";
 import ModelPinPicker from "./ModelPinPicker.vue";
 import SetupCard from "./SetupCard.vue";
+import { firstDecider } from "./decisionJob";
 import { IMAGE_ROLE, imageChipNote, imageDrawer } from "./imageJob";
+import { modelLabelFor } from "../../../../models/providers/providerCatalog";
+import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import { providerReady } from "../../../../models/providers/access";
 import { centreInPane } from "../../../../workbench/hub/settingAnchor";
 import { roleLabel, setupName } from "./roleWords";
@@ -112,7 +115,10 @@ provide(JOB_STATE, {
         if (role === IMAGE_ROLE && loaded.value) {
             return imageChipNote(imageDrawer(pinsOf(role), providerReady), !view.value.unassigned.includes(role));
         }
-        return undefined;
+        // Said since no setup lists it: an installed decision model is asked first wherever its jobs are placed.
+        const setup = setupOf(role);
+        const decider = setup === undefined ? undefined : firstDecider(role, setup, roleSources.value);
+        return decider === undefined ? undefined : { text: t(`sandbox.agentModels.first`, { model: shortModelLabel(modelLabelFor(decider.provider, decider.model)) }), dim: false };
     },
     spec: (role: ModelRole): ModelRoleEntry | undefined => known.value.find((entry) => entry.id === role),
     worn: wornOf,
@@ -120,7 +126,8 @@ provide(JOB_STATE, {
 
 /* MOVING A JOB: by drag, or from its panel. One write either way. */
 
-const pinsOf = (role: ModelRole): readonly ModelPin[] => view.value.setups.find((setup) => setup.roles.includes(role))?.pins ?? [];
+const setupOf = (role: ModelRole) => view.value.setups.find((setup) => setup.roles.includes(role));
+const pinsOf = (role: ModelRole): readonly ModelPin[] => setupOf(role)?.pins ?? [];
 const move = (role: ModelRole, target: DropTarget): void => {
     if (target.kind === `new`) {
         write(withJobOnNewSetup(stored.value, known.value, role, newName, pinsOf(role)));
@@ -437,7 +444,8 @@ const draggedName = computed(() => {
         :current="editingCurrent"
         :knobs="editing?.list.knobs === true"
         :accounts="editing?.list.accounts === true"
-        :helper-jobs="editing?.list.helperJobs === true"
+        :helper-jobs="editing?.list.helperJobs.value === true"
+        :decisions="editing?.list.decisions.value === true"
         :taken="editing?.list.taken.value ?? []"
         @update:open="setPickerOpen"
         @pick="pick"

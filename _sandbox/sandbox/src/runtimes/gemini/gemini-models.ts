@@ -5,6 +5,7 @@
 // (gemini-catalog.ts `refused`), never predicted from Google's own metadata, whose ids differ from the translator's.
 import { EFFORT_TIERS } from "@intentic/sandbox-contract/models/agent-catalog";
 import { SMALLEST_TURN_WINDOW } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
+import { writesTextByName } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { z } from "zod";
 import { getJson } from "../../agent/models/model-discovery.js";
@@ -13,7 +14,7 @@ import { opt } from "../../opt.js";
 // A model the user can chat with, not one of the image/audio/embedding endpoints Google ships alongside it, nor the
 // classifier behind Antigravity's own background safety monitor (`gemini-4-hydrogen-sonar`), which Google publishes no
 // name for and keeps out of its own picker.
-export const isChatModel = (id: string): boolean => !/(image|embedding|imagen|tts|audio|veo|moderation|sonar)/i.test(id);
+export const isChatModel = (id: string): boolean => writesTextByName(id) && !/sonar/i.test(id);
 
 // Modalities are part of a model's identity, not a detail: OpenCode defaults an undeclared capability to false, which
 // silently drops an image from the request rather than erroring. Discovered from the translator's own

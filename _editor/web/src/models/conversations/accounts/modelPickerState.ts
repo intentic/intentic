@@ -3,6 +3,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { PROVIDERS, accessFor, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { lineLabelOf } from "@intentic/sandbox-contract/models/model-label";
+import { makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { compareModelIds, familyOf, latestInLine, releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import { computed } from "vue";
 import {
@@ -13,8 +14,10 @@ import {
     keysBeside,
     modelOptionsFor,
     newerVersionOf,
+    otherModels,
     providerGroup,
     providerGroupLabel,
+    writesText,
 } from "../../providers/providerCatalog";
 import type { TurnPick } from "../run/turnDefaults";
 import { t } from "@intentic/ui/i18n";
@@ -36,6 +39,8 @@ export interface PickerEntry extends TurnPick {
     // Set where the model may run one-shot helper jobs only. Listed and not pickable for a chat, so the reader sees why
     // a model they connected is not theirs to chat with; pickable for a helper job.
     readonly helperOnly?: HelperOnly;
+    // Takes decisions and writes no text: offered only on a list that feeds a job taking them (deciderEntries).
+    readonly decides?: true;
     // Set on a row standing for the newest release of its line ("Claude Opus") rather than for one model: the label of
     // the model that is today, which is the row's own `value`. Only a list whose entries may follow a line draws these.
     readonly latest?: string;
@@ -64,8 +69,9 @@ export const pickerEntryFor = (provider: AgentProvider, option: ModelOption): Pi
     return option.helperOnly === undefined ? entry : { ...entry, helperOnly: option.helperOnly };
 };
 
-// Whether a chat may be put on this row: everything but a helper-only model, which the daemon refuses a turn on anyway.
-export const chatPickable = (entry: PickerEntry): boolean => entry.helperOnly === undefined;
+// Whether a chat may be put on this row: everything but a helper-only model and a decision model, which the daemon refuses
+// a turn on anyway.
+export const chatPickable = (entry: PickerEntry): boolean => entry.helperOnly === undefined && entry.decides === undefined;
 
 // Every pickable model across providers, in PROVIDERS order, then endpoint providers' full catalogs, then one row
 // per ACP agent (empty model id: the agent owns its own model). A thinking level the catalog folds into another row
@@ -79,6 +85,15 @@ export const pickerEntries = computed<readonly PickerEntry[]>(() => [
     ...endpointProviders.value.flatMap((endpoint) => modelOptionsFor(endpoint.id).map((option) => pickerEntryFor(endpoint.id, option))),
     ...acpProviders.value.map((agent) => pickerEntryFor(agent.id, { label: agent.label, value: `` })),
 ]);
+
+/** The decision models the endpoints here serve, as rows for a list that feeds a job taking them: beside the list above, which a chat picks from. */
+export const deciderEntries = computed<readonly PickerEntry[]>(() =>
+    endpointProviders.value.flatMap((endpoint) =>
+        (otherModels.value[endpoint.id] ?? [])
+            .filter((option) => makes(option, `decisions`))
+            .map((option) => ({ ...pickerEntryFor(endpoint.id, option), description: t(`chat.modelPicker.decisionsOnly`), decides: true as const })),
+    ),
+);
 
 // Whether a provider's list is a vendor's own, where a newer id is a newer version of the same model: an endpoint's or an
 // agent's is whatever somebody installed (as newerVersionOf holds).
@@ -345,12 +360,16 @@ export const drawnCredential = (
 };
 
 // Every provider the picker offers, in PROVIDERS order then endpoints then ACP agents: the one list the rail and the
-// sections both read. Of a sign-in and its keys, only the credential its lane draws (drawnCredential), seated where the
+// sections both read. An endpoint whose model writes no text is left out, unless `takes` says this list has a use for it. Of a sign-in and its keys, only the credential its lane draws (drawnCredential), seated where the
 // sign-in sits, so picking the key never moves the provider's chip.
-export const offeredProviders = (activeProvider: AgentProvider, isReady: (provider: AgentProvider) => boolean): readonly AgentProvider[] => {
+export const offeredProviders = (
+    activeProvider: AgentProvider,
+    isReady: (provider: AgentProvider) => boolean,
+    takes: (provider: AgentProvider) => boolean = writesText,
+): readonly AgentProvider[] => {
     const providers: AgentProvider[] = [
         ...PROVIDERS.map((option) => option.value),
-        ...endpointProviders.value.map((endpoint) => endpoint.id),
+        ...endpointProviders.value.map((endpoint) => endpoint.id).filter(takes),
         ...acpProviders.value.map((agent) => agent.id),
     ];
     const drawn = providers.map((provider) => drawnCredential(provider, activeProvider, isReady));

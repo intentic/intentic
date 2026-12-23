@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { errorMessage, isMissing } from "@intentic/base/errors";
 import { fieldsValidator } from "@intentic/sandbox-contract/policy/output-fields";
 import { type Loop, type LoopCheck, type LoopDocument, LoopDocumentSchema } from "@intentic/sandbox-contract/schemas/loops";
-import type { RoleAnswer } from "../engines/role-answer.js";
+import { type DecisionAnswers, type DecisionQuestion, sureChoice, SURE_ENOUGH } from "../engines/decision.js";
+import { type RoleAnswer, type RoleDecision, UnusableAnswerError } from "../engines/role-answer.js";
 import { askRoleModel, roleModelIsSet } from "../agent/models/role-model.js";
 import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { AgentDomainRefusedError, type AgentExecutionContext, withAgentExecution } from "../workload/agent-execution.js";
@@ -20,6 +21,8 @@ const CHECK_TIMEOUT_MS = 60_000;
 const CHECK_CAPTURE_BYTES = 1024 * 1024;
 // Bytes of a check's output kept on the row; enough for the failing assertion, not a full test log.
 const DETAIL_TAIL = 500;
+// How much of a round's closing report its judge reads, from the end.
+const REPORT_MAX_CHARS = 8_000;
 
 export interface StopVerdict {
     readonly done: boolean;
@@ -40,6 +43,46 @@ const JUDGE_ANSWER = {
     unusable: ({ detail }: StopVerdict): string | undefined =>
         /^(?:done|continue)\b/iu.test(detail ?? ``) ? undefined : `did not open with DONE or CONTINUE`,
 } satisfies RoleAnswer<StopVerdict>;
+
+const FINISHED: DecisionQuestion = {
+    instructions:
+        "Has the agent finished the job? Say done only if the report shows the rubric is met now. Partial work, nearly finished work, and work whose verification is not described are continue.",
+    options: {
+        done: "The report shows the rubric is met now, with verification described",
+        continue: "Something in the rubric is unmet, unverified or too vague to tell",
+    },
+};
+
+// Why it is not finished, which the next round is told (loop-brief.ts previousNote), so an answer has to stand on its own.
+// Two reasons, not more: a third ("too vague to tell") left the model unsure of all three (2026-12-23, d1 2B).
+const WHY_NOT: Readonly<Record<string, { readonly meaning: string; readonly told: string }>> = {
+    open: { meaning: "The report names something still left, failing or short of the target", told: "The report itself names something still open or short of the rubric." },
+    unproven: { meaning: "The report claims the work is done without a check that proves it", told: "The report describes no check showing that the rubric is met." },
+};
+const WHY: DecisionQuestion = {
+    instructions: "The job is not accepted as finished. Why?",
+    options: Object.fromEntries(Object.entries(WHY_NOT).map(([name, { meaning }]) => [name, meaning])),
+};
+
+// Whether the loop goes on, as a decision model may rule it: only ever "not yet". Its "done" is not acted on, since a loop
+// ended early leaves work undone that nobody looks at again, where one round too many costs one round; the setup's next
+// model is asked to confirm it, which has to be one that writes text.
+const continueOf = (answers: DecisionAnswers): StopVerdict => {
+    if (sureChoice(answers, "finished") === "done") {
+        throw new UnusableAnswerError("read the job as finished, which only a model that writes text may rule");
+    }
+    const why = answers["why"];
+    const told = why === undefined || why.probability < SURE_ENOUGH ? undefined : WHY_NOT[why.choice]?.told;
+    return { done: false, detail: `CONTINUE: ${told ?? "The report does not show that the rubric is met."}` };
+};
+
+export const judgeDecision = (goal: string, rubric: string, report: string): RoleDecision<StopVerdict> => ({
+    request: {
+        state: [`GOAL: ${goal}`, `RUBRIC: ${rubric}`, ``, `WHAT THE AGENT SAYS IT DID:`, report].join("\n"),
+        questions: { finished: FINISHED, why: WHY },
+    },
+    read: continueOf,
+});
 
 // Absent, unparseable, or schema/field-invalid output all read as not-done, each in its own words. Field validation
 // lets a downstream step trust its promised keys instead of failing one step later with no explanation.
@@ -85,6 +128,7 @@ const readDocument = async (services: Services, loop: Loop, iteration: number): 
 // Judge sees the goal, rubric, and closing report, never the diff (a real limit; a judge needing the tree is a
 // `command` check instead). Reply is parsed by its first word; anything unrecognized falls through to not-done.
 const askJudge = async (services: Services, execution: AgentExecutionContext, loop: Loop, rubric: string, report: string, signal: AbortSignal): Promise<StopVerdict> => {
+    const evidence = report.slice(-REPORT_MAX_CHARS);
     const prompt = [
         `You are reviewing whether a coding agent has finished a job. You did none of this work and have no stake in it being done.`,
         ``,
@@ -96,14 +140,14 @@ const askJudge = async (services: Services, execution: AgentExecutionContext, lo
         ``,
         `WHAT THE AGENT SAYS IT DID, in its own words:`,
         `---`,
-        report.slice(-8_000),
+        evidence,
         `---`,
         ``,
         `Answer with one word: DONE or CONTINUE, then one sentence of why.`,
         `Say DONE only if the report shows the rubric is met NOW. Partial work, work described as nearly finished, and work ` +
             `whose verification is not described are all CONTINUE. If the report is too vague to tell, that is CONTINUE.`,
     ].join(`\n`);
-    const { value } = await askRoleModel(services, execution, `loop-verdict`, { prompt, answer: JUDGE_ANSWER }, signal);
+    const { value } = await askRoleModel(services, execution, `loop-verdict`, { prompt, answer: JUDGE_ANSWER, decision: judgeDecision(loop.goal, rubric, evidence) }, signal);
     return value;
 };
 

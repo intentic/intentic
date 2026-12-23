@@ -106,6 +106,28 @@ const LocalModelOptionFitSchema = z.object({
     windows: z.array(LocalModelWindowFitSchema),
 });
 
+// A decision model this machine can run (LOCAL_DECISION_MODELS): it has one window, a slot of its own beside the chat
+// model's, and terms a reader should see before taking it.
+const LocalDecisionFitSchema = z.object({
+    model: z.string(),
+    label: z.string(),
+    weightsBytes: z.number().int().nonnegative(),
+    held: z.boolean(),
+    // Everything it holds while it runs, and whether that leaves it at full speed beside what is running now.
+    totalBytes: z.number().int().nonnegative(),
+    fits: z.boolean(),
+    fullSpeed: z.boolean().optional(),
+    licence: z.object({
+        name: z.string(),
+        url: z.string(),
+        // The yearly revenue, in US dollars, above which a company needs a licence of its own.
+        freeBelowUsd: z.number().optional(),
+    }),
+    // How long one decision took here, in milliseconds, measured as it finished loading; absent until it has.
+    decisionMs: z.number().nonnegative().optional(),
+});
+export type LocalDecisionFit = z.infer<typeof LocalDecisionFitSchema>;
+
 // What the weights the connect view offers to fetch ahead of being asked for are doing right now. Read-only: the POST
 // is what starts and stops it.
 export const LocalModelPrefetchSchema = z.object({
@@ -137,6 +159,8 @@ export const LocalModelFitSchema = z.object({
     // verbatim, and each runs at full speed; absent where nothing on the list does, which is an answer, not an error.
     instant: z.object({ model: z.string(), context: z.string() }).optional(),
     best: z.object({ model: z.string(), context: z.string() }).optional(),
+    // The decision models, the one suggested first at the top; absent from a daemon older than them.
+    decisions: z.array(LocalDecisionFitSchema).optional(),
     prefetch: LocalModelPrefetchSchema,
 });
 export type LocalModelFitResponse = z.infer<typeof LocalModelFitSchema>;

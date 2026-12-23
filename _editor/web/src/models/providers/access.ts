@@ -7,7 +7,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
 import { requirementWords, runsWords } from "./providerWords";
-import { acpProviders, endpointProviders, endpointsLoaded, isLocalModelProvider, nativeReady } from "./providerCatalog";
+import { acpProviders, endpointProviders, endpointsLoaded, isLocalModelProvider, nativeReady, writesText } from "./providerCatalog";
 import { offeredHarness, offeredLoops, selectedLoop } from "./offeredLoops";
 import { providerWithheld } from "./aiReach";
 
@@ -75,10 +75,10 @@ export const loopSignedOut = (provider: AgentProvider, loop: AgentLoop): boolean
     return loopsSignInApart(provider) && !loopSignedIn(provider, loop, held) && offeredLoops(provider).some((other) => loopSignedIn(provider, other, held));
 };
 
-// Whether a turn on this provider can be sent by the signed-in person: connected here, and theirs to spend. The question
+// Whether a turn on this provider can be sent by the signed-in person: connected here, able to write, and theirs to spend. The question
 // every surface that offers a provider to RUN on asks (the picker's order and fold, a new chat's seed, "anything else to
 // run"); `providerReady` stays the connection's own answer, which Sandbox ▸ Models and the connect gates read.
-export const providerRunnable = (provider: AgentProvider): boolean => providerReady(provider) && !providerWithheld(provider);
+export const providerRunnable = (provider: AgentProvider): boolean => providerReady(provider) && writesText(provider) && !providerWithheld(provider);
 
 // Whether this conversation's selection can send: the loop's credential is connected, and the provider is the person's.
 // Asked of the loop a turn runs on (runningHarness), which a conversation's selection already answers with.
@@ -94,7 +94,7 @@ export const providerReadyOn = (provider: AgentProvider, harness: AgentHarness):
         const loop = selectedLoop(offeredLoops(provider), harness);
         return accountsOf(provider).some((account) => accountServesLoop(provider, loop, account));
     }
-    return providerReady(provider);
+    return providerReady(provider) && writesText(provider);
 };
 
 // The one ladder anything falls down when the provider it wanted cannot run: a connected account first, then a vendor's API

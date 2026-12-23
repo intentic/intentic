@@ -24,6 +24,7 @@ flowchart LR
 ## Key files
 
 - [src/index.ts](src/index.ts) — the tile list, categories, `contributionEntry` and `instancesOf`.
+- [src/local-model.ts](src/local-model.ts) — the local model tile, for chat models and decision models, and its memory sizing.
 - [src/scope-fields.ts](src/scope-fields.ts) — the permission switches every device, phone and own-browser card carries.
 - [src/effects.ts](src/effects.ts) — `CapabilityEffect` and the per-kind table behind `capabilityEffects`.
 - [src/index.test.ts](src/index.test.ts) — how a contribution becomes a tile, and the local model tile's sizing.

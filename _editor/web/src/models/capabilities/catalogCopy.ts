@@ -1,4 +1,5 @@
 import { CAPABILITY_CATALOG, type CapabilityCatalogEntry, type CapabilityGuide, coreFields, localModelGb } from "@intentic/capability-catalog";
+import { localDecisionModel } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type CapabilityKind, CapabilityKindSchema, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type ExitPoint, TOR_EXIT_COUNTRIES, VPNGATE_EXIT_COUNTRIES } from "@intentic/sandbox-contract/schemas/exit";
 import { activeLocale, BASE_LOCALE, t } from "@intentic/ui/i18n";
@@ -189,6 +190,13 @@ const exitCountryWords = (value: string, english: string): string | undefined =>
 };
 
 const localModelWords = (value: string, english: string): string | undefined => {
+    const decider = localDecisionModel(value);
+    if (decider !== undefined) {
+        const size = localModelGb(decider.weightsBytes);
+        return english === `${decider.label}, weights ${size} · decisions only`
+            ? t(`capabilities.catalogOptions.localModelDecisions`, { model: decider.label, size })
+            : undefined;
+    }
     const choice = LOCAL_MODELS.find((candidate) => candidate.id === value);
     if (choice === undefined) {
         return undefined;

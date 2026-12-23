@@ -18,7 +18,9 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
 
 const { loadActiveProviderModels, loadRunnableProviders, loadProviderModels, readOrKeep } = await import("./useChat-catalog");
 const { NATIVE_PROVIDERS } = await import("@intentic/sandbox-contract/models/provider-specs");
-const { acpProviders, endpointProviders, endpointsLoaded, nativeReady } = await import("../../providers/providerCatalog");
+const { acpProviders, endpointProviders, endpointsLoaded, modelLabelFor, nativeReady, otherModels, providerModels: chatModels } = await import(
+    "../../providers/providerCatalog"
+);
 const { conversations, setConversations } = await import("../tabs/useChat-tabs");
 const { advertisedLoops, offeredLoops } = await import("../../providers/offeredLoops");
 const { Conversation } = await import("../session/conversation");
@@ -235,6 +237,17 @@ test(`reads one provider's catalog against that provider's chats only`, async ()
 
     expect(elsewhere.selection.model.value).toBe(`claude-opus-5`);
     expect(elsewhere.selection.displacedModel.value).toBeUndefined();
+});
+
+test(`keeps what an endpoint serves beside its chat models apart from them, and names it all the same`, async () => {
+    const d1 = { id: `/cache/d1-2B-Q4_K_M.gguf`, label: `d1 2B`, produces: [`decisions`] };
+    // Nothing a chat can run on, which leaves the list of chat models as it was.
+    endpointModels.mockResolvedValue({ models: [], others: [d1], default: `` });
+    await loadProviderModels(`endpoint/d1`);
+
+    expect(chatModels.value[`endpoint/d1`]).toBeUndefined();
+    expect(otherModels.value[`endpoint/d1`]).toEqual([{ value: d1.id, label: `d1 2B`, produces: [`decisions`] }]);
+    expect(modelLabelFor(`endpoint/d1`, d1.id)).toBe(`d1 2B`);
 });
 
 // A read that fails keeps what was shown; an answer the app then mishandles is a bug, and must not pass for the former.

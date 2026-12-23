@@ -1,3 +1,4 @@
+import { LOCAL_DECISION_MODELS, LOCAL_DECISION_WINDOW } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type Capability, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODELS, localModelChoice } from "@intentic/sandbox-contract/schemas/capabilities";
 import { translatedEndpoints } from "./endpoint-translator.js";
 import {
@@ -63,7 +64,7 @@ test("a Hugging Face path splits into repo + path for hub's downloadFile, cached
 
 // A branch moves under a card that did not; a digest that is not a sha256 would refuse every download of its file.
 test("every curated pin is a commit and a sha256, never a branch", () => {
-    for (const choice of LOCAL_MODELS) {
+    for (const choice of [...LOCAL_MODELS, ...LOCAL_DECISION_MODELS]) {
         const source = localModelSource({ model: choice.id, context: "65536" });
         expect(source?.revision).toMatch(/^[0-9a-f]{40}$/);
         expect(source?.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -105,6 +106,12 @@ test("a rung resolves to its own token count, a custom entry to the number typed
     expect(localModelWindow({ ...model, context: "16384" })).toBe(16_384);
     expect(localModelWindow({ ...model, context: "131072" })).toBe(131_072);
     expect(localModelWindow({ ...model, context: "custom", contextTokens: 98_304 })).toBe(98_304);
+});
+
+// It reads whole questions in one batch the size of its window, so a larger one costs memory and gains nothing.
+test("a decision model is served at its own window, whatever its card says", () => {
+    expect(localModelWindow({ model: LOCAL_DECISION_MODELS[0]!.id, context: "65536" })).toBe(LOCAL_DECISION_WINDOW);
+    expect(localModelWindow({ model: LOCAL_DECISION_MODELS[0]!.id, context: "custom", contextTokens: 8_192 })).toBe(LOCAL_DECISION_WINDOW);
 });
 
 // A form cannot submit this state; only a hand-edited manifest can, and the window falls back rather than refusing.

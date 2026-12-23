@@ -1,14 +1,8 @@
 import { type CapabilityContribution, fieldApplies } from "@intentic/extension-manifest";
-import {
-    LOCAL_MODEL_INSTANT,
-    LOCAL_MODEL_WINDOW_DEFAULT,
-    LOCAL_MODEL_WINDOWS,
-    LOCAL_MODELS,
-    localModelChoice,
-    SshConfigSchema,
-} from "@intentic/sandbox-contract/schemas/capabilities";
+import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
+import { LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODEL_WINDOWS, LOCAL_MODELS, localModelChoice, SshConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { WebExtScopesSchema, type WebExtSwitch, webextSwitchedOff } from "@intentic/sandbox-contract/schemas/webext";
-import { CAPABILITY_CATALOG, contributionEntry, coreFields } from "./index.js";
+import { CAPABILITY_CATALOG, contributionEntry, coreFields, localModelMemory } from "./index.js";
 
 // Real shapes from _extensions/connectors/intentic-extension.json, abridged to the card-relevant fields.
 const postgres: CapabilityContribution = {
@@ -183,7 +177,10 @@ describe("the local model tile", () => {
     // The tile offers the contract's list and nothing else: a row added there must not need a second edit here to be
     // offerable, which is the drift that let the old hand-written labels overstate two models.
     it("offers every curated model, plus the custom escape hatch last", () => {
-        expect(field("model")?.options?.map((option) => option.value)).toEqual([...LOCAL_MODELS.map((choice) => choice.id), "custom"]);
+        expect(field("model")?.options?.map((option) => option.value)).toEqual([
+            ...[...LOCAL_MODELS, ...LOCAL_DECISION_MODELS].map((choice) => choice.id),
+            "custom",
+        ]);
         // The default is a curated row, and never the instant one: a default that downloads in a minute and cannot hold
         // a full turn is the wrong thing to hand someone who accepted the form untouched.
         expect(localModelChoice(String(field("model")?.default))?.tier).toBe("work");
@@ -197,7 +194,18 @@ describe("the local model tile", () => {
     });
 
     it("asks for a typed window only when the rungs are declined", () => {
-        expect(field("contextTokens")?.when).toBe("context == 'custom'");
+        const asked = (values: Record<string, string>): boolean => fieldApplies(field("contextTokens")!, values);
+        expect(asked({ model: LOCAL_MODEL_INSTANT.id, context: "custom" })).toBe(true);
+        expect(asked({ model: LOCAL_MODEL_INSTANT.id, context: LOCAL_MODEL_WINDOW_DEFAULT })).toBe(false);
+    });
+
+    // It holds no conversation: its window is fixed by what it is, and no loop runs on it.
+    it("asks nothing about a conversation of a decision model, and prices it at its own window", () => {
+        const [decider] = LOCAL_DECISION_MODELS;
+        const values = { model: decider!.id, context: "custom", contextTokens: "1048576" };
+        expect(["context", "contextTokens", "profile"].filter((key) => fieldApplies(field(key)!, values))).toEqual([]);
+        expect(field("model")?.options?.find((option) => option.value === decider!.id)?.label).toBe("d1 2B, weights 1 GB · decisions only");
+        expect(localModelMemory(values)).toEqual({ weightsGb: 1, windowGb: 0.1, totalGb: 1.1 });
     });
 });
 

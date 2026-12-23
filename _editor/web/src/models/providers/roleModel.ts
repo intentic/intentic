@@ -1,15 +1,15 @@
-import { ladderPins, roleLadder } from "@intentic/sandbox-contract/models/model-setups";
+import { ladderIsEmpty, ladderPins, roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
-import { openingRung, readyChain, rungAccounts, rungModel } from "@intentic/sandbox-contract/models/model-pins";
+import { jobPins, openingRung, readyChain, rungAccounts, rungModel } from "@intentic/sandbox-contract/models/model-pins";
 import { useNow } from "@intentic/ui/async";
 import { computed, type ComputedRef } from "vue";
 import { useModelRoles } from "../jobs/useModelRoles";
 import { useSandboxSettings } from "../sandbox/useSandboxSettings";
 import { accessKnown, providerReady } from "./access";
 import { connectedAccountIds, modelChoiceLabel } from "./modelPins";
-import { demandCatalog, endpointProviders, providerModels } from "./providerCatalog";
+import { demandCatalog, endpointProviders, otherModels, providerModels } from "./providerCatalog";
 import { modelCapacity } from "./usage/usageStatus";
 
 // Which models one job will run, and in what order, mirroring the daemon's own rule (contract
@@ -30,6 +30,10 @@ export const roleSources = computed(() =>
             ready: providerReady(provider),
             models: offered.map((option) => option.value),
             efforts: Object.fromEntries(offered.flatMap((option) => (option.efforts === undefined ? [] : [[option.value, option.efforts] as const]))),
+            produces: Object.fromEntries(
+                [...offered, ...(otherModels.value[provider] ?? [])].flatMap((option) => (option.produces === undefined ? [] : [[option.value, option.produces] as const])),
+            ),
+            installed: endpointProviders.value.some((endpoint) => endpoint.id === provider && endpoint.kind === `localmodel`),
             accounts: accessKnown.value ? connectedAccountIds(provider) : undefined,
         };
     }),
@@ -82,20 +86,23 @@ export function useRoleModel(role: ModelRole): RoleModel {
     // its declaration says which setup it runs on, as the daemon reads it (useModelRoles.ts).
     const { roles } = useModelRoles();
     const suggested = computed(() => roles.value?.find((entry) => entry.id === role)?.setup);
+    // Settings not loaded yet means no answer, not a guess, since a wrong name would flash on every button.
+    const ladder = computed(() => (settings.value === undefined ? undefined : roleLadder(settings.value, role, suggested.value)));
     const pinned = computed<readonly ModelPin[]>(() => {
-        if (settings.value === undefined) {
+        if (ladder.value === undefined) {
             return [];
         }
-        const ladder = roleLadder(settings.value, role, suggested.value);
-        if (ladder.kind === `preset`) {
+        if (ladder.value.kind === `preset`) {
             readConnectedCatalogs();
         } else {
-            readLatestCatalogs(ladder.pins);
+            readLatestCatalogs(ladder.value.pins);
         }
-        return ladderPins(ladder, roleSources.value);
+        return ladderPins(ladder.value, roleSources.value);
     });
-    // Settings not loaded yet means no answer, not a guess, since a wrong name would flash on every button.
-    const chain = computed<readonly ModelPin[]>(() => (settings.value === undefined ? [] : readyChain(roleSources.value, pinned.value)));
+    // The models of its setup the job can use, a decision model ahead of them where it takes one (contract jobPins).
+    const chain = computed<readonly ModelPin[]>(() =>
+        ladder.value === undefined || ladderIsEmpty(ladder.value) ? [] : readyChain(roleSources.value, jobPins(role, pinned.value, roleSources.value)),
+    );
     // A minute clock, so a spent rung's reopening moves the choice back when the daemon's verdict moves it, not at the
     // next unrelated change.
     const now = useNow(true, 60_000);

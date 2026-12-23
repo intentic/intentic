@@ -6,6 +6,7 @@ import { providersContract } from "@intentic/sandbox-contract/contracts/provider
 import { implement } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
+import { isDecisionEntry } from "../../endpoints/local-model.js";
 import { opt } from "../../opt.js";
 
 export type ProvidersRoutesDeps = Pick<Services, "providerCatalogs" | "capabilities" | "providerReadiness">;
@@ -36,7 +37,9 @@ export const createProvidersRoutes = (services: ProvidersRoutesDeps) => {
                 const id = endpointProvider(capability.id);
                 // A vendor's own API is filed under the sign-in it is the alternative to, and a local model is nobody's.
                 const beside = capability.kind === "endpoint" ? keyProviderFor(capability.config.baseUrl)?.beside : undefined;
-                return [{ id, label: capability.id, kind: capability.kind, ...opt("beside", beside) }];
+                // Known from the entry itself, since its server may be asleep or still downloading when this is read.
+                const produces = capability.kind === "localmodel" && isDecisionEntry(capability.config) ? ["decisions"] : undefined;
+                return [{ id, label: capability.id, kind: capability.kind, ...opt("beside", beside), ...opt("produces", produces) }];
             });
             return {
                 // The same gate a turn itself passes through, so a chat is never offered a provider the run would

@@ -1,4 +1,5 @@
 import type { ModelRung, PickedModel } from "@intentic/extension-api";
+import { turnPins } from "@intentic/sandbox-contract/models/model-pins";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { computed, type ComputedRef, effectScope } from "vue";
 import { setupsView, type SetupView } from "../features/sandbox/agent-settings/models/modelSetups";
@@ -37,9 +38,9 @@ const setups = (): readonly SetupView[] => {
 
 const rungOf = (setup: SetupView, name: (pin: ModelPin) => PickedModel): ModelRung => {
     const said = setupName(setup);
-    const rung: ModelRung = { id: setup.id, name: said === `` ? setup.id : said, models: setup.pins.map((pin) => name(pin)) };
+    const rung: ModelRung = { id: setup.id, name: said === `` ? setup.id : said, models: turnPins(setup.pins, roleSources.value).map((pin) => name(pin)) };
     return setup.preset === undefined ? rung : { ...rung, preset: setup.preset };
 };
 
-/** Every rung, presets cheapest first and then the owner's own, its models named by `name`; empty until settings are read. */
+/** Every rung, presets cheapest first and then the owner's own, the models a run can take named by `name`; empty until settings are read. */
 export const modelRungs = (name: (pin: ModelPin) => PickedModel): readonly ModelRung[] => setups().map((setup) => rungOf(setup, name));

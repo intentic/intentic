@@ -2,6 +2,7 @@
 // built-in default. Discovery order: the translator's /v1/models, then OpenAI's /v1/models with the OAuth token, then
 // the persisted catalog, then a compile-time seed.
 import { escapeRegExp } from "@intentic/base/escape";
+import { writesTextByName } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { listModels } from "../../agent/models/model-discovery.js";
 import { isModelRefusalText } from "../../engines/failure-sentences.js";
 
@@ -13,8 +14,7 @@ export const SEED_CODEX_MODELS: readonly string[] = ["gpt-5.1", "gpt-5.1-codex"]
 // Keeps only chat/reasoning/codex ids (gpt-*, o-series, codex-*), dropping non-chat families and suffixes.
 // codex-auto-review is excluded by role: the CLI's own auto-review model, never a user-facing one.
 export const isCodexModel = (id: string): boolean =>
-    /^(gpt-|o\d|codex)/i.test(id) &&
-    !/(embedding|whisper|tts|audio|realtime|image|dall-e|moderation|search|transcribe|auto-review|-instruct|-preview$)/i.test(id);
+    /^(gpt-|o\d|codex)/i.test(id) && writesTextByName(id) && !/(search|auto-review|-instruct|-preview$)/i.test(id);
 
 // owned_by, not the id, tells a Codex row from another subscription (e.g. Antigravity) the translator multiplexes onto
 // the same endpoint.

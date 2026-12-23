@@ -1,10 +1,10 @@
 import { sandboxRef } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
-import { useCapabilities } from "../../../models/capabilities/useCapabilities";
-import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
-import { useNotifications } from "../../../workbench/notifications/notifications";
-import { dismissOperation, operationAt, operationKey } from "../../../workbench/operations/operations";
+import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
+import { refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
+import { useNotifications } from "../../../../workbench/notifications/notifications";
+import { dismissOperation, operationAt, operationKey } from "../../../../workbench/operations/operations";
 
 export const LOCAL_ADD = operationKey<{ model: string; label: string; chat: boolean }>()(() => `models/local/add`);
 export const readyEndpoint = sandboxRef<string | undefined>(() => undefined);

@@ -1,4 +1,4 @@
-import { accountGone, followLatest, followsLatest, type ModelSource, modelPinKey, nearestEffort, openingRung, parsePinned, readyChain, rungAccounts, rungModel, withLatest } from "./model-pins.js";
+import { accountGone, followLatest, followsLatest, jobPins, type ModelSource, modelPinKey, nearestEffort, openingRung, parsePinned, pinKinds, readyChain, rungAccounts, rungModel, withLatest } from "./model-pins.js";
 import type { FleetCapacity } from "./plan-pools.js";
 import type { ModelPin } from "../schemas/agent.js";
 
@@ -183,5 +183,38 @@ describe("an entry on the latest of its line", () => {
         const fixed = pin(`claude:claude-opus-4-8`);
         expect(followLatest([fixed], [CLAUDE])).toEqual([fixed]);
         expect([followsLatest([fixed]), followsLatest([fixed, opus])]).toEqual([false, true]);
+    });
+});
+
+// Which of a setup's models a job is put to. A setup is shared by jobs that take different kinds of model, so each job
+// reads its own out of it.
+describe(`a job and the kinds of model it takes`, () => {
+    const LOCAL: ModelSource = { provider: `endpoint/quick`, ready: true, installed: true, models: [], produces: { "/models/d1.gguf": [`decisions`] } };
+    const HOSTED: ModelSource = { provider: `endpoint/router`, ready: true, models: [`gpt-6-luna`], produces: { "openai/gpt-6-luna-decisions": [`decisions`] } };
+    const HAIKU = pin(`claude:claude-haiku-4-5-20251001`);
+    const INSTALLED: ModelPin = { provider: `endpoint/quick`, model: `/models/d1.gguf` };
+    const DECIDES: ModelPin = { provider: `endpoint/router`, model: `openai/gpt-6-luna-decisions` };
+
+    test(`a job that takes decisions asks this sandbox's own decision model before its setup, which nobody has to edit`, () => {
+        expect(jobPins(`subagent-sizing`, [HAIKU], [CLAUDE, LOCAL])).toEqual([INSTALLED, HAIKU]);
+        // A hosted one is somebody's bill, so it is asked only where the owner put it.
+        expect(jobPins(`subagent-sizing`, [HAIKU], [CLAUDE, HOSTED])).toEqual([HAIKU]);
+        expect(jobPins(`subagent-sizing`, [HAIKU, DECIDES], [CLAUDE, HOSTED])).toEqual([HAIKU, DECIDES]);
+    });
+
+    test(`a setup that places a decision model itself keeps its own order`, () => {
+        expect(jobPins(`subagent-sizing`, [HAIKU, INSTALLED], [CLAUDE, LOCAL])).toEqual([HAIKU, INSTALLED]);
+    });
+
+    test(`every other job steps over it, and one whose setup has nothing connected still has it`, () => {
+        expect(jobPins(`commit-message`, [INSTALLED, HAIKU], [CLAUDE, LOCAL])).toEqual([HAIKU]);
+        expect(jobPins(`safety-judge`, [HAIKU], [CLAUDE, LOCAL])).toEqual([HAIKU]);
+        expect(jobPins(`subagent-sizing`, [], [LOCAL])).toEqual([INSTALLED]);
+    });
+
+    test(`an entry gives back what its server says, text where nothing does, and pictures where its loop draws`, () => {
+        expect(pinKinds([CLAUDE, LOCAL], INSTALLED)).toEqual([`decisions`]);
+        expect(pinKinds([CLAUDE], HAIKU)).toEqual([`text`]);
+        expect(pinKinds([CODEX], pin(`codex:gpt-5.6`))).toEqual([`text`, `image`]);
     });
 });

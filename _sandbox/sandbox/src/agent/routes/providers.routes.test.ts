@@ -70,6 +70,17 @@ test("names the sign-in a vendor's API key stands beside, and only for a vendor'
     expect(JSON.stringify(endpoints)).not.toMatch(/sk-/);
 });
 
+// Said from the entry itself: its server may be asleep or its weights still downloading, and an editor that did not know
+// would offer a chat a model that writes nothing.
+test("says of weights downloaded to take decisions that they write no text", async () => {
+    const { endpoints } = await client([
+        { id: "d1", kind: "localmodel", config: { model: "LiquidAI/d1-2B-GGUF/d1-2B-Q4_K_M.gguf", context: "65536" } },
+        { id: "qwen-local", kind: "localmodel", config: { model: "Qwen/Qwen3-8B", context: "65536" } },
+    ]).list();
+
+    expect(endpoints.map((endpoint) => endpoint.produces)).toEqual([["decisions"], undefined]);
+});
+
 test("a box that adds no provider of its own answers empty, which is an answer", async () => {
     expect(await client([]).list()).toMatchObject({ native: [], agents: [], endpoints: [] });
 });

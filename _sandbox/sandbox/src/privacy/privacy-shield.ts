@@ -50,6 +50,8 @@ export interface SealedRequest {
     readonly harness: AgentHarness;
     readonly conversationId?: string | undefined;
     readonly prompt: string;
+    // The daemon sends it itself, over no runtime (sealed-decision.ts), so it is read here whatever its harness's route.
+    readonly direct?: boolean;
 }
 
 // A sealed request as the shield hands it on: the words to send, and how to read the answer back.
@@ -387,8 +389,8 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
             }
         },
         // The gateway reads this runtime's wire as it reads a turn's, so reading the prompt here as well would log it twice.
-        seal: async ({ provider, harness, conversationId, prompt }) =>
-            runtimeRoute(provider, harness) === "gateway"
+        seal: async ({ provider, harness, conversationId, prompt, direct }) =>
+            direct !== true && runtimeRoute(provider, harness) === "gateway"
                 ? { prompt, restore: unchanged }
                 : read({ provider, conversationId, route: "sealed" }, prompt, { protocol: SEALED_PROTOCOL, log: "always" }),
         forTurn: async (provider, harness, conversationId) => {

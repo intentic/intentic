@@ -1,14 +1,10 @@
 import { readFile, stat } from "node:fs/promises";
-import {
-    LOCAL_MODEL_KV_BYTES_PER_TOKEN,
-    LOCAL_MODEL_WINDOW_DEFAULT,
-    LOCAL_MODEL_WINDOWS,
-    LOCAL_MODELS,
-    type LocalModelChoice,
-} from "@intentic/sandbox-contract/schemas/capabilities";
+import { LOCAL_DECISION_MODELS, LOCAL_DECISION_WINDOW, type LocalWeights } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
+import { LOCAL_MODEL_KV_BYTES_PER_TOKEN, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODEL_WINDOWS, LOCAL_MODELS, type LocalModelChoice } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { LocalModelFitResponse, LocalModelPrefetch } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { forkedExec } from "@intentic/base/git";
 import { opt } from "../opt.js";
+import { decisionMsOf } from "./decisions/decision-speed.js";
 import { localModelWeightsPath } from "./local-model.js";
 import { llamaServerProcesses } from "./local-model-load.js";
 
@@ -71,10 +67,23 @@ export const hostMemory = async (): Promise<{ bytes: number; capped: boolean; fr
     return { ...memoryFrom(cgroupMax, meminfo), freeBytes: freeMemoryFrom({ cgroupMax, cgroupCurrent, cgroupStat, meminfo }) };
 };
 
-// What this sandbox's own llama-servers hold: a start stops every other one and restarts its own (localmodel.handler),
-// so all of it is free to the model being sized. Without it the model already serving would read as not fitting on the
-// machine it is running on.
-const heldByLocalModels = async (): Promise<number> => (await llamaServerProcesses()).reduce((sum, server) => sum + server.residentBytes, 0);
+const fileOf = (choice: Pick<LocalWeights, "id">): string => choice.id.split("/").at(-1) ?? "";
+const DECISION_FILES: ReadonlySet<string> = new Set(LOCAL_DECISION_MODELS.map(fileOf));
+
+// What this sandbox's own llama-servers hold, by the slot each serves in: a start stops the other models of its own slot
+// and restarts its own (localmodel.handler), so what that slot holds is free to the model being sized, and what the other
+// one holds is not. Without it the model already serving would read as not fitting on the machine it is running on.
+export interface HeldBySlot {
+    readonly chat: number;
+    readonly decisions: number;
+}
+export const heldByLocalModels = async (): Promise<HeldBySlot> => {
+    const held = { chat: 0, decisions: 0 };
+    for (const server of await llamaServerProcesses()) {
+        held[DECISION_FILES.has(server.weights) ? "decisions" : "chat"] += server.residentBytes;
+    }
+    return held;
+};
 
 // A bare dev run has no llama-server; the local lane then costs a rebuild before it can serve anything.
 export const llamaServerMissing = async (): Promise<boolean> =>
@@ -123,8 +132,8 @@ export const fullSpeedFrom = (reading: { readonly hostFreeBytes: number | undefi
 export const runsAtFullSpeed = (fullSpeed: FullSpeedBudget, weightsBytes: number, window: number): boolean =>
     estimatedModelMemory(weightsBytes, window) <= fullSpeed.bytes;
 
-const held = async (root: string, choice: LocalModelChoice): Promise<boolean> =>
-    stat(localModelWeightsPath(root, { file: choice.id.split("/").at(-1) ?? "" })).then(
+const held = async (root: string, choice: LocalWeights): Promise<boolean> =>
+    stat(localModelWeightsPath(root, { file: fileOf(choice) })).then(
         () => true,
         () => false,
     );
@@ -175,7 +184,8 @@ export const localModelOffers = (budgetBytes: number, fullSpeed: FullSpeedBudget
 
 export const localModelFit = async (root: string, prefetch: LocalModelPrefetch): Promise<LocalModelFitResponse> => {
     const [budget, ownServers, serverMissing] = await Promise.all([localModelBudget(), heldByLocalModels(), llamaServerMissing()]);
-    const fullSpeed = fullSpeedFrom({ hostFreeBytes: budget.hostFreeBytes, heldBytes: ownServers });
+    const fullSpeed = fullSpeedFrom({ hostFreeBytes: budget.hostFreeBytes, heldBytes: ownServers.chat });
+    const beside = fullSpeedFrom({ hostFreeBytes: budget.hostFreeBytes, heldBytes: ownServers.decisions });
     const { instant, best } = localModelOffers(budget.budgetBytes, fullSpeed);
     const options = await Promise.all(
         LOCAL_MODELS.map(async (choice) => ({
@@ -201,6 +211,19 @@ export const localModelFit = async (root: string, prefetch: LocalModelPrefetch):
         options,
         ...(instant === undefined ? {} : { instant }),
         ...(best === undefined ? {} : { best }),
+        decisions: await Promise.all(
+            LOCAL_DECISION_MODELS.map(async (choice) => ({
+                model: choice.id,
+                label: choice.label,
+                weightsBytes: choice.weightsBytes,
+                held: await held(root, choice),
+                totalBytes: Math.round(estimatedModelMemory(choice.weightsBytes, LOCAL_DECISION_WINDOW)),
+                fits: fitsBudget(budget.budgetBytes, choice.weightsBytes, LOCAL_DECISION_WINDOW),
+                ...opt("fullSpeed", beside === undefined ? undefined : runsAtFullSpeed(beside, choice.weightsBytes, LOCAL_DECISION_WINDOW)),
+                licence: choice.licence,
+                ...opt("decisionMs", decisionMsOf(fileOf(choice))),
+            })),
+        ),
         prefetch,
     };
 };

@@ -232,6 +232,13 @@ export const ModelSchema = z.object({
         .describe(
             "Set where this id is one thinking level of another model fixed in a name of its own: the id of the row that offers the same level as an effort, which pickers list in its place. This id still runs, for a chat or automation already pinned to it.",
         ),
+    // Open strings, never an enum: the vocabulary is the servers' own and grows without this contract (models/endpoints/model-kinds.ts).
+    produces: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "What it gives back, where its server says: `text`, `decisions`, `image`, `video`, `speech`, `transcription`, `audio`, `embeddings`, `rerank`. Absent means text.",
+        ),
     // Stamped by the daemon from the endpoint's Reasoning field when it is read, never stored with the probed catalog.
     reasoning: ResolvedReasoningSchema.optional(),
     // A model that failed runs lean whatever serves it (models/harness/harness-profile.ts); one nothing has tested says nothing.
@@ -242,5 +249,12 @@ export const ModelSchema = z.object({
 export type Model = z.infer<typeof ModelSchema>;
 export const ModelsSchema = z.object({
     models: z.array(ModelSchema).describe("What this provider serves, in its own preference order, which is not rearranged here. Never empty."),
+    // Beside the list rather than in it: every reader of `models` takes a row for one a chat can run on.
+    others: z
+        .array(ModelSchema)
+        .optional()
+        .describe(
+            "What else it serves: models that write no text, each saying what it gives back in `produces` (a decision model, one that draws or speaks). None of them can run a chat; a job that takes their kind can use one.",
+        ),
     default: z.string().describe("Which one a fresh conversation starts on. Always present."),
 });

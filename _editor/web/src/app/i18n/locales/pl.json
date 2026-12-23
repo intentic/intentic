@@ -3174,6 +3174,7 @@
         "catalogOptions": {
             "exitCountry": "{country} — {share}% przepustowości",
             "localModel": "{model}, wagi {size}",
+            "localModelDecisions": "{model}, wagi {size} · tylko do decyzji",
             "localModelInstant": "{model}, wagi {size} · pobiera się w minutę, tylko do szybkich zadań"
         },
         "connectionRows": {
@@ -4943,6 +4944,7 @@
             "unavailable": "Niedostępne",
             "helperOnlyNoTools": "Tylko zadania pomocnicze: jego serwer mówi, że nie potrafi wywoływać narzędzi",
             "helperOnlyQuickJobs": "Tylko zadania pomocnicze: za mały, żeby prowadzić czat",
+            "decisionsOnly": "Tylko decyzje",
             "currentModel": "bieżący model",
             "notConnected": "niepodłączony",
             "older": "starsza",
@@ -6354,6 +6356,7 @@
             "refusedTitle": "{destination} odrzucił logowanie"
         },
         "localModelLane": {
+            "answersIn": "odpowiada w {seconds} s",
             "bestHere": "Najlepszy wybór",
             "chatsNeedMemory": "Czaty potrzebują okna {window}: o {memory} więcej wolnej pamięci",
             "chatsNeedWindow": "Czaty potrzebują okna {window}",
@@ -6365,6 +6368,7 @@
             "deleteHeader": "Usunąć pobrany {label}?",
             "gettingReady": "Przygotowywanie — {received} z {total}",
             "gettingReadyPlain": "Przygotowywanie…",
+            "freeBelow": "Za darmo do {revenue} rocznego przychodu",
             "jobChats": "Czaty",
             "jobQuick": "Drobne zadania",
             "loading": "{label} dodany, trwa wczytywanie",
@@ -6983,6 +6987,7 @@
             "addFallback": "Dodaj model zapasowy",
             "autoReadsIt": "Auto je czyta",
             "guidance": "Wskazówki",
+            "first": "najpierw {model}",
             "guided": "kierowany",
             "howAutoChooses": "Jak Auto wybiera",
             "nothingJudgingCommandsAt": "W tej chwili nic nie ocenia poleceń, więc to nie jest w użyciu.",

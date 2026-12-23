@@ -1,5 +1,8 @@
 import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
+import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { unstubbed } from "@intentic/testing";
 import { opt } from "../../opt.js";
+import type { CapabilityCtx } from "../capability.js";
 import { endpointHandler } from "./endpoint.handler.js";
 
 // What the capability list tells the browser about a model endpoint's key: that there is one, and for a vendor's key the
@@ -33,4 +36,24 @@ test("the harness override travels back as it was typed, and is left out when th
     const harness = `{"profile": "standard", "models": {"qwen3": "lean"}}`;
     expect(endpointHandler.echo({ baseUrl: `http://localhost:8000/v1`, protocol: `openai`, harness }, new Map())).toMatchObject({ harness });
     expect(echo()).not.toHaveProperty(`harness`);
+});
+
+// (2026-12-22) A server of decision models alone read as one with nothing loaded yet, for good.
+describe("what a server serves", () => {
+    const row = (id: string, produces?: string[]): Model => ({ id, label: id, ...opt("produces", produces) });
+    const ctx = (models: Model[], others?: Model[]) =>
+        unstubbed<CapabilityCtx>("ctx", {
+            endpointModels: { models: async () => ({ models, ...opt("others", others), default: models[0]?.id ?? "" }), forget: async () => {} },
+        });
+    const config = { baseUrl: "http://localhost:8000/v1", protocol: "openai" as const };
+
+    test.each([
+        ["chat models", ctx([row("a"), row("b")]), { state: "active" as const, detail: "2 models" }],
+        ["both", ctx([row("a")], [row("d1", ["decisions"]), row("tts", ["speech"])]), { state: "active" as const, detail: "1 model, 1 for decisions" }],
+        ["decision models alone", ctx([], [row("d1", ["decisions"])]), { state: "active" as const, detail: "1 for decisions" }],
+        ["nothing this sandbox asks anything", ctx([], [row("tts", ["speech"])]), { state: "pending" as const, detail: "no models yet" }],
+        ["nothing", ctx([]), { state: "pending" as const, detail: "no models yet" }],
+    ])("%s", async (_what, serving, status) => {
+        expect(await endpointHandler.status(serving, "box", config)).toEqual(status);
+    });
 });
