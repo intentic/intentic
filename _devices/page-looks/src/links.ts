@@ -21,8 +21,9 @@ export const awayOf = (event: MouseEvent): string | undefined => {
     return url === undefined || new URL(url).host === location.host ? undefined : url;
 };
 
-/** `toward` hears of a link to another site as it is pressed, which is a moment before the page leaves for it. */
-export const hearLinks = (open: (url: string, front: boolean) => void, toward: (url: string) => void): void => {
+/** `toward` hears of a link to another site as it is pressed, which is a moment before the page leaves for it. Listens each
+ *  time what it answers is called, and never twice over. */
+export const hearLinks = (open: (url: string, front: boolean) => void, toward: (url: string) => void): (() => void) => {
     const heard = (event: MouseEvent): void => {
         const beside = besideOf(event);
         if (beside !== undefined) {
@@ -36,7 +37,9 @@ export const hearLinks = (open: (url: string, front: boolean) => void, toward: (
             toward(url);
         }
     };
-    addEventListener(`pointerdown`, pressed, { capture: true, passive: true });
-    addEventListener(`click`, heard);
-    addEventListener(`auxclick`, heard);
+    return () => {
+        addEventListener(`pointerdown`, pressed, { capture: true, passive: true });
+        addEventListener(`click`, heard);
+        addEventListener(`auxclick`, heard);
+    };
 };

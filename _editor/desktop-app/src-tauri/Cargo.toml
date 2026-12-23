@@ -138,6 +138,9 @@ futures-util = "0.3.34"
 # request, on the webview Tauri hands over (`with_webview`), which is this crate's own type. Pinned to the version wry
 # pins and at the features Tauri asks for, so this names what is already compiled rather than adding a download.
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
+# What a page's script says to the app and is answered with (src/browser/looks/webkitgtk.rs): WebKitGTK's values, at the
+# version webkit2gtk already builds against.
+javascriptcore-rs = "=1.1.2"
 # The cookies WebKitGTK answers with, for a sign-in the person sends to a sandbox (src/browser/cookies.rs): libsoup's own
 # type, at the version webkit2gtk already builds against.
 soup3 = "=0.5.0"

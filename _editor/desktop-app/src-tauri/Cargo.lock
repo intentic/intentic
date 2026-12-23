@@ -2055,6 +2055,7 @@ dependencies = [
  "intentic-ic-client",
  "intentic-sway-ipc",
  "intentic-terminals",
+ "javascriptcore-rs",
  "libc",
  "libloading",
  "pq-suite",

@@ -60,8 +60,13 @@ writes the list run code on a page.
 - The page shares its document with this script and must not notice it. Nothing is put on `window`, and what goes into the
   document is a constructed stylesheet, or a `<style>` where a page's shadow is closed.
 - WebKitGTK's page process can crash in a view transition, so there the page turns at once and does not fade.
-- A frame hears its choices from its page. On Linux it gets no answer to what it asks the app: WebKit runs a line in the
-  page's own document alone.
+- A window may outlive its document. A frame's page can take over the window of the empty one before it, with this script
+  still in it, and nothing runs the script again: `page.ts` looks for that and begins anew. What is kept for a document
+  asks whether it is still the one shown before it writes to it, or cancels a frame, whose numbers begin again.
+- A document may outlive its listeners: `document.open` drops them all, so `listen` puts them back.
+- A closed shadow root cannot be read, so what is drawn in one stays as it is. Cloudflare's Turnstile does where its site
+  asks for its light look by name, and follows the page where it does not.
+- A frame hears a new choice from its page, and is answered by the app itself.
 - Tests run in jsdom, which lays nothing out. How a page looks is judged by eye, in the real app.
 
 ## Key files

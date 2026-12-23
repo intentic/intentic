@@ -256,7 +256,8 @@ pub fn put(app: &AppHandle, page: &Webview, id: u32, private: bool, script: Stri
                 heard(&app, id, text, move |answer| {
                     let _ = page.with_webview(move |view| {
                         if let Ok(core) = unsafe { view.controller().CoreWebView2() } {
-                            let given = json!({ "expression": answer, "contextId": world });
+                            let line = format!("globalThis.intenticLooksGive?.(...{answer});");
+                            let given = json!({ "expression": line, "contextId": world });
                             call(&core, &session, "Runtime.evaluate", &given, None);
                         }
                     });

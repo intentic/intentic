@@ -162,9 +162,10 @@ pub fn ground(app: &AppHandle, address: &str, private: bool) -> Option<&'static 
 fn script(app: &AppHandle, private: bool) -> Option<String> {
     let asset = app.asset_resolver().get("page/looks.js".into())?;
     let script = std::str::from_utf8(asset.bytes()).ok()?;
-    // Once to a document: a second engine in it would keep the colours the first is told to drop.
+    // Once to a window: a second engine in it would keep the colours the first is told to drop. A window may go on to
+    // another document with the script in it (page.ts), which looks whether it has.
     Some(format!(
-        "if (globalThis.intenticLooksTold === undefined) {{\nglobalThis.intenticLooks = {};\n{script}\n}}",
+        "if (globalThis.intenticLooksTold === undefined) {{\nglobalThis.intenticLooks = {};\n{script}\n}} else {{\nglobalThis.intenticLooksHeard?.();\n}}",
         settings(app, private)
     ))
 }
@@ -289,7 +290,7 @@ enum Word {
     },
 }
 
-/// Tab `id`'s page said `text`; `answer` runs a line of script in the very world that said it.
+/// Tab `id`'s page said `text`; `answer` hands what it is given ([`given`]) back to the very document that said it.
 fn heard(app: &AppHandle, id: u32, text: &str, answer: impl FnOnce(String) + Send + 'static) {
     let Ok(word) = serde_json::from_str::<Word>(text) else {
         return;
@@ -394,13 +395,9 @@ fn shown_in(app: &AppHandle, id: u32) -> Option<(String, bool)> {
     })
 }
 
-/// The line that answers the script's question `number`.
+/// The answer to the script's question `number`: what its `intenticLooksGive` takes, in a list.
 fn given(number: u64, body: Option<&str>, kind: &str) -> String {
-    format!(
-        "globalThis.intenticLooksGive?.({number}, {}, {});",
-        json!(body),
-        json!(kind)
-    )
+    json!([number, body, kind]).to_string()
 }
 
 /// Runs `line` in the script of tab `id`'s page.
@@ -411,97 +408,8 @@ pub fn say_to(app: &AppHandle, id: u32, line: String) {
 }
 
 #[cfg(target_os = "linux")]
-mod native {
-    use super::{heard, SAY, WORLD};
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    use tauri::{AppHandle, Webview};
-    use webkit2gtk::{
-        UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
-        WebViewExt,
-    };
-
-    thread_local! {
-        /// The script each tab's pages begin with, to take back when another is to.
-        static PUT: RefCell<HashMap<u32, UserScript>> = RefCell::default();
-    }
-
-    fn begin_with(view: &webkit2gtk::WebView, id: u32, script: &str) {
-        let Some(manager) = view.user_content_manager() else {
-            return;
-        };
-        let script = UserScript::for_world(
-            script,
-            UserContentInjectedFrames::AllFrames,
-            UserScriptInjectionTime::Start,
-            WORLD,
-            &[],
-            &[],
-        );
-        manager.add_script(&script);
-        if let Some(before) = PUT.with_borrow_mut(|put| put.insert(id, script)) {
-            manager.remove_script(&before);
-        }
-    }
-
-    fn run(view: &webkit2gtk::WebView, line: &str) {
-        view.call_async_javascript_function(
-            line,
-            None,
-            Some(WORLD),
-            None,
-            None::<&gtk::gio::Cancellable>,
-            |_| {},
-        );
-    }
-
-    pub fn put(app: &AppHandle, page: &Webview, id: u32, _private: bool, script: String) {
-        let (app, own) = (app.clone(), page.clone());
-        let _ = page.with_webview(move |view| {
-            let view = view.inner();
-            let Some(manager) = view.user_content_manager() else {
-                return;
-            };
-            manager.connect_script_message_received(Some(SAY), move |_, said| {
-                let Some(text) = said.js_value().map(|text| text.to_string()) else {
-                    return;
-                };
-                let page = own.clone();
-                // WebKit runs a line in the page's own document alone: a frame of it that asks is not answered, and goes
-                // without (page.ts `ask`). The numbers are no two documents' the same.
-                heard(&app, id, &text, move |answer| {
-                    let _ = page.with_webview(move |view| run(&view.inner(), &answer));
-                });
-            });
-            manager.register_script_message_handler_in_world(SAY, WORLD);
-            begin_with(&view, id, &script);
-        });
-    }
-
-    pub fn retell(
-        _app: &AppHandle,
-        page: &Webview,
-        id: u32,
-        _private: bool,
-        script: String,
-        told: String,
-    ) {
-        let _ = page.with_webview(move |view| {
-            let view = view.inner();
-            begin_with(&view, id, &script);
-            run(&view, &told);
-        });
-    }
-
-    pub fn say_to(page: &Webview, line: String) {
-        let _ = page.with_webview(move |view| run(&view.inner(), &line));
-    }
-
-    /// Tab `id` closed.
-    pub fn gone(id: u32) {
-        PUT.with_borrow_mut(|put| put.remove(&id));
-    }
-}
+#[path = "looks/webkitgtk.rs"]
+mod native;
 
 #[cfg(windows)]
 pub(super) mod native;

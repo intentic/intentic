@@ -38,6 +38,8 @@ export class Hiding {
     private fresh: { classes: string[]; ids: string[] } = { classes: [], ids: [] };
     private empty: { pictures: string[]; frames: string[] } = { pictures: [], frames: [] };
     private readonly rules: { readonly find: () => Set<Element>; readonly rule: Rule; hidden: Set<Element> }[] = [];
+    /** The document this is of: its window may go on to another (page.ts). */
+    private readonly page = document;
     private pending = false;
     private last = 0;
     private took = 0;
@@ -175,6 +177,9 @@ export class Hiding {
     }
 
     private look(): void {
+        if (this.page !== document) {
+            return;
+        }
         this.adopt();
         const { classes, ids } = this.fresh;
         if (classes.length + ids.length > 0) {

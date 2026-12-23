@@ -23,7 +23,7 @@ const mount = async (covered: boolean) => {
         await nextTick();
         return place.querySelector(`.ui-anchored`) !== null;
     };
-    return { props, after };
+    return { place, props, after };
 };
 
 describe(`a card drawn ahead`, () => {
@@ -35,6 +35,14 @@ describe(`a card drawn ahead`, () => {
         props.covered = true;
         await nextTick();
         expect(await after(1000)).toBe(false);
+    });
+
+    it(`has the pressed button with it, whose plate is as dear to draw as the card`, async () => {
+        const { place, after } = await mount(true);
+        await after(1000);
+        expect(place.querySelector(`.ui-picked`)).not.toBeNull();
+        await after(700);
+        expect(place.childElementCount).toBe(0);
     });
 
     it(`is never where no page lies over it`, async () => {

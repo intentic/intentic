@@ -86,6 +86,9 @@ type Root = Document | ShadowRoot;
 const AGAIN_MS = 700;
 
 export class DarkPage {
+    /** The document this is of. Its window may go on to another with these listeners in it (page.ts), where none of these
+     *  sheets can be worn, and where the number of a frame asked for here may be that of one the page itself asked for. */
+    private readonly page = document;
     private readonly readColour = reader();
     private readonly ledger = new Ledger();
     private readonly colours = recolour(this.readColour, (name, role) => this.variables.use(name, role));
@@ -123,10 +126,42 @@ export class DarkPage {
             fetchText: outside.fetchText,
             draws: (how, selector) => drawn[how].add(selector),
         });
+        this.listen();
+    }
+
+    private readonly scrolled = (): void => {
+        if (this.isHere() && this.look === `ours`) {
+            this.contrast.soon(this.roots);
+        }
+    };
+    private readonly printing = (): void => {
+        if (this.isHere()) {
+            this.aside();
+        }
+    };
+    private readonly printed = (): void => {
+        if (this.isHere()) {
+            this.back();
+        }
+    };
+    private readonly settled = (): void => {
+        if (this.isHere()) {
+            this.busyUntil = performance.now() + 1500;
+            this.judgeSoon();
+        }
+    };
+
+    /** Again for a page written anew, which drops who listens to it. Who still does is not heard twice. */
+    listen(): void {
         // Words are looked at where they are drawn, so not before they are scrolled to.
-        addEventListener(`scroll`, () => this.on && this.look === `ours` && this.contrast.soon(this.roots), { passive: true, capture: true });
-        addEventListener(`beforeprint`, () => this.on && this.aside());
-        addEventListener(`afterprint`, () => this.on && this.back());
+        addEventListener(`scroll`, this.scrolled, { passive: true, capture: true });
+        addEventListener(`beforeprint`, this.printing);
+        addEventListener(`afterprint`, this.printed);
+        addEventListener(`load`, this.settled);
+    }
+
+    private isHere(): boolean {
+        return this.on && this.page === document;
     }
 
     turn(on: boolean): void {
@@ -143,14 +178,8 @@ export class DarkPage {
 
     private start(): void {
         this.busyUntil = Infinity;
-        const settled = (): void => {
-            this.busyUntil = performance.now() + 1500;
-            this.judgeSoon();
-        };
         if (document.readyState === `complete`) {
-            settled();
-        } else {
-            addEventListener(`load`, settled, { once: true });
+            this.settled();
         }
         // A page that is up already is read before anything is laid on it, so it is drawn once more and not three times.
         const isUp = document.body !== null;
@@ -252,7 +281,7 @@ export class DarkPage {
 
     /** Looks at what is new, before the frame that shows it. */
     private now(): void {
-        if (!this.on || this.look === `own` || document.documentElement === null) {
+        if (!this.isHere() || this.look === `own` || document.documentElement === null) {
             return;
         }
         const isFirst = this.ground === undefined && document.body !== null;
@@ -416,7 +445,7 @@ export class DarkPage {
 
     /** Most of what a page writes on its root is not its colours (how far it is scrolled), and to judge is to draw it twice. */
     private judgeChanged(): void {
-        if (!this.on || this.showing() === this.shown) {
+        if (!this.isHere() || this.showing() === this.shown) {
             return;
         }
         const was = this.look;

@@ -11,17 +11,26 @@ interface Link {
     intenticLooks?: Settings;
     /** The app's ear: bound by the engine under this name, once the document is there. */
     intenticLooksSay?: (word: string) => void;
-    /** The ear has come. */
+    /** A document has come, or the ear has. */
     intenticLooksHeard?: () => void;
     intenticLooksTold?: (settings: Settings) => void;
     /** What the app answers a question with, by its number. */
     intenticLooksGive?: (id: number, body: string | null, kind: string) => void;
     /** Addresses this page asked for and was not let have. */
     intenticLooksBlocked?: (urls: readonly string[]) => void;
-    readonly webkit?: { readonly messageHandlers?: Readonly<Record<string, { postMessage(word: string): void } | undefined>> };
+    /** The app's ear where the engine is WebKit, whose answer is each word's own. */
+    readonly webkit?: { readonly messageHandlers?: Readonly<Record<string, { postMessage(word: string): Promise<unknown> } | undefined>> };
 }
 // SAFETY: this world's own globals, each put there by the app that runs this script or by this file.
 const link = globalThis as unknown as Link;
+
+/** What the app answered, as `looks.rs` lists it. A word that asks for nothing has none. */
+const answered = (answer: unknown): void => {
+    if (typeof answer === `string`) {
+        // SAFETY: made by the app (`given`, looks.rs) as what this takes.
+        link.intenticLooksGive?.(...(JSON.parse(answer) as [number, string | null, string]));
+    }
+};
 
 const unsaid: string[] = [];
 const say = (word: Word): void => {
@@ -33,10 +42,11 @@ const say = (word: Word): void => {
         unsaid.push(text);
     } else {
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- the app's own ear, which takes no origin
-        webkit.postMessage(text);
+        void webkit.postMessage(text).then(answered, () => undefined);
     }
 };
 link.intenticLooksHeard = () => {
+    beginAnew();
     for (const text of unsaid.splice(0)) {
         link.intenticLooksSay?.(text);
     }
@@ -48,8 +58,7 @@ link.intenticLooksGive = (id, body, kind) => {
     asked.get(id)?.(body ?? undefined, kind);
     asked.delete(id);
 };
-// A frame's app may answer its page in its place (WebKit does), so no two documents count from the same number.
-let next = Math.floor(Math.random() * 2 ** 48);
+let next = 0;
 const PATIENCE_MS = 9000;
 const ask = <Answer>(question: Asked, made: (body: string, kind: string) => Answer): Promise<Answer | undefined> =>
     new Promise((resolve) => {
@@ -111,17 +120,18 @@ link.intenticLooksTold = (settings) => {
         window.frames[at]?.postMessage({ [DOWN]: settings }, `*`);
     }
 };
-addEventListener(`message`, (event) => {
+const handedDown = (event: MessageEvent): void => {
     if (!isTop && event.source === window.parent && typeof event.data === `object` && event.data !== null && DOWN in event.data) {
         link.intenticLooksTold?.(event.data[DOWN] as Settings);
     }
-});
+};
 
 // SAFETY: what the app answers with is what it was asked for, made by it as JSON (`blocker.rs`).
 const read = <Answer>(body: string): Answer => JSON.parse(body) as Answer;
 const hide = async (url: string): Promise<void> => {
+    const page = document;
     const given = await ask({ say: `hide`, url }, (body) => read<ConstructorParameters<typeof Hiding>[0]>(body));
-    if (given !== undefined) {
+    if (given !== undefined && page === document) {
         const hiding = new Hiding(given, {
             hidden: (classes, ids) => ask({ say: `classes`, url, classes, ids }, (body) => read<string[]>(body)),
             stopped: (pictures, frames) => ask({ say: `stopped`, url, pictures, frames }, (body) => read<string[]>(body)),
@@ -132,11 +142,47 @@ const hide = async (url: string): Promise<void> => {
 };
 
 // An extension's own pages are the browser's as much as this is.
-if (link.intenticLooks !== undefined && /^(?:https?|about|blob|data):$/.test(location.protocol)) {
-    told(link.intenticLooks, false);
-    hearLinks(
-        (url, front) => say({ say: `open`, url, front }),
-        (url) => say({ say: `toward`, url }),
-    );
+const isPage = (): boolean => /^(?:https?|about|blob|data):$/.test(location.protocol);
+
+// THE DOCUMENT ALL THIS IS OF, which may be taken from under it. A frame stands empty until its page comes, and where the
+// page around it reached in meanwhile (as reCAPTCHA's does), a page of the same site takes over the empty one's window, and
+// this world with it. Nothing runs this script again there, and no sheet made for one document can be worn by another. The
+// window's listeners and timers go on, so only what is a document's is begun again.
+let of: Document | undefined;
+const begin = (settings: Settings): void => {
+    of = document;
+    // A page written anew (`document.open`) stays the document it was, and drops everybody who listened to it.
+    new MutationObserver(listen).observe(document, { childList: true });
+    told(settings, false);
     void hide(location.href);
+};
+const beginAnew = (): void => {
+    if (of !== undefined && of !== document && link.intenticLooks !== undefined && isPage()) {
+        // The one before is left as it is: it does nothing for a document that is not its own.
+        dark = undefined;
+        begin(link.intenticLooks);
+    }
+};
+
+/** The next document stands as soon as this is over, before it has drawn anything; the app's word of it may come after. */
+const leaving = (): void => {
+    setTimeout(beginAnew);
+};
+
+const hearAsked = hearLinks(
+    (url, front) => say({ say: `open`, url, front }),
+    (url) => say({ say: `toward`, url }),
+);
+const listen = (): void => {
+    addEventListener(`message`, handedDown);
+    addEventListener(`pagehide`, leaving);
+    // Should that have been missed, once it is read.
+    addEventListener(`pageshow`, beginAnew);
+    hearAsked();
+    dark?.listen();
+};
+
+if (link.intenticLooks !== undefined && isPage()) {
+    listen();
+    begin(link.intenticLooks);
 }
