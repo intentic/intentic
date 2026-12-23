@@ -18,10 +18,18 @@ const USAGE = `alerts — interrupt the owner about something with a clock on it
                                   say what came of it, on the card; on one still open, that it is over
 
 The file: { "title": "theo posted on X", "action": "Reply", "minutes": 15, "limit": 280,
-  "choices": [{ "id": "a", "text": "…" }], "otherwise": "Nothing is sent",
-  "source": { "logo": "x", "url": "https://…", "quote": "their words", "at": 1797900000000 } }
+  "choices": [{ "id": "a", "text": "…" }], "otherwise": "nothing is sent",
+  "source": { "logo": "x", "url": "https://…", "quote": "their words", "at": 1797900000000,
+    "author": { "name": "Theo", "handle": "@theo", "avatar": "https://…" },
+    "media": [{ "kind": "picture", "url": "https://…", "alt": "…" }],
+    "quoted": { "author": { "name": "…" }, "text": "…" }, "counts": { "replies": 7, "likes": 33 } },
+  "as": { "name": "…", "handle": "@me", "avatar": "https://…" } }
 
-Choices are the whole words that would be sent, best first (1 to 4). "otherwise" is what happens if nobody answers.
+Choices are the whole words that would be sent, best first (1 to 4). "otherwise" is what happens if nobody answers; the
+card reads it after the time left ("5m left then nothing is sent"), so write it in lower case.
+Say who wrote the words whenever somebody did: with an "author" the card is their post or message, faces, pictures and
+quoted post included ("video" media is its still; a picture may be a data: URL). "as" is who the answer goes out as. All
+of source and "as" is optional.
 Only for what is worth nothing in an hour: anything that can wait is an approval, a need or a finding.
 
 wait exits 0 when a person answered ("answer.text" is what to send, exactly), 1 when they skipped it, 3 while it still

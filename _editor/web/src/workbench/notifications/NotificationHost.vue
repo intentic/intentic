@@ -63,7 +63,8 @@ const seatStyle = computed(() => {
     };
 });
 
-// Tone changes only the glyph and colour; every card is otherwise the same box.
+// Tone changes only the glyph and colour; every card is otherwise the same box. An alert's is the material every floating
+// panel is made of (anchored-overlay.css), lifted by its shadow: an outline in the accent read as an error's.
 const GLYPH: Record<NotificationTone, IconName> = {
     done: `check`,
     problem: `exclamation-circle`,
@@ -85,8 +86,16 @@ const tintOf = (entry: Notification): string => (entry.spin === true ? `text-pri
 
 // Receipt width fits its sentence; other cards take the lane's width or more if they carry a body. All
 // left-align, but below `sm` they span the full lane so a narrow phone doesn't misalign.
-const widthOf = (entry: Notification): string =>
-    entry.kind === `receipt` ? `w-full sm:w-auto sm:max-w-[22rem]` : entry.wide ? `w-full sm:w-[32rem]` : `w-full sm:w-[22rem]`;
+const widthOf = (entry: Notification): string => {
+    if (entry.kind === `receipt`) {
+        return `w-full sm:w-auto sm:max-w-[22rem]`;
+    }
+    if (entry.wide !== true) {
+        return `w-full sm:w-[22rem]`;
+    }
+    // An alert's holds somebody's words and the reader's own, which want a line's length of their own to be read in.
+    return entry.kind === `alert` ? `w-full sm:w-[36rem]` : `w-full sm:w-[32rem]`;
+};
 
 // Whether the card is a single line or has a detail row below: a bare sentence stays one line, keeping actions on
 // the same row rather than reading as a new item.
@@ -136,14 +145,15 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
 </script>
 
 <template>
-    <!-- Viewport clipping retires overflowing receipts while keeping fixed questions reachable. -->
+    <!-- Clipping at the top retires overflowing receipts while keeping fixed questions reachable. A clip path rather than
+         `overflow`, which cut every card's shadow off at the lane's own box and left square corners of it under round ones. -->
     <div
         ref="lane"
         data-area="notifications"
-        class="pointer-events-none fixed z-50 flex flex-col justify-end gap-2 overflow-hidden"
+        class="pointer-events-none fixed z-50 flex flex-col justify-end gap-2 [clip-path:inset(-0.75rem_-5rem_-5rem)]"
         :class="
             mobile
-                ? `inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-1.5rem)] items-end`
+                ? `inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] items-end`
                 : `lane-seat bottom-3 left-3 max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-1.5rem)] items-start`
         "
         :style="seatStyle"
@@ -152,8 +162,8 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
              without it a new card popped in and only a leaving one moved. -->
         <Transition v-for="{ entry, key, later } in cards" :key="key" name="lane" appear>
             <div
-                class="pointer-events-auto max-w-full rounded-lg border bg-card shadow-lg"
-                :class="[widthOf(entry), entry.kind === `alert` ? `overflow-hidden border-primary-600` : `border-line-strong p-3`]"
+                class="pointer-events-auto max-w-full"
+                :class="[widthOf(entry), entry.kind === `alert` ? `ui-anchored-surface rounded-xl` : `rounded-lg border border-line-strong bg-card p-3 shadow-lg`]"
                 :role="ROLE[entry.kind]"
                 :aria-label="entry.kind === `alert` ? entry.title : undefined"
                 @mouseenter="entry.kind === `receipt` && (hoveredId = entry.id)"

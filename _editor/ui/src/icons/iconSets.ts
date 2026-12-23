@@ -98,6 +98,7 @@ export const ICONS = {
     globe: OBJECT_GLYPHS[`globe`],
     google: BRAND_GLYPHS[`google`],
     hammer: OBJECT_GLYPHS[`hammer`],
+    heart: STATUS_GLYPHS[`heart`],
     history: STATUS_GLYPHS[`history`],
     home: NAVIGATION_GLYPHS[`home`],
     "id-card": OBJECT_GLYPHS[`id-card`],

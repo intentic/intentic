@@ -34,6 +34,8 @@ export const STATUS_GLYPHS = {
     // a stutter rather than a turn.
     spinner: { outline: `M12 3.25a8.75 8.75 0 0 1 5.624 15.453` },
     star: { outline: `m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z` },
+    // How many liked a post, beside their count: the one mark every network draws it with.
+    heart: { outline: `m12 21-9-9V7l3-3h3l3 3 3-3h3l3 3v5Z` },
     "star-fill": { outline: ``, solid: `m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z` },
     bolt: { outline: `M14 2 4 14h7l-1 8 10-12h-7Z` },
     sparkles: { outline: `M10 3c1 5 3 7 7 8-4 1-6 3-7 8-1-5-3-7-7-8 4-1 6-3 7-8Z M20 3v4 M18 5h4` },

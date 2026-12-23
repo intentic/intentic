@@ -37,9 +37,13 @@ export const formatDuration = (seconds: number): string => {
 };
 
 // Two-letter monogram, the fallback after a picture, logo or glyph. Splits on the separators a name, email or repo
-// uses ("John Doe"→JD); one word keeps its first two letters; empty input gives `undefined`.
+// uses ("John Doe"→JD); one word keeps its first two letters; empty input gives `undefined`. Only letters
+// and numbers are initials ("Loom & Co"→LC): half of an emoji in a name is a broken character.
 export const initialsOf = (name: string): string | undefined => {
-    const words = name.split(/[\s._@-]+/).filter((word) => word !== ``);
+    const words = name
+        .split(/[\s._@-]+/)
+        .map((word) => word.replace(/[^\p{L}\p{N}\p{M}]+/gu, ``))
+        .filter((word) => word !== ``);
     const [first, second] = words;
     if (first === undefined) {
         return undefined;

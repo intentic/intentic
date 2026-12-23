@@ -2,16 +2,19 @@ import { type Alert, isOpenAlert } from "@intentic/sandbox-contract/schemas/aler
 import { refuse } from "@intentic/contract-serve";
 import type { Doors } from "../doors";
 import { listeners } from "../board/roster";
+import { chatAlert, type DemoAlert, launchAlert, priceAlert, richAlert } from "./scripts";
 
 // An alert (docs/architecture/alerts.md), raised a moment into the visit when the address asks for one with `?alert=`:
 //   now     one reply with a quarter of an hour on it; sending it posts it
 //   soon    the same with half a minute, so the clock's end can be looked at
-//   two     a second one behind it
+//   two     a second one behind it, about a thing nobody wrote
+//   rich    a long post with a picture, quoting another
+//   chat    a customer's message rather than a post
 //   fails   the reply does not go out, so what the card hands back can be looked at
 // No other visit raises one: an interruption nobody asked for is no way to meet the product.
 
-type Script = `now` | `soon` | `two` | `fails`;
-const SCRIPTS: readonly Script[] = [`now`, `soon`, `two`, `fails`];
+type Script = `now` | `soon` | `two` | `rich` | `chat` | `fails`;
+const SCRIPTS: readonly Script[] = [`now`, `soon`, `two`, `rich`, `chat`, `fails`];
 
 const asked = new URL(window.location.href).searchParams.get(`alert`);
 const script = SCRIPTS.find((candidate) => candidate === asked);
@@ -31,7 +34,7 @@ const change = (id: string, next: Partial<Alert>): void => {
     alerts = alerts.map((alert) => (alert.id === id ? { ...alert, ...next } : alert));
     push();
 };
-const raise = (alert: Omit<Alert, `state` | `raisedAt` | `expiresAt`>, seconds: number): void => {
+const raise = (alert: DemoAlert, seconds: number): void => {
     const raisedAt = Date.now();
     alerts = [...alerts, { ...alert, state: `open`, raisedAt, expiresAt: raisedAt + seconds * SECOND }];
     push();
@@ -51,42 +54,13 @@ const raise = (alert: Omit<Alert, `state` | `raisedAt` | `expiresAt`>, seconds: 
     setTimeout(lapse, seconds * SECOND);
 };
 
+const QUARTER_HOUR = 15 * 60;
 if (script !== undefined) {
     setTimeout(() => {
-        const postedAt = Date.now() - 70 * SECOND;
-        raise(
-            {
-                id: `alert_launch`,
-                title: `Grace Hopper posted on X`,
-                source: {
-                    logo: `x`,
-                    url: `https://x.com/`,
-                    quote: `Every team I talk to has the same backlog now: not features, but pull requests an agent opened at 3am.\n\nWho reads all of them?`,
-                    at: postedAt,
-                },
-                choices: [
-                    { id: `night-shift`, text: `The night shift writes, the day shift reads. We invented the newspaper.` },
-                    { id: `reviewer`, text: `Another agent, obviously. The humans are busy reviewing the reviewer.` },
-                    { id: `small`, text: `Whoever made them small enough to read. A 40-line PR at 3am is a gift, a 4,000-line one is a hostage note.` },
-                ],
-                action: `Reply`,
-                limit: 280,
-                otherwise: `nothing is posted`,
-            },
-            script === `soon` ? 30 : 15 * 60,
-        );
+        const at = Date.now() - 70 * SECOND;
+        raise((script === `chat` ? chatAlert : script === `rich` ? richAlert : launchAlert)(at), script === `soon` ? 30 : QUARTER_HOUR);
         if (script === `two`) {
-            raise(
-                {
-                    id: `alert_stock`,
-                    title: `The supplier's price drops for ten minutes`,
-                    source: { quote: `Linen shirts, 400 pieces, $6.10 instead of $8.40.`, at: postedAt },
-                    choices: [{ id: `order`, text: `Order all 400 at $6.10.` }],
-                    action: `Order`,
-                    otherwise: `the order goes out at the usual price tomorrow`,
-                },
-                20 * 60,
-            );
+            raise(priceAlert(at), 20 * 60);
         }
     }, RAISED_AFTER_MS);
 }

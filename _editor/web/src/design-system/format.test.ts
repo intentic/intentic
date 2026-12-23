@@ -12,6 +12,7 @@ import {
     formatMoney,
     formatTokens,
     formatZoneOffset,
+    initialsOf,
     setFormatLocale,
     timeAgo,
 } from "@intentic/ui/format";
@@ -171,4 +172,9 @@ describe(`dates and clocks: the machine's own zone, also after it changes`, () =
         expect([formatZoneOffset(`Asia/Kolkata`, winter), formatZoneOffset(`UTC`, winter)]).toEqual([`GMT+5:30`, `GMT`]);
         expect(formatZoneOffset(`Mars/Olympus`, winter)).toBeUndefined();
     });
+});
+
+it(`makes a monogram of letters and numbers alone, whatever else a name is dressed with`, () => {
+    expect([`John Doe`, `ada@example.com`, `intentic`, `Loom & Co`, `Simon 🦀`, `🚀 Theo`].map(initialsOf)).toEqual([`JD`, `AE`, `IN`, `LC`, `SI`, `TH`]);
+    expect([initialsOf(``), initialsOf(`🦀`)]).toEqual([undefined, undefined]);
 });

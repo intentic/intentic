@@ -12,6 +12,9 @@ export const ALERT_NEWS_MS = 60_000;
 /** With less than this left, typing asks for the sandbox's extra time (`hold`), so nothing is posted under the reader's hands. */
 export const ALERT_HOLD_UNDER_MS = 90_000;
 
+/** With less than this left the card counts seconds; above it, whole minutes. */
+export const ALERT_SECONDS_UNDER_MS = 120_000;
+
 /** The part of its time after which an untouched alert rings once more, as the devices are told again (alerts-store.ts). */
 export const ALERT_RINGS_AGAIN_AFTER = 1 / 3;
 

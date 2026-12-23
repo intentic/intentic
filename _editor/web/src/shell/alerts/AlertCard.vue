@@ -1,33 +1,36 @@
 <script setup lang="ts">
-import { BrandMark, Button, growTextarea, Icon, timeAgo, ui, useCopied } from "@intentic/ui";
+import { Avatar, BrandMark, Button, formatElapsed, Icon, ProgressRing, ui, useCopied } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { composingKey } from "@intentic/ui/keys";
 import { errorMessage } from "@intentic/base/errors";
 import { type Alert, type AlertAnswer, isOpenAlert } from "@intentic/sandbox-contract/schemas/alerts";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
-import { ALERT_HOLD_UNDER_MS, alertClock, isFailedAlert } from "../../models/alerts/alertDesk";
-import { alertChoice, alertFocusAsked, alertFolded, alertWords, foldAlert, pickAlertChoice, writeAlertWords } from "../../models/alerts/alertDrafts";
+import { computed, ref } from "vue";
+import { useAuth } from "../../client/auth/useAuth";
+import { ALERT_HOLD_UNDER_MS, ALERT_SECONDS_UNDER_MS, alertClock, isFailedAlert } from "../../models/alerts/alertDesk";
+import { alertChoice, alertFolded, alertWords, foldAlert, writeAlertWords } from "../../models/alerts/alertDrafts";
 import { useAlertDesk } from "../../models/alerts/useAlertDesk";
 import { commandShortcut } from "../../workbench/commands/useCommands";
+import { ALERT_GRID } from "./alertGrid";
+import AlertReplies from "./AlertReplies.vue";
+import AlertScroll from "./AlertScroll.vue";
+import AlertSource from "./AlertSource.vue";
 
-// The card an alert stands on, whole: the lane gives it only a frame (NotificationHost.vue). Read top to bottom it is the
-// whole job: what happened and how long is left, its own words, the reply ready to send, the others to swap in, what
-// happens if nobody does. It never takes the caret by itself: it stands over somebody's typing, where a stolen Enter
-// would send words nobody chose. Its shortcut goes to the box, and Enter there sends.
+// The card an alert stands on, whole: the lane gives it only a frame (NotificationHost.vue). It reads as the thread it is
+// about to become: what somebody wrote (AlertSource.vue), the reply ready to send under it with the others to pick from
+// (AlertReplies.vue), then one line that says how long there is and what happens after. Sent, it is the same thread with
+// the reader's own words standing in it. It never takes the caret by itself: it stands over somebody's typing, where a
+// stolen Enter would send words nobody chose. Its shortcut goes to the box, and Enter there sends.
 
 const t = useT();
+const { user } = useAuth();
 const { front, waiting, ahead, answer, putAway } = useAlertDesk();
 
 const open = computed(() => front.value !== undefined && isOpenAlert(front.value));
 const failed = computed(() => front.value !== undefined && isFailedAlert(front.value));
 const now = useNow(open);
 const clock = computed(() => (front.value === undefined ? undefined : alertClock(front.value, now.value + ahead.value)));
-const minute = useNow(open, 60_000);
-const age = computed(() => {
-    const at = front.value?.source?.at;
-    return at === undefined ? undefined : timeAgo(at, { now: minute.value + ahead.value });
-});
+const minute = useNow(true, 60_000);
 
 const folded = computed(() => open.value && front.value !== undefined && alertFolded(front.value));
 const fold = (next: boolean): void => {
@@ -36,8 +39,15 @@ const fold = (next: boolean): void => {
     }
 };
 
-// Paragraphs a line apart: the blank lines between them would be a third of what the card shows.
-const quote = computed(() => front.value?.source?.quote?.replaceAll(/\n{2,}/gu, `\n`));
+// Whole minutes while there are some to spare: a count of seconds pulls at the eye for a quarter of an hour.
+const left = computed(() => {
+    const { leftMs, text: exact } = clock.value ?? { leftMs: 0, text: `` };
+    return leftMs > ALERT_SECONDS_UNDER_MS ? formatElapsed(Math.ceil(leftMs / 60_000) * 60) : exact;
+});
+const face = computed(() => {
+    const as = front.value?.as;
+    return as === undefined ? { name: user.value?.name ?? ``, src: user.value?.image ?? undefined } : { name: as.name, src: as.avatar };
+});
 
 /* THE WORDS. */
 
@@ -61,28 +71,9 @@ const text = computed({
         }
     },
 });
-const others = computed(() => {
-    const alert = front.value;
-    return alert === undefined ? [] : alert.choices.filter((choice) => choice.id !== alertChoice(alert)).map(({ id }) => ({ id, text: alertWords(alert, id) }));
-});
 // Said only once it matters: within a few words of the limit, or past it.
 const NEAR_LIMIT = 30;
 const room = computed(() => (front.value?.limit === undefined ? undefined : front.value.limit - text.value.length));
-
-const box = useTemplateRef<HTMLTextAreaElement>(`box`);
-const caretToEnd = async (): Promise<void> => {
-    await nextTick();
-    box.value?.focus();
-    box.value?.setSelectionRange(text.value.length, text.value.length);
-};
-watch([box, text], () => growTextarea(box.value), { flush: `post` });
-watch(alertFocusAsked, caretToEnd);
-const pick = (choice: string): void => {
-    if (front.value !== undefined) {
-        pickAlertChoice(front.value, choice);
-        void caretToEnd();
-    }
-};
 
 /* THE ANSWER. */
 
@@ -139,123 +130,106 @@ const shortcut = computed(() => commandShortcut(`alerts.goTo`));
 </script>
 
 <template>
-    <div v-if="front && clock" class="group/alert flex flex-col">
-        <div class="flex min-h-0 flex-col gap-2.5 p-3" @keydown.esc.stop="open && fold(true)">
-            <!-- What happened, and how long is left. -->
-            <div class="flex items-center gap-2">
-                <BrandMark plain :size="16" :name="front.title" :logo="front.source?.logo" icon="bell" />
-                <p class="flex min-w-0 flex-1 items-baseline gap-2">
-                    <span class="line-clamp-2 break-words text-sm font-medium text-content">{{ front.title }}</span>
-                    <component
-                        :is="front.source?.url ? `a` : `span`"
-                        v-if="age && !folded"
-                        :href="front.source?.url"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="flex shrink-0 items-baseline gap-1 text-2xs text-subtle"
-                        :class="front.source?.url && `transition-colors hover:text-content`"
-                    >
-                        {{ age }}
-                        <Icon v-if="front.source?.url" name="external-link" :aria-label="t(`ui.action.open`)" />
-                    </component>
-                </p>
-                <span v-if="waiting > 1 && open" class="shrink-0 text-2xs text-muted">{{ t(`alerts.card.more`, { count: waiting - 1 }, waiting - 1) }}</span>
-                <template v-if="open">
-                    <kbd v-if="shortcut" class="ui-keycap group-focus-within/alert:hidden max-md:hidden pointer-coarse:hidden">{{ shortcut }}</kbd>
-                    <span class="shrink-0 text-sm font-medium tabular-nums" :class="clock.late ? `text-warning` : `text-content`" role="timer" :aria-label="t(`alerts.card.timeLeft`)">{{
-                        clock.text
+    <button
+        v-if="front && clock && folded"
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-overlay"
+        aria-expanded="false"
+        :aria-label="t(`alerts.card.unfold`)"
+        @click="fold(false)"
+    >
+        <Avatar v-if="front.source?.author" :size="24" :name="front.source.author.name" :src="front.source.author.avatar" />
+        <BrandMark v-else :size="24" :name="front.title" :logo="front.source?.logo" icon="bell" />
+        <span class="min-w-0 flex-1 truncate text-xs text-muted">
+            <span class="font-medium text-content">{{ front.source?.author?.name ?? front.title }}</span>
+            {{ front.source?.quote }}
+        </span>
+        <span class="flex shrink-0 items-center gap-1.5 text-xs font-medium tabular-nums" :class="clock.late ? `text-warning` : `text-content`">
+            <ProgressRing :value="clock.part * 100" :class="clock.late ? undefined : `text-primary-600`" />
+            {{ left }}
+        </span>
+        <Icon name="chevron-up" class="shrink-0 text-xs text-muted" />
+    </button>
+
+    <div v-else-if="front && clock" class="group/alert flex min-h-0 flex-col" @keydown.esc.stop="open && fold(true)">
+        <AlertScroll class="px-3.5 pt-3.5">
+            <AlertSource :key="front.id" :alert="front" :now="minute + ahead" :brief="!open">
+                <template #controls>
+                    <span v-if="waiting > 1 && open" class="shrink-0 text-xs text-muted">{{
+                        t(`alerts.card.more`, { count: waiting - 1 }, waiting - 1)
                     }}</span>
+                    <kbd v-if="open && shortcut" class="ui-keycap shrink-0 group-focus-within/alert:hidden max-md:hidden pointer-coarse:hidden">{{
+                        shortcut
+                    }}</kbd>
                     <button
+                        v-if="open"
                         type="button"
-                        :class="ui.iconButton(`-my-1`)"
-                        :aria-label="folded ? t(`alerts.card.unfold`) : t(`alerts.card.fold`)"
-                        :aria-expanded="!folded"
-                        @click="fold(!folded)"
+                        :class="ui.iconButton(`-mr-1`)"
+                        :aria-label="t(`alerts.card.fold`)"
+                        aria-expanded="true"
+                        @click="fold(true)"
                     >
-                        <Icon :name="folded ? `chevron-up` : `chevron-down`" class="text-xs" />
+                        <Icon name="chevron-down" class="text-xs" />
+                    </button>
+                    <button
+                        v-else-if="failed"
+                        type="button"
+                        :class="ui.iconButton(`-mr-1`)"
+                        :aria-label="t(`ui.action.dismiss`)"
+                        @click="putAway(front.id)"
+                    >
+                        <Icon name="times" class="text-xs" />
                     </button>
                 </template>
-                <Icon v-else-if="!failed" name="spinner" spin class="shrink-0 text-xs text-primary-600" :aria-label="t(`alerts.card.sending`)" />
-                <button v-else type="button" :class="ui.iconButton(`-my-1`)" :aria-label="t(`ui.action.dismiss`)" @click="putAway(front.id)">
-                    <Icon name="times" class="text-xs" />
-                </button>
-            </div>
+            </AlertSource>
+        </AlertScroll>
 
-            <template v-if="open && !folded">
-                <!-- Its own words, and the way to it. -->
-                <component
-                    :is="front.source.url ? `a` : `div`"
-                    v-if="front.source?.quote"
-                    :href="front.source.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="block border-l-2 border-line-strong pl-2.5 text-xs text-muted"
-                    :class="front.source.url && `transition-colors hover:border-primary-600 hover:text-content`"
-                >
-                    <span class="line-clamp-4 whitespace-pre-line break-words">{{ quote }}</span>
-                </component>
-
-                <textarea
-                    ref="box"
-                    v-model="text"
-                    rows="1"
-                    :aria-label="t(`alerts.card.words`)"
-                    :class="ui.input({ size: `sm` }, `max-h-40 w-full resize-none overflow-y-auto`)"
-                    @keydown="onKey"
-                />
-                <!-- The others, a press away: one swaps places with the words in the box. -->
-                <div v-if="others.length > 0" class="-mt-1.5 flex flex-col">
-                    <button
-                        v-for="other in others"
-                        :key="other.id"
-                        type="button"
-                        class="cursor-pointer rounded-md px-2.5 py-1 text-left text-xs text-muted transition-colors hover:bg-overlay hover:text-content"
-                        @click="pick(other.id)"
-                    >
-                        <span class="line-clamp-2 break-words">{{ other.text }}</span>
-                    </button>
-                </div>
-
-                <p v-if="refusal" role="alert" class="break-words text-2xs text-danger">{{ refusal }}</p>
-                <div class="flex items-center gap-1">
-                    <p class="min-w-0 flex-1 break-words text-2xs text-muted">{{ t(`alerts.card.otherwise`, { what: front.otherwise }) }}</p>
-                    <span v-if="room !== undefined && room <= NEAR_LIMIT" class="shrink-0 px-1 text-2xs tabular-nums" :class="room < 0 ? `text-danger` : `text-muted`">{{
-                        room
-                    }}</span>
-                    <Button size="small" tier="quiet" :label="t(`ui.action.skip`)" @click="skip" />
-                    <Button size="small" tier="accent" :label="front.action" :disabled="!sendable" @click="send" />
-                </div>
-            </template>
-
-            <p v-if="!open" class="line-clamp-3 break-words border-l-2 border-line-strong pl-2.5 text-xs" :class="failed ? `select-text text-content` : `text-muted`">
-                {{ front.answer?.text }}
-            </p>
-            <div v-if="failed" class="flex items-center gap-1">
-                <p class="flex min-w-0 flex-1 items-baseline gap-1.5 break-words text-2xs text-warning">
-                    <Icon name="exclamation-circle" aria-hidden="true" />
-                    <span class="min-w-0">{{ front.outcome?.words }}</span>
+        <div class="shrink-0 px-3.5 pb-3">
+            <AlertReplies v-if="open" :key="front.id" v-model="text" :alert="front" :face="face" @key="onKey" />
+            <!-- What went out, or did not: the reader's own words, under their own face and in full. -->
+            <div v-else :class="ALERT_GRID">
+                <span class="flex justify-center" aria-hidden="true"><Avatar class="self-start" :size="28" :name="face.name" :src="face.src" /></span>
+                <p class="max-h-40 overflow-y-auto py-1 text-sm wrap-break-word whitespace-pre-line text-content select-text">
+                    {{ front.answer?.text }}
                 </p>
-                <Button
-                    size="small"
-                    tier="accent"
-                    :label="copied ? t(`ui.action.copied`) : front.source?.url ? t(`alerts.card.copyAndOpen`) : t(`ui.action.copy`)"
-                    @click="copyAndOpen"
-                />
             </div>
-        </div>
-        <!-- Its time, running out along the card's own edge. -->
-        <div v-if="open" class="h-0.5 shrink-0 bg-line" aria-hidden="true">
-            <div class="alert-clock h-full" :class="clock.late ? `bg-warning` : `bg-primary-600`" :style="{ width: `${clock.part * 100}%` }" />
+
+            <div class="mt-2.5 items-center" :class="ALERT_GRID">
+                <span class="flex justify-center">
+                    <ProgressRing v-if="open" :value="clock.part * 100" :size="16" :class="clock.late ? `text-warning` : `text-primary-600`" />
+                    <Icon v-else-if="failed" name="exclamation-circle" class="text-warning" aria-hidden="true" />
+                    <Icon v-else name="spinner" spin class="text-primary-600" aria-hidden="true" />
+                </span>
+                <div class="flex min-w-0 items-center gap-1">
+                    <p v-if="open" class="min-w-0 flex-1 text-xs wrap-break-word text-muted">
+                        <span role="timer" class="font-medium tabular-nums" :class="clock.late ? `text-warning` : `text-content`">{{
+                            t(`alerts.card.left`, { time: left })
+                        }}</span>
+                        {{ t(`alerts.card.then`, { what: front.otherwise }) }}
+                    </p>
+                    <p v-else class="min-w-0 flex-1 text-xs wrap-break-word" :class="failed ? `text-warning` : `text-muted`" role="status">
+                        {{ failed ? front.outcome?.words : t(`alerts.card.sending`) }}
+                    </p>
+                    <template v-if="open">
+                        <span
+                            v-if="room !== undefined && room <= NEAR_LIMIT"
+                            class="shrink-0 px-1 text-xs tabular-nums"
+                            :class="room < 0 ? `text-danger` : `text-muted`"
+                            >{{ room }}</span
+                        >
+                        <Button size="small" tier="quiet" :label="t(`ui.action.skip`)" @click="skip" />
+                        <Button size="small" tier="accent" :label="front.action" :disabled="!sendable" @click="send" />
+                    </template>
+                    <Button
+                        v-else-if="failed"
+                        size="small"
+                        tier="accent"
+                        :label="copied ? t(`ui.action.copied`) : front.source?.url ? t(`alerts.card.copyAndOpen`) : t(`ui.action.copy`)"
+                        @click="copyAndOpen"
+                    />
+                </div>
+                <p v-if="refusal" role="alert" class="col-start-2 mt-1 text-xs wrap-break-word text-danger">{{ refusal }}</p>
+            </div>
         </div>
     </div>
 </template>
-
-<style scoped>
-/* The clock ticks once a second; the bar runs between the ticks. */
-.alert-clock {
-    transition: width 1s linear;
-}
-:root[data-motion="reduced"] .alert-clock {
-    transition: none;
-}
-</style>

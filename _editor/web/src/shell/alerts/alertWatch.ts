@@ -6,13 +6,13 @@ import { onScopeDispose, watch } from "vue";
 import { postDesktopNotice, withdrawDesktopNotice } from "../../app/environments/desktopNotices";
 import { useAuth } from "../../client/auth/useAuth";
 import { ALERT_RINGS_AGAIN_AFTER, alertNews } from "../../models/alerts/alertDesk";
-import { alertEdited, alertTouched, alertWords, goToAlert, keepAlertDrafts } from "../../models/alerts/alertDrafts";
+import { alertEdited, alertFolded, alertTouched, alertWords, goToAlert, keepAlertDrafts } from "../../models/alerts/alertDrafts";
 import { useAlertDesk } from "../../models/alerts/useAlertDesk";
 import { ringOnce } from "../../workbench/browser-tab/chimes";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
 import { chimeAlerts, noticeAsks } from "../../workbench/browser-tab/tabPreferences";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
-import { useNotifications } from "../../workbench/notifications/notifications";
+import { type NotificationInput, useNotifications } from "../../workbench/notifications/notifications";
 import AlertCard from "./AlertCard.vue";
 
 // How an alert reaches somebody at a screen (docs/architecture/alerts.md): its card over whatever they are doing, a sound
@@ -50,14 +50,21 @@ const bindShortcut = (standing: () => Alert | undefined): (() => void) => {
     return () => command?.dispose();
 };
 
+// Folded it is one line, so it takes a line's room; its frame is one through every state it goes through.
+const cardOf = (alert: Alert): NotificationInput => ({
+    kind: `alert`,
+    title: alert.title,
+    body: AlertCard,
+    wide: !(isOpenAlert(alert) && alertFolded(alert)),
+    story: `alert-${alert.id}`,
+});
+
 export const startAlertWatch = (): void => {
     const { read, front, ahead } = useAlertDesk();
     const { hold, report } = useNotifications();
     const { user } = useAuth();
 
-    const stopHolding = hold(`alert`, () =>
-        front.value === undefined ? undefined : { kind: `alert`, title: front.value.title, body: AlertCard, wide: true, story: `alert-${front.value.id}` },
-    );
+    const stopHolding = hold(`alert`, () => (front.value === undefined ? undefined : cardOf(front.value)));
 
     const unbindShortcut = bindShortcut(() => (front.value !== undefined && isOpenAlert(front.value) ? front.value : undefined));
 
