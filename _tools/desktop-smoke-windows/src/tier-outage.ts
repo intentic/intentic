@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appExecutable, appRunning, launchApp, quitApp } from "./app.js";
 import { APP_IDENTIFIER, PRODUCT_NAME } from "./constants.js";
@@ -87,7 +87,6 @@ interface Watch {
 
 interface Machine {
     readonly executable: string;
-    readonly app: string;
     readonly configDir: string;
     readonly appArgs: string;
 }
@@ -96,7 +95,7 @@ const ENV_KEYS = [`INTENTIC_DISABLE_UPDATE_CHECK`, `HTTPS_PROXY`, `HTTP_PROXY`, 
 
 const quit = async (harness: Harness, machine: Machine): Promise<void> => {
     await quitApp(machine.executable);
-    await harness.untilTrue(20, `the app closed`, async () => (await appWindows(machine.app)).length === 0 && !(await appRunning(machine.executable)));
+    await harness.untilTrue(20, `the app closed`, async () => (await appWindows(machine.executable)).length === 0 && !(await appRunning(machine.executable)));
 };
 
 const runScenario = async (harness: Harness, machine: Machine, scenario: Scenario): Promise<void> => {
@@ -277,7 +276,7 @@ const findMachine = async (harness: Harness): Promise<Machine | undefined> => {
         return undefined;
     }
     harness.pass(`the app's own WebView2 arguments: ${appArgs}`);
-    return { executable, app: basename(executable, `.exe`), configDir: join(appData, APP_IDENTIFIER), appArgs };
+    return { executable, configDir: join(appData, APP_IDENTIFIER), appArgs };
 };
 
 export const runOutageTier = async (harness: Harness, options: OutageTierOptions): Promise<void> => {

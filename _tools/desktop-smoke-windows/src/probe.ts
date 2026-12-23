@@ -3,6 +3,7 @@
 
 import { errorMessage } from "@intentic/base/errors";
 import { desktop, windowsSession, type SessionState, type WindowInfo } from "@intentic/desktop-automation";
+import { appProcesses } from "./app.js";
 import { CONFIRM_BUTTON } from "./constants.js";
 import {
     asList,
@@ -168,13 +169,16 @@ const screen = desktop();
 
 export const windows = async (): Promise<WindowInfo[]> => await screen.windows();
 
-/** The app's own windows, by the process identity `appRunning` uses (`ownedBy`), never by title. */
-export const appWindows = async (app: string): Promise<WindowInfo[]> => ownedBy(await screen.windows(), app);
+/** The windows of the app running from this executable, the identity `appRunning` and `quitApp` use (`ownedBy`). */
+export const appWindows = async (executable: string): Promise<WindowInfo[]> => {
+    const open = await screen.windows();
+    return ownedBy(open, await appProcesses(executable));
+};
 
 /** Whether one of the app's own windows is showing the named screen. */
-export const appWindowTitled = async (app: string, fragment: string): Promise<boolean> =>
+export const appWindowTitled = async (executable: string, fragment: string): Promise<boolean> =>
     titled(
-        (await appWindows(app)).map((window) => window.title),
+        (await appWindows(executable)).map((window) => window.title),
         fragment,
     );
 
@@ -192,17 +196,17 @@ export interface ConfirmOps {
     readonly now: () => number;
 }
 
-const desktopOps = (app: string, titleFragment: string): ConfirmOps => ({
-    showing: async () => (await appWindows(app)).find((window) => window.title.includes(titleFragment)),
+const desktopOps = (executable: string, titleFragment: string): ConfirmOps => ({
+    showing: async () => (await appWindows(executable)).find((window) => window.title.includes(titleFragment)),
     click: clickSetupButton,
     sleep: async (ms) => await new Promise<void>((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
 });
 
 export const answerConfirm = async (
-    app: string,
+    executable: string,
     titleFragment: string,
-    ops: ConfirmOps = desktopOps(app, titleFragment),
+    ops: ConfirmOps = desktopOps(executable, titleFragment),
 ): Promise<string | undefined> => {
     const closed = async (): Promise<boolean> => {
         const deadline = ops.now() + ANSWER_SETTLE_MS;
@@ -228,7 +232,7 @@ export const answerConfirm = async (
         try {
             const dialog = await ops.showing();
             if (dialog === undefined) {
-                return asked ? undefined : `no window of ${app}'s is showing "${titleFragment}" any more`;
+                return asked ? undefined : `no window of ${executable}'s is showing "${titleFragment}" any more`;
             }
             asked = true;
             await ops.click(dialog);

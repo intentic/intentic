@@ -154,26 +154,30 @@ test("a title matches on its distinctive half, so reworded copy does not fail it
     expect(titled([], `Intentic`)).toBe(false);
 });
 
-test("a window belongs to the app by its process, so a browser tab wearing the same title does not", () => {
-    const mapped = (title: string, app: string): WindowInfo => ({
+test("a window belongs to the app by its process, so neither a browser tab with its title nor another copy of it does", () => {
+    const mapped = (title: string, app: string, pid?: number): WindowInfo => ({
         id: `1`,
         title,
         app,
         bounds: { x: 0, y: 0, width: 620, height: 300 },
         focused: false,
+        ...(pid === undefined ? {} : { pid }),
     });
     const desktop = [
-        mapped(`Intentic, Setting up your sandbox`, `Intentic-Desktop`),
-        mapped(`dev.intentic.desktop-siw`, `intentic-desktop`),
-        mapped(`Intentic — Brave`, `brave`),
+        mapped(`Intentic, Setting up your sandbox`, `intentic-desktop`, 10),
+        mapped(`dev.intentic.desktop-siw`, `intentic-desktop`, 10),
+        // A trial build of the app, open on the same desktop from another folder.
+        mapped(`Dark page - Intentic Browser`, `intentic-desktop`, 20),
+        mapped(`Intentic — Brave`, `brave`, 30),
+        mapped(`Intentic`, `intentic-desktop`),
     ];
 
-    expect(ownedBy(desktop, `intentic-desktop`).map((window) => window.title)).toEqual([
+    expect(ownedBy(desktop, new Set([10, 11])).map((window) => window.title)).toEqual([
         `Intentic, Setting up your sandbox`,
         `dev.intentic.desktop-siw`,
     ]);
-    expect(ownedBy(desktop, `brave`)).toHaveLength(1);
-    expect(ownedBy([], `intentic-desktop`)).toEqual([]);
+    expect(ownedBy(desktop, new Set())).toEqual([]);
+    expect(ownedBy([], new Set([10]))).toEqual([]);
 });
 
 test("the WebView2 version is the first client key that carries one", () => {

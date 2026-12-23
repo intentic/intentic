@@ -4,7 +4,7 @@
 
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { appExecutableName } from "./parse.js";
+import { appExecutableName, asList } from "./parse.js";
 import { powershell, type RunResult } from "./run.js";
 
 /** How long an install may take; generous since it may fetch the WebView2 runtime on a machine without one. */
@@ -53,6 +53,19 @@ export const appRunning = async (executable: string): Promise<boolean> => {
          if ($found) { Write-Output 'true' } else { Write-Output 'false' }`,
     );
     return result.stdout.trim() === `true`;
+};
+
+/** The processes running from this executable, whatever else on the machine shares its name. */
+export const appProcesses = async (executable: string): Promise<ReadonlySet<number>> => {
+    const result = await powershell(
+        `$ErrorActionPreference='SilentlyContinue'
+         ConvertTo-Json -Compress @(Get-Process | Where-Object { $_.Path -eq '${executable}' } | ForEach-Object { $_.Id })`,
+    );
+    // A listing that failed is not an app with no processes: callers retry a throw, and would believe an empty set.
+    if (result.code !== 0 || result.stdout.trim() === ``) {
+        throw new Error(`could not list the processes of ${executable}: ${result.stderr.trim()}`);
+    }
+    return new Set(asList<number>(result.stdout));
 };
 
 // Ends every process running from this executable. Callers assert this rather than assume it: a leftover window from an

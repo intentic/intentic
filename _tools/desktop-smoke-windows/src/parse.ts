@@ -207,10 +207,11 @@ export const sandboxSlug = (hostname: string): string => slugOfHostname(hostname
 // doesn't turn into a failed build.
 export const titled = (titles: readonly string[], fragment: string): boolean => titles.some((title) => title.includes(fragment));
 
-// The windows one program owns, by the process name Windows derives from its executable — never by title, which says
-// only which screen is up. Case-insensitive, since a process name is.
-export const ownedBy = (desktop: readonly WindowInfo[], app: string): WindowInfo[] =>
-    desktop.filter((window) => window.app.toLowerCase() === app.toLowerCase());
+// The windows a program's processes own: never by title, which says only which screen is up, nor by process name, which
+// another copy of the app shares. A trial build open on the runner's own desktop was counted as the installed app
+// (run 51218714520), so it never closed and never had just one window.
+export const ownedBy = (desktop: readonly WindowInfo[], processes: ReadonlySet<number>): WindowInfo[] =>
+    desktop.filter((window) => window.pid !== undefined && processes.has(window.pid));
 
 // The two programs that draw the lock screen: LockApp the picture and clock, LogonUI the credential prompt.
 // Neither has a window `windows()` returns, and either one holding the foreground means no window on this

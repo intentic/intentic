@@ -12,9 +12,9 @@ import type { WindowInfo } from "@intentic/desktop-automation";
 import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appExecutable, appRunning, installSilently, launchApp, quitApp, uninstallSilently } from "./app.js";
+import { appExecutable, appProcesses, appRunning, installSilently, launchApp, quitApp, uninstallSilently } from "./app.js";
 import { APP_IDENTIFIER, CONFIRM_TITLE, PRODUCT_NAME, SCHEME, SETUP_LINK, WORKSPACE_TITLE } from "./constants.js";
 import type { Harness } from "./harness.js";
 import { prepareHermeticDesktop } from "./hermetic.js";
@@ -150,13 +150,13 @@ const answer = (harness: Harness, refusal: string | undefined): void => {
 const DUPLICATE_SETTLE_MS = 3_000;
 
 /* ONE LINK, ONE QUESTION — the row neither smoke tier had, and the reason a duplicate shipped on Linux. */
-const assertAskedOnce = async (harness: Harness, app: string): Promise<void> => {
+const assertAskedOnce = async (harness: Harness, executable: string): Promise<void> => {
     await delay(DUPLICATE_SETTLE_MS);
     let own: WindowInfo[] = [];
     // Retry a failed listing, keeping the first successful snapshot for the exact count below.
     // Polling for a count of one instead could hide a duplicate confirmation that went away between listings.
     const counted = await harness.untilTrue(30, `the confirmations could be counted`, async () => {
-        own = await appWindows(app);
+        own = await appWindows(executable);
         return true;
     });
     if (!counted) {
@@ -286,8 +286,6 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
             return;
         }
         harness.pass(`executable at ${executable}`);
-        // Process name Windows derives from the executable's base name; window assertions match on this, not title.
-        const app = basename(executable, `.exe`);
 
         // verify-desktop-bundle.sh checks the bundled bytes match source; this checks the install actually placed them.
         const scripts = join(installed.installLocation, `scripts`);
@@ -322,18 +320,18 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
         await openLink(SETUP_LINK);
         if (
             await harness.untilTrue(LINK_SECONDS, `the link started the app, which asked before running it`, () =>
-                appWindowTitled(app, CONFIRM_TITLE),
+                appWindowTitled(executable, CONFIRM_TITLE),
             )
         ) {
             // No screen of its own to land on: the setup runs out of sight (_(2026-10-26) it swapped This device in),
             // so the run itself is what answering it is held to.
-            answer(harness, await answerConfirm(app, CONFIRM_TITLE));
+            answer(harness, await answerConfirm(executable, CONFIRM_TITLE));
             await assertSetupStarted(harness, `the setup ran only the local CLI stand-in`, hermetic.setupStarted, installed.installLocation, coldLinkAt);
         } else {
             harness.detail(await describeWindows());
         }
         await quitApp(executable);
-        await harness.untilTrue(20, `the app closed`, async () => (await appWindows(app)).length === 0);
+        await harness.untilTrue(20, `the app closed`, async () => (await appWindows(executable)).length === 0);
 
         // 5. launch
         harness.section(`launch`);
@@ -342,7 +340,7 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
             harness.fail(`could not start the app`, `${launch.stdout}${launch.stderr}`);
             return;
         }
-        if (!(await harness.untilTrue(WINDOW_SETTLE_SECONDS, `the workspace window opened`, () => appWindowTitled(app, WORKSPACE_TITLE)))) {
+        if (!(await harness.untilTrue(WINDOW_SETTLE_SECONDS, `the workspace window opened`, () => appWindowTitled(executable, WORKSPACE_TITLE)))) {
             harness.detail(
                 `The app's window never appeared. On this machine WebView2 was ${runtimeBefore ?? `absent before the install`}; a window that never maps with no runtime present is the runtime, not the app.`,
             );
@@ -364,11 +362,11 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
         await openLink(SETUP_LINK);
         if (
             await harness.untilTrue(LINK_SECONDS, `the link reached the running app, which asked before running it`, () =>
-                appWindowTitled(app, CONFIRM_TITLE),
+                appWindowTitled(executable, CONFIRM_TITLE),
             )
         ) {
-            await assertAskedOnce(harness, app);
-            answer(harness, await answerConfirm(app, CONFIRM_TITLE));
+            await assertAskedOnce(harness, executable);
+            answer(harness, await answerConfirm(executable, CONFIRM_TITLE));
             await assertSetupStarted(harness, `answering it ran the setup`, hermetic.setupStarted, installed.installLocation, runningLinkAt);
         } else {
             harness.detail(await describeWindows());
@@ -377,21 +375,19 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
         // The workspace's one window, still the workspace: the setup runs out of sight, so neither a second window nor a
         // face swapped in over the reader is right. Counted, not measured (a rectangle match could still pass with an
         // extra window mapped). Checked once the run has started, so a late swap is caught rather than raced.
-        const visibleFaces = (desktop: readonly WindowInfo[]): WindowInfo[] =>
-            ownedBy(desktop, app).filter((window) => window.title !== SINGLE_INSTANCE_WINDOW);
         // The listing the last poll REJECTED, kept rather than read again afterwards: a swap that lands in the
         // seconds a fresh listing costs would leave the detail describing a desktop that passes.
         let rejected: WindowInfo[] = [];
+        let own: WindowInfo[] = [];
         const workspaceKept = async (): Promise<boolean> => {
             rejected = await windows();
-            const own = visibleFaces(rejected);
+            own = ownedBy(rejected, await appProcesses(executable)).filter((window) => window.title !== SINGLE_INSTANCE_WINDOW);
             return own.length === 1 && own[0]!.title.includes(WORKSPACE_TITLE) && !own[0]!.title.includes(CONFIRM_TITLE);
         };
         // 30s, not 15: one listing may run to run()'s 15s timeout on a loaded runner, and a deadline no longer than
         // that gave the check a single try (run 36886462093 failed on exactly that, with no window ever listed).
         if (!(await harness.untilTrue(30, `the setup ran out of sight, leaving the workspace its one window`, workspaceKept))) {
             // Own windows listed first: two of the app's own and one that isn't the workspace are different failures.
-            const own = visibleFaces(rejected);
             harness.detail(own.length === 0 ? `the app showed no window` : own.map((window) => `- ${box(window)}`).join(`\n`));
             harness.detail(titleList(rejected));
         }
