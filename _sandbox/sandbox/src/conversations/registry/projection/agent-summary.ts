@@ -1,4 +1,12 @@
-import { type AgentAttention, type AgentChecklist, type AgentReaction, type AgentSummary, leftOpenAsks } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentStanding, supervising } from "@intentic/sandbox-contract/models/agent-standing";
+import {
+    type AgentAttention,
+    type AgentChecklist,
+    type AgentReaction,
+    type AgentStatus,
+    type AgentSummary,
+    leftOpenAsks,
+} from "@intentic/sandbox-contract/schemas/agents";
 import { keepWarmCap } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { freshPaysAt } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { opt } from "../../../opt.js";
@@ -122,9 +130,18 @@ const groupedReactions = (reactions: Social["reactions"]): AgentReaction[] | und
 export const reportedOpenWork = (entry: PersistedAgent, state: ConversationState | undefined): Partial<Pick<AgentSummary, "unfinished" | "leftOpen">> =>
     state?.phase.kind === "running" ? {} : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", leftOpenAsks(entry.leftOpen)) };
 
-// The Attention flag for what the closing left open; not while a turn runs, for the same reason.
-export const leftOpenFlag = (entry: PersistedAgent, state: ConversationState | undefined): Pick<AgentAttention, "leftOpen"> =>
-    state?.phase.kind !== "running" && leftOpenAsks(entry.leftOpen) !== undefined ? { leftOpen: true } : {};
+// The Attention flag for what the closing left open: not while a turn runs, for the same reason, nor while one is on its
+// way (`resuming`) or what it started still works (`atWork`: a subagent, a workflow run), whose report brings a turn that
+// reads the list again (left-open.ts). The list itself stays on the card. Raised for the wait, it flew a parent into
+// Attention as its turn ended and back to Active as its subagent did (2026-12-23).
+export const leftOpenFlag = (
+    entry: PersistedAgent,
+    state: ConversationState | undefined,
+    now: { readonly status: AgentStatus; readonly atWork: Pick<AgentStanding, "scriptRuns" | "subagents"> },
+): Pick<AgentAttention, "leftOpen"> =>
+    state?.phase.kind !== "running" && now.status !== "resuming" && !supervising(now.atWork) && leftOpenAsks(entry.leftOpen) !== undefined
+        ? { leftOpen: true }
+        : {};
 
 // Written onto the entry at every change, so a conversation no actor has heard of since a restart shows it too.
 export const queueClause = ({ queue }: PersistedAgent): Pick<AgentSummary, "queue"> => (queue === undefined ? {} : { queue: queueView(queue) });
@@ -192,12 +209,14 @@ export const describedBy = (entry: PersistedAgent): ReturnType<typeof describe> 
 // Lifetime totals plus the running turn's not-yet-flushed usage, each shown once it is more than nothing, so a chip
 // appears on content rather than as a column of zeros. Subagents: the running count from the roster its actors hold,
 // the lifetime total from the entry, since the roster forgets a finished child.
-export const spentBy = (totals: Totals, usage: TurnUsage, running: number) => {
+export const spentBy = (totals: Totals, usage: TurnUsage, held: { readonly running: number; readonly total: number }) => {
     const costUsd = totals.costUsd + usage.costUsd;
     const inputTokens = totals.inputTokens + usage.inputTokens;
     const outputTokens = totals.outputTokens + usage.outputTokens;
     const toolUses = totals.toolUses + usage.toolUses;
-    const subagents = { running, total: totals.subagents + usage.subagents };
+    // The entry counts what its own turns started, so one opened for it at rest (a CI repair) is only in the roster
+    // (`held`). Read off the entry alone, a card said nothing of the one subagent it was waiting on (2026-12-23).
+    const subagents = { running: held.running, total: Math.max(held.total, totals.subagents + usage.subagents) };
     return {
         ...(costUsd > 0 ? { costUsd } : {}),
         ...(inputTokens > 0 ? { inputTokens } : {}),

@@ -77,14 +77,15 @@ const laneByRule = (agent: AgentStanding): FleetLane => {
         return "attention";
     }
     // Settled from the press, ahead of the in-flight check below, rather than routed through Active: a waved-away turn
-    // is one the user is already done with (unlike `stopping`, which rests in Attention), and a land spends no model at
-    // all. Active means a turn in progress, so a land must end in the lane it was pressed in.
-    if (agent.status === "dismissing" || agent.status === "landing") {
+    // is one the user is already done with (unlike `stopping`, which rests in Attention).
+    if (agent.status === "dismissing") {
         return "finished";
     }
     // `resuming` is why in-flight must outrank the settled readings below: without this order the card would drop
-    // into Finished for the seconds a credential takes to re-mint, then climb back out.
-    if (turnInFlight(agent) || agent.status === "draft") {
+    // into Finished for the seconds a credential takes to re-mint, then climb back out. A land spends no model and must
+    // end in the lane it was pressed in, so it reads on below as the card at rest does: Finished, or Active for a parent
+    // whose subagents still work.
+    if ((turnInFlight(agent) && agent.status !== "landing") || agent.status === "draft") {
         return "active";
     }
     // An armed watch is Active, not Finished: nothing is running, but the conversation restarts itself later, and

@@ -378,7 +378,8 @@ export async function* landTurn(deps: LandingDeps, hooks: LandingHooks, turn: La
 }
 
 // Everything the end-of-turn pass does except land on the main tree, for a turn that skipped that pass: in `measure`
-// mode, and never fatal, since this runs after the turn has already ended.
+// mode, and never fatal, since this runs after the turn has already ended. Queued with the lands but not shown as one:
+// it reads the work and carries it nowhere.
 export const settleLandBooks = async (
     deps: BooksDeps,
     conversationId: string,
@@ -390,7 +391,7 @@ export const settleLandBooks = async (
     try {
         // Measured against where its work goes: a child's parent's checkout already holding it is a land, not a hold.
         const into = intoOf(await landTargetOf(deps, entry));
-        const measured = await deps.conversations.withLandLease(conversationId, () =>
+        const measured = await deps.conversations.withLandLock(conversationId, () =>
             deps.perf.track("agent.land", { id: conversationId, mode: "measure", span: "outstanding" }, async () =>
                 landAgent(deps.agentWorktrees, entry, "measure", "outstanding", into, await branchLinesOf(deps, entry.placement), undefined, deps.perf),
             ),

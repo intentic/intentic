@@ -44,6 +44,7 @@ import { drivenBy, fakeTurns } from "../../seams/turn-starter.testing.js";
 import { fleetStoreOver } from "../registry/agents-registry.testing.js";
 import { noPresences } from "../land/tests/landed-presence.testing.js";
 import type { LandedPresences } from "../land/landed-presence.js";
+import { underLeases } from "../land/land-target.js";
 import type { LandStanding, LandStandings } from "../land/standing.js";
 import { openConversationsDb } from "../../store/conversations-db.js";
 import { createFleet, type Fleet, type FleetStore } from "../registry/agents-registry.js";
@@ -1248,5 +1249,27 @@ describe("the land lock", () => {
         await Promise.all([leased, locked]);
         expect(order).toEqual(["land", "lock"]);
         expect(fleet.conversations.landing("c1")).toBe(false);
+    });
+
+    // A child's work going into its parent's checkout is the child's land: its card says so, the parent's does not, and a
+    // land pressed on the parent meanwhile waits for it rather than reading a checkout half written.
+    test("holds a parent for its child's land without showing the parent landing, and a land pressed on it waits", async () => {
+        const fleet = createFleet(memoryStore(), standingsOf(new Map()), PRESENCES);
+        const written = Promise.withResolvers<void>();
+        const order: string[] = [];
+        const child = underLeases(fleet.conversations, "c1", "p1", async () => {
+            await written.promise;
+            order.push("child");
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect([fleet.conversations.landing("c1"), fleet.conversations.landing("p1")]).toEqual([true, false]);
+
+        const pressed = fleet.conversations.withLandLease("p1", async () => {
+            order.push("parent");
+        });
+        expect(fleet.conversations.landing("p1")).toBe(true);
+        written.resolve();
+        await Promise.all([child, pressed]);
+        expect(order).toEqual(["child", "parent"]);
     });
 });

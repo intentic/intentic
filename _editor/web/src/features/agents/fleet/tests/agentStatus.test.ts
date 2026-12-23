@@ -148,6 +148,9 @@ describe("laneOf", () => {
         expect(laneOf({ status: `landed`, attention: none, scriptRuns: [run] })).toBe(`active`);
         expect(laneOf({ status: `idle`, attention: none, subagents: { running: 2 } })).toBe(`active`);
         expect(laneOf({ status: `landed`, attention: none, scriptRuns: [], subagents: { running: 0 } })).toBe(`finished`);
+        // Its Land now pressed meanwhile ends in the lane it was pressed in, rather than hopping to Finished and back.
+        expect(laneOf({ status: `ready`, attention: none, subagents: { running: 1 } })).toBe(`active`);
+        expect(laneOf({ status: `landing`, attention: none, subagents: { running: 1 } })).toBe(`active`);
         // Its own trouble is still the reader's first.
         expect(laneOf({ status: `awaiting`, attention: { ...none, question: true }, scriptRuns: [run] })).toBe(`attention`);
         // And a chat tab's copied standing places it the same way.
