@@ -46,9 +46,10 @@ const startForker = (): ForkerProbe => {
 test("an argv past ARG_MAX fails that one call (E2BIG) and the forker answers the next call", async () => {
     const probe = startForker();
     try {
-        // ~3 MB of argv over an empty environment: past Linux's 2 MB ARG_MAX, each arg under the 128 KB single-arg
-        // cap, shaped like a land's `git diff -- <every path>`.
-        const hugeArgs = Array.from({ length: 20_000 }, (_, index) => `generated/very/deep/path/component/file-${String(index).padStart(6, "0")}-${"x".repeat(120)}.json`);
+        // ~8 MB of argv over an empty environment, each arg under the 128 KB single-arg cap, shaped like a land's
+        // `git diff -- <every path>`. Linux's ARG_MAX is a quarter of the stack limit, 2 MB under the usual 8 MB, and
+        // never more than 6 MB: past that, no machine's stack limit lets it through.
+        const hugeArgs = Array.from({ length: 50_000 }, (_, index) => `generated/very/deep/path/component/file-${String(index).padStart(6, "0")}-${"x".repeat(120)}.json`);
         // Issued together, so the small call is in flight while the big one throws: a crash would take both down.
         const [big, concurrent] = await Promise.all([
             probe.ask({ command: "true", args: hugeArgs, maxBuffer: 1024 * 1024, env: {} }),
