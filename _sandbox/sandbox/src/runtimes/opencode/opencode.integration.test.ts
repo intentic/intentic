@@ -7,7 +7,7 @@ import { eventSubscription } from "./testing/opencode-events.testing.js";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { unstubbed } from "@intentic/testing";
 import { createOpenCodeService, type OpenCodeService } from "./opencode.js";
-import { createXaiCatalog, openCodeCredentials } from "./opencode-credentials.js";
+import { createXaiCatalog, openCodeCredentials, readXaiUsage } from "./opencode-credentials.js";
 import type { ServedServer } from "./opencode-serve.js";
 
 // Where OpenCode keeps a sign-in, read off disk without asking its server: OpenCode 2's SQLite database once a boot has
@@ -419,6 +419,39 @@ describe("xAI's model catalog", () => {
 
         expect(await catalog.models()).toEqual(catalogOf("grok-4-latest"));
         expect(JSON.parse(await readFile(join(dir, "xai-models.json"), "utf8"))).toEqual(["grok-4-latest"]);
+    });
+});
+
+describe("what the xAI sign-in has left", () => {
+    const usageOf = async (value: unknown, answer: (url: string) => Response) => {
+        const { dir } = await scratch();
+        migratedDatabase(dir, [{ id: "cred_xai", integration: "xai", value }]);
+        const credentials = openCodeCredentials(dir);
+        const { fetchImpl, requests } = recordingFetch(answer);
+        const observed: string[] = [];
+        const reading = await readXaiUsage(() => credentials.stored("xai"), fetchImpl, { observe: (endpoint) => void observed.push(endpoint), disagree: () => {} });
+        return { reading, requests, observed };
+    };
+    const billing = { config: { creditUsagePercent: 31, currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", end: "2026-12-27T00:00:00Z" } } };
+
+    test("is read from xAI with the token OpenCode holds", async () => {
+        const { reading, requests, observed } = await usageOf(oauth("tok", Date.now() + HOUR), () => Response.json(billing));
+        expect(reading).toMatchObject({ groups: [{ id: "plan", windows: [{ id: "plan:7d", utilization: 31 }] }] });
+        expect(requests).toEqual([{ url: "https://cli-chat-proxy.grok.com/v1/billing?format=credits", authorization: "Bearer tok" }]);
+        expect(observed).toEqual(["grok:billing"]);
+    });
+
+    test("is not asked for with an expired token, which only OpenCode renews", async () => {
+        const { reading, requests } = await usageOf(oauth("tok", Date.now() - HOUR), offline);
+        expect(reading).toEqual({ groups: [], failure: expect.stringContaining("expired") });
+        expect(requests).toEqual([]);
+    });
+
+    test("says why when xAI refuses, answers something else, or cannot be reached", async () => {
+        const failure = async (answer: (url: string) => Response) => (await usageOf(oauth("tok", Date.now() + HOUR), answer)).reading;
+        expect(await failure(() => Response.json({ error: "Invalid or expired credentials" }, { status: 401 }))).toEqual({ groups: [], failure: "Invalid or expired credentials" });
+        expect(await failure(() => new Response("<html>"))).toEqual({ groups: [], failure: "the provider answered something that is not JSON" });
+        expect(await failure(offline)).toEqual({ groups: [], failure: "the provider could not be reached" });
     });
 });
 

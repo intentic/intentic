@@ -11,29 +11,54 @@ import { cliAgentId, type CliIdentity, ensureCli, type VendorCli } from "./vendo
 // A vendor CLI's account door (agent/provider-module.ts): start installs the CLI if this sandbox has none yet (the
 // sign-in is the CLI's own), runs its device login into a fresh home, and answers with the page and code; the CLI polls
 // the vendor itself, and once it exits signed in the home becomes the account's. No paste comes back, so there is no
-// `complete`: the card watches the account list, and `status` says how an attempt ended. Neither vendor publishes an
-// allowance a CLI token can read, so a row carries no usage.
+// `complete`: the card watches the account list, and `status` says how an attempt ended. A row carries the account's last
+// reading where its CLI can be asked for one (VendorCli.usage).
 
 // How long an attempt's outcome stays readable once it ended, for a card polling it to learn how it ended.
 const OUTCOME_KEPT_MS = 15 * 60_000;
 
-export type CliDoorDeps = Pick<Services, "acpConnections" | "composeEnvironment" | "headroom" | "providerRefusals" | "authRoot">;
+// How long a forced list waits for the re-measure it asked for: a person is watching it, and the CLI may be starting.
+const FORCED_USAGE_WAIT_MS = 9_000;
+
+export type CliDoorDeps = Pick<Services, "accountUsage" | "acpConnections" | "composeEnvironment" | "headroom" | "providerRefusals" | "authRoot">;
 
 // The account's model list, dropped when the first account changes: the first account decides it.
 export interface CliModelsCache {
     readonly forget: () => void;
 }
 
-export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModelsCache, services: CliDoorDeps): AccountDoor => {
+// Where each sign-in attempt stands: the outcome on file while it is kept, else whether its login is still open.
+const attemptOutcomes = () => {
     const outcomes = new Map<string, { readonly status: LoginStatus; readonly at: number }>();
-    const settled = (handshake: string, status: LoginStatus): void => {
-        const now = Date.now();
-        for (const [id, outcome] of outcomes) {
-            if (now - outcome.at > OUTCOME_KEPT_MS) {
-                outcomes.delete(id);
+    return {
+        settled: (handshake: string, status: LoginStatus): void => {
+            const now = Date.now();
+            for (const [id, outcome] of outcomes) {
+                if (now - outcome.at > OUTCOME_KEPT_MS) {
+                    outcomes.delete(id);
+                }
             }
+            outcomes.set(handshake, { status, at: now });
+        },
+        status: (handshake: string): LoginStatus => {
+            const outcome = outcomes.get(handshake);
+            if (outcome !== undefined) {
+                return outcome.status;
+            }
+            return cliLoginOpen(handshake)
+                ? { status: "wait" }
+                : { status: "error", error: "That sign-in has expired or was never started here: start it again." };
+        },
+    };
+};
+
+export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModelsCache, services: CliDoorDeps): AccountDoor => {
+    const attempts = attemptOutcomes();
+    // Re-reads one account's allowance at once, for a person watching its row.
+    const measure = async (id: string, withinMs?: number): Promise<void> => {
+        if (cli.usage !== undefined) {
+            await services.headroom.refresh({ scope: { providers: [cli.provider], account: id }, maxAgeMs: 0, watched: true, ...opt("withinMs", withinMs) });
         }
-        outcomes.set(handshake, { status, at: now });
     };
     // Who signed in, best effort: a home the CLI wrote in a shape this build does not read is a nameless row, not a failure.
     const identityOf = async (home: string): Promise<CliIdentity> => {
@@ -59,6 +84,8 @@ export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModel
         models.forget();
         await services.composeEnvironment();
         store.logger.info({ provider: cli.provider, account: id, reconnected: kept !== undefined }, `${cli.runtime}: account connected`);
+        // A reconnect may be on another plan, and a person is watching the row they just signed in.
+        void measure(id);
         return cliAccountRow(cli, stored);
     };
     return {
@@ -77,28 +104,28 @@ export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModel
                         return { status: "error", error: errorMessage(error) || `${cli.name} did not finish signing in.` } as const;
                     }
                 })();
-                settled(handshake, { status: "wait" });
+                attempts.settled(handshake, { status: "wait" });
                 try {
                     await releaseCliLogin(handshake);
                 } finally {
-                    settled(handshake, outcome);
+                    attempts.settled(handshake, outcome);
                 }
             })();
             return { url: started.url, code: started.code, state: "", flow: "device", variant: cli.door, handshake, expiresAt: started.expiresAt };
         },
-        status: (handshake) => {
-            const outcome = outcomes.get(handshake);
-            if (outcome !== undefined) {
-                return outcome.status;
-            }
-            return cliLoginOpen(handshake)
-                ? { status: "wait" }
-                : { status: "error", error: "That sign-in has expired or was never started here: start it again." };
-        },
+        status: attempts.status,
         cancel: (handshake) => {
             void releaseCliLogin(handshake);
         },
-        list: async () => store.list(),
+        // Unforced, what is on file: serviceability lists on every judgement, and each settled turn re-reads its account.
+        list: async (force) => {
+            const rows = await store.list();
+            if (force) {
+                await Promise.all(rows.map((row) => measure(row.id, FORCED_USAGE_WAIT_MS)));
+            }
+            const usage = await services.accountUsage.read();
+            return rows.map((row) => ({ ...row, ...opt("usage", usage[row.id]) }));
+        },
         rename: async (id, label) => {
             const stored = await store.read(id);
             if (stored === undefined) {

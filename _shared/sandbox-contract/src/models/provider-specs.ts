@@ -173,7 +173,7 @@ export const PROVIDER_SPECS = [
         access: { kind: "subscription", requirement: "SuperGrok subscription", runs: "Grok" },
         // The app says grok, CLIProxyAPI says xai; Grok alone also runs natively, not just through the translator.
         auth: { kind: "translator", cliProxy: "xai" },
-        planLimits: false,
+        planLimits: true,
         loops: {
             default: "opencode",
             offered: {

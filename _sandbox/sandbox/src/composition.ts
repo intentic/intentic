@@ -50,7 +50,7 @@ import { type CodexSlice, createCodexSlice } from "./runtimes/codex/codex-provid
 import { createCursorSlice, type CursorSlice } from "./runtimes/cursor/cursor-provider.js";
 import { createDevinSlice, type DevinSlice } from "./runtimes/devin/devin-provider.js";
 import { createGeminiSlice, type GeminiSlice } from "./runtimes/gemini/gemini-provider.js";
-import { createGrokSlice, type GrokSlice } from "./runtimes/grok/grok-provider.js";
+import { createGrokSlice, grokHeadroom, type GrokSlice } from "./runtimes/grok/grok-provider.js";
 import { createMintedSlice, type MintedSlice } from "./runtimes/minted/minted-provider.js";
 import { createKimiSlice, type KimiSlice } from "./runtimes/kimi/kimi-provider.js";
 import { codexRolloutRemover } from "./runtimes/codex/codex-sessions.js";
@@ -298,15 +298,14 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         providerRefusals: () => whole().providerRefusals,
     });
     const cursor = createCursorSlice({ authRoot, logger });
-    // Every way 'what each account has left' can be polled: Claude's own tokens and routed subscriptions via the
-    // translator. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
+    // The ACP pool serves Grok Build's turns, its model list and its usage, read when first asked as Devin's is.
+    const grok = createGrokSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections, grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)) });
+    // Every way 'what each account has left' can be polled: Claude's own tokens, Grok's own sign-ins, and routed
+    // subscriptions via the translator. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
     const headroom = createHeadroomService({
         store: accountUsage,
         parks: fileUsageParkStore(join(config.historyRoot, usageParksDocument.path)),
-        sources: [
-            claudeHeadroom(claude, answers),
-            cliProxy.headroom,
-        ],
+        sources: [claudeHeadroom(claude, answers), ...grokHeadroom(grok, openCode, answers), cliProxy.headroom],
         logger,
     });
     return {
@@ -318,8 +317,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
             ...cursor,
             // The ACP pool serves Devin's turns and its model list; built after these slices, so read when first asked.
             ...createDevinSlice({ authRoot, logger, acpConnections: () => whole().acpConnections }),
-            // The ACP pool serves Grok Build's turns and its model list, read when first asked as Devin's is.
-            ...createGrokSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections, grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)) }),
+            ...grok,
             ...gemini,
             ...createKimiSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections }),
             // One area for every minted provider, built from a spec table so adding one is a contract row, not code here.

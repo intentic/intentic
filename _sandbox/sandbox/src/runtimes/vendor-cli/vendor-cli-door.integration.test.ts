@@ -1,11 +1,13 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LoginStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { unstubbed } from "@intentic/testing";
 import { createLogger } from "../../logger.js";
 import { testConfig } from "../../env.config.testing.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
+import type { RefreshOptions } from "../../usage/headroom.js";
 import { identityIn } from "./vendor-cli-identity.js";
 import { deviceCodeOf } from "./vendor-cli-login.js";
 import * as vendorCliOriginal from "./vendor-cli.js";
@@ -55,12 +57,14 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-const doorOver = () => {
+const doorOver = (cli: VendorCli = FAKE) => {
     const dropped: string[] = [];
+    const refreshed: (RefreshOptions | undefined)[] = [];
+    const readings: Record<string, AccountUsage> = {};
     const store = fileCliStore(join(root, "auth", FAKE.authDir), FAKE, createLogger(testConfig));
     const forgotten = { models: 0 };
     const door = cliAccountDoor(
-        FAKE,
+        cli,
         store,
         {
             forget: () => {
@@ -71,11 +75,12 @@ const doorOver = () => {
             authRoot: join(root, "auth"),
             acpConnections: unstubbed("acpConnections", { drop: (id: string) => void dropped.push(id) }),
             composeEnvironment: async () => {},
-            headroom: unstubbed("headroom", { clear: async () => {} }),
+            accountUsage: unstubbed("accountUsage", { read: async () => readings }),
+            headroom: unstubbed("headroom", { clear: async () => {}, refresh: async (options?: RefreshOptions) => void refreshed.push(options) }),
             providerRefusals: unstubbed("providerRefusals", { drop: async () => false }),
         }),
     );
-    return { door, store, dropped, forgotten };
+    return { door, store, dropped, forgotten, refreshed, readings };
 };
 
 // Where the attempt's home sits: the script looks for its answer one level up, in the attempt's own directory.
@@ -126,6 +131,33 @@ test("the same person signing in again lands on their account's id", async () =>
     const rows = await door.list(false);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.id).toBe(first.handshake);
+});
+
+test("a CLI that says what its account has left is read on sign-in and on demand, and its rows carry the reading", async () => {
+    const { door, refreshed, readings } = doorOver({ ...FAKE, usage: { method: "_usage", endpoint: "fake:usage", parse: () => undefined, unread: () => "" } });
+    const started = await door.start("kimi-cli");
+    await writeFile(join(attemptDir(started.handshake), "approve"), "me@example.com");
+    await settledStatus(door, started.handshake);
+    const own = { scope: { providers: ["kimi"], account: started.handshake }, maxAgeMs: 0, watched: true };
+    expect(refreshed).toEqual([own]);
+
+    const usage: AccountUsage = { measuredAt: 1, groups: [] };
+    readings[started.handshake] = usage;
+    expect((await door.list(false)).map((row) => row.usage)).toEqual([usage]);
+    // Listing asks for nothing new unless somebody pressed for it.
+    expect(refreshed).toEqual([own]);
+    await door.list(true);
+    expect(refreshed).toEqual([own, { ...own, withinMs: 9_000 }]);
+});
+
+test("a CLI with no way to ask is never asked, and its row carries no reading", async () => {
+    const { door, refreshed } = doorOver();
+    const started = await door.start("kimi-cli");
+    await writeFile(join(attemptDir(started.handshake), "approve"), "me@example.com");
+    await settledStatus(door, started.handshake);
+    const [row] = await door.list(true);
+    expect(row).not.toHaveProperty("usage");
+    expect(refreshed).toEqual([]);
 });
 
 test("a sign-in the vendor refuses ends with the CLI's own words, and leaves no account", async () => {

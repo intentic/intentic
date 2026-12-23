@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { grokUnread, grokUsageFromPayload } from "../../usage/grok/grok-usage.js";
 import { identityIn } from "../vendor-cli/vendor-cli-identity.js";
 import { deviceCodeOf } from "../vendor-cli/vendor-cli-login.js";
 import type { VendorCli } from "../vendor-cli/vendor-cli.js";
@@ -11,6 +12,8 @@ import type { VendorCli } from "../vendor-cli/vendor-cli.js";
 // - `grok agent stdio` serves ACP from the same home: it signs itself in with the cached token at initialize, offers a
 //   `model` option and a `thought_level` option per model, the modes `default`/`plan`/`ask`, session list/load/resume/
 //   close, and http/sse MCP.
+// - `_x.ai/billing` on that connection answers what the CLI's own `/usage` shows (1.0.116); ACP's leading underscore marks
+//   an extension, and without it the method is unknown.
 // `--no-leader` keeps each account's process its own: in leader mode clients share one backend process, and with it one
 // sign-in.
 
@@ -35,4 +38,10 @@ export const GROK_BUILD: VendorCli = {
         deviceCode: deviceCodeOf,
     },
     identity: (home) => identityIn([join(home, "auth.json")]),
+    usage: {
+        method: "_x.ai/billing",
+        endpoint: "grok:x.ai/billing",
+        parse: (answer) => grokUsageFromPayload(answer),
+        unread: (answer) => grokUnread(answer),
+    },
 };

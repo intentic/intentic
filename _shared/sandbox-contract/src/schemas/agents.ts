@@ -328,7 +328,7 @@ export const AgentSummarySchema = z.object({
         .describe(
             "How many turns in a row have ended on this same failure before the model answered. Absent until it has happened twice: sending again would most likely fail the same way.",
         ),
-    // Epoch seconds the spent allowance reopens; absent means genuinely unknown (Grok, Cursor) — never guess one.
+    // Epoch seconds the spent allowance reopens; absent means genuinely unknown (Cursor) — never guess one.
     limitResetsAt: z.number().optional().describe("When the spent allowance reopens, in epoch seconds. Absent when the provider publishes no instant."),
     limitHeld: z.boolean().optional().describe("Whether the refused turn is held whole, so sending again re-runs it instead of appending to it."),
     // The one answer to "does it go by itself, and when" (agent-next.ts), derived from what it holds every time it is read.

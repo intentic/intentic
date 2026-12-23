@@ -10,6 +10,7 @@ import {
     isSelfIdentityAnswer,
     isToolCallStandIn,
     isRequestParameterRefusalText,
+    isUnmeteredAllowanceText,
     isUnsentParameterRefusalText,
     isUsageLimitText,
     mentionsSpentAllowance,
@@ -113,6 +114,22 @@ test("reads a Codex workspace's spend cap and credits as an allowance an admin g
         expect(isAdminGrantedAllowanceText(capped), capped).toBe(true);
     }
     expect(isAdminGrantedAllowanceText("You’ve hit your usage limit. To get more access now, send a request to your admin or try again at 5:46 PM.")).toBe(false);
+});
+
+// xAI meters a free Grok account by a daily token cap its usage endpoint does not mention.
+test("reads a free Grok account's cap as a spent allowance no reading measures", () => {
+    for (const capped of [
+        "You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window",
+        "API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You have used all your free usage.",
+        "You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, or try again later: https://grok.com/supergrok?referrer=grok-build",
+    ]) {
+        expect(mentionsSpentAllowance(capped), capped).toBe(true);
+        expect(isUnmeteredAllowanceText(capped), capped).toBe(true);
+        expect(isAdminGrantedAllowanceText(capped), capped).toBe(false);
+    }
+    // A paid plan's own limit is what the reading measures.
+    expect(isUnmeteredAllowanceText("You’ve hit your weekly usage limit.")).toBe(false);
+    expect(isUnmeteredAllowanceText("Ask an owner to increase your spend cap to continue.")).toBe(true);
 });
 
 // A healthy model asking for more context passed every predicate above, so it got written down as the session's name

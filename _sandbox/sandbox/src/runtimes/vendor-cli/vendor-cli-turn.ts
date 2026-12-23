@@ -51,7 +51,7 @@ async function* refusedSignIn(cli: VendorCli, store: CliStore, accountId: string
 // What a CLI turn is planned from: the ACP runtime that serves it, and what its account is placed by.
 export type CliTurnDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "acpAgent">;
 
-export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (services: D) => CliParts) =>
+export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (services: D) => Pick<CliParts, "store" | "models">) =>
     doorServed<D, ContainerCredential>(async (services, input, context) => {
         const parts = partsOf(services);
         const readiness = await cliReadiness(cli, parts.store);
@@ -85,7 +85,7 @@ export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (ser
 // The adapter a CLI's loop is served by, under the runtime name its capability record carries.
 export const cliAdapter = <R extends VendorCli["runtime"], D extends CliTurnDeps>(
     cli: VendorCli & { readonly runtime: R },
-    partsOf: (services: D) => CliParts,
+    partsOf: (services: D) => Pick<CliParts, "store" | "models">,
 ): AgentAdapter<R, D> => ({
     runtime: cli.runtime,
     preflight: planCliTurn(cli, partsOf),

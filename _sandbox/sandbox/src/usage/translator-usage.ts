@@ -19,6 +19,7 @@ import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, 
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import { type ApiAnswer, apiCall } from "./translator-api-call.js";
 import { geminiUsageFromPayload } from "./google/quota-summary.js";
+import { grokHeaders, readGrokUsage } from "./grok/grok-usage.js";
 import type { AnswerWatch } from "./drift/answer-vocabulary.js";
 import { RETRY_HORIZON_S } from "./reset-sentences.js";
 
@@ -570,6 +571,14 @@ export const fetchTranslatorUsage = async (params: {
                 signal,
             });
             return usageOr(answer, (payload) => kimiUsageFromPayload(payload, measuredAt));
+        }
+
+        if (params.provider === "grok") {
+            return await readGrokUsage(
+                ({ url, endpoint, watched }) =>
+                    apiCall({ ...params, authIndex, url, endpoint, method: "GET", header: grokHeaders("$TOKEN$"), signal, watch: watched ? params.watch : undefined }),
+                measuredAt,
+            );
         }
 
         const project = asString(params.file.project_id);

@@ -16,4 +16,5 @@ export const cliPartsFake = (defaultLabel: string): CliParts => ({
         logger: createLogger(testConfig),
     },
     models: { models: async () => ({ models: [{ id: "default", label: defaultLabel }], default: "default" }), forget: () => {} },
+    headroom: () => ({ targets: async () => [] }),
 });

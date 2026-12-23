@@ -171,11 +171,17 @@ export const isToolCallStandIn = (text: string): boolean => text.trim() !== "" &
 // long pool run out; its five-hour one (1308) says "Usage limit reached". BigModel, its mainland estate, says "使用上限"
 // (usage cap) for both.
 const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage", "weekly/monthly limit exhausted", "使用上限"];
+
+// xAI's cap on a free Grok account, which it meters apart from the pool its usage endpoint reads (usage/grok/grok-usage.ts):
+// "You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window", the
+// code beside it, and Grok Build's own words for the same refusal.
+// allow(dependency-text): xAI's CLI proxy and Grok Build 1.0.116; an unseen wording is a plain rate limit, as before.
+const GROK_FREE_USAGE = /\bincluded free usage\b|\bfree-usage-exhausted\b|\bfree Grok Build usage limit\b/i;
 const SPENT_QUOTA =
     /(?<!disk )\bquota\b[^.\n]{0,40}?\b(?:exceeded|exhausted|reached|spent|used up|refreshed|resets?\b(?!\s+(?:in|after)\s+\d))\b|\b(?:exceeded|exhausted|reached|out of)\b[^.\n]{0,40}?(?<!disk )\bquota\b|\binsufficient_quota\b/i;
 
 export const mentionsSpentAllowance = (text: string): boolean =>
-    isUsageLimitText(text) || SPENT_ALLOWANCE_PHRASES.some((phrase) => text.toLowerCase().includes(phrase)) || SPENT_QUOTA.test(text);
+    isUsageLimitText(text) || SPENT_ALLOWANCE_PHRASES.some((phrase) => text.toLowerCase().includes(phrase)) || SPENT_QUOTA.test(text) || GROK_FREE_USAGE.test(text);
 
 // Wider than mentionsSpentAllowance, since by the time a vendor's own retries surface a sentence they are already spent.
 // The translator's own word for a model every credential of which it benched on a 429 counts too ("All credentials for
@@ -225,6 +231,9 @@ export const withoutStderrTail = (message: string): string => {
 const ADMIN_GRANTED = /\bask (?:your|an) (?:admin|administrator|owner|workspace owner)\b|\bspend cap\b|\bworkspace is out of credits\b/i;
 
 export const isAdminGrantedAllowanceText = (text: string): boolean => ADMIN_GRANTED.test(text);
+
+/** Whether a spent allowance is one no usage endpoint reads (ProviderRefusal.unmetered): an admin's, or a free Grok account's daily cap. */
+export const isUnmeteredAllowanceText = (text: string): boolean => isAdminGrantedAllowanceText(text) || GROK_FREE_USAGE.test(text);
 
 // A connected, authenticating account whose organization disabled Claude Code for it — invisible before this, since it
 // matched neither prefix above. The SDK's `oauth_org_not_allowed` category is read first (error-frames.ts); these are

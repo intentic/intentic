@@ -97,8 +97,8 @@ test("the account's own snapshot wins over the fleet when both can answer", asyn
     expect(at).toBe(SECONDS + 600);
 });
 
-test("says nothing for a provider that publishes no readable quota", async () => {
-    // Grok is absent from PLAN_LIMIT_PROVIDERS, so its credentials carry no reading; the client keeps its retry ladder.
+test("says nothing for a plan that publishes no readable quota", async () => {
+    // A free Grok plan names no figure, so its credential carries no reading; the client keeps its retry ladder.
     await expect(
         limitReopensAt({ services: services({ routed: { grok: [{ name: `x`, label: `x` }] } }), provider: `grok`, model: `grok-4`, account: `xai` }),
     ).resolves.toBeUndefined();

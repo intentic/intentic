@@ -415,7 +415,6 @@ describe("translator subscription usage", () => {
                             auth_index: "google-index",
                             project_id: "google-project",
                         },
-                        // Grok has no readable quota; must never reach the api-call path.
                         { name: "grok-a.json", provider: "xai", email: "grok@example.com", auth_index: "grok-index" },
                         // Benched by the proxy itself, in the shape /auth-files lists it.
                         {
@@ -435,6 +434,10 @@ describe("translator subscription usage", () => {
                     status_code: 200,
                     body: JSON.stringify({ rate_limit: { primary_window: { used_percent: 41, limit_window_seconds: 18_000 } } }),
                 });
+            }
+            if (String(body?.[`url`]).startsWith("https://cli-chat-proxy.grok.com/")) {
+                const currentPeriod = { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-12-20T00:00:00Z", end: "2026-12-27T00:00:00Z" };
+                return Response.json({ status_code: 200, body: JSON.stringify({ config: { creditUsagePercent: 64, currentPeriod, prepaidBalance: { val: 500 } } }) });
             }
             return Response.json({
                 status_code: 200,
@@ -458,8 +461,12 @@ describe("translator subscription usage", () => {
 
         // Targets are read directly here, as the headroom service would read them.
         const targets = await client.headroom.targets();
+        const credited: string[] = [];
         for (const target of targets) {
             const reading = await target.read();
+            if (reading.paidCredits === true) {
+                credited.push(target.key);
+            }
             // Mirrors the service: no pool read leaves nothing recorded.
             if (reading.groups.length > 0) {
                 await store.record(target.key, { groups: [...reading.groups], measuredAt: Date.now() });
@@ -471,6 +478,7 @@ describe("translator subscription usage", () => {
         // Benched, not excluded: Kimi is still a target since the bench is the proxy's, not the plan's.
         expect(targets.map((target) => [target.provider, target.key])).toEqual([
             ["codex", "codex:codex-a.json"],
+            ["grok", "grok:grok-a.json"],
             ["kimi", "kimi:kimi-a.json"],
             ["gemini", "gemini:google-a.json"],
         ]);
@@ -486,7 +494,9 @@ describe("translator subscription usage", () => {
             usage: { groups: [expect.objectContaining({ gates: "all", windows: [expect.objectContaining({ utilization: 70, gates: "all" })] })] },
         });
         // Namespaced by provider: shared with native accounts; a file name is unique only per provider.
-        expect(Object.keys(snapshots).toSorted()).toEqual(["codex:codex-a.json", "gemini:google-a.json"]);
+        expect(Object.keys(snapshots).toSorted()).toEqual(["codex:codex-a.json", "gemini:google-a.json", "grok:grok-a.json"]);
+        // What the reader said of paid credits reaches the sweep, which files it.
+        expect(credited).toEqual(["grok:grok-a.json"]);
 
         const proxied = calls.filter((call) => call.url.endsWith("/api-call")).map((call) => call.body!);
         expect(proxied.find((call) => call[`auth_index`] === "codex-index")?.[`header`]).toMatchObject({
@@ -498,9 +508,8 @@ describe("translator subscription usage", () => {
         });
         // The proxy substitutes the token server-side; ours must never appear in the request.
         expect(JSON.stringify(proxied)).not.toContain("management-secret");
-        // Grok is not merely unmapped: it is never asked.
-        expect(proxied.some((call) => call[`auth_index`] === "grok-index")).toBe(false);
-        expect(accounts.grok[0]).not.toHaveProperty("usage");
+        expect(proxied.find((call) => call[`auth_index`] === "grok-index")?.[`header`]).toMatchObject({ Authorization: "Bearer $TOKEN$" });
+        expect(accounts.grok[0]).toMatchObject({ name: "grok-a.json", usage: { groups: [{ id: "plan", windows: [{ id: "plan:7d", utilization: 64 }] }] } });
     });
 
     // An idle sandbox whose proxy is not running sent it a listing every quarter hour, for nothing.

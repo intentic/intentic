@@ -200,6 +200,12 @@ describe("a spent allowance", () => {
         expect(write).toMatchObject({ kind: "provider-refusal", refusal: { kind: "limit", unmetered: true } });
     });
 
+    test("a free Grok account's daily cap is filed as one no reading measures", async () => {
+        const grok: ErrorFrame = { ...limit, message: "You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window." };
+        const [write] = (await classifyFailure(grok, context({ provider: "grok", model: "grok-4.7" }), answering({ way }))).writes;
+        expect(write).toMatchObject({ kind: "provider-refusal", refusal: { kind: "limit", unmetered: true } });
+    });
+
     // 2026-12-16: filed under swe-2-flash-medium, Devin's weekly quota held that model alone, and the account read open
     // for swe-1-6-slow and took the next turn to be refused again.
     test("a spent allowance every model of the account shares is filed under no model", async () => {

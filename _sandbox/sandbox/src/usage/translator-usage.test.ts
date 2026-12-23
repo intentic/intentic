@@ -788,3 +788,26 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
         ["gemini:7d", 75],
     ]);
 });
+
+// The translator's own xAI sign-in, read where xAI's CLI reads its own.
+test("a routed Grok account is read from xAI's billing endpoint with the credential's token", async () => {
+    const calls: unknown[] = [];
+    const fetchFn: typeof fetch = Object.assign(
+        async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            calls.push(JSON.parse(String(init?.body)));
+            const body = JSON.stringify({ config: { creditUsagePercent: 58, currentPeriod: { type: "USAGE_PERIOD_TYPE_MONTHLY", start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" } } });
+            return Response.json({ status_code: 200, body });
+        },
+        { preconnect: () => undefined },
+    );
+    const read = await fetchTranslatorUsage({ fetchFn, managementUrl: "http://proxy", managementToken: "t", provider: "grok", file: { name: "xai-1.json", auth_index: "7" } });
+    expect("usage" in read ? windowsOf(read.usage) : read).toMatchObject([{ id: "plan:1mo", utilization: 58 }]);
+    expect(calls).toEqual([
+        {
+            auth_index: "7",
+            method: "GET",
+            url: "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+            header: { Authorization: "Bearer $TOKEN$", "X-XAI-Token-Auth": "xai-grok-cli", Accept: "application/json" },
+        },
+    ]);
+});

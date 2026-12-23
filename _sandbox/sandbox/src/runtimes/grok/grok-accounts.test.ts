@@ -3,7 +3,9 @@ import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import type { OpenCodeService } from "../opencode/opencode.js";
 import type { OpenCodeListener } from "../opencode/opencode-events.js";
-import { grokAccountDoor, type GrokAccountDeps } from "./grok-accounts.js";
+import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
+import type { HeadroomService, RefreshOptions } from "../../usage/headroom.js";
+import { grokAccountDoor, type GrokAccountDeps, openCodeGrokHeadroom } from "./grok-accounts.js";
 
 type Integration = OpenCodeClient["integration"];
 type ConnectCall = Integration["oauth"]["connect"];
@@ -81,9 +83,11 @@ const fakeDoor = () => {
         pauses.push({ signal, resume: waiting.resolve });
         return waiting.promise.finally(() => signal.removeEventListener("abort", abort));
     };
+    const refreshed: (RefreshOptions | undefined)[] = [];
     const door = grokAccountDoor(
         unstubbed<GrokAccountDeps>("services", {
             openCode: unstubbed<OpenCodeService>("openCode", { acquire }),
+            headroom: unstubbed<HeadroomService>("headroom", { refresh: async (options) => void refreshed.push(options) }),
         }),
         { pause },
     );
@@ -113,7 +117,7 @@ const fakeDoor = () => {
         await lease.finished.promise;
         return lease.calls;
     };
-    return { door, start, get, connect, status, cancel, acquire, leases, pauses, resume, released, emit, listening: () => listeners.size };
+    return { door, refreshed, start, get, connect, status, cancel, acquire, leases, pauses, resume, released, emit, listening: () => listeners.size };
 };
 
 afterEach(async () => {
@@ -227,6 +231,8 @@ test("approval releases the sign-in runtime once, even if the finished handshake
     expect(fake.listening()).toBe(0);
     // A finished attempt is OpenCode's to forget; nothing is cancelled.
     expect(fake.cancel).not.toHaveBeenCalled();
+    // The account just signed in is read at once: a person is watching its row.
+    expect(fake.refreshed).toEqual([{ scope: { providers: ["grok"], account: "xai" }, maxAgeMs: 0, watched: true }]);
     fake.door.cancel(login.handshake);
     expect(fake.leases.map((lease) => lease.calls)).toEqual([1]);
 });
@@ -375,4 +381,41 @@ test("a device code xAI allows less time than fifteen minutes expires when xAI's
     expect(login.expiresAt).toBe(Date.now() + 5 * 60_000);
     await advanceTimersByTimeAsync(5 * 60_000);
     expect(await fake.released(0)).toBe(1);
+});
+
+// OpenCode's one xAI sign-in, as the list and the headroom service see it.
+const signedIn = (connected: boolean) => {
+    const refreshed: (RefreshOptions | undefined)[] = [];
+    const usage = { measuredAt: 1, groups: [] };
+    const xaiUsage = jest.fn<OpenCodeService["xaiUsage"]>().mockResolvedValue({ groups: [] });
+    const openCode = unstubbed<OpenCodeService>("openCode", { connected: async () => connected, xaiUsage });
+    const door = grokAccountDoor(
+        unstubbed<GrokAccountDeps>("services", {
+            openCode,
+            headroom: unstubbed<HeadroomService>("headroom", { refresh: async (options) => void refreshed.push(options) }),
+            accountUsage: unstubbed<GrokAccountDeps["accountUsage"]>("accountUsage", { read: async () => ({ xai: usage, other: { measuredAt: 2, groups: [] } }) }),
+        }),
+    );
+    return { door, openCode, refreshed, usage, xaiUsage };
+};
+
+test("the account's row carries its reading on file, re-read only when somebody asks for it", async () => {
+    const { door, refreshed, usage } = signedIn(true);
+    expect(await door.list(false)).toEqual([{ id: "xai", label: "Grok", connectedAt: 0, usage }]);
+    expect(refreshed).toEqual([]);
+    await door.list(true);
+    expect(refreshed).toEqual([{ scope: { providers: ["grok"], account: "xai" }, maxAgeMs: 0, watched: true, withinMs: 9_000 }]);
+    const out = signedIn(false);
+    expect(await out.door.list(true)).toEqual([]);
+    expect(out.refreshed).toEqual([]);
+});
+
+test("the sign-in is one target to read, and none while signed out", async () => {
+    const watch: AnswerWatch = { observe: () => {}, disagree: () => {} };
+    const { openCode, xaiUsage } = signedIn(true);
+    const [target, ...more] = await openCodeGrokHeadroom(openCode, watch).targets();
+    expect([target?.key, target?.provider, target?.whole, more.length]).toEqual(["xai", "grok", true, 0]);
+    await target?.read();
+    expect(xaiUsage).toHaveBeenCalledWith(watch);
+    expect(await openCodeGrokHeadroom(signedIn(false).openCode, watch).targets()).toEqual([]);
 });

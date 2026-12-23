@@ -8,7 +8,7 @@ import { fleetCapacityOf, type ServiceabilityDeps } from "../../usage/serviceabi
 
 // Tries the account's own snapshot first (native Claude, filed per account), then the per-model pool across a routed
 // provider's accounts, since a routed turn is bound to none: the daemon's gateway places each of its requests on one
-// that can serve (translator-gateway.ts). Never throws; `undefined` is a real answer: some providers (Grok, Cursor)
+// that can serve (translator-gateway.ts). Never throws; `undefined` is a real answer: some providers (Cursor, Devin)
 // publish no readable quota, and a reset is withheld while any account still has headroom.
 // The reset of the pool a refusal named by its length ("your 5-hour usage limit"), off a reading of the account, or of
 // any of a routed provider's accounts (the soonest, since the gateway places the next request on whichever reopens

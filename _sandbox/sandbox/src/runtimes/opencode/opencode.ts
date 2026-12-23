@@ -6,7 +6,7 @@ import { engineBinary } from "../../engines/engine-resolve.js";
 import { DAEMON_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
 import { geminiProviderConfig, OPENCODE_LOCKDOWN_ENV, type OpenCodeConfig, type OpenCodeGeminiConfig, serverConfig, variantOf, xaiProviderConfig } from "./opencode-config.js";
 import { BUILTIN_SKILLS_ROOT, loadedSkillsRoot } from "../../store/loaded-skills.js";
-import { createXaiCatalog, openCodeCredentials } from "./opencode-credentials.js";
+import { createXaiCatalog, openCodeCredentials, readXaiUsage, removeCredentials } from "./opencode-credentials.js";
 import { type OpenCodeEvents, type OpenCodeListener, openEventStream } from "./opencode-events.js";
 import type { OpenCodeMcpServer } from "./opencode-mcp.js";
 import { mcpHolds } from "./mcp/opencode-mcp-holds.js";
@@ -16,6 +16,8 @@ import { shellHost } from "./shell/opencode-shell.js";
 import { skillTracker } from "./skills/opencode-skills.js";
 import { type OpenCodeRouteEntry, ROUTE_ID_PREFIX, routeLabelOf, routeProviderConfig, routeSignature } from "./hosted/opencode-routes.js";
 import { opt } from "../../opt.js";
+import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
+import type { HeadroomReading } from "../../usage/headroom.js";
 import { OPENCODE_XAI_PROVIDER, SEED_XAI_MODELS } from "./xai-models.js";
 
 export { geminiProviderConfig, type OpenCodeGeminiConfig } from "./opencode-config.js";
@@ -63,6 +65,8 @@ export interface OpenCodeService {
     // Persists the models xAI named valid in a "Did you mean" rejection as the last-known-good catalog; works even when
     // REST discovery rejects the token. No-op for an empty/media-only list.
     readonly recordModels: (ids: string[]) => Promise<void>;
+    // What the xAI sign-in has left of its plan, asked of xAI with the token OpenCode holds, without booting the server.
+    readonly xaiUsage: (watch: AnswerWatch) => Promise<HeadroomReading>;
     // Signs a provider out: OpenCode's credentials for it, the legacy auth file, and the persisted catalog. This instance
     // is Grok-only.
     readonly disconnect: (providerID: string) => Promise<void>;
@@ -535,11 +539,11 @@ export const createOpenCodeService = (
         xaiModels: xai.models,
         variant: variantFrom(configured),
         recordModels: xai.record,
+        xaiUsage: (watch) => readXaiUsage(() => credentials.stored(OPENCODE_XAI_PROVIDER), fetchImpl, watch),
         disconnect: async (providerID) => {
             // The server holds the sign-in in its database and its memory alike; removing it there forgets both.
             const { client } = await ensure();
-            const listed = await client.credential.list();
-            await Promise.all(listed.filter((entry) => entry.integrationID === providerID).map((entry) => client.credential.remove({ credentialID: entry.id })));
+            await removeCredentials(client, providerID);
             await Promise.all([xai.forget(), credentials.forgetLegacy()]);
         },
         shielded: async () => {

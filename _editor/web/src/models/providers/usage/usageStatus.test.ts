@@ -770,16 +770,17 @@ describe(`planLimitRows`, () => {
     });
 
     it(`lists an account with no reading and says which kind of nothing it is`, () => {
-        // Kimi is now read like ChatGPT/Google (readable: true); SuperGrok is the one plan that publishes no limits
-        // at all (readable: false).
+        // Kimi and SuperGrok are read like ChatGPT/Google (readable: true), so their row waits on a reading; Cursor's
+        // plan publishes no limits at all (readable: false).
         const rows = planLimitRows(
-            { claude: [account({ usage: usage({ measuredAt: T }) })] },
+            { claude: [account({ usage: usage({ measuredAt: T }) })], cursor: [account({ id: `cursor-1`, label: `Cursor` })] },
             { ...noRouted, grok: [{ name: `xai-1`, label: `SuperGrok` }], kimi: [{ name: `kimi-1`, label: `Kimi Code` }] },
         );
         expect(rows.map((row) => [row.label, row.percent, row.readable, row.pools.length])).toEqual([
             [`Claude`, 42.4, true, 1],
+            [`Cursor`, undefined, false, 0],
             [`Kimi Code`, undefined, true, 0],
-            [`SuperGrok`, undefined, false, 0],
+            [`SuperGrok`, undefined, true, 0],
         ]);
     });
 

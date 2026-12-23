@@ -186,6 +186,15 @@ test("a swept reading names the models no window covers, and says each gap once"
     expect(unlisted).not.toHaveProperty("uncovered");
 });
 
+// 2026-12-23: the readers named the credits and the sweep dropped them, so no stored reading ever carried the mark.
+test("a swept reading keeps that paid credits stand behind the plan", async () => {
+    const { logger } = capture();
+    const swept = sweptReadings({ store: { read: async () => ({}) }, logger });
+    const { groups } = reading([GEMINI]);
+    expect((await swept(target(), { groups, paidCredits: true })).paidCredits).toBe(true);
+    expect(await swept(target(), { groups })).not.toHaveProperty("paidCredits");
+});
+
 test("a pressed read says the window it lets go, even one already marked missing", async () => {
     const { logger, written } = capture();
     const stored = { "gemini:a.json": { ...reading([THIRD_PARTY]), groups: [...reading([THIRD_PARTY]).groups, ...missing(reading([GEMINI])).groups] } };

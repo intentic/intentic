@@ -196,6 +196,9 @@ export const sweptReadings = (deps: {
         if (stated !== undefined) {
             usage.unavailableModels = stated;
         }
+        if (reading.paidCredits === true) {
+            usage.paidCredits = true;
+        }
         const unavailableModels = stated ?? previous?.unavailableModels ?? "none";
         const served = (await servedModels(target, deps.logger)).filter((model) => !gatesModel(unavailableModels, model));
         const uncovered = uncoveredModels(windowsOf(usage), served);

@@ -6,7 +6,7 @@ import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/provide
 import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
 import type { LimitWay, limitWayOf } from "../../models/limit-way.js";
-import { isAdminGrantedAllowanceText, isKeyRefusalText, mentionsSpentAllowance } from "../../../engines/failure-sentences.js";
+import { isKeyRefusalText, isUnmeteredAllowanceText, mentionsSpentAllowance } from "../../../engines/failure-sentences.js";
 import { latestOf, namedPeriod, namedReset } from "../../../usage/reset-sentences.js";
 import { OUTAGE_MAX_ATTEMPTS, type OutageState } from "../../providers/provider-health.js";
 import type { VerificationStanding } from "../../verification/agent-verification.js";
@@ -205,9 +205,10 @@ const refusalWrites = (event: ErrorFrame, context: FailureContext, reopening: Re
         ...opt("account", refusingAccount(provider, context.turn.harness, context.attribution.account)),
         ...opt("model", refusedModelOf(provider, kind, model)),
         ...opt("resetsAt", kind === "limit" ? refusalReset(event, context, reopening) : undefined),
-        // An admin's allowance no usage endpoint reads (Cursor's team spend limit): the refusal stands against every
-        // reading (ProviderRefusal.unmetered). Codex's "send a request to your admin" is not one (failure-sentences.ts).
-        ...opt("unmetered", kind === "limit" && isAdminGrantedAllowanceText(event.message) ? true : undefined),
+        // An allowance no usage endpoint reads (Cursor's team spend limit, a free Grok account's cap): the refusal stands
+        // against every reading (ProviderRefusal.unmetered). Codex's "send a request to your admin" is not one
+        // (failure-sentences.ts).
+        ...opt("unmetered", kind === "limit" && isUnmeteredAllowanceText(event.message) ? true : undefined),
     };
     const reread: FailureWrite = { kind: "headroom-refresh", options: { scope: { providers: [provider], ...opt("account", account) }, maxAgeMs: 0 } };
     // The gateway filed this spent allowance already, under the account that gave it, or handed back the translator's

@@ -59,14 +59,17 @@ const listOf = (provider: string): OauthAccount[] => {
 // The first address no account of this provider signs in as yet.
 const nextWho = (taken: readonly (string | undefined)[]): string => WHO.find((email) => !taken.includes(email)) ?? `seat-${taken.length + 1}@acme.dev`;
 
-// A just-measured reading with the whole window ahead of it, so the new row draws a ring rather than an unknown.
-const freshUsage = (now: number): OauthAccount[`usage`] => ({
-    measuredAt: now,
-    groups: allowanceGroups([
-        { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 7 * 24 * 3600, utilization: 3, resetsAt: Math.round(now / 1000) + 7 * 24 * 3600 },
-        { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 5 * 3600, utilization: 0, resetsAt: Math.round(now / 1000) + 5 * 3600 },
-    ]),
-});
+// A just-measured reading with the whole window ahead of it, so the new row draws a ring rather than an unknown. Grok's
+// plan has a week and no five-hour window.
+const freshUsage = (now: number, provider: string): OauthAccount[`usage`] => {
+    const window = (periodSeconds: number, utilization: number) => ({
+        group: { id: PLAN_GROUP, gates: `all` as const },
+        periodSeconds,
+        utilization,
+        resetsAt: Math.round(now / 1000) + periodSeconds,
+    });
+    return { measuredAt: now, groups: allowanceGroups([window(7 * 24 * 3600, 3), ...(provider === `grok` ? [] : [window(5 * 3600, 0)])]) };
+};
 
 // Lands an attempt: the same identity signing in again replaces its credential in place (same id), a new one is added.
 const land = (attempt: Attempt, now: number, label?: string): OauthAccount => {
@@ -84,7 +87,7 @@ const land = (attempt: Attempt, now: number, label?: string): OauthAccount => {
         connectedAt: now,
         // The sandbox records whoever signed it in as its connector, and here that is always the demo's reader.
         connectedBy: DEMO_USER.email,
-        usage: freshUsage(now),
+        usage: freshUsage(now, attempt.provider),
     };
     if (attempt.variant !== ``) {
         account.variant = attempt.variant;
@@ -213,11 +216,8 @@ const landRouted = (attempt: RoutedAttempt, now: number): void => {
     const row: TranslatorAccount = {
         name: attempt.provider === `gemini` ? `antigravity-${local}.json` : `${attempt.provider}-${local}.json`,
         label: email,
+        usage: freshUsage(now, attempt.provider),
     };
-    // Grok publishes no quota to read, so its row draws as a dot rather than a ring, as the real one does.
-    if (attempt.provider !== `grok`) {
-        row.usage = freshUsage(now);
-    }
     rows.push(row);
 };
 

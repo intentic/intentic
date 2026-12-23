@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../app-env.js";
 import type { CompositionCore } from "../../composition.js";
 import { tokenEquals } from "../../auth/token-equals.js";
-import { isAdminGrantedAllowanceText } from "../../engines/failure-sentences.js";
+import { isUnmeteredAllowanceText } from "../../engines/failure-sentences.js";
 import { readableProviderText } from "../../engines/provider-error-text.js";
 import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/forward-headers.js";
 import { TRANSLATOR_GATEWAY_PATH } from "../../http/translator-gateway-url.js";
@@ -367,15 +367,15 @@ interface RefusalLine {
 }
 
 // A spent allowance filed under the account that gave it, with the provider's own reset, and that account re-read. One
-// a workspace's owner grants is filed as no reading measures (`unmetered`), as the turn's own path files it
-// (classify-failure.ts refusalWrites): filed as an ordinary window, a Codex spend cap was answered by the account's next
+// a workspace's owner grants, or a free Grok account's cap, is filed as no reading measures (`unmetered`), as the turn's
+// own path files it (classify-failure.ts refusalWrites): filed as an ordinary window, a Codex spend cap was answered by the account's next
 // reading with room, and the next request on it was refused the same way.
 const fileRefusal = async (g: Gateway, asked: Pinnable, candidate: PinCandidate, refusal: ReadRefusal): Promise<void> => {
     const at = g.clock();
     const message = readableProviderText(refusal.text).slice(0, MESSAGE_CHARS);
     const resetsAt = namedReset(message, at) ?? namedReset(refusal.text, at);
     const filed: ProviderRefusal = { at, kind: "limit", message, account: candidate.account, model: asked.model };
-    if (isAdminGrantedAllowanceText(message) || isAdminGrantedAllowanceText(refusal.text)) {
+    if (isUnmeteredAllowanceText(message) || isUnmeteredAllowanceText(refusal.text)) {
         filed.unmetered = true;
     }
     const line: RefusalLine = { provider: asked.provider, account: candidate.account, model: asked.model, status: refusal.status };

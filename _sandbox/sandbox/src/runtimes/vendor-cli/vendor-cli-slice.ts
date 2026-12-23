@@ -2,17 +2,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Logger } from "pino";
 import { authStateRelPath, providerAccountEntry } from "../../agent/providers/provider-module.js";
+import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
+import type { HeadroomSource } from "../../usage/headroom.js";
 import type { AcpConnections } from "../acp/acp-connection.js";
 import { type CliCatalog, createCliCatalog } from "./vendor-cli-catalog.js";
 import { type CliStore, cliStoreDir, fileCliStore, liveCliAccounts, readCliAccounts } from "./vendor-cli-store.js";
+import { cliHeadroom } from "./vendor-cli-usage.js";
 import type { VendorCli } from "./vendor-cli.js";
 
-// What a provider module holds for its CLI loop, built once at composition: the account store and the model catalog,
-// and the module-facing answers read from them (readiness, packs, secrets rows).
+// What a provider module holds for its CLI loop, built once at composition: the account store, the model catalog and the
+// reader of what each account has left, and the module-facing answers read from them (readiness, packs, secrets rows).
 
 export interface CliParts {
     readonly store: CliStore;
     readonly models: CliCatalog;
+    // What the CLI's accounts have left, for the headroom service.
+    readonly headroom: (watch: AnswerWatch) => HeadroomSource;
 }
 
 export const createCliParts = (
@@ -21,15 +26,11 @@ export const createCliParts = (
 ): CliParts => {
     const dir = cliStoreDir(input.authRoot, cli);
     const store = fileCliStore(dir, cli, input.logger);
+    const probe = { cli, store, connections: input.acpConnections, probeDir: join(tmpdir(), `intentic-${cli.runtime}-probe`) };
     return {
         store,
-        models: createCliCatalog({
-            cli,
-            store,
-            connections: input.acpConnections,
-            persistPath: join(dir, "models.json"),
-            probeDir: join(tmpdir(), `intentic-${cli.runtime}-probe`),
-        }),
+        models: createCliCatalog({ ...probe, persistPath: join(dir, "models.json") }),
+        headroom: (watch) => cliHeadroom(probe, watch),
     };
 };
 

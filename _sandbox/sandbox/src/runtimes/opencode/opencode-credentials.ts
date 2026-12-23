@@ -2,10 +2,15 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openSqlite } from "@intentic/base/sqlite";
+import type { OpenCodeClient } from "@opencode/client";
 import { z } from "zod";
 import { discoveredCatalog } from "../../agent/models/model-catalog.js";
 import { idCatalog } from "../../agent/models/model-discovery.js";
 import { cacheFile } from "../../store/open-document.js";
+import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
+import { grokHeaders, readGrokUsage } from "../../usage/grok/grok-usage.js";
+import type { HeadroomReading } from "../../usage/headroom.js";
+import { readFailure } from "../../usage/payload.js";
 import { discoverXaiModels, isChatModel, SEED_XAI_MODELS, xaiEffortsOf } from "./xai-models.js";
 import { parseJsonOr } from "@intentic/base/json";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -142,6 +147,57 @@ export const openCodeCredentials = (opencodeDir: string) => {
     };
 };
 
+/** Removes every credential the running server holds for one provider. */
+export const removeCredentials = async (client: OpenCodeClient, providerID: string): Promise<void> => {
+    const listed = await client.credential.list();
+    await Promise.all(listed.filter((entry) => entry.integrationID === providerID).map((entry) => client.credential.remove({ credentialID: entry.id })));
+};
+
+// The sign-in's access token while it is good. OpenCode alone refreshes it, on a turn: an expired one is not used here.
+const usableToken = (entry: StoredCredential | undefined): string | undefined => {
+    if (entry?.type !== "oauth" || typeof entry.access !== "string") {
+        return undefined;
+    }
+    return entry.expires === undefined || Date.now() < entry.expires ? entry.access : undefined;
+};
+
+const USAGE_TIMEOUT_MS = 10_000;
+const NOT_JSON = Symbol("not JSON");
+
+/** What the xAI sign-in OpenCode holds has left, read from xAI with the token OpenCode keeps; a reading that says why where there is none. */
+export const readXaiUsage = async (
+    credential: () => Promise<StoredCredential | undefined>,
+    fetchImpl: typeof fetch,
+    watch: AnswerWatch,
+): Promise<HeadroomReading> => {
+    const token = usableToken(await credential());
+    if (token === undefined) {
+        return { groups: [], failure: "the sign-in's token has expired; the next Grok turn renews it" };
+    }
+    const signal = AbortSignal.timeout(USAGE_TIMEOUT_MS);
+    try {
+        const read = await readGrokUsage(async ({ url, endpoint, watched }) => {
+            const response = await fetchImpl(url, { headers: grokHeaders(token), signal });
+            const body = await response.text();
+            if (!response.ok) {
+                return { failure: readFailure(response.status, body) };
+            }
+            const payload = parseJsonOr(body, NOT_JSON);
+            if (payload === NOT_JSON) {
+                return { failure: "the provider answered something that is not JSON" };
+            }
+            if (watched) {
+                watch.observe(endpoint, payload);
+            }
+            return { payload };
+        }, Date.now());
+        return "failure" in read ? { groups: [], failure: read.failure } : { groups: read.usage.groups, paidCredits: read.usage.paidCredits };
+    } catch {
+        // allow(silent-catch): a read that never reached xAI keeps the last reading, and says so on it
+        return { groups: [], failure: signal.aborted ? "the provider did not answer in time" : "the provider could not be reached" };
+    }
+};
+
 // xAI's model catalog: live discovery with the unexpired OAuth token, else the last persisted list, else the seed. Boot
 // reads only persisted ids, without a round trip to api.x.ai.
 export const createXaiCatalog = (
@@ -150,13 +206,7 @@ export const createXaiCatalog = (
     fetchImpl: typeof fetch,
 ) => {
     const modelsPath = join(opencodeDir, "xai-models.json");
-    const usableXaiToken = async (): Promise<string | undefined> => {
-        const entry = await credential();
-        if (entry?.type !== "oauth" || typeof entry.access !== "string") {
-            return undefined;
-        }
-        return entry.expires === undefined || Date.now() < entry.expires ? entry.access : undefined;
-    };
+    const usableXaiToken = async (): Promise<string | undefined> => usableToken(await credential());
     const modelStore = cacheFile<string[]>(modelsPath, {
         parse: (raw) => (Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : undefined),
         fallback: () => [],

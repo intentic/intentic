@@ -64,8 +64,8 @@ test("counts a never-measured account as unread rather than as room: unknown is 
 });
 
 test("says nothing at all for a plan that publishes no limits, rather than reporting it as a degree of fullness", () => {
-    // SuperGrok publishes no pools; every row bands as `none` and the capacity line drops it entirely.
-    expect(capacityCounts(`grok`, [row(`a`), row(`b`)])).toEqual([]);
+    // Cursor publishes no pools; every row bands as `none` and the capacity line drops it entirely.
+    expect(capacityCounts(`cursor`, [row(`a`), row(`b`)])).toEqual([]);
 });
 
 test("matches the identity line as well as the name: a pool is looked up by the part of the address you remember", () => {

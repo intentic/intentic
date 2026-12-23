@@ -675,7 +675,7 @@ export const createCliProxyClient = (params: {
                     if (stale !== undefined) {
                         await resetQuota(stale);
                     }
-                    return { groups: read.usage.groups, unavailableModels: read.usage.unavailableModels };
+                    return { groups: read.usage.groups, unavailableModels: read.usage.unavailableModels, paidCredits: read.usage.paidCredits };
                 },
             }));
         },

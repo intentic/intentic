@@ -1,5 +1,7 @@
+import type { JsonValue } from "@intentic/base/json";
 import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
+import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { engineDescriptor } from "../../engines/engine-descriptors.js";
 import { type EngineInstallOutcome, installEngine } from "../../engines/engine-install.js";
 import { engineBinary, forgetEngineResolution } from "../../engines/engine-resolve.js";
@@ -19,6 +21,16 @@ export interface CliDeviceCode {
 
 export interface CliIdentity {
     readonly email?: string;
+}
+
+// How a CLI says what its account has left: an ACP extension request with no parameters, and what its answer means.
+export interface CliUsage {
+    readonly method: string;
+    // What the answer is filed under for the answer watch (usage/drift/answer-vocabulary.ts).
+    readonly endpoint: string;
+    readonly parse: (answer: JsonValue) => AccountUsage | undefined;
+    // Why an answer `parse` read nothing from held no figure, in words for a screen.
+    readonly unread: (answer: JsonValue) => string;
 }
 
 export interface VendorCli {
@@ -42,6 +54,8 @@ export interface VendorCli {
     };
     // Who a freshly signed-in home belongs to, best effort: nothing the CLI said is a nameless row, which renaming fixes.
     readonly identity: (home: string) => Promise<CliIdentity>;
+    // Absent for a CLI that offers no such request, whose rows then carry no usage.
+    readonly usage?: CliUsage;
 }
 
 // The ACP pool's id for one account's process: its home is the process's identity, so one process per account.

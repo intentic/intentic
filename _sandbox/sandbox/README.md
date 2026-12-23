@@ -805,6 +805,13 @@ flowchart LR
   spent allowance in a
   routed refusal envelope stays a spent allowance, not a model off the plan. An admin-granted credit ("send a request to
   your admin") is filed `unmetered`, so no usage reading answers it.
+- Grok publishes one pool, weekly or monthly by plan and shared with the rest of the account's Grok use, and no
+  five-hour window. Each of its three sign-ins is read by whatever holds its token (2026-12-23): Grok Build is asked
+  over ACP on the account's own process (`runtimes/vendor-cli/vendor-cli-usage.ts`), since the daemon never reads a
+  token out of a CLI's home, while OpenCode's sign-in and the translator's are read from the endpoint that CLI asks
+  (`usage/grok/grok-usage.ts`). A free account's answer names no figure, exactly as a paid one's does at zero, so a missing
+  figure reads as zero only on a plan known to be paid and is otherwise no reading. The free plan's own daily cap shows
+  only in the refusal, which is filed `unmetered`.
 - A spent allowance on a plan that publishes no reading (Devin's, Cursor's, an admin's credit) is believed two hours
   when its words name no instant, and for the length of the pool they name where they name one ("Your weekly usage
   quota has been exhausted": a week; `usage/provider-refusals.ts` `unreadHorizon`). A provider whose models all spend

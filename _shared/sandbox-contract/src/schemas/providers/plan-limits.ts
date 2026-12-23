@@ -106,8 +106,8 @@ export { type ModelCooldown, ModelCooldownSchema, type ProviderRefusal, Provider
 export const TranslatorAccountSchema = z.object({
     name: z.string(),
     label: z.string(),
-    // Same shape as `OauthAccount`'s, so account rows are one list. Absent for a provider this sandbox can't read quota
-    // from (Grok) — still renders, as a dot not a ring.
+    // Same shape as `OauthAccount`'s, so account rows are one list. Absent until a reading lands, and for good on a plan
+    // that publishes none (a free Grok one) — still renders, as a dot not a ring.
     usage: AccountUsageWireSchema.optional(),
     // The one live fact a quota read can't produce: CLIProxyAPI benches an auth file the instant upstream refuses it
     // (quota, expired token) and routes around it until `until`. Absent means the proxy is routing to it.

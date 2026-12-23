@@ -18,7 +18,9 @@ import {
     translatorReady,
 } from "../../agent/providers/provider-module.js";
 import type { Services } from "../../composition.js";
-import { type GrokAccountDeps, grokAccountDoor } from "./grok-accounts.js";
+import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
+import type { HeadroomSource } from "../../usage/headroom.js";
+import { type GrokAccountDeps, grokAccountDoor, openCodeGrokHeadroom } from "./grok-accounts.js";
 import { createRoutedGrokCatalog, type GrokCatalog, type GrokCatalogDeps, grokModels } from "./grok-catalog.js";
 import { OPENCODE_XAI_PROVIDER } from "../opencode/xai-models.js";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
@@ -52,6 +54,13 @@ export const createGrokSlice = (
     grokBuild: createCliParts(GROK_BUILD, input),
     grokRouted: createRoutedGrokCatalog(input.cliProxy),
 });
+
+// Grok's half of the headroom service: its own two sign-ins, Grok Build's and OpenCode's. The translator's is read with
+// every other routed subscription's (agent/providers/translator.ts).
+export const grokHeadroom = (grok: Pick<GrokSlice, "grokBuild">, openCode: Services["openCode"], watch: AnswerWatch): readonly HeadroomSource[] => [
+    grok.grokBuild.headroom(watch),
+    openCodeGrokHeadroom(openCode, watch),
+];
 
 // Grok rides OpenCode with xAI subscription OAuth; gated on OpenCode's own connection view. The turn's remote MCP servers
 // and the daemon's own servers ride along over the MCP door (daemon-tools/door-tools.ts), with no gate server, since

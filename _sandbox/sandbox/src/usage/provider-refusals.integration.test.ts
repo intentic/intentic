@@ -209,6 +209,16 @@ test("believes a refusal no reading can answer for as long as the pool its words
     expect(await later.onFile()).toEqual({});
 });
 
+// Grok publishes its paid plans' usage, but not a free account's daily cap: that refusal is believed for the day its words
+// name, not the week a reading would have to answer.
+test("believes a free Grok account's cap for its day, though Grok publishes readings", async () => {
+    const { store } = tempStore();
+    const message = "You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window";
+    await store.record("grok", refusal({ message, unmetered: true, account: "today", at: Date.now() - 20 * 60 * 60_000 }));
+    await store.record("grok", refusal({ message, unmetered: true, account: "yesterday", at: Date.now() - DAY - 60_000 }));
+    expect(((await store.onFile())["grok"] ?? []).map((filed) => filed.account)).toEqual(["today"]);
+});
+
 // A month is the longest cycle a plan sells (reset-sentences.ts), and a billing cycle's refusal names its reset weeks
 // out: Cursor's "for this billing cycle", a Codex monthly credit. Forgotten after a week, the account read ready again
 // with weeks of its cycle left, and the next turn placed on it was refused to learn it again; on a plan that publishes no

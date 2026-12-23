@@ -4,6 +4,9 @@ import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/
 import type { Services } from "../../composition.js";
 import { forgetAccountState } from "../../agent/providers/accounts/account-identity.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
+import { opt } from "../../opt.js";
+import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
+import type { HeadroomSource } from "../../usage/headroom.js";
 import type { OpenCodeLease } from "../opencode/opencode.js";
 import { OPENCODE_XAI_PROVIDER } from "../opencode/xai-models.js";
 
@@ -119,10 +122,23 @@ const pollDeviceApproval = async (lease: Pick<OpenCodeLease, "client" | "listen"
     await client.integration.oauth.cancel({ integrationID: OPENCODE_XAI_PROVIDER, attemptID: attempt }).catch(() => {});
 };
 
-export type GrokAccountDeps = Pick<Services, "openCode" | "headroom" | "providerRefusals">;
+export type GrokAccountDeps = Pick<Services, "accountUsage" | "openCode" | "headroom" | "providerRefusals">;
+
+// How long a forced list waits for the re-measure it asked for, longer than xAI is waited on in all but the worst case.
+const FORCED_USAGE_WAIT_MS = 9_000;
+
+/** What OpenCode's one xAI sign-in has left; no target while it holds none. */
+export const openCodeGrokHeadroom = (openCode: Pick<Services["openCode"], "connected" | "xaiUsage">, watch: AnswerWatch): HeadroomSource => ({
+    targets: async () =>
+        (await openCode.connected(OPENCODE_XAI_PROVIDER))
+            ? [{ key: OPENCODE_XAI_PROVIDER, provider: "grok", whole: true, read: () => openCode.xaiUsage(watch) }]
+            : [],
+});
 
 export const grokAccountDoor = (services: GrokAccountDeps, options: { readonly pause?: PollPause } = {}): AccountDoor => {
     let poll: { readonly handshake: string; readonly controller: AbortController } | undefined;
+    const measure = (withinMs?: number): Promise<void> =>
+        services.headroom.refresh({ scope: { providers: ["grok"], account: OPENCODE_XAI_PROVIDER }, maxAgeMs: 0, watched: true, ...opt("withinMs", withinMs) });
     return {
         start: async () => {
             const lease = await services.openCode.acquire({ providerID: OPENCODE_XAI_PROVIDER });
@@ -141,6 +157,8 @@ export const grokAccountDoor = (services: GrokAccountDeps, options: { readonly p
                         poll = undefined;
                     }
                     lease.release();
+                    // Reads nothing where the attempt ended with no sign-in (openCodeGrokHeadroom).
+                    void measure();
                 });
                 handedOff = true;
                 return { url: authorization.url, code: authorization.code, state: "", flow: "device", variant: "", handshake, expiresAt };
@@ -156,7 +174,16 @@ export const grokAccountDoor = (services: GrokAccountDeps, options: { readonly p
                 poll = undefined;
             }
         },
-        list: async () => ((await services.openCode.connected(OPENCODE_XAI_PROVIDER)) ? [grokAccount] : []),
+        // Unforced, what is on file: serviceability lists on every judgement, and each settled turn re-reads its account.
+        list: async (force) => {
+            if (!(await services.openCode.connected(OPENCODE_XAI_PROVIDER))) {
+                return [];
+            }
+            if (force) {
+                await measure(FORCED_USAGE_WAIT_MS);
+            }
+            return [{ ...grokAccount, ...opt("usage", (await services.accountUsage.read())[OPENCODE_XAI_PROVIDER]) }];
+        },
         rename: async () => {
             throw new Error("The Grok account is OpenCode's to name: it holds the credential, and there is only ever one.");
         },
