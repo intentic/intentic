@@ -99,7 +99,7 @@ instance() {
     say "$name: $(cd "$dir" && ./svc.sh status 2>/dev/null | grep -o 'active (running)' || echo 'NOT running')"
 }
 for n in $(seq 1 "$WORKERS"); do instance "$n" "$NAME-worker-$n" intentic,desktop; done
-# Light instances only ever take the pipeline's two roots; see .github/actionlint.yaml.
+# Light instances only ever take ci.yml's autofix; see .github/actionlint.yaml.
 for n in $(seq 1 "$LIGHT"); do instance "light-$n" "$NAME-light-$n" intentic-light; done
 
 # -- docker and runner logs -----------------------------------------------------------------------------------------

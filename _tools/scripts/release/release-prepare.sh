@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# semantic-release prepareCmd: require the exact artifacts already built and verified by this commit's workflow jobs.
+# The release's first step (release-cut.sh): require the exact artifacts this commit's workflow jobs built and verified.
 # Assemble updater metadata, verify archives and sign SHA256SUMS; do not rebuild tested artifacts here.
 # Failure aborts before tagging, creating a Release or publishing npm packages.
 set -euo pipefail
@@ -8,7 +8,7 @@ VERSION="${1:?usage: release-prepare.sh <version>}"
 : "${PLANNED_RELEASE_VERSION:?PLANNED_RELEASE_VERSION is required}"
 : "${PREBUILT_WINDOWS_DESKTOP_DIR:?PREBUILT_WINDOWS_DESKTOP_DIR is required}"
 if [ "$VERSION" != "$PLANNED_RELEASE_VERSION" ]; then
-  echo "error: semantic-release selected $VERSION after the candidates were built at $PLANNED_RELEASE_VERSION" >&2
+  echo "error: asked to release $VERSION with candidates built at $PLANNED_RELEASE_VERSION" >&2
   exit 1
 fi
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -22,35 +22,35 @@ cd "$(repo_root)"
 # the coupling repo-root.sh exists to remove, and the paths check refuses it by name.
 node _tools/checks/publish-set.mjs "${PUB[@]}"
 
-# The machine agents from linux-build's artifact: present and stamped at THIS version, checked by asking a
+# The agents from release.yml's artifacts: present and stamped at THIS version, checked by asking a
 # binary rather than trusting a directory listing — an artifact from a stale or differently-versioned run
 # would ship agents that report the wrong version forever. The chmod is not cosmetic: Actions artifacts do
 # not preserve file modes, so the downloaded binaries arrive non-executable — harmless to the Release (the
 # install one-liners chmod what they download), fatal to this probe without it.
 for probe in _devices/machine/dist-bin/intentic-machine-linux-amd64 _devices/keyring/dist-bin/intentic-keyring-linux-amd64 _devices/remoted/dist-bin/intentic-remoted-linux-amd64 _hosts/ic/dist-bin/ic-linux-amd64; do
   if [ ! -f "$probe" ]; then
-    echo "error: $probe is missing — the linux-build artifact did not arrive" >&2
+    echo "error: $probe is missing: its artifact did not arrive" >&2
     exit 1
   fi
   chmod +x "$probe"
 done
 reported="$(_devices/machine/dist-bin/intentic-machine-linux-amd64 version 2>/dev/null || true)"
 if [ "$reported" != "$VERSION" ]; then
-  echo "error: the staged intentic-machine reports '${reported}', not ${VERSION} — the linux-build artifact was built at a different version" >&2
+  echo "error: the staged intentic-machine reports '${reported}', not ${VERSION}: its artifact was built at a different version" >&2
   exit 1
 fi
 # The keyring too: `intentic-machine keyring setup` downloads the keyring of the machine's own release, and one stamped
 # otherwise would read as a keyring that is always behind, offering an upgrade that never lands.
 reported="$(_devices/keyring/dist-bin/intentic-keyring-linux-amd64 version 2>/dev/null || true)"
 if [ "$reported" != "$VERSION" ]; then
-  echo "error: the staged intentic-keyring reports '${reported}', not ${VERSION} — the linux-build artifact was built at a different version" >&2
+  echo "error: the staged intentic-keyring reports '${reported}', not ${VERSION}: its artifact was built at a different version" >&2
   exit 1
 fi
 # And remoted: the machine agent replaces a remoted whose version is not its own, so one stamped otherwise would be
 # downloaded again at every start of people's remote access.
 reported="$(_devices/remoted/dist-bin/intentic-remoted-linux-amd64 version 2>/dev/null || true)"
 if [ "$reported" != "$VERSION" ]; then
-  echo "error: the staged intentic-remoted reports '${reported}', not ${VERSION} — the linux-build artifact was built at a different version" >&2
+  echo "error: the staged intentic-remoted reports '${reported}', not ${VERSION}: its artifact was built at a different version" >&2
   exit 1
 fi
 
@@ -73,8 +73,4 @@ node "$DIR/release-checksums.mjs" "$VERSION"
 # and signs nothing, which CI refuses only once a post-quantum key is committed (release-pq-sign.mjs).
 pnpm exec bun --conditions=@intentic/src "$DIR/release-pq-sign.mjs" sums "$VERSION"
 
-# This script ENDS HERE, with the artifacts staged, verified and unpublished. Nothing below the prepare step
-# belongs in it: semantic-release creates and pushes the `v<version>` tag itself the moment prepare returns, so
-# a script that also tagged would hand it a tag that already exists — which is exactly what happened, `fatal:
-# tag 'v1.2.0' already exists`, on every release that ever cut a version. publish-github.sh moved to publishCmd
-# in .releaserc.json, which runs after that tag is on the remote.
+# This script ENDS HERE, with the artifacts staged, verified and unpublished: release-cut.sh tags and publishes them.

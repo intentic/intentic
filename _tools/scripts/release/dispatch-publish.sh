@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dispatch registry publish workflows at semantic-release's tag: tag pushes made with GITHUB_TOKEN do not trigger workflows.
+# Dispatch registry publish workflows at the release's tag: tag pushes made with GITHUB_TOKEN do not trigger workflows.
 # Use the tag rather than main so checkout, version, OIDC claims and provenance all identify the released commit.
 # Dispatch failure is fatal in CI; a successful Release must not silently miss its registry publishes.
 set -euo pipefail
@@ -27,11 +27,11 @@ gh_require_token "it is the only thing that can start the publish workflows"
 # at a ref that does not exist is a 422 with an empty body, which `curl --fail` reports as the bare line
 # `curl: (22) The requested URL returned error: 422` — three of the ten most recent failed pipelines ended on
 # exactly that and nothing else. release.yml no longer calls this script
-# when semantic-release declined to release, so reaching here without the tag now means something worse than
+# when release-cut.sh stood down, so reaching here without the tag now means something worse than
 # the old race, and it should read that way.
 if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1 \
   && ! git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
-  echo "${TAG} does not exist, locally or on origin — semantic-release did not tag this version, so there is" >&2
+  echo "${TAG} does not exist, locally or on origin — nothing tagged this version, so there is" >&2
   echo "nothing for the publish workflows to check out. Not dispatching." >&2
   exit 1
 fi

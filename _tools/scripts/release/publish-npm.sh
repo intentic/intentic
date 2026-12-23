@@ -185,6 +185,6 @@ done
 if [ "$INTERACTIVE" = 1 ]; then
   echo
   echo "Published $published package(s) at $VERSION."
-  echo "If this is the new release tip, tag it so semantic-release continues from here (won't retry old versions):"
+  echo "If this is the new release tip, tag it so the next release continues from here (won't retry old versions):"
   echo "  git tag v$VERSION && git push origin v$VERSION"
 fi

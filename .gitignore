@@ -87,11 +87,6 @@ Thumbs.db
 # Claude Code per-user local settings — never shared across devs.
 /.claude/settings.local.json
 
-# Written by semantic-release's successCmd, read by release.yml's `Release` step to tell "published 1.223.0"
-# apart from "declined because main moved on". Never committed: it is a fact about one run of one job, on a
-# runner whose workspace survives between jobs.
-/.release-cut
-
 # The config agent-test-strength.ts generates next to a package's own, to re-run one test with the turn's
 # changed source served from HEAD. Written and removed inside a single hook call, so this only ever matches if
 # the process died between the two — at which point it is a stray file to overwrite, not a change to review.

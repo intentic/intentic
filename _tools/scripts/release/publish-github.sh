@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish the GitHub Release and assets for the tag semantic-release already pushed; use the checked-out tree, without a mirror.
+# Publish the GitHub Release and assets for the tag release-cut.sh already pushed; use the checked-out tree, without a mirror.
 # Built-in GITHUB_TOKEN needs contents:write. Its tag push does not trigger workflows; dispatch-publish.sh starts registry publishes.
 # Missing credentials skip local dry runs but fail in CI, where a silent skip would leave installers unavailable.
 set -euo pipefail
@@ -14,11 +14,9 @@ GH_API_TOKEN="${GITHUB_TOKEN:-}"
 gh_require_token "this tag is what every publish workflow is dispatched against"
 
 # --- release notes ------------------------------------------------------------------------------------------
-# Rebuilt from the commit range rather than taken from semantic-release: its notes reach exec plugins only as a
-# templated command string, and release notes are exactly the free text that breaks when it is spliced into a
-# shell command. The grouping below is the same conventional-commit grouping, computed where the quoting is safe.
+# From the commit range, grouped by conventional-commit type, here where the quoting is safe.
 #
-# `--exclude "$TAG"` is load-bearing now that this runs in publishCmd: THIS release's tag is already on HEAD by
+# `--exclude "$TAG"` is load-bearing: THIS release's tag is already on HEAD by
 # the time we get here, so an unfiltered `git describe` answers with it and the range collapses to nothing —
 # a Release with empty notes. What is wanted is the release before this one.
 prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$TAG" 2>/dev/null || true)"
@@ -63,11 +61,8 @@ notes="$(
 )"
 
 # --- the Release + its assets -------------------------------------------------------------------------------
-# The tag is NOT created here. semantic-release creates and pushes it between prepare and publish — "create the
-# tag before calling the publish plugins as some require the tag to exists" is its own comment — and this script
-# is one of those plugins. Tagging here as well is what made every real release die at `fatal: tag 'vX.Y.Z'
-# already exists`: the Release and its assets went out, then semantic-release aborted on the second tag, taking
-# the container images and the `stable` pointer down with it.
+# The tag is NOT created here: release-cut.sh makes it once, before this script and before everything else published
+# under it.
 release_id="$(gh_release_id "$REPO" "$TAG")"
 if [ -z "$release_id" ]; then
   echo "==> creating release ${TAG}"

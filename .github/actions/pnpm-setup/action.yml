@@ -21,9 +21,39 @@ inputs:
     required: false
     default: fail
 
+outputs:
+  store-key:
+    description: On a GitHub-hosted runner, the cache key of this week's pnpm store; empty on the fleet, whose store stays on its disk.
+    value: ${{ steps.store-key.outputs.key }}
+  store-hit:
+    description: Whether this week's store was there to restore, `true` when nothing has to save it.
+    value: ${{ steps.store.outputs.cache-hit }}
+
 runs:
   using: composite
   steps:
+    # THE STORE A HOSTED RUNNER STARTS WITHOUT. The fleet's lives on its disk between jobs; a hosted machine is new every
+    # time, and a cold install is over a minute of downloads. Kept in GitHub's cache BY THE WEEK rather than by the
+    # lockfile: the store is content-addressed, so last Monday's serves today's lockfile but for the packages added
+    # since, and a gigabyte saved per lockfile (18 changed it in the week of 2026-12-16) would push every other cache
+    # out of the repository's 10 GB. verify.yml's `core` lane saves it, on main.
+    - name: Name this week's pnpm store
+      id: store-key
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        prefix="pnpm-store-$(uname -m)-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+    - name: Restore the pnpm store
+      id: store
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.PNPM_STORE }}
+        key: ${{ steps.store-key.outputs.key }}
+        restore-keys: ${{ steps.store-key.outputs.prefix }}
+
     - name: Drop a stray Playwright browser cache
       shell: bash
       run: |

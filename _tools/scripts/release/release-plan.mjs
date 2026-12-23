@@ -1,19 +1,30 @@
 import { execFileSync } from "node:child_process";
 import semanticRelease from "semantic-release";
 import { decide, heldMessage, intervalMinutes } from "./release-hold.mjs";
+import { standing } from "./release-standing.mjs";
 
 /* Compute the version before an artifact is built, and hold it back while the last release is younger than
    RELEASE_MIN_INTERVAL_MINUTES (release-hold.mjs says why). Writes `version=` (empty: release nothing) and `held=`
-   (the notice the plan job shows, empty when nothing was held) for $GITHUB_OUTPUT. */
-const result = await semanticRelease(
-    { dryRun: true },
-    {
-        cwd: process.cwd(),
-        env: process.env,
-        stdout: process.stderr,
-        stderr: process.stderr,
-    },
-);
+   (the notice the plan job shows, empty when nothing was held) for $GITHUB_OUTPUT.
+
+   semantic-release reads the commits and picks the version, and nothing else: release-cut.sh does the releasing. It is
+   pointed at this very clone as its remote, because on the real one it plans nothing once main holds a newer commit
+   (it tries a push of HEAD to main and takes the refusal for an answer), and whether HEAD may still be released is
+   release-standing.mjs's question. The clone holds every tag: the plan job checks out the whole history. */
+const stands = standing();
+process.stderr.write(`release-plan: ${stands.verdict}: ${stands.why}\n`);
+const result =
+    stands.verdict === `stand-down`
+        ? false
+        : await semanticRelease(
+              { dryRun: true, repositoryUrl: process.cwd() },
+              {
+                  cwd: process.cwd(),
+                  env: process.env,
+                  stdout: process.stderr,
+                  stderr: process.stderr,
+              },
+          );
 
 const planned = result === false ? `` : result.nextRelease.version;
 const lastTag = result === false ? undefined : result.lastRelease?.gitTag;

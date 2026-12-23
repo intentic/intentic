@@ -2,6 +2,13 @@
 # Publishing requires every relevant proof, including preflight. A red push builds no image: the next green push's `images` (or the release) builds and boots it before any tag moves.
 # Bootstrap ci-base once before the first pipeline: jobs run inside it. ci-desktop's host-side build detects and repairs a missing image.
 # Node/pnpm pins live in package.json/ci-base; docs/ops/ci-runner.md describes the shared fleet and caches.
+#
+# WHICH RUNNER. GitHub's for whatever starts well from nothing: the two roots, the verify lanes (verify.yml), the images
+# and the CI images. They are free here (the repository is public), twenty run at once, and nothing queues. The fleet for
+# what lives off a warm disk or needs the machine: every cargo build (a cold one is twenty minutes, a warm one two), the
+# browser and Postgres tiers, the privileged lane, the deploy. Its six runners share one computer, so a job that would
+# do as well on a hosted one takes a slot from one that would not. A job waits only for what it reads: the fork guard is
+# each job's own `if`, not a `needs` on a job that carries it.
 name: CI
 
 on:
@@ -74,13 +81,13 @@ env:
   CI_HOST_JOBS: "6"
   # THE HOST'S TEST MEMORY POOL: one-GiB slots every job on the box draws its test workers from
   # (_tools/scripts/lib/test-memory-pool.mjs), so a big suite spreads out when the box is quiet and runs on one worker
-  # when it is not. 16 of the WSL VM's 26 GB; the rest is for typechecks, builds and Docker. verify.yml holds the same
-  # pair, and docs/ops/ci-runner.md says when to change them.
+  # when it is not. 16 of the WSL VM's 26 GB; the rest is for typechecks, builds and Docker. docs/ops/ci-runner.md says
+  # when to change it.
   TEST_SLOTS_DIR: /ci-cache/test-slots
   TEST_TIMINGS_DIR: /ci-cache/test-timings
   TEST_SLOTS: "16"
-  # The first six slots are the gates' alone (verify.yml's groups set TEST_SLOTS_PRIORITY=gate): a job here that gates
-  # nothing cannot leave the web suite one worker, which is how run 37694899281 spent 14.6 minutes on it instead of 4.3.
+  # The first six slots are the gates' alone (verify-providers, verify-machine and netd-check set
+  # TEST_SLOTS_PRIORITY=gate), so a job that gates nothing cannot leave one of them a single worker.
   # A suite that would spread over three workers or more and finds less than half of them free waits up to 90 s for
   # room, holding what it got (test-memory-pool.mjs).
   TEST_SLOTS_RESERVED: "6"
@@ -101,35 +108,13 @@ jobs:
     # PR workflows come from the PR merge ref, so a fork can remove this guard; repository approval protects that case.
     # Review an outside contribution, then push its branch into this repository to run fleet CI.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # ON THE LIGHT LANE, with `preflight`: two runner processes on the same host that carry `intentic-light` and
-    # nothing else, so no other job can land on them and the two roots never queue. On the six shared runners they
-    # did: a push's `preflight` waited 7.5 minutes behind the previous push's 15-minute jobs (run 37694899281), and
-    # every job of the new push waited with it, including the copies whose start cancels the superseded push's.
-    runs-on: [self-hosted, intentic-light]
-    # IN THE CONTAINER like every job that only reads the checkout, and that placement is worth ~4.5 minutes
-    # per pipeline. This used to be a host job, and a host job on these runners must first chown the whole
-    # persistent workspace back from the container jobs (which run as root) before checkout can write
-    # `.git/index.lock` — a ~110k-inode reclaim that measured 4+ minutes on every single pipeline. Inside the
-    # container the checkout runs as root like everything else and there is nothing to reclaim. The two jobs
-    # that genuinely must run on the host — ci-base and ci-desktop, which docker-build the CI images — carry
-    # the reclaim step themselves, and they run only when their own Dockerfiles change.
-    #
-    # The cost is one more pull of an image the runner already has, and one sharper bootstrap edge: on a
-    # repository that has never published ci-base, this job cannot start at all — which the header's FIRST RUN
-    # hand-push already covers, and which the `missing` probe below could never fix anyway (the probe needs
-    # this job running to say the image is absent).
-    container:
-      image: ghcr.io/intentic/ci-base:latest
-      volumes:
-        # The docker socket is what `docker manifest inspect` (the `missing` probe below) talks through.
-        - /var/run/docker.sock:/var/run/docker.sock
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    # Every job in this file carries a timeout, because the Actions default is 360 MINUTES. There are six
-    # runner processes on one host, so an unbounded hang is a sixth of the fleet parked for six hours. The
-    # heavy jobs get 60; the two that only read the checkout get 15.
-    timeout-minutes: 15
+    # ON GITHUB'S RUNNERS, AND ON NO CONTAINER, because every other job waits for this answer. On the fleet it waited its
+    # turn: 7.5 minutes behind the previous push's jobs (run 37694899281), then on two runner processes kept for the
+    # roots alone, and for as long as the one computer behind them all was off (2026-12-22, nine hours of pushes). What it
+    # needs is git, node and `docker manifest inspect`, which a hosted runner has, so pulling ci-base would only add to it.
+    runs-on: ubuntu-24.04
+    # Every job in this file carries a timeout, because the Actions default is 360 MINUTES.
+    timeout-minutes: 10
     outputs:
       ci-base: ${{ steps.filter.outputs.ci-base }}
       ci-desktop: ${{ steps.filter.outputs.ci-desktop }}
@@ -146,13 +131,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           # Depth 1; fetch-base.sh below fetches as far back as the base the diff needs, and says why not everything.
-          # Keeping node_modules is per-checkout on Actions, and this job runs in every pipeline: a
-          # `git clean -ffdx` here deletes the 69k-file install, the local .turbo and .image-out on whichever
-          # of the six workspaces it lands on, and the next job to land there repays it as a 2-3 minute cold
-          # install.
-          clean: false
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
       - name: Fetch the history back to the base
         shell: bash
         env:
@@ -160,8 +143,7 @@ jobs:
         run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
 
       # For the `missing` probe below — the CI images are private packages, so reading a manifest needs the
-      # same credential pulling one does. Seconds, and this job is off the critical path: preflight starts
-      # beside it, not after it. Guarded on the same branch the probe is, so the one pipeline that cannot use
+      # same credential pulling one does. Guarded on the same branch the probe is, so the one pipeline that cannot use
       # a registry credential — a pull request from a fork, whose GITHUB_TOKEN is downgraded to read — never
       # has to present one.
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -223,19 +205,15 @@ jobs:
   # Every publisher must explicitly require preflight success; verify groups no longer propagate that verdict.
   # Workflow lint shares this job to avoid another root slot; its cached, pinned binaries are the only network dependency here.
   preflight:
-    # The second DAG root — see the fork boundary on `changes`. The verify groups hang off
-    # this one (they wait for it, and its skip skips them), so it carries the same guard rather than inheriting one.
+    # The second DAG root, with its own fork guard as every root has: see `changes`.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # The light lane, for `changes`' reason.
-    runs-on: [self-hosted, intentic-light]
+    # Hosted for `changes`' reason; in ci-base because the scripts' own suites use what it carries.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
       # Hardcoded rather than an `env` reference: workflow-level `env` is not one of the contexts available to
       # `jobs.<id>.container`, so this string is repeated per job by the language's rules, not by choice.
       image: ghcr.io/intentic/ci-base:latest
-      volumes:
-        - /ci-cache:/ci-cache
-        - /var/run/docker.sock:/var/run/docker.sock
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -248,21 +226,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Same reason as the `changes` job: this one also runs in every pipeline, and a clean checkout here
-          # is a cold install charged to whichever job lands on this workspace next.
-          clean: false
-      # THE WORKSPACE OUTLIVES THE COMMIT: checkout here is `clean: false` (above), so a rename leaves its old
-      # directories on this persistent runner — a moved package's former directory keeps its node_modules/dist
-      # and no git operation will ever remove it. The layout check then fails on ghosts no commit can fix
-      # (5464 tracked files all passing, and the check still failing). Prune them first; --prune deletes exactly the
-      # directories the check would have named.
-      #
-      # INLINE HERE AND ONLY HERE: the prune's real home is the pnpm-setup composite, beside the other repairs
-      # the persistent workspace needs, which is what covers every job that installs — `quick`'s push check runs
-      # this same check after it, and the verify groups used to run it too and failed on it (run 34046947138). This
-      # job is the one that deliberately uses no composite (checkout only, no node_modules, no network), so it
-      # carries its own.
-      - run: node _tools/checks/layout.mjs --prune
       # EVERY CHECK THE MANIFEST LISTS, side by side (_tools/checks/manifest.mjs says what each is for): the
       # lockfile against the manifests, every test file in a type-check program and under a budget, the workflow
       # policy (fork boundary, permission ceilings, provenance runners, tag triggers), the byte scan, the
@@ -302,8 +265,7 @@ jobs:
   # Share the changes job's event/base decision; this job gates nothing and main's fix agent hears only its blocking failures.
   # Leave typechecking to the verify groups; duplicating their package closures here consumed shared-runner memory without earlier feedback.
   quick:
-    needs: [changes, preflight]
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-quick
@@ -385,23 +347,21 @@ jobs:
   # (`continue-on-error`, and every step ends 0), so a fixer that broke costs a missing fix and nothing else.
   #
   # The push uses this job's GITHUB_TOKEN with `contents: write`, the only write in this file outside the
-  # publishers. GitHub starts no workflow run from a GITHUB_TOKEN push, and the push leaves main ahead of the commit
-  # this run measured, so this run's release plan finds main moved and publishes nothing. Left there, a green push
-  # whose formatting needed fixing released nothing until somebody pushed again (v1.429.0 sat for a day that way,
-  # run 44899062439). So after the push the job dispatches this workflow at main (`actions: write`; a dispatch is the
+  # publishers. GitHub starts no workflow run from a GITHUB_TOKEN push, so main's head would be a commit nothing measured
+  # until somebody pushed again (v1.429.0 sat for a day that way, run 44899062439). So after the push the job dispatches this workflow at main (`actions: write`; a dispatch is the
   # one event GITHUB_TOKEN may start a run with) and hands it the push's own `before`: that run measures the whole
   # push plus the fix from the same base, and the gates below that publish on a push publish on it too. It never
   # loops: this job runs on a push only, so the dispatched run fixes nothing and dispatches nothing. The
   # checkout keeps no credential (`persist-credentials: false`, as zizmor's artipacked rule asks of every checkout
-  # but release.yml's two): the token reaches git only on the push's own command line, as a header it does not
+  # but release.yml's `publish`): the token reaches git only on the push's own command line, as a header it does not
   # write anywhere, in the one step that pushes.
   #
-  # On the light lane, because it waits on nothing heavy, in ci-desktop because that image carries both node and the
+  # On the light lane, two runner processes on the fleet's computer that carry `intentic-light` alone, so a fix is not
+  # queued behind the push's own jobs while main moves on; in ci-desktop because that image carries both node and the
   # rust toolchain rustfmt needs. The install is the one oxlint needs, against the warm shared store; it is skipped
   # when the push changed no file oxlint reads, and removed again at the end (the last step says why). No job-level concurrency group: a queued run would cancel the one
   # waiting before it, and the head check before the push already makes two of these at once harmless.
   autofix:
-    needs: [changes]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.fork
     runs-on: [self-hosted, intentic-light]
     timeout-minutes: 15
@@ -509,11 +469,9 @@ jobs:
             echo "the push was refused (main moved, or a protection rule refuses this token), so the fix is not on main" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
-      # The light lane's workspace outlives the job (`clean: false`), and the next job on it is a `changes` or a
-      # `preflight` that reads the checkout alone: put every tracked file back to the commit this job checked out, so a
-      # fix that was not pushed is not what that job reads, and take the install away again, since preflight's checks
-      # that read node_modules where it exists (vue-templates, i18n-keys) would otherwise read this commit's install
-      # against a later commit's tree.
+      # The light lane's workspace outlives the job (`clean: false`): put every tracked file back to the commit this job
+      # checked out, so a fix that was not pushed is not what the next push's formatters start from, and take the install
+      # away again, since it is this commit's and theirs is a later tree.
       - if: always()
         shell: bash
         env:
@@ -529,8 +487,8 @@ jobs:
   # Fresh databases cannot expose edits to already-applied SQL or NOT NULL additions without defaults; check-migrations.sh reads both.
   # Use Git history back to the base (fetch-base.sh) and an empty disposable Postgres service; Actions services share this job's network, unlike host-socket docker run.
   migrations:
-    needs: [changes, preflight]
-    if: ${{ !cancelled() && needs.changes.outputs.platform == 'true' && needs.preflight.result != 'skipped' }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.platform == 'true' }}
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-migrations
@@ -614,8 +572,14 @@ jobs:
           fi
           bash _tools/scripts/verify/check-migrations.sh "$base"
 
-  # The CI job image itself. Runs only when _tools/ci-base changes — every other pipeline skips it. It cannot
-  # run inside ci-base (building that is the point), so it runs on the host runner directly.
+  # The CI job image itself. Runs only when _tools/ci-base changes (or its tag is gone from the registry) — every other
+  # pipeline skips it. It cannot run inside ci-base (building that is the point), so it runs on the runner itself.
+  #
+  # HOSTED, because the image leaves for the registry whichever machine builds it. On the fleet it had to hand a
+  # workspace container jobs had written as root back to the runner's user first, and every build of it (eleven in the
+  # week of 2026-12-16, 11 minutes at the median, 46 at worst) sat in front of verify-core and verify-machine.
+  # build-ci-image.sh takes the layers whose steps did not change from the published image, so a bumped tool rebuilds
+  # from its own step down.
   #
   # `latest` is pushed ONLY from main: a pull request touching this dir still builds the image to prove it
   # compiles, but must not move the tag every other pipeline pulls. Consequence: a PR that needs a NEW tool in
@@ -623,57 +587,24 @@ jobs:
   ci-base:
     needs: changes
     if: needs.changes.outputs.ci-base == 'true'
-    runs-on: [self-hosted, intentic]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     # Pushes ci-base:latest, so it needs the write the workflow default withholds.
     permissions:
       contents: read
       packages: write
     steps:
-      # THE ONE THING A HOST JOB MUST DO BEFORE IT CHECKS OUT. Every container job on these runners runs as
-      # root, and all of them share ONE persistent workspace per runner — so a container job's checkout leaves
-      # a root-owned tree, and a job that runs on the host as the runner user cannot write `.git/index.lock`.
-      # Checkout fails, then fails a second time trying to delete the tree it also cannot write. This job and
-      # ci-desktop are the only Linux jobs left on the host (docker-building the CI images is why), so they are
-      # the only two that pay the reclaim — and only when their own Dockerfiles change, not per pipeline.
-      #
-      # The runner user is in the docker group, so a throwaway root container hands the tree back without sudo.
-      # This cannot be a composite action in .github/actions: those are read out of the workspace, which is the
-      # very thing this step exists to make readable.
-      - name: Reclaim the workspace from the container jobs
-        shell: bash
-        run: |
-          set -euo pipefail
-          [ -d "$GITHUB_WORKSPACE" ] || exit 0
-          # Whichever CI image the runner already has, so this needs no registry credential and no third-party
-          # image. Neither one present means no container job ever ran here, so nothing can be root-owned.
-          img=$(docker image ls -q ghcr.io/intentic/ci-base:latest)
-          [ -n "$img" ] || img=$(docker image ls -q ghcr.io/intentic/ci-desktop:latest)
-          [ -n "$img" ] || exit 0
-          docker run --rm --entrypoint chown -v "$GITHUB_WORKSPACE:/w" "$img" -R "$(id -u):$(id -g)" /w
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # This job needs no install, but it runs on a workspace other jobs reuse — cleaning it would charge
-          # the next one a cold install. The build context is _tools/ci-base, whose tracked files checkout
-          # force-updates either way.
-          clean: false
-      # Login and BuildKit share this job's credentials, even when multiple runners share an OS account.
       - uses: ./.github/actions/ghcr-login
-        env:
-          DOCKER_CONFIG: ${{ runner.temp }}/ci-image-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         with:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Export directly from the build so concurrent jobs cannot replace its image in the host's image store.
       - name: Build the image and publish it from main
         env:
-          DOCKER_CONFIG: ${{ runner.temp }}/ci-image-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-          CI_IMAGE_PUSH: ${{ github.ref == 'refs/heads/main' }}
-        run: >-
-          docker build -t ghcr.io/intentic/ci-base:latest
-          --output "type=image,store=false,unpack=false,push=$CI_IMAGE_PUSH" _tools/ci-base
+          PUSH: ${{ github.ref == 'refs/heads/main' }}
+        run: bash _tools/scripts/image/build-ci-image.sh ci-base
 
   # Separate heavy desktop toolchain image; rebuild when it or ci-base changes because its base tag is mutable.
   # Downstream consumers must guard both builds: skipped ci-desktop can mean its base failed, not that its toolchain is current.
@@ -682,81 +613,79 @@ jobs:
     needs: [changes, ci-base]
     # Wrapped in ${{ }} because a bare leading `!` is a YAML tag indicator, not an operator.
     if: ${{ !cancelled() && needs.changes.outputs.ci-desktop == 'true' && needs.ci-base.result != 'failure' }}
-    runs-on: [self-hosted, intentic]
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     # Pushes ci-desktop:latest — same reason as ci-base.
     permissions:
       contents: read
       packages: write
     steps:
-      # As in ci-base: a host job, so the workspace comes back before checkout — see there for why.
-      - name: Reclaim the workspace from the container jobs
-        shell: bash
-        run: |
-          set -euo pipefail
-          [ -d "$GITHUB_WORKSPACE" ] || exit 0
-          img=$(docker image ls -q ghcr.io/intentic/ci-base:latest)
-          [ -n "$img" ] || img=$(docker image ls -q ghcr.io/intentic/ci-desktop:latest)
-          [ -n "$img" ] || exit 0
-          docker run --rm --entrypoint chown -v "$GITHUB_WORKSPACE:/w" "$img" -R "$(id -u):$(id -g)" /w
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # As in ci-base: nothing here reads node_modules, but cleaning the workspace costs the next job.
-          clean: false
       - uses: ./.github/actions/ghcr-login
-        env:
-          DOCKER_CONFIG: ${{ runner.temp }}/ci-image-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         with:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build the image and publish it from main
         env:
-          DOCKER_CONFIG: ${{ runner.temp }}/ci-image-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-          CI_IMAGE_PUSH: ${{ github.ref == 'refs/heads/main' }}
-        run: >-
-          docker build --pull -t ghcr.io/intentic/ci-desktop:latest
-          --output "type=image,store=false,unpack=false,push=$CI_IMAGE_PUSH" _tools/ci-desktop
+          PUSH: ${{ github.ref == 'refs/heads/main' }}
+        run: bash _tools/scripts/image/build-ci-image.sh ci-desktop
 
-  # Verify one release group per job; shared dependencies overlap, but minimize duplicate suites running concurrently.
-  # Compare turbo --dry=json closures when changing groups so every package's typecheck/build/test remains covered.
+  # Verify one release group per job, in lanes side by side (verify.yml says what a lane is and why they are hosted).
+  # Compare turbo --dry=json closures when changing groups or lanes so every package's typecheck/build/test remains
+  # covered: verify-lanes.test.mjs does, for the lanes below.
   # Desktop owns its two packages; platform owns web tests. share-view still requires web#build, so subtract only web's own tasks here.
   # Wait for this push's ci-base build, but run even if it skips/fails; otherwise newly added tools are tested against an older image.
+  #
+  # THE DAEMON'S SUITE HAS THREE LANES OF ITS OWN. Its 2,000 files were 8.5 minutes of this group's 10 at the median and
+  # missed the cache in 19 runs of 20, since nearly every push touches the daemon: everything else waited behind the one
+  # suite that always runs. `daemon-1` also carries its typecheck and build.
   verify-core:
-    needs: [preflight, ci-base]
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
-    # Superseded by a newer push's copy of this job: see SUPERSEDED in the header.
+    needs: ci-base
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    # A newer push's copy of this job supersedes it (the workflow's `concurrency` says what is cancelled and what is not).
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-verify-core
       cancel-in-progress: true
     uses: ./.github/workflows/verify.yml
     with:
-      report-name: core
-      filters: "--filter=@intentic/*... --filter=!@intentic/desktop-app --filter=!@intentic/desktop-smoke --filter=!@intentic/web"
+      lanes: >-
+        [
+          {"name": "core", "tasks": "typecheck build test", "concurrency": 3,
+           "filters": "--filter=@intentic/*... --filter=!@intentic/desktop-app --filter=!@intentic/desktop-smoke --filter=!@intentic/web --filter=!@intentic/sandbox"},
+          {"name": "daemon-1", "tasks": "typecheck build test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "1/3"},
+          {"name": "daemon-2", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "2/3"},
+          {"name": "daemon-3", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "3/3"}
+        ]
     secrets: inherit
 
   # The hosted platform — api, web, prisma, api-contract, capability-catalog, e2e — and their closure, which
   # reaches every extension, because web declares their UI bundles as workspace dependencies and compiles them
   # in. Gates images-platform, which rolls the api and the edge, and the release, which ships the hosted editor.
   #
-  # THE ONE JOB THAT RUNS THE WEB'S SUITE (875 files, the largest in the repo). It used to run in five jobs a push:
+  # THE ONE JOB THAT RUNS THE WEB'S SUITE (1,600 files). It used to run in five jobs a push:
   # here, verify-site, desktop-check and both verify-clocks legs, at 19 to 25 minutes each on one worker, which was half
   # of every pipeline's runner-minutes (2026-10-07). verify-core subtracts web, desktop-check tests only the desktop
   # packages, verify-clocks (nightly.yml now) runs only the web files that can see a clock, and verify-site is gone.
+  # Its own two lanes here, for the reason the daemon's suite has three in verify-core.
   verify-platform:
-    needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-verify-platform
       cancel-in-progress: true
     uses: ./.github/workflows/verify.yml
     with:
-      report-name: platform
       # @intentic/ingress rides this gate rather than only verify-core's, because this job is the one thing
       # that decides whether production rolls — and the edge is now part of what rolls. A package shipped by a
       # pipeline it is not verified by is a package that can ship broken.
-      filters: "--filter=./_platform/*... --filter=@intentic/web... --filter=@intentic/api-contract... --filter=@intentic/capability-catalog... --filter=@intentic/e2e... --filter=@intentic/localhost-https... --filter=@intentic/onboarding..."
+      lanes: >-
+        [
+          {"name": "platform", "tasks": "typecheck build test", "concurrency": 3,
+           "filters": "--filter=./_platform/*... --filter=@intentic/web... --filter=@intentic/api-contract... --filter=@intentic/capability-catalog... --filter=@intentic/e2e... --filter=@intentic/localhost-https... --filter=@intentic/onboarding... --filter=!@intentic/web"},
+          {"name": "web-1", "tasks": "typecheck build test", "concurrency": 2, "filters": "--filter=@intentic/web", "shard": "1/2"},
+          {"name": "web-2", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/web", "shard": "2/2"}
+        ]
     secrets: inherit
 
   # THE PROVIDER CONFORMANCE GATE: every provider's REAL CLI, driven by the real adapter, against a local
@@ -772,8 +701,7 @@ jobs:
   # It does not stand down quietly: with the switch on and a CLI missing, the suite FAILS naming the pack, on
   # the principle that a release gate which skips itself is not a gate.
   verify-providers:
-    needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-verify-providers
@@ -790,6 +718,8 @@ jobs:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       PNPM_STORE: /ci-cache/pnpm-store
       TURBO_CACHE_DIR: /ci-cache/turbo
+      # The release waits on this job, so it draws from the slots kept for the gates (TEST_SLOTS_RESERVED above).
+      TEST_SLOTS_PRIORITY: gate
       # The daemon resolves @cursor/sdk from here (cursor/cursor-sdk.ts); the pack's own prefix is not writable
       # in this container and the licence keeps it out of the image anyway.
       INTENTIC_CURSOR_SDK_DIR: /ci-cache/cursor-sdk
@@ -811,8 +741,8 @@ jobs:
   # Run only these test files because their other package suites already run in verify-core; keep workflow-policy's lane coverage intact.
   # Wait for ci-base, and require this proof before publishing sandbox images/releases.
   verify-machine:
-    needs: [preflight, ci-base]
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
+    needs: ci-base
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-verify-machine
@@ -831,6 +761,8 @@ jobs:
       PNPM_STORE: /ci-cache/pnpm-store
       TURBO_CACHE_DIR: /ci-cache/turbo
       INTENTIC_CI_LANE: machine
+      # As verify-providers: a gate's share of the test memory pool.
+      TEST_SLOTS_PRIORITY: gate
       # Not $HOME, which a job container maps to a throwaway /github/home (images-platform says what a browser left
       # there cost).
       PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
@@ -902,8 +834,8 @@ jobs:
   # the sidecar does not serve. On `local-face` (affected.mjs), whose graph from @intentic/desktop-app is everything the
   # face is built from: the editor, the UI kit, the sidecar and the sandbox contract; and the tier's own files.
   local-face:
-    needs: [changes, preflight]
-    if: ${{ !cancelled() && needs.changes.outputs.local-face == 'true' && needs.preflight.result != 'skipped' }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.local-face == 'true' }}
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-local-face
@@ -965,8 +897,8 @@ jobs:
   # `agents-aot` (affected.mjs): those packages and what they import, or the scripts that compile them. The other
   # platforms' builds are compiled and asked on their own runners by release.yml.
   agents-aot:
-    needs: [changes, preflight]
-    if: ${{ !cancelled() && needs.changes.outputs.agents-aot == 'true' && needs.preflight.result != 'skipped' }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.agents-aot == 'true' }}
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-agents-aot
@@ -1111,8 +1043,8 @@ jobs:
   # annotated and pass. Over main's pushes 2026-10-23..11-05 fmt failed this job 3 times and netd-check once, and
   # `-D warnings` failed ic-check once, none of them on code that was wrong.
   desktop-check:
-    needs: [changes, preflight, ci-base, ci-desktop]
-    if: ${{ !cancelled() && needs.changes.outputs.desktop == 'true' && needs.preflight.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.desktop == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
     runs-on: [self-hosted, intentic, desktop]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-desktop-check
@@ -1200,8 +1132,8 @@ jobs:
   # fmt and clippy reported as desktop-check's comment says, tests — in the same image (it bakes the rust toolchain); no webkit/tauri in
   # either, so both are seconds off a warm registry.
   ic-check:
-    needs: [changes, preflight, ci-base, ci-desktop]
-    if: ${{ !cancelled() && needs.changes.outputs.ic == 'true' && needs.preflight.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.ic == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
     runs-on: [self-hosted, intentic, desktop]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ic-check
@@ -1283,8 +1215,8 @@ jobs:
   # It ends by running the daemon's feed suite against the netd binary it built (the `netd` lane), which is why the sandbox
   # image and the release wait on it too, and why `netd` also fires on the daemon's end of the socket (affected.mjs).
   netd-check:
-    needs: [changes, preflight, ci-base, ci-desktop]
-    if: ${{ !cancelled() && needs.changes.outputs.netd == 'true' && needs.preflight.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.netd == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
     runs-on: [self-hosted, intentic, desktop]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-netd-check
@@ -1300,6 +1232,8 @@ jobs:
     env:
       CARGO_HOME: /ci-cache/cargo
       CARGO_TARGET_DIR: /ci-cache/netd-check-target
+      # As verify-providers: a gate's share of the test memory pool.
+      TEST_SLOTS_PRIORITY: gate
     defaults:
       run:
         working-directory: _sandbox/netd
@@ -1392,8 +1326,8 @@ jobs:
   # Windows archives are inspected here; separate Windows jobs execute them. Real sandbox setup remains nightly.
   # Main's same build/install proof runs nightly and at release time, so packaging-only regressions may surface there rather than per push.
   desktop-verify:
-    needs: [changes, preflight, ci-base, ci-desktop]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.desktop_smoke && needs.preflight.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.desktop_smoke && needs.changes.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
     runs-on: [self-hosted, intentic, desktop]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-desktop-verify
@@ -1442,8 +1376,8 @@ jobs:
   # installer fixes can be proved before landing. On main the Windows tiers run in nightly.yml (its own cross-build,
   # then tiers 1 to 4 on the Windows machine) and in a releasing push's release.yml windows-verify, at the real version.
   desktop-windows-build:
-    needs: [changes, preflight, ci-base, ci-desktop]
-    if: ${{ !cancelled() && inputs.windows_smoke && needs.preflight.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && inputs.windows_smoke && needs.changes.result != 'skipped' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
     runs-on: [self-hosted, intentic, desktop]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-desktop-windows-build
@@ -1522,8 +1456,7 @@ jobs:
   # two of them building the web: 1.1 + 5.0 + 3.2 minutes of median work behind three runner slots on every platform
   # push (2026-10-16..11-23, 410 pushes), on a fleet whose six omen workers pause for every release's Windows smoke.
   # As steps they share one setup and one web build (turbo replays signin's for compat), and each still runs whatever
-  # the one before it said, so a failed tier names itself and hides nothing. The job still finishes inside
-  # verify-platform's 10 to 17 minutes, which images-platform waits on anyway.
+  # the one before it said, so a failed tier names itself and hides nothing.
   #
   # - billing: the paid-checkout -> webhook -> plan -> entitlement/wake chain against the real API and a migrated
   #   Postgres, Stripe stubbed at its client seam. On `platform` only: it is the api's chain, and the sign-in harness
@@ -1535,8 +1468,8 @@ jobs:
   #
   # Run on platform as well as signin changes so images-platform always has every proof before deploying the editor.
   e2e-platform:
-    needs: [changes, preflight]
-    if: ${{ !cancelled() && (needs.changes.outputs.platform == 'true' || needs.changes.outputs.signin == 'true') && needs.preflight.result != 'skipped' }}
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.platform == 'true' || needs.changes.outputs.signin == 'true') }}
     runs-on: [self-hosted, intentic]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-e2e-platform
@@ -1622,7 +1555,18 @@ jobs:
   # Publish sandbox/dind-host on relevant main pushes; require core/machine proofs and preflight explicitly, without unrelated group gates.
   # Verify groups run even when preflight fails, so their success alone cannot authorize a publish.
   # Wait for the release verdict and skip when it released: versioned release builds also move latest, avoiding duplicate image work.
+  # Skip too when a newer green push took this one's place in the release queue (cancelled with nothing planned): that push
+  # builds the images, and this one's would only be replaced by them.
+  #
+  # ONE JOB, ONE LEG PER ARCHITECTURE, each on a hosted runner of that architecture, because the trees payload must be
+  # prepared on the arch it ships for (pnpm deploy fetches the HOST arch's native prebuilds; publish-images.sh says the
+  # rest). The amd64 half used to be built on the fleet, where it took 21 minutes at the median, 13 of them pushing the
+  # layers up a home connection; the arm64 half, the same image on the same kind of machine these legs run on, took 13.5
+  # from nothing with the push at 2.6. A hosted runner also holds nothing another branch's job left behind, which is what
+  # the release-only volume and the emptied workspace were for. The release does NOT reuse these sha tags: its halves are
+  # version-stamped inside release.yml (`images` there) so a released manifest's halves never skew.
   images:
+    name: images (${{ matrix.arch }})
     needs: [changes, preflight, verify-core, verify-machine, netd-check, release]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
@@ -1631,26 +1575,27 @@ jobs:
       && needs.verify-core.result == 'success'
       && needs.verify-machine.result == 'success'
       && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
-      && (needs.release.outputs.version == '' || needs.release.result != 'success')
-    runs-on: [self-hosted, intentic]
-    container:
-      # ci-base (node + docker CLI), not a bare docker image: prepare-image-trees.sh compiles the payload
-      # JOB-side — off the release volume's pnpm store and turbo cache, never the verify matrix's, which pull
-      # requests write — and the Dockerfile is left with pure COPYs.
-      image: ghcr.io/intentic/ci-base:latest
-      volumes:
-        # The release-only volume, never the host directory pull-request jobs write (release.yml's header).
-        - intentic-release-cache:/ci-cache
-        - /var/run/docker.sock:/var/run/docker.sock
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    timeout-minutes: 60
+      && (needs.release.outputs.version == '' && needs.release.result != 'cancelled' || needs.release.outputs.version != '' && needs.release.result != 'success')
+    strategy:
+      # A half that fails leaves the other to finish: its layers are the next push's warm cache.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     # Publishes the sandbox and dind-host tags, so write here rather than in the workflow default.
     permissions:
       contents: read
       packages: write
     env:
+      ARCH: ${{ matrix.arch }}
+      # Off the fleet, so off its cache: turbo CREATES the directory it is pointed at and dies on the permission error,
+      # /ci-cache being at a hosted runner's filesystem root.
+      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo-cache
       # No turbo remote cache: pull-request jobs hold the same TURBO_TOKEN (release.yml's header says the rest).
       TURBO_API: ""
       TURBO_TEAM: ""
@@ -1660,82 +1605,14 @@ jobs:
       # probes per image. Adding a registry here means adding a login step for it too.
       REGISTRIES: ghcr.io/intentic
     steps:
-      # Nothing a pull request's job left on this runner: the workspace, .git included, and $HOME (release.yml's header).
-      - name: Start from an empty workspace and home
-        run: find "$GITHUB_WORKSPACE" "$HOME" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
-      - uses: ./.github/actions/pnpm-setup
-      - uses: ./.github/actions/ghcr-login
-        with:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - run: bash _tools/scripts/image/prepare-image-trees.sh
-      # `shell: bash` because the job's default is `sh`, where the `${VAR::N}` slice below is a Bad substitution.
-      # The sandbox pushes per-arch tags (this runner is the amd64 half; images-arm64 is the other) and the
-      # merge job publishes the plain multi-arch tags; dind-host stays single-arch (publish-images.sh says why).
-      - run: TAGS="latest sha-${GITHUB_SHA::8}" ARCH_SUFFIX=-amd64 IMAGES=sandbox bash _tools/scripts/image/publish-images.sh
-        shell: bash
-      # THE HALVES MUST BOOT BEFORE ANY MOVING TAG POINTS AT THEM. Everything upstream of this job ran in the
-      # development install; the image runs a `pnpm deploy --prod` tree, and a daemon that dies on an import
-      # missing from THAT tree leaves every check above passing (smoke-image.sh's header tells the story). This
-      # is the first and only per-push step that starts the artifact. It runs against the SHA tags just pushed
-      # — the published bytes, not a local build — and a failed step means images-merge never stitches `latest`,
-      # so consumers stay on the previous good pair.
-      - run: bash _tools/scripts/image/smoke-image.sh "ghcr.io/intentic/sandbox:sha-${GITHUB_SHA::8}-amd64" "ghcr.io/intentic/sandbox:core-sha-${GITHUB_SHA::8}-amd64"
-        shell: bash
-      # NO `latest` HERE, deliberately — the immutable SHA tag only. dind-host has no halves to stitch, so it
-      # used to get its moving tag written right here, in the same step that built it, while sandbox:latest
-      # waited for images-merge. That made the two images move at different times, and images-arm64 is the leg
-      # most likely to fail: when it did, the registry held a NEW dind-host:latest beside the PREVIOUS
-      # sandbox:latest — a pair nothing had tested together, and the pair nightly's tiers reference by name. images-merge promotes this tag once both
-      # sandbox halves are in, so the two images move together or neither does.
-      - run: TAGS="sha-${GITHUB_SHA::8}" IMAGES=dind-host bash _tools/scripts/image/publish-images.sh
-        shell: bash
-
-  # The sandbox image's arm64 half, natively built — GitHub's hosted arm runners rather than the x86 fleet,
-  # because the trees payload must be prepared on the arch it ships for (pnpm deploy fetches the HOST arch's
-  # native prebuilds; publish-images.sh says the rest). Cold caches by construction (no /ci-cache off the
-  # fleet): pnpm's store rides setup-node's cache, turbo rebuilds, and the docker build warms itself off the
-  # registry's own arm64 tags. The release does NOT reuse these sha tags — its arm64 half is version-stamped
-  # inside release.yml (sandbox-arm64 there) so a released manifest's halves never skew.
-  images-arm64:
-    needs: [changes, preflight, verify-core, verify-machine, netd-check, release]
-    # Gated on preflight and the release the way `images` is: the release's sandbox-arm64 builds this half on a
-    # releasing push.
-    if: |
-      !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.images == 'true'
-      && needs.preflight.result == 'success'
-      && needs.verify-core.result == 'success'
-      && needs.verify-machine.result == 'success'
-      && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
-      && (needs.release.outputs.version == '' || needs.release.result != 'success')
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: write
-    # OFF THE FLEET, SO OFF THE FLEET'S CACHE. The workflow-level TURBO_CACHE_DIR names /ci-cache, a host
-    # directory the self-hosted runners mount and a GitHub-hosted one has never heard of. The header above says
-    # an absent mount falls back "cold, never broken" — true of pnpm, not of turbo, which CREATES the directory
-    # it is pointed at and dies on the permission error, /ci-cache being at the filesystem root. Overridden per
-    # job rather than dropped from the workflow env, because every other job here does want the shared one.
-    # PNPM_STORE needs no override: only the pnpm-setup composite reads it, and this job does not use it.
-    env:
-      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo-cache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - run: bash _tools/scripts/ci/hosted-disk-room.sh 40
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
-          cache: pnpm
       - uses: ./.github/actions/ghcr-login
         with:
           username: ${{ github.actor }}
@@ -1745,7 +1622,6 @@ jobs:
       # anonymously would succeed. This job pulls only public images from Docker Hub, so it pulls them anonymously.
       # Prints which registries the config names (never a secret), then logs out of Docker Hub only; ghcr.io stays.
       - name: Drop the runner's Docker Hub credentials
-        shell: bash
         run: |
           cfg="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
           [ -f "$cfg" ] && jq -c '{auths: ((.auths // {}) | keys), credsStore, credHelpers}' "$cfg" || true
@@ -1753,14 +1629,25 @@ jobs:
           docker logout docker.io || true
       - run: pnpm install --frozen-lockfile
       - run: bash _tools/scripts/image/prepare-image-trees.sh
-      - run: TAGS="latest sha-${GITHUB_SHA::8}" ARCH_SUFFIX=-arm64 IMAGES=sandbox bash _tools/scripts/image/publish-images.sh
-        shell: bash
-      # The arm64 half's own boot gate — the counterpart of the amd64 one above, and the reason it runs HERE
-      # rather than once somewhere central: an image can only be booted on the architecture it was built for,
-      # so each half is proven on the runner that produced it. SMOKE_RMI because this is a GitHub-hosted runner
-      # with a hosted runner's disk (smoke-image.sh says why the pull is a second copy).
-      - run: SMOKE_RMI=1 bash _tools/scripts/image/smoke-image.sh "ghcr.io/intentic/sandbox:sha-${GITHUB_SHA::8}-arm64" "ghcr.io/intentic/sandbox:core-sha-${GITHUB_SHA::8}-arm64"
-        shell: bash
+      # Per-arch tags; the merge job publishes the plain multi-arch ones.
+      - run: TAGS="latest sha-${GITHUB_SHA::8}" ARCH_SUFFIX="-$ARCH" IMAGES=sandbox bash _tools/scripts/image/publish-images.sh
+      # THE HALVES MUST BOOT BEFORE ANY MOVING TAG POINTS AT THEM. Everything upstream of this job ran in the
+      # development install; the image runs a `pnpm deploy --prod` tree, and a daemon that dies on an import
+      # missing from THAT tree leaves every check above passing (smoke-image.sh's header tells the story). This
+      # is the first and only per-push step that starts the artifact. It runs against the SHA tags just pushed
+      # — the published bytes, not a local build — and a failed step means images-merge never stitches `latest`,
+      # so consumers stay on the previous good pair. On each half's own runner, since an image can only be booted on the
+      # architecture it was built for. SMOKE_RMI for a hosted runner's disk (smoke-image.sh says why the pull is a second copy).
+      - run: SMOKE_RMI=1 bash _tools/scripts/image/smoke-image.sh "ghcr.io/intentic/sandbox:sha-${GITHUB_SHA::8}-$ARCH" "ghcr.io/intentic/sandbox:core-sha-${GITHUB_SHA::8}-$ARCH"
+      # dind-host is a single amd64 image (publish-images.sh says why), so the amd64 leg builds it.
+      # NO `latest` HERE, deliberately — the immutable SHA tag only. dind-host has no halves to stitch, so it
+      # used to get its moving tag written right here, in the same step that built it, while sandbox:latest
+      # waited for images-merge. That made the two images move at different times: when the arm64 half failed, the
+      # registry held a NEW dind-host:latest beside the PREVIOUS sandbox:latest — a pair nothing had tested together, and
+      # the pair nightly's tiers reference by name. images-merge promotes this tag once both
+      # sandbox halves are in, so the two images move together or neither does.
+      - if: matrix.arch == 'amd64'
+        run: TAGS="sha-${GITHUB_SHA::8}" IMAGES=dind-host bash _tools/scripts/image/publish-images.sh
 
   # Stitch the two halves into the plain tags — two manifest calls per tag, no bytes moved. Until this runs,
   # `latest` still points at the previous merge, so a consumer mid-pipeline never sees a half-published tag.
@@ -1770,9 +1657,10 @@ jobs:
   # arm64 half failed. Its promotion is a one-source manifest copy, gated by the same `needs` as the sandbox
   # stitch, so the two images now move together or neither moves.
   images-merge:
-    needs: [images, images-arm64]
-    if: ${{ needs.images.result == 'success' && needs.images-arm64.result == 'success' }}
-    runs-on: [self-hosted, intentic]
+    needs: images
+    if: ${{ needs.images.result == 'success' }}
+    # Hosted: it moves no bytes, and most of its time is spent waiting for an edge to roll.
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/intentic/ci-base:latest
       volumes:
@@ -1791,7 +1679,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
       - uses: ./.github/actions/ghcr-login
         with:
           username: ${{ github.actor }}
@@ -1968,7 +1855,7 @@ jobs:
   # used to release: 179 attempts over 2026-10-16..11-23, 30% of the pipeline's job-minutes.
   #
   # The whole release lifecycle is one reusable-workflow call because the exact NSIS candidate has to cross an
-  # OS boundary before semantic-release may publish. The call holds the `release` concurrency lock throughout:
+  # OS boundary before anything may be published. The call holds the `release` concurrency lock throughout:
   # plan version → cross-build once → execute on Windows → stage those same bytes → publish. A lock on only the
   # final Linux job would let two pipelines plan the same next version while the first candidate was on Windows.
   # verify-providers is a REQUIRED success, spelled the same way verify-core is rather than the permissive
@@ -1979,7 +1866,7 @@ jobs:
   # the daemon's end of its socket moved, so it is held to success-or-skipped, as images-platform holds it: a skip is
   # "nothing of netd's moved", while a cancel is "a newer push superseded this one", which proves nothing.
   # Preflight is required by name, for the reason `images` spells out: the verify groups no longer carry its verdict.
-  # verify-platform is required too, because the release SHIPS THE HOSTED EDITOR: images-amd64 builds @intentic/web at
+  # verify-platform is required too, because the release SHIPS THE HOSTED EDITOR: its `images` builds @intentic/web at
   # the version and publish rolls app.intentic.dev onto it (ship-web.sh), and the web's own typecheck and suite run in
   # verify-platform alone (verify-core subtracts web). Before this, 21 of main's pushes 2026-10-16..11-23 had
   # verify-platform as their only failing gate, and every one of those could cut a release carrying that editor.

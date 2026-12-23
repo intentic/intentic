@@ -25,7 +25,7 @@ REGISTRIES="${REGISTRIES:-ghcr.io/intentic}"
 IMAGE="${REGISTRIES%% *}/web"
 
 if ! docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-    echo >&2 "error: no $IMAGE:$VERSION to ship. The release pipeline builds it (release.yml images-amd64); a release"
+    echo >&2 "error: no $IMAGE:$VERSION to ship. The release pipeline builds it (release.yml \`images\`); a release"
     echo >&2 "  from before the editor shipped with releases has none, and the hosted editor stays where it is."
     exit 1
 fi

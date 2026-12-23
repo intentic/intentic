@@ -1,23 +1,32 @@
 # One verify group: typecheck, build and test a release group's closure. Called twice from ci.yml (verify-core and
-# verify-platform) with different filters.
+# verify-platform) with different lanes.
 #
-# A REUSABLE WORKFLOW rather than a matrix, and the reason is the DAG. Actions reports a matrix job's result as
-# one aggregate across every leg, so `needs: verify` would be 'failure' when ANY group broke — and `images`
-# would then wait on the marketing site, and a platform deploy would wait on the desktop launcher UI. That is
-# precisely the coupling the split exists to remove: a failed group must publish nothing of its own and block
-# nothing of anyone else's. Separate callers give separately-nameable results. Actions supports no YAML anchors,
-# so this file is how one definition serves every caller without a matrix.
+# A GROUP IS A CALL, A LANE IS A RUNNER. Actions reports a matrix job's result as one aggregate across every leg, so one
+# matrix over both groups would make `images` wait on the marketing site and a platform deploy on the desktop launcher
+# UI: a failed group must publish nothing of its own and block nothing of anyone else's. Separate callers give
+# separately-nameable results. Within a group that aggregate is exactly what is wanted: the group passes when every
+# lane did, so the gates below ask for the group and never learn how many machines it took.
+#
+# ON GITHUB'S RUNNERS, NOT THE FLEET. The repository is public, so its standard runners are free and twenty run at once.
+# On the fleet these groups were 6 to 11 GB each on one 22 GB machine, so they shared a single runner and took turns,
+# with each other and with every other push: over a week a group waited 6 minutes at the median and 28 at the 90th
+# percentile before it started, then ran the daemon's 2,000 test files on three workers (8.5 minutes, one push after
+# another). Here every lane starts at once and has its machine to itself.
+#
+# WHAT CARRIES OVER. A hosted runner starts empty, so each lane keeps what the fleet kept on its disk, in GitHub's cache
+# under its own name: turbo's results, vue-tsc's build info, the suites' timings and its quarantined tests. Restored
+# from main's newest save, written by main alone (a pull request can read main's and nobody reads a pull request's), and
+# pruned to what this run used, tens of megabytes a lane. A lane with nothing to restore is slower, never wrong.
 name: verify
 
 on:
   workflow_call:
     inputs:
-      report-name:
-        description: Unique name for this verify group's test reports.
-        required: true
-        type: string
-      filters:
-        description: The turbo --filter flags naming this group's closure.
+      lanes:
+        description: >-
+          JSON array of this group's lanes, each on a runner of its own: `name` (unique across every group, it names the
+          lane's caches and reports), `tasks` and `filters` for turbo, `concurrency` for turbo's tasks at once, and
+          optionally `shard`, the part of its packages' suites it runs ("2/3", see suites.mjs).
         required: true
         type: string
 
@@ -27,65 +36,80 @@ permissions:
 
 env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-  PNPM_STORE: /ci-cache/pnpm-store
-  PNPM_METADATA: /ci-cache/pnpm-metadata
-  TURBO_CACHE_DIR: /ci-cache/turbo
-  # A turbo remote cache, when the repository names one: TURBO_API and TURBO_TEAM
-  # are variables, TURBO_TOKEN a secret. Empty, turbo reads them as unset and uses /ci-cache/turbo alone.
+  # All under /__w, the runner's own work directory as a job container sees it: pnpm hard-links from its store only
+  # within one mount, and a store beside the checkout installs in seconds where one on another mount copies 3 GB.
+  PNPM_STORE: /__w/_cache/pnpm-store
+  PNPM_METADATA: /__w/_cache/pnpm-metadata
+  TURBO_CACHE_DIR: /__w/_cache/turbo
+  # Where a passing vue-tsc check leaves its build info for the next one (seed-buildinfo.mjs).
+  TSBUILDINFO_SHARE_DIR: /__w/_cache/tsbuildinfo
+  TEST_TIMINGS_DIR: /__w/_cache/test-timings
+  # A turbo remote cache, when the repository names one: TURBO_API and TURBO_TEAM are variables, TURBO_TOKEN a secret.
+  # Empty, turbo reads them as unset and uses TURBO_CACHE_DIR alone.
   TURBO_API: ${{ vars.TURBO_API }}
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
   TURBO_REMOTE_CACHE_TIMEOUT: "10"
   TURBO_REMOTE_CACHE_UPLOAD_TIMEOUT: "30"
   INDEXNOW_ENABLED: "0"
-  # SIX RUNNER PROCESSES SHARE ONE BOX (docs/ops/ci-runner.md), and no cgroup says so: these containers are started
-  # without `--memory`, so each job reads the whole machine's RAM and no ceiling at all. test-workers.mjs divides by
-  # this where it sizes a fan-out by division (the e2e tiers); the suites below size from the pool instead.
-  CI_HOST_JOBS: "6"
-  # THE HOST'S TEST MEMORY POOL, in one-GiB slots every job on the box draws from (_tools/scripts/lib/test-memory-pool.mjs).
-  # Each `suites` run takes slots for the workers its file count is worth, so the web suite spreads over several workers
-  # when the box is quiet and runs on one when it is not. The same pair as ci.yml's, and sized with the fleet: 16 of the
-  # WSL VM's 26 GB, leaving the rest to typechecks, builds and Docker.
-  TEST_SLOTS_DIR: /ci-cache/test-slots
-  TEST_TIMINGS_DIR: /ci-cache/test-timings
-  TEST_SLOTS: "16"
-  # These groups are the gates production and the release wait on, so their suites may also draw from the six slots
-  # ci.yml keeps back from every other job, and a big one short of half its workers waits up to 90 s for room.
-  TEST_SLOTS_RESERVED: "6"
-  TEST_SLOTS_PRIORITY: gate
+  # One job to a machine, unlike the fleet's six (test-workers.mjs divides by this).
+  CI_HOST_JOBS: "1"
+  # THE RUNNER'S TEST MEMORY, in one-GiB slots every `suites` run, typecheck and build of the lane draws from
+  # (_tools/scripts/lib/test-memory-pool.mjs): 12 of its 16 GB, the rest being the container, turbo and the page cache.
+  TEST_SLOTS_DIR: /__w/_cache/test-slots
+  TEST_SLOTS: "12"
   TEST_SLOTS_WAIT: "90"
-  # Where a passing vue-tsc check leaves its build info for the next one on any runner (seed-buildinfo.mjs).
-  TSBUILDINFO_SHARE_DIR: /ci-cache/tsbuildinfo
 
 jobs:
   verify:
-    # ONE VERIFY GROUP AT A TIME: `intentic-heavy` is on one runner process (radarsu-worker-1 on omen, since
-    # 2026-12-09), so verify-core and verify-platform take turns instead of running side by side. Each peaks at 6 to 11
-    # GB, and on omen's 22 GB WSL VM the two together, with the runner sandboxes, passed the memory guard's 18 GiB cap
-    # five times that day: every time one of them was killed (docs/ops/ci-runner.md). Moving the label moves the lane.
-    runs-on: [self-hosted, intentic, intentic-heavy]
-    # The Actions default is 360 minutes. This is the job most likely to hang, and there are only six
-    # runner processes to hang one of.
-    timeout-minutes: 60
+    name: ${{ matrix.name }}
+    strategy:
+      # One lane's failure says nothing about another's, and the push's author wants all of them.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.lanes) }}
+    runs-on: ubuntu-24.04
+    # The Actions default is 360 minutes. A lane is 4 to 8 with its caches; this is room for one that found none.
+    timeout-minutes: 40
     container:
       image: ghcr.io/intentic/ci-base:latest
       volumes:
-        - /ci-cache:/ci-cache
         - /var/run/docker.sock:/var/run/docker.sock
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      LANE: ${{ matrix.name }}
+      # In turbo's hash of every `test` (turbo.json), so one part's pass is never replayed as another's. Empty is the
+      # whole suite.
+      SUITES_SHARD: ${{ matrix.shard }}
+      # One file a lane, so the nightly job can lay every lane's list side by side.
+      QUARANTINE_FILE: /__w/_cache/quarantine/${{ matrix.name }}.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Keep node_modules between runs — the Actions equivalent of GIT_CLEAN_FLAGS: -ffdx -e node_modules.
-          # A clean checkout deletes 69k files and the install then re-links them from nothing; letting the
-          # install reconcile what is there instead is worth minutes in every one of these jobs.
-          clean: false
-      - uses: ./.github/actions/pnpm-setup
+      - id: setup
+        uses: ./.github/actions/pnpm-setup
         with:
           lockfile-drift: measure
+      # A key no earlier run can have, so the newest save under the prefix answers and this run's own is always new:
+      # GitHub never overwrites a cache.
+      - name: Restore what this lane left on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /__w/_cache/turbo
+            /__w/_cache/tsbuildinfo
+            /__w/_cache/test-timings
+          key: verify-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: verify-${{ matrix.name }}-
+      - name: Restore this lane's quarantined tests
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /__w/_cache/quarantine/${{ matrix.name }}.json
+          key: quarantine-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: quarantine-${{ matrix.name }}-
 
       # `typecheck` is the one that reads the TEST files. `build` cannot: an emitting package excludes *.test.ts to keep test
       # code out of dist, which left the tests unchecked by anything but their own execution: hand-built fakes drifted out
@@ -103,50 +127,87 @@ jobs:
         run: node _tools/scripts/build/emit-declarations.mjs
       # Run typecheck/build/test in one turbo graph so independent checks overlap; continue tasks whose own dependencies succeeded.
       # Pass flags through env to avoid template injection. Deliberate word splitting supplies multiple turbo flags, not one combined argument.
-      # suites uses the shared TEST_SLOTS_DIR pool; do not impose a fixed TEST_WORKERS count that ignores other jobs.
+      # suites draws its workers from the TEST_SLOTS_DIR pool; do not impose a fixed TEST_WORKERS count that ignores the
+      # lane's other tasks.
       # THE GRAPH'S FAILURE IS NOT YET THE JOB'S: the step after it decides. Between 2026-10-23 and 11-05, 136 of the 255
       # distinct tests that failed on main failed in exactly one run, which is a busy box rather than broken code.
       - id: graph
         # The verdict is the next step's, which fails the job on any failure it cannot clear.
-        # Test slots limit suite workers. Limit concurrent Turbo tasks too, since builds and typechecks share the host
-        # with other jobs. Omen's memory guard killed verify-core at 14.4 GiB while platform E2E was also running.
         continue-on-error: true
         run: |
           echo "CACHE_RUN_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
-          pnpm turbo run typecheck build test $FILTERS --concurrency=2 --continue=dependencies-successful --summarize --cache-workers=4
+          pnpm turbo run $TASKS $FILTERS --concurrency="$CONCURRENCY" --continue=dependencies-successful --summarize --cache-workers=4
         if: ${{ !cancelled() && steps.declarations.outcome == 'success' }}
         env:
-          FILTERS: ${{ inputs.filters }}
-          SUITES_JUNIT_DIR: ${{ runner.temp }}/test-reports/${{ github.run_id }}-${{ github.run_attempt }}/${{ inputs.report-name }}
+          TASKS: ${{ matrix.tasks }}
+          FILTERS: ${{ matrix.filters }}
+          CONCURRENCY: ${{ matrix.concurrency }}
+          SUITES_JUNIT_DIR: /__w/_temp/test-reports/${{ matrix.name }}
       # The job's verdict (quarantine.mjs says the whole rule). A failing test case is re-run alone, as `pnpm verify` does by
       # hand; one that passes then, or that is already quarantined, does not fail the job. Every failure of a typecheck or a
       # build, every test that fails again alone, and a failed graph with nothing readable in it fails it. Every run names
-      # the quarantined tests as warnings and in the summary. Only main's pushes write the list in /ci-cache.
+      # the quarantined tests as warnings and in the summary. Only main's pushes add to the list.
       - name: Judge failures and quarantine flaky tests
         if: ${{ !cancelled() && (steps.graph.outcome == 'success' || steps.graph.outcome == 'failure') }}
         env:
           GRAPH: ${{ steps.graph.outcome }}
-          SUITES_JUNIT_DIR: ${{ runner.temp }}/test-reports/${{ github.run_id }}-${{ github.run_attempt }}/${{ inputs.report-name }}
-          QUARANTINE_FILE: /ci-cache/quarantine/tests.json
+          SUITES_JUNIT_DIR: /__w/_temp/test-reports/${{ matrix.name }}
           QUARANTINE_RECORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '0' }}
         run: node _tools/scripts/verify/quarantine.mjs gate --graph "$GRAPH"
       - name: Audit sampled Turbo cache hits
         if: ${{ steps.graph.outcome == 'success' }}
-        env:
-          REPORT_NAME: ${{ inputs.report-name }}
-        run: node _tools/scripts/verify/cache-audit.mjs .turbo/runs "${RUNNER_TEMP}/cache-reports/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${REPORT_NAME}/audit.json" >> "$GITHUB_STEP_SUMMARY"
+        run: node _tools/scripts/verify/cache-audit.mjs .turbo/runs "/__w/_temp/cache-reports/${LANE}/audit.json" >> "$GITHUB_STEP_SUMMARY"
+
+      # WHAT THE NEXT RUN STARTS FROM, saved by main alone and whatever the verdict was: a failing push's passed tasks are
+      # as good as a passing one's, a cancelled run saves nothing, and nor does one that replayed everything. Pruned first (turbo-cache-prune.mjs says why), so
+      # before the report below, which clears the summary the pruning reads.
+      - name: Drop the results of earlier commits
+        id: prune
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.graph.outcome == 'success' || steps.graph.outcome == 'failure') }}
+        run: |
+          node _tools/scripts/verify/turbo-cache-prune.mjs "$TURBO_CACHE_DIR" .turbo/runs
+          if [ -f "$QUARANTINE_FILE" ]; then echo "quarantine=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Save what this lane built
+        if: ${{ !cancelled() && steps.prune.outputs.new == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /__w/_cache/turbo
+            /__w/_cache/tsbuildinfo
+            /__w/_cache/test-timings
+          key: verify-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save this lane's quarantined tests
+        if: ${{ !cancelled() && steps.prune.outputs.quarantine == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /__w/_cache/quarantine/${{ matrix.name }}.json
+          key: quarantine-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # The pnpm store every hosted job installs from, once a week and from one lane (pnpm-setup says why a week). It
+      # started from last week's, so what this commit no longer installs goes first, or it would only ever grow.
+      - name: Drop the packages nothing installs any more
+        id: store
+        if: ${{ !cancelled() && matrix.name == 'core' && github.ref == 'refs/heads/main' && steps.setup.outcome == 'success' && steps.setup.outputs.store-hit != 'true' }}
+        run: pnpm store prune --store-dir "$PNPM_STORE"
+      - name: Save this week's pnpm store
+        if: ${{ !cancelled() && steps.store.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /__w/_cache/pnpm-store
+          key: ${{ steps.setup.outputs.store-key }}
+
       - name: Report cache measurements
         if: ${{ !cancelled() && (steps.graph.outcome == 'success' || steps.graph.outcome == 'failure') }}
-        env:
-          REPORT_NAME: ${{ inputs.report-name }}
-        run: node _tools/scripts/verify/cache-report.mjs .turbo/runs "${RUNNER_TEMP}/cache-reports/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${REPORT_NAME}/turbo.json" >> "$GITHUB_STEP_SUMMARY"
+        run: node _tools/scripts/verify/cache-report.mjs .turbo/runs "/__w/_temp/cache-reports/${LANE}/turbo.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep cache measurements
         continue-on-error: true
         if: ${{ always() }}
         uses: ./.github/actions/upload-artifact-retry
         with:
-          name: cache-report-${{ inputs.report-name }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cache-reports/${{ github.run_id }}-${{ github.run_attempt }}/${{ inputs.report-name }}
+          name: cache-report-${{ matrix.name }}-${{ github.run_attempt }}
+          path: /__w/_temp/cache-reports/${{ matrix.name }}
           if-no-files-found: ignore
           retention-days: '30'
       - name: Keep test results
@@ -154,7 +215,7 @@ jobs:
         if: ${{ always() }}
         uses: ./.github/actions/upload-artifact-retry
         with:
-          name: test-results-${{ inputs.report-name }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/test-reports/${{ github.run_id }}-${{ github.run_attempt }}/${{ inputs.report-name }}
+          name: test-results-${{ matrix.name }}-${{ github.run_attempt }}
+          path: /__w/_temp/test-reports/${{ matrix.name }}
           if-no-files-found: ignore
           retention-days: '30'

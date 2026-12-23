@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Flaky test cases leave the gate's verdict for a while, in CI only. Between 2026-10-23 and 11-05, 134 of 222 main
 // pipelines failed and 136 of the 255 distinct failing tests failed in exactly one run: a test that fails once and then
-// passes with nothing changed says the box was busy, not that the code broke. Six runner processes share one box
-// (docs/ops/ci-runner.md). The list is a holding pen, not a fix: a passing retry, a low failure count or an overloaded
+// passes with nothing changed says the box was busy, not that the code broke. The list is a holding pen, not a fix: a passing retry, a low failure count or an overloaded
 // runner never justifies deleting a test, skipping it, widening its matcher or raising its retries.
 //
 // A test case is LISTED when, in a gate job (verify.yml):
@@ -19,15 +18,16 @@
 // package: at most PER_FILE cases of one file, at most MAX_ENTRIES in all, and a failure no test owns (an error between
 // tests) is re-run but never listed.
 //
-// The list lives in the fleet's shared cache (/ci-cache, which every self-hosted job mounts), not in the repository:
-// listing a test needs no commit, so a flake never costs a push, and the list is the fleet's state like the turbo cache
-// beside it. Only main's pushes write it (QUARANTINE_RECORD=1); a pull request reads it and adds nothing.
+// The list lives outside the repository, in the file QUARANTINE_FILE names: listing a test needs no commit, so a flake
+// never costs a push. Each verify lane has one of its own, which its workflow keeps in GitHub's cache between runs. Only
+// main's pushes write it (QUARANTINE_RECORD=1); a pull request reads it and adds nothing.
 //
 // Usage: quarantine.mjs gate --graph <success|failure>   (verify.yml, after the turbo graph)
 //        quarantine.mjs nightly                           (nightly.yml)
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { repoRoot } from "../../constants/src/node.mjs";
@@ -35,7 +35,8 @@ import { SUITE_KINDS } from "../../constants/src/test-suites.mjs";
 import { failedTasks, junitCases, junitFile, newestSummary, unitsOf } from "./failure-units.mjs";
 import { rerunFailures, testUnitParts } from "./flakes.mjs";
 
-export const DEFAULT_FILE = "/ci-cache/quarantine/tests.json";
+// What a run by hand reads and writes; the workflows name their lane's.
+export const DEFAULT_FILE = join(tmpdir(), "intentic-quarantine.json");
 const DAY_MS = 86_400_000;
 
 // Two weeks: the window the evidence above covers, and long enough that a test flaking once a week is seen again

@@ -26,7 +26,7 @@ for (const file of HEADING_FILES) {
     }
 }
 
-// Runs as semantic-release's publishCmd, so this release's tag is already on HEAD; without `--exclude "$TAG"`, `git
+// Runs after release-cut.sh tagged this release, so its tag is already on HEAD; without `--exclude "$TAG"`, `git
 // describe` answers with it and the range collapses to nothing. Demonstrated in a throwaway repo: the flag had no test
 // coverage.
 

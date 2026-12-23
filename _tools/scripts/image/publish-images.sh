@@ -6,7 +6,7 @@
 #   dind-host  a clean Docker-in-Docker host the desktop setup and update-survival drills install into
 #              (_tools/dind-host, started by _tools/scripts/lib/dind-host.sh)
 # Used by CI — the Images workflow (latest + commit SHA on push to main, one job per arch) and the release
-# (release-images.sh: the version + the moving `stable` tag, via semantic-release publishCmd) — and runnable
+# (release-images.sh: the version + the moving `stable` tag, from release-cut.sh) — and runnable
 # by hand:
 #   docker login ghcr.io && TAGS=0.1.0 pnpm publish:images
 # TAGS is a space-separated tag list; every listed tag is pushed. On release the moving `stable` tag — the one

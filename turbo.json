@@ -75,11 +75,12 @@
         // is the stamp the sandbox's reaper finds a stopped conversation's leftovers by (system/boot/reaper.ts):
         // stripped here, a test run whose conversation had stopped was invisible to it. `CI` is in the HASH instead:
         // a test that needs something of the machine stands down without it and fails on CI (@intentic/testing's
-        // requires), so a run that stood down locally must never be replayed as a CI result.
+        // requires), so a run that stood down locally must never be replayed as a CI result. SUITES_SHARD is in it for the
+        // same reason: it names the part of the suite a CI lane ran, and one part's pass is not another's.
         "test": {
             "dependsOn": ["^build"],
             "outputs": [],
-            "env": ["CI"],
+            "env": ["CI", "SUITES_SHARD"],
             "passThroughEnv": [
                 "TEST_WORKERS",
                 "TEST_MEMORY_CEILING_MB",

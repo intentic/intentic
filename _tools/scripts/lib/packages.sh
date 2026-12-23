@@ -3,7 +3,7 @@
 # version) and publish-npm.sh (publishes to npm, in both its lanes). Keeping ONE list here
 # is what stops the release's version-bump set and its publish set from drifting apart — that drift shipped
 # @intentic/acp-bridge at its repo version 0.0.0 and 403'd the release. Package.json versions stay 0.0.0 in
-# git; the real version is the git tag that semantic-release stamps onto these transiently, in CI only.
+# git; the real version is the git tag, which set-versions.sh stamps onto these transiently, in CI only.
 
 # npm-published packages, topological order (deps first) so a publish never references an unpublished dep.
 # The manifest/api split reordered the middle: extension-manifest is depended on by registry-scan and

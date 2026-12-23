@@ -893,7 +893,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
-      # THE HOST'S TEST MEMORY POOL, the same four values ci.yml and verify.yml set (docs/ops/ci-runner.md says when to
+      # THE HOST'S TEST MEMORY POOL, the same four values ci.yml sets (docs/ops/ci-runner.md says when to
       # change them): a nightly runs beside whatever main's pipeline is doing on the same box, so its suites draw from the
       # same pool instead of sizing themselves against a sixth of the machine.
       TEST_SLOTS_DIR: /ci-cache/test-slots
@@ -917,32 +917,67 @@ jobs:
       # before it judges anything by it (a container without tzdata silently reports UTC).
       - run: node _tools/scripts/verify/clock-suites.mjs _sandbox/sandbox _shared/sandbox-contract _extensions/automations _editor/web
 
-  # THE TESTS THE GATE IS NOT COUNTING (quarantine.mjs): each one the verify groups listed as flaky, run alone every
+  # THE TESTS THE GATE IS NOT COUNTING (quarantine.mjs): each one a verify lane listed as flaky, run alone every
   # night. Three nights passed in a row release it, and one failure alone puts it back in the gate's verdict at once and
   # fails this job, since a test that fails with the box to itself is not a flake. It gates nothing.
+  #
+  # One leg per lane of ci.yml's verify groups (verify-lanes.test.mjs holds the two lists together), because each lane
+  # keeps its own list in GitHub's cache. A leg whose list is empty ends there, before the install. A push of main saving
+  # its lane's list between this leg's restore and its save loses to it: the next failure lists the test again.
   quarantine:
+    name: quarantine (${{ matrix.lane }})
     if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'quarantine' }}
-    runs-on: [self-hosted, intentic]
-    # A few files alone, after building their dependencies: minutes, and the verify groups' own budget as the ceiling.
-    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [core, daemon-1, daemon-2, daemon-3, platform, web-1, web-2]
+    runs-on: ubuntu-24.04
+    # A few files alone, after building their dependencies: minutes, and the verify lanes' own budget as the ceiling.
+    timeout-minutes: 40
     container:
       image: ghcr.io/intentic/ci-base:latest
-      # The verify groups' mounts: an integration test listed there may need Docker here too.
+      # The verify lanes' mount: an integration test listed there may need Docker here too.
       volumes:
-        - /ci-cache:/ci-cache
         - /var/run/docker.sock:/var/run/docker.sock
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
-      QUARANTINE_FILE: /ci-cache/quarantine/tests.json
+      # A hosted runner's own paths, as in verify.yml, in place of the fleet's /ci-cache above.
+      PNPM_STORE: /__w/_cache/pnpm-store
+      PNPM_METADATA: /__w/_cache/pnpm-metadata
+      TURBO_CACHE_DIR: /__w/_cache/turbo
+      CI_HOST_JOBS: "1"
+      QUARANTINE_FILE: /__w/_cache/quarantine/${{ matrix.lane }}.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
-      - uses: ./.github/actions/pnpm-setup
-      - run: node _tools/scripts/verify/quarantine.mjs nightly
+      - name: Restore the lane's quarantined tests
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /__w/_cache/quarantine/${{ matrix.lane }}.json
+          key: quarantine-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: quarantine-${{ matrix.lane }}-
+      - id: list
+        run: |
+          if [ -f "$QUARANTINE_FILE" ] && jq -e '.entries | length > 0' "$QUARANTINE_FILE" >/dev/null; then
+            echo "listed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing is quarantined in this lane" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.list.outputs.listed == 'true'
+        uses: ./.github/actions/pnpm-setup
+      - id: nightly
+        if: steps.list.outputs.listed == 'true'
+        run: node _tools/scripts/verify/quarantine.mjs nightly
+      # Whatever it answered: an evicted test fails this job and has to leave the list all the same.
+      - name: Save the lane's quarantined tests
+        if: ${{ !cancelled() && (steps.nightly.outcome == 'success' || steps.nightly.outcome == 'failure') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /__w/_cache/quarantine/${{ matrix.lane }}.json
+          key: quarantine-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Counts, not timings (_tools/perf/README.md). Each job publishes its diff against the baseline checked into
   # _tools/perf as the job summary, and fails only on a declared budget (src/*/*-budgets.ts): a count that moved is a

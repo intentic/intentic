@@ -1,8 +1,25 @@
 # The CI runner fleet
 
-Self-hosted runners on two machines run almost all CI, release and nightly jobs in containers: eight on omen (in WSL2) and four on z440 (Debian).
+Our own runners do the CI jobs that need a warm disk or the machine itself. GitHub's runners do the rest.
 
-Most carry `intentic,desktop`. The `-light-` ones carry only `intentic-light` and take a pipeline's first two jobs.
+| Where | Jobs | Why |
+| --- | --- | --- |
+| GitHub's runners | `changes`, `preflight`, the verify lanes, the images, the CI images, a release's plan, images, agents and `publish`, CodeQL | They start well from nothing, or mostly move files to and from GitHub. The repository is public, so they are free, and twenty run at once. |
+| The fleet | Every cargo and desktop build, browser and Postgres tests, the privileged suites, the platform deploy, nightlies | A cold cargo build takes twenty minutes, a warm one two. |
+
+The fleet is eight runners on omen, in WSL2. Six carry `intentic,desktop`. The two `-light-` ones carry only `intentic-light` and run `autofix`, which must push before main moves on.
+
+Before you put a job on the fleet, ask whether it needs the warm disk. A job that would do as well on GitHub's runners takes a place from one that would not.
+
+## What GitHub's runners keep
+
+They start empty, so CI saves what it needs in GitHub's cache, 10 GB for the whole repository:
+
+- `verify-<lane>-…`: turbo results, type-check state and test timings of one verify lane. Main saves it after every run that built something.
+- `quarantine-<lane>-…`: the lane's flaky tests.
+- `pnpm-store-<arch>-<week>`: the packages. Main saves it once a week.
+
+Deleting any of them is safe. The next run is slower, not wrong.
 
 ## The fork boundary
 
@@ -14,13 +31,11 @@ Release jobs mount the Docker volume `intentic-release-cache` at `/ci-cache`, so
 
 ## The token a checkout leaves behind
 
-Workspaces persist between jobs. Every checkout sets `persist-credentials: false`, except where semantic-release pushes.
+Workspaces persist between jobs. Every checkout sets `persist-credentials: false`, except `publish` in `release.yml`, which pushes the tag and runs on a GitHub runner that is thrown away.
 
 ## Shared box
 
-Containers cannot see each other, so test runs share a memory pool: `TEST_SLOTS: "16"`, sized for 26 GB. A smaller host sets `slots.usable` in `/etc/intentic-ci/fleet.json` (omen 8, z440 9).
-
-The verify jobs ask for the label `intentic-heavy`, so they take turns. Only `radarsu-worker-1` has it. If no runner has it, they queue forever.
+Containers cannot see each other, so test runs share a memory pool: `TEST_SLOTS: "16"`, sized for 26 GB. A smaller host sets `slots.usable` in `/etc/intentic-ci/fleet.json` (omen 8).
 
 ## Registering a runner
 
@@ -41,6 +56,10 @@ On Windows, then run `setup-wsl-fleet.ps1` (first time with `-Restart`) from Pow
 ```sh
 sudo RUNNER_TOKEN=<token> ./setup-linux-runner.sh --name z440 --workers 3 --light 1 --user radarsu --test-slots 9
 ```
+
+## When jobs are slow
+
+Check the network first. Every job downloads its container and its artifacts. From 2026-12-17 to 12-22 omen was on a slow Wi-Fi network and a release's `publish` took 72 minutes instead of 5. On omen, `netsh wlan show interfaces` names the network and its speed.
 
 ## When jobs sit queued
 

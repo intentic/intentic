@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 45
     # OFF THE FLEET, SO OFF THE FLEET'S CACHE. /ci-cache is a host directory the self-hosted runners mount and
     # a GitHub-hosted one has never heard of — and turbo CREATES the directory it is pointed at, so it would
-    # die on the permission error at the filesystem root rather than run cold (ci.yml's images-arm64 says the
+    # die on the permission error at the filesystem root rather than run cold (ci.yml's `images` says the
     # same). PNPM_STORE is gone with the pnpm-setup composite that was its only reader; pnpm's store rides
     # setup-node's cache instead.
     env:

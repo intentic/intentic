@@ -23,6 +23,7 @@ let reports = "";
 
 beforeEach(() => {
     reports = "";
+    shard = "";
     root = mkdtempSync(join(tmpdir(), "suites-discovery-"));
     // Outside the package, so the trace is no file of the run's own.
     traceDir = mkdtempSync(join(tmpdir(), "suites-trace-"));
@@ -51,11 +52,13 @@ afterEach(() => {
     rmSync(traceDir, { recursive: true, force: true });
 });
 
+let shard = "";
+
 const suites = (...args: string[]) => {
     const result = spawnSync("node", [SUITES, ...args], {
         cwd: root,
         encoding: "utf8",
-        env: { ...process.env, SUITES_TEST_TRACE: trace, TEST_WORKERS: "1", TEST_TIMINGS_DIR: join(traceDir, "timings"), SUITES_JUNIT_DIR: reports },
+        env: { ...process.env, SUITES_SHARD: shard, SUITES_TEST_TRACE: trace, TEST_WORKERS: "1", TEST_TIMINGS_DIR: join(traceDir, "timings"), SUITES_JUNIT_DIR: reports },
     });
     const ran = readFileSync(trace, "utf8")
         .split("\n")
@@ -92,6 +95,34 @@ test("filtered runs merge with earlier per-file timing history", () => {
     const history = readFileSync(join(traceDir, "timings", latest.name), "utf8");
     expect(history).toContain("kept.test.ts");
     expect(history).toContain("other.test.ts");
+});
+
+test("the parts of a sharded run hold every file of both kinds once between them, and a filter is never cut down", () => {
+    const names = ["one", "two", "three", "four", "five"];
+    for (const name of names) {
+        writeFileSync(join(root, `src/${name}.test.ts`), KEPT(name));
+        writeFileSync(join(root, `src/${name}.integration.test.ts`), KEPT(`${name}.integration`));
+    }
+    const everything = ["kept", ...names].flatMap((name) => [name, `${name}.integration`]).toSorted();
+    const parts = ["1/2", "2/2"].map((part) => {
+        shard = part;
+        writeFileSync(trace, "");
+        const { status, ran } = suites();
+        expect({ part, status }).toEqual({ part, status: 0 });
+        expect(ran).not.toEqual(everything);
+        return ran;
+    });
+    expect(parts.flat().toSorted()).toEqual(everything);
+    for (const part of ["1/2", "2/2"]) {
+        shard = part;
+        writeFileSync(trace, "");
+        expect(suites("src/kept.test.ts").ran).toEqual(["kept"]);
+    }
+    shard = "3/2";
+    writeFileSync(trace, "");
+    const misread = suites();
+    expect({ status: misread.status, ran: misread.ran }).toEqual({ status: 1, ran: [] });
+    expect(misread.output).toContain('SUITES_SHARD is "3/2"');
 });
 
 test("reports both kinds in a new directory and keeps a failing test's exit status", () => {

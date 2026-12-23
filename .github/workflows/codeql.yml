@@ -25,13 +25,45 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: codeql-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
+  # Which languages this push has to scan (codeql-languages.sh); the schedule scans all three.
+  languages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      languages: ${{ steps.changed.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the history back to the base
+        if: github.event_name != 'schedule'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && '--merged-into' || github.event.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
+      - id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) base="$(git rev-parse 'HEAD^1')" ;;
+            push) base="$BEFORE" ;;
+            *) base="" ;;
+          esac
+          languages="$(bash _tools/scripts/ci/codeql-languages.sh "$base")"
+          echo "scanning: $languages"
+          echo "languages=$languages" >> "$GITHUB_OUTPUT"
+
   analyze:
+    needs: languages
+    if: needs.languages.outputs.languages != '[]'
     name: analyze (${{ matrix.language }})
+    # Per language rather than for the workflow: GitHub keeps one waiting job a group and drops the one before it, and a
+    # dropped Rust scan must be replaced by a later Rust scan, which covers it, never by a push that touched no Rust.
+    concurrency:
+      group: codeql-${{ github.ref }}-${{ matrix.language }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -44,13 +76,12 @@ jobs:
       # TypeScript analysis worth having.
       fail-fast: false
       matrix:
-        # `actions` is the third one and the least obvious: it analyses the workflow files in this directory
+        # Of javascript-typescript, rust and actions. The last is the least obvious: it analyses the workflow files in this directory
         # for the injection and untrusted-checkout patterns that turn a CI run into a credential leak. The
         # workflows are the part of this repository with the most privilege and the least review.
-        language: [javascript-typescript, rust, actions]
+        language: ${{ fromJSON(needs.languages.outputs.languages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1

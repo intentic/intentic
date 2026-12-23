@@ -134,7 +134,7 @@ for (const file of workflowFiles()) {
             }
         } else if (inPush && /^ {4}tags:/.test(lines[i])) {
             tagTriggered.push(
-                `.github/workflows/${file}: \`on: push: tags\` is a trigger this repository can never fire, semantic-release ` +
+                `.github/workflows/${file}: \`on: push: tags\` is a trigger this repository can never fire, release-cut.sh ` +
                     `pushes its tags with GITHUB_TOKEN, and GitHub starts no workflow from that token's events. Use ` +
                     `\`on: workflow_dispatch\` and add this file to WORKFLOWS in _tools/scripts/release/dispatch-publish.sh, which ` +
                     `dispatches it AT THE TAG so the checkout and \`GITHUB_REF_NAME\` are what a tag push would have given it`,

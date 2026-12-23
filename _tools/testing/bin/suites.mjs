@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeRunTmp, removeRunTmp, tmpEnv } from "../src/suites/run-tmp.ts";
+import { inShard, shardOf } from "../src/suites/shard.ts";
 import { makeThrowawayHome, removeThrowawayHome } from "../src/throwaway-home.ts";
 import { timingArgs } from "../src/timings.ts";
 import { INTEGRATION_MARKERS, INTEGRATION_NAME, MANUAL_MARKERS, MANUAL_NAME, STOOD_DOWN_FILE, SUITE_TIMEOUTS } from "../../constants/src/test-suites.mjs";
@@ -135,6 +136,7 @@ if (args.includes("--help") || args.includes("-h")) {
             "in a second run with the machine's time. Run it from the package's own directory (it reads that bunfig.toml).",
             "A filter is any part of a test file's path: `suites src/agent/foo.test.ts` or `suites foo`.",
             "--unit runs the unit files alone, as a lane on a host the integration suites were not written for does.",
+            "SUITES_SHARD=2/3 runs the second of three parts of a whole run (no filter), as CI's test lanes do; each file is in one part.",
             "",
         ].join("\n"),
     );
@@ -155,20 +157,29 @@ const slashed = (path) => (process.platform === "win32" ? path.replaceAll("\\", 
 // bun ORs positional filters, so a path filter beside the integration markers would still run every integration
 // file; with filters, the files are chosen here and each run is handed only its own kind, as explicit paths.
 const TEST_FILES = "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
+// One part of a whole run (SUITES_SHARD, ../src/suites/shard.ts). A filter names its files itself, so it is never cut
+// down: the gate re-runs a failed file by name on the runner whose part it was (quarantine.mjs).
+const shard = shardOf(process.env.SUITES_SHARD);
 const chosen = (() => {
-    if (filters.length === 0 || watch) {
+    if (watch || (filters.length === 0 && shard === undefined)) {
         return undefined;
     }
     const wanted = filters.map((filter) => slashed(filter).replace(/^\.\//u, ""));
-    const files = globSync(TEST_FILES, { exclude: IGNORES }).filter((file) => wanted.some((filter) => slashed(file).includes(filter)));
-    if (files.length === 0) {
+    const discovered = globSync(TEST_FILES, { exclude: IGNORES });
+    const files =
+        filters.length === 0
+            ? discovered.filter((file) => inShard(slashed(file), shard))
+            : discovered.filter((file) => wanted.some((filter) => slashed(file).includes(filter)));
+    if (filters.length === 0) {
+        process.stderr.write(`suites: part ${String(shard.index)} of ${String(shard.count)}: ${String(files.length)} of ${String(discovered.length)} test files\n`);
+    } else if (files.length === 0) {
         process.stderr.write(`suites: no test file's path contains ${filters.map((filter) => `"${filter}"`).join(" or ")}\n`);
         process.exit(1);
     }
     const paths = (integration) =>
         files.filter((file) => !MANUAL_NAME.test(file) && INTEGRATION_NAME.test(file) === integration).map((file) => `./${file}`);
     const manualPaths = files.filter((file) => MANUAL_NAME.test(file)).map((file) => `./${file}`);
-    if (!manual && manualPaths.length === files.length) {
+    if (!manual && filters.length > 0 && manualPaths.length === files.length) {
         process.stderr.write(`suites: ${manualPaths.join(", ")} ${manualPaths.length === 1 ? "is a manual suite that spends" : "are manual suites that spend"} real model allowance: run with --manual to mean it\n`);
         process.exit(1);
     }
@@ -330,7 +341,7 @@ if (process.env.CI !== "true") {
 
 if (manual) {
     // Asked for by name only, never as "everything": a manual run with no filter would spend on every eval at once.
-    if (watch || chosen === undefined || chosen.manual.length === 0) {
+    if (watch || filters.length === 0 || chosen === undefined || chosen.manual.length === 0) {
         process.stderr.write("suites: --manual runs the *.eval.test.* files its filters name, and these name none (and it does not --watch)\n");
         process.exit(1);
     }

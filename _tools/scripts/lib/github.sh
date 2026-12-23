@@ -199,7 +199,7 @@ gh_make_latest() {
 }
 
 # Move the git `stable` tag onto a release tag — the browsable stable source pointer. The fetch is best-effort:
-# semantic-release pushed the release tag between prepare and publish, so it is on the remote already and this
+# release-cut.sh pushed the release tag before it published anything, so it is on the remote already and this
 # needs no local tag object; the fetch only makes the push work from a clone that has one.
 gh_move_stable_tag() {
     git fetch --quiet origin "refs/tags/$1:refs/tags/$1" 2>/dev/null || true

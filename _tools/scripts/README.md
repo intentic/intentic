@@ -44,4 +44,4 @@ node _tools/scripts/ledger/ledger.mjs [--days 14]
 
 - [verify/fixers.mjs](verify/fixers.mjs): regenerates derived files.
 - [verify/verify-turn.mjs](verify/verify-turn.mjs): the turn check.
-- [release/release-prepare.sh](release/release-prepare.sh): the release.
+- [release/release-cut.sh](release/release-cut.sh): the release, step by step.

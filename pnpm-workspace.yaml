@@ -320,7 +320,6 @@ catalog:
     "@prisma/client": 7.10.1
     "@puristic/env": 1.6.1
     "@resvg/resvg-js": 2.6.2
-    "@semantic-release/exec": 7.1.0
     "@shikijs/langs": 4.5.0
     "@shikijs/monaco": 4.5.0
     "@shikijs/themes": 4.5.0
