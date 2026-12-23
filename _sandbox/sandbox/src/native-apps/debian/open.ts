@@ -18,8 +18,9 @@ import { AppRefusal } from "../source.js";
    should, and the open answers with the window it opened once one appears on the desktop's list, for the Browsers tab
    the editor opens on it. An app that ends as it starts is a failed open, said in its own last words.
 
-   Two things an app needs here that a person's desktop gives it without asking: an Electron app refuses to start as
-   root without --no-sandbox, so one that says exactly that is started again with it; and a 3D app the catalog marks
+   Two things an app needs here that a person's desktop gives it without asking: Electron and Chromium refuse to start
+   as root with their own sandbox, so Electron is told in its environment (as bin/on-screen does) and one that still ends
+   asking for --no-sandbox is started again with it; and a 3D app the catalog marks
    as needing a GPU runs through gpu-run when this sandbox has one, since every other process renders on the CPU. */
 
 // How long a start is watched for ending at once (screen-apps.ts measures the same).
@@ -121,7 +122,7 @@ const startLogged = async (args: readonly string[], name: string, desk: AgentDes
         child = spawnAs({ class: "panel" }, program, rest, {
             detached: true,
             cwd: homedir(),
-            env: { ...process.env, ...programEnv(desk.display) },
+            env: { ...process.env, ...(process.getuid?.() === 0 ? { ELECTRON_DISABLE_SANDBOX: "1" } : {}), ...programEnv(desk.display) },
             stdio: ["ignore", log.fd, log.fd],
         });
     } finally {

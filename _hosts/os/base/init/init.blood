@@ -50,7 +50,7 @@ pub fn init() needs { Kernel, std.sys.Env } {
 
 priv fn take_data(mut me: Init) needs { Kernel } {
     me.data = mount_data()
-    if me.data { say("init", "data after ${now_ms()} ms"); look_at_trial() }
+    if me.data { say("init", "data after ${now_ms()} ms"); look_at_trial(); if has_desktop() { keep_screens() } }
     name_machine(me.data)
     save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644) catch { std.os.Errno { .. } => {} }
 }

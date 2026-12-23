@@ -487,9 +487,12 @@ fn bytes_of(size: &str) -> Option<u64> {
 #[cfg(target_os = "linux")]
 const GIB: u64 = 1 << 30;
 
-/// The /dev/shm a sandbox that may draw gets, in MiB: a quarter of its memory cap, 1 to 4 GiB, and 1 GiB (what the
-/// measurement ran with) when the line has no cap it can read. shm pages count toward the sandbox's cgroup, so the size
-/// is a ceiling inside the cap, never memory on top of it. None when the line already sizes /dev/shm itself. Pure.
+/// The /dev/shm a sandbox that may draw gets, in MiB: half its memory cap, as Linux gives half of a computer's memory, 2
+/// to 4 GiB, and 2 GiB when the line has no cap it can read. shm pages count toward the sandbox's cgroup, so the size is
+/// a ceiling inside the cap, never memory on top of it. Measured on z440 on 2026-12-23: Discord, its files cached, loads
+/// them all at once through up to 1.1 GiB of it. With 1 GiB two failed (ERR_INSUFFICIENT_RESOURCES) and it stayed at
+/// "Starting..." 8 times of 8; with 1.5 GiB and more it opened 12 times of 12. None when the line already sizes /dev/shm
+/// itself. Pure.
 #[cfg(target_os = "linux")]
 fn shm_size(argv: &[String]) -> Option<String> {
     let given = options(argv);
@@ -501,7 +504,7 @@ fn shm_size(argv: &[String]) -> Option<String> {
         .rev()
         .find(|(name, _)| name == "memory")
         .and_then(|(_, value)| bytes_of(value.as_deref()?));
-    let size = cap.map_or(GIB, |cap| (cap / 4).clamp(GIB, 4 * GIB));
+    let size = cap.map_or(2 * GIB, |cap| (cap / 2).clamp(2 * GIB, 4 * GIB));
     Some(format!("{}m", size >> 20))
 }
 
@@ -1058,7 +1061,7 @@ mod tests {
             line[..7],
             argv(
                 "run -v /run/user/1990/intentic/screen/work:/run/intentic/screen:ro \
-                 --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=3072m"
+                 --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m"
             )[..]
         );
         assert_eq!(line[7..], contract_line("")[1..]);
@@ -1070,11 +1073,11 @@ mod tests {
         let line = screen_line(&argv("run --memory 8g img"), Path::new("/s"), &root_owned);
         assert_eq!(
             line,
-            argv("run -v /s:/run/intentic/screen:ro --device=/dev/dri/renderD128 --shm-size=2048m --memory 8g img")
+            argv("run -v /s:/run/intentic/screen:ro --device=/dev/dri/renderD128 --shm-size=4096m --memory 8g img")
         );
         assert_eq!(
             screen_line(&argv("run img"), Path::new("/s"), &[]),
-            argv("run -v /s:/run/intentic/screen:ro --shm-size=1024m img")
+            argv("run -v /s:/run/intentic/screen:ro --shm-size=2048m img")
         );
     }
 
@@ -1150,21 +1153,21 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn shm_is_a_quarter_of_the_memory_cap_between_one_and_four_gib() {
+    fn shm_is_half_of_the_memory_cap_between_two_and_four_gib() {
         for (line, size) in [
-            ("run --memory 12g img", Some("3072m")),
-            ("run --memory=12288m img", Some("3072m")),
-            ("run -m 6g img", Some("1536m")),
-            ("run --memory 12GB img", Some("3072m")),
-            ("run --memory 4g img", Some("1024m")),
-            ("run --memory 2g img", Some("1024m")),
+            ("run --memory 6g img", Some("3072m")),
+            ("run --memory=6144m img", Some("3072m")),
+            ("run -m 7g img", Some("3584m")),
+            ("run --memory 6GB img", Some("3072m")),
+            ("run --memory 4g img", Some("2048m")),
+            ("run --memory 2g img", Some("2048m")),
             ("run --memory 64g img", Some("4096m")),
-            ("run img", Some("1024m")),
-            ("run --memory lots img", Some("1024m")),
+            ("run img", Some("2048m")),
+            ("run --memory lots img", Some("2048m")),
             // The image's line sized it itself: left alone.
             ("run --shm-size 2g --memory 12g img", None),
             // A memory flag after the image is the container's own argument.
-            ("run img --memory 64g", Some("1024m")),
+            ("run img --memory 64g", Some("2048m")),
         ] {
             assert_eq!(shm_size(&argv(line)).as_deref(), size, "{line}");
         }

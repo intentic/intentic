@@ -60,13 +60,35 @@ priv fn furnish() -> bool needs { Kernel } {
     true
 }
 
+/// Where the owner's screen service puts what each sandbox draws and plays through, a folder for each.
+const SCREENS: str = "/run/user/$OWNER/intentic/screen"
+
+/// Keeps the sandboxes' screen folders over a restart. Docker starts its sandboxes before anyone's session, and a folder
+/// it finds missing it makes itself, as root: the owner's screen service could then put nothing in it, and the sandbox
+/// would have no screen until it was made anew.
+pub fn keep_screens() needs { Kernel } {
+    let kept = "/var/lib/os/screens"
+    try {
+        for d in [kept.clone(), "/run/user/$OWNER/intentic", SCREENS] { mkdir(d, 0o700)?; chown(d, OWNER, OWNER)? }
+        for name in list_dir(kept) {
+            // The folder is the owner's, so what is in it may point anywhere.
+            if read_link("$kept/$name") is .Some(_) { unlink("$kept/$name")?; continue }
+            // What was served there ended with the machine.
+            for left in list_dir("$kept/$name") { unlink("$kept/$name/$left") catch { std.os.Errno { .. } => {} } }
+            chown("$kept/$name", OWNER, OWNER)?
+        }
+        mount(kept, SCREENS, "", MS_BIND, "")?
+    } catch { std.os.Errno { code } => warn("data", "cannot keep the sandboxes' screens: ${errno_text(code)}") }
+}
+
 /// Writes everything out and lets the disk go, so the next start finds it as it was left.
 pub fn close_data() needs { Kernel } {
     let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
-    for at in ["/var", DATA] {
+    for at in [SCREENS, "/var", DATA] {
         for _ in 0..20 {
             let r: Result<(), std.os.Errno> = try { let _ = Kernel.p1(166, z(at), 0, 0, 0)? }
-            if r is .Ok(_) { break }
+            // Done, or nothing is mounted there.
+            if r is .Ok(_) || !exists(at) { break }
             sleep_ms(10)
         }
     }

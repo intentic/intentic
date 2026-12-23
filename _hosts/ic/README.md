@@ -812,7 +812,7 @@ flowchart LR
   rules (`50-sandbox-windows.conf`) to the two engines and the attention key's flags. On desktop
   edition only, `os/policy.rs` creates `/run/user/1990/intentic/screen/<slug>` (0700, intentic) before Docker and
   mounts the directory read-only at `/run/intentic/screen` in connect, recreate and runner run lines, so allowing a
-  sandbox later needs no recreate. The same lines get `--shm-size` of a quarter of the line's `--memory`, 1 to 4 GiB,
+  sandbox later needs no recreate. The same lines get `--shm-size` of half the line's `--memory`, 2 to 4 GiB,
   and, for a sandbox that may draw when the line is built, `--device` for each of the machine's render nodes
   (`/dev/dri/renderD*`, never `card*`) and `--group-add` for the group owning them (`screen_line`), because the GPU and `/dev/shm`, not the socket, were what kept apps
   there from native speed (measured on z440 on 2026-12-06, [_hosts/README.md](../README.md#sandbox-windows)); a

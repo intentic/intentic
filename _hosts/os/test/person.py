@@ -1,0 +1,112 @@
+"""A person at the machine: things plugged in and pressed, a page that says what reached it, and what the headphones played."""
+import http.server, json, math, pathlib, struct, threading, time
+
+PAGE = b"""<!doctype html><meta charset=utf-8><title>probe</title>
+<body style="font:24px sans-serif;background:#123;color:#fff;margin:0;height:100vh;overflow:hidden"><pre id=out>press, click, listen</pre><script>
+const who = new URLSearchParams(location.search).get('who');
+const say = (kind, value) => {
+    out.textContent = (kind + ' ' + JSON.stringify(value) + '\\n' + out.textContent).slice(0, 900);
+    fetch('/seen', { method: 'POST', body: JSON.stringify({ who, kind, value }) });
+};
+let sound, moved = 0;
+addEventListener('keydown', e => say('key', e.key));
+addEventListener('wheel', e => say('wheel', e.deltaY));
+addEventListener('contextmenu', e => { e.preventDefault(); say('right', 1); });
+addEventListener('mousemove', e => { if (Date.now() - moved > 60) { moved = Date.now(); say('move', [e.clientX, e.clientY]); } });
+addEventListener('mousedown', async e => {
+    say('down', e.button);
+    if (e.button || sound) return;
+    sound = new AudioContext();
+    await sound.resume();
+    const tone = sound.createOscillator(), quieter = sound.createGain();
+    tone.frequency.value = 440;
+    quieter.gain.value = .5;
+    tone.connect(quieter).connect(sound.destination);
+    tone.start();
+    say('tone', sound.state);
+});
+say('ready', navigator.userAgent);
+</script>"""
+
+
+class Page:
+    """A page served to the machine, which reports what reached it. The machine finds it at 10.0.2.2."""
+
+    def __init__(self):
+        self.seen, page = [], self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("content-type", "text/html")
+                self.end_headers()
+                self.wfile.write(PAGE)
+
+            def do_POST(self):
+                page.seen.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def wait(self, who, kind, test=lambda value: True, timeout=10):
+        """What the page opened as `who` first said of `kind`."""
+        until = time.time() + timeout
+        while time.time() < until:
+            for said in list(self.seen):
+                if said["who"] == who and said["kind"] == kind and test(said["value"]):
+                    return said["value"]
+            time.sleep(0.05)
+        raise TimeoutError(f"the page never said {kind}, but {self.seen[-6:]}")
+
+
+def headphones(name, path):
+    """The words QEMU needs for headphones that record what they play. Plugged in with `plug(vm, "usb-audio", …, audiodev=name)`."""
+    return ["-audiodev", f"wav,id={name},path={path},out.frequency=48000,out.format=s16"]
+
+
+def plug(vm, driver, name, **more):
+    vm.qmp("device_add", driver=driver, id=name, bus="xhci.0", **more)
+
+
+def unplug(vm, name):
+    vm.qmp("device_del", id=name)
+
+
+def move(vm, x, y):
+    """The mouse, in small steps as a hand makes them."""
+    steps = max(abs(x), abs(y)) // 20 + 1
+    for i in range(steps):
+        by = [("x", x * (i + 1) // steps - x * i // steps), ("y", y * (i + 1) // steps - y * i // steps)]
+        vm.qmp("input-send-event", events=[{"type": "rel", "data": {"axis": axis, "value": value}} for axis, value in by])
+        time.sleep(0.008)
+
+
+def click(vm, which="left"):
+    for down in (True, False):
+        vm.qmp("input-send-event", events=[{"type": "btn", "data": {"button": which, "down": down}}])
+        time.sleep(0.08)
+
+
+def press(vm, *keys):
+    """Keys held together, by QEMU's names for them."""
+    vm.qmp("send-key", keys=[{"type": "qcode", "data": key} for key in keys], **{"hold-time": 60})
+    time.sleep(0.2)
+
+
+def played(path, hertz=440, rate=48000):
+    """How loud the last second of a recording is, and how much of that is one pitch (0 to 1)."""
+    raw = pathlib.Path(path).read_bytes()[44:]
+    raw = raw[: len(raw) // 4 * 4][-rate * 4 :]
+    left = [value / 32768 for value in struct.unpack(f"<{len(raw) // 2}h", raw)[::2]]
+    power = sum(value * value for value in left) / max(len(left), 1)
+    if len(left) < rate / 4 or power < 1e-9:
+        return 0.0, 0.0
+    turn = 2 * math.pi * hertz / rate
+    re, im = (sum(value * wave(turn * i) for i, value in enumerate(left)) for wave in (math.cos, math.sin))
+    return math.sqrt(power), min(2 * (re * re + im * im) / len(left) ** 2 / power, 1.0)

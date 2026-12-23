@@ -78,6 +78,10 @@ OS_WORK=~/os-work OS_ONLY=inputs ./build.sh out
 test/system.py work images            # every test, or name some: stick keys update dead
 ```
 
+Two of them use the desktop as a person does ([`test/person.py`](test/person.py)). `plugged` plugs a USB keyboard, mouse and
+headphones into the machine that `desktop` installed, and listens to what the headphones play. `windows` restarts a machine
+with a sandbox on it and uses the sandbox's browser on the screen.
+
 The base has unit tests too (`blood test` in `base/`), which every build runs. The system tests print how long each step
 took. The times in a virtual machine leave out the real firmware, which on most PCs takes longer than everything else.
 
@@ -90,6 +94,9 @@ took. The times in a virtual machine leave out the real firmware, which on most 
 - `apply` scripts, `/etc` edits and installed packages do not exist. What the owner sets is in `/var/lib/os` and
   `/var/lib/intentic-os`.
 - An image made with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
+- What a sandbox draws and plays goes through a folder of its own under `/run/user/1000/intentic/screen`, which is kept on the
+  disk ([`base/disk/data.blood`](base/disk/data.blood)). Docker starts the sandboxes before anyone's session and makes a
+  missing folder itself, as root, and then the session can put no screen in it.
 - The names in `base/` are global: two functions called `has` in different files do not compile.
 
 ## What is not there yet
@@ -99,7 +106,12 @@ took. The times in a virtual machine leave out the real firmware, which on most 
 - A release is signed with RSA alone, checked by the kernel ([`base/install.blood`](base/install.blood)). The
   [cryptography rules](../../docs/architecture/cryptography.md) ask for a post-quantum signature beside it. That has to be
   settled before the first release key is made, because the images carry the certificate.
-- NVIDIA's driver is not built for this kernel, and there is no Bluetooth.
+- NVIDIA's driver is not built for this kernel.
+- There is no Bluetooth. The kernel has the drivers, but no program here pairs anything, so a keyboard, a mouse or
+  headphones need a cable or a USB receiver of their own.
+- A program in a sandbox is heard on this machine but cannot hear: the microphone reaches the owner's own browser only.
+  A voice call belongs there until the screen service carries sound the other way too.
+- Nothing sets the screen's brightness.
 - The secret crosses the bus between processor and chip in the clear, so a chip on a cable can be listened to.
 - There is no SSH server, and the machine does not answer to a name on the local network.
 - The desktop's Chromium and sound programs come with H.264. Whether that may be handed out is to be settled before the

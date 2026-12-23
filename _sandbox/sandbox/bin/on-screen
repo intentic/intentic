@@ -296,6 +296,13 @@ if [ -n "$browser" ]; then
     set -- "$command" --no-first-run --no-default-browser-check "$@"
 fi
 
+# ELECTRON APPS AS ROOT (2026-12-23). Electron ends rather than start as root with its own sandbox; the container is the
+# boundary, as for the browsers above. Said here and not as --no-sandbox: Discord's launcher downloads the app for 14 s
+# before Electron looks, and its desktop entry ends in `--`, after which no flag is read.
+if [ "$(id -u)" = 0 ]; then
+    export ELECTRON_DISABLE_SANDBOX=1
+fi
+
 # mktemp makes a directory owned by the caller, with mode 0700 as Wayland toolkits require. Reap it when the app exits.
 XDG_RUNTIME_DIR=$(mktemp -d /tmp/intentic-on-screen.XXXXXX)
 export XDG_RUNTIME_DIR
@@ -375,7 +382,7 @@ if [ -n "$x11" ]; then
     fi
     export DISPLAY="$display"
     unset WAYLAND_DISPLAY MOZ_ENABLE_WAYLAND
-    export GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb SDL_VIDEODRIVER=x11 ELECTRON_OZONE_PLATFORM_HINT=x11
+    export GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb SDL_VIDEODRIVER=x11 ELECTRON_OZONE_PLATFORM_HINT=x11 XDG_SESSION_TYPE=x11
     status=0
     "$@" || status=$?
     exit "$status"
@@ -383,5 +390,7 @@ fi
 
 export WAYLAND_DISPLAY=/run/intentic/screen/wayland-0
 export GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland SDL_VIDEODRIVER=wayland MOZ_ENABLE_WAYLAND=1
-export ELECTRON_OZONE_PLATFORM_HINT=wayland
+# Older Electrons read the first of these, and Discord's (44) only the session's type: without it, it looked for an X
+# server and ended (2026-12-23).
+export ELECTRON_OZONE_PLATFORM_HINT=wayland XDG_SESSION_TYPE=wayland
 "$@"

@@ -1378,7 +1378,8 @@ flowchart LR
   On Intentic OS the host mounts its per-sandbox security-context directory read-only when creating or recreating a
   runc container, and its screen service keeps a socket there until the owner denies it; Kata VMs cannot use
   the socket. The launcher unsets `DISPLAY` and `WAYLAND_SOCKET`, selects Wayland for GTK, Qt, SDL, Firefox and
-  Electron, and gives the app a private writable `XDG_RUNTIME_DIR`. Missing sockets produce a plain explanation;
+  Electron, has Electron start as root without its own sandbox (without which Discord ends as it starts), and gives the
+  app a private writable `XDG_RUNTIME_DIR`. Missing sockets produce a plain explanation;
   it never falls back to another display. Desktop tool descriptions and responses offer this command only while a socket exists,
   and tell the agent to check the app on its own desktop first: the tools cannot see or screenshot the owner's
   screen. Sway labels each window with the sandbox slug in an amber titlebar.

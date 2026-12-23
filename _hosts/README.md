@@ -302,8 +302,8 @@ boundary; waypipe over vsock is future work.
 The same run line carries what an app on the screen needs to run at native speed (2026-12-06), for a sandbox that may
 draw when the line is built (one let draw later gets it at its next recreate): every DRM render node
 of the machine (`/dev/dri/renderD*`; never the `card*` nodes, which can set display modes), `--group-add` for the
-group that owns them, and a `/dev/shm` of a quarter of the sandbox's memory cap, 1 to 4 GiB, where Docker gives
-64 MB (shm pages count toward the cap either way). Measured on z440 on 2026-12-06 (Debian 13, Quadro P2000 on nouveau,
+group that owns them, and a `/dev/shm` of half the sandbox's memory cap, 2 to 4 GiB, where Docker gives
+64 MB (shm pages count toward the cap either way; Discord takes 1.1 GiB as it starts and hangs with less). Measured on z440 on 2026-12-06 (Debian 13, Quadro P2000 on nouveau,
 headless sway 1.10, Chromium on Wayland animating 2,500 canvas particles): crossing the sandbox boundary costs nothing
 by itself (a Wayland round trip of 13–15 µs inside the compositor's container and out of it), but without the GPU and
 with 64 MB of `/dev/shm` the p95/p99 frame took 19–21/22–23 ms against 16.7/16.8 ms natively, a key reached the page

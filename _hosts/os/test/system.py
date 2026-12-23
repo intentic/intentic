@@ -8,6 +8,7 @@ except `one`. See make-images.sh.
 import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import person
 from vm import VM, WRAP, blank, inside
 
 CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
@@ -115,24 +116,26 @@ def test_drives():
     usb.unlink()
 
 
+SANDBOX = os.environ.get("SANDBOX_IMAGE", "ghcr.io/intentic/sandbox:stable")
+# No account: these name a platform that is not there, and the sandbox runs without one.
+SANDBOX_SETUP = (f"CONNECT_TOKEN=test-token SANDBOX_GRANT=none INGRESS_URL=https://ingress.e2e.test SANDBOX_HOSTNAME=box.e2e.test "
+                 f"SANDBOX_IMAGE={SANDBOX} PLATFORM_URL=https://platform.e2e.test WEB_ORIGIN=http://localhost:47145")
+HEALTHY = "docker exec intentic-sandbox-box curl -fsS --max-time 5 localhost:8787/health"
+
+
 def test_sandbox():
     """A real sandbox, from the image everybody gets: made by `ic`, back by itself after a restart."""
     folder = work / "sandbox"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
     disk = blank(folder / "disk.img", 48)
-    image = os.environ.get("SANDBOX_IMAGE", "ghcr.io/intentic/sandbox:stable")
-    # No account: these name a platform that is not there, and the sandbox runs without one.
-    setup = (f"CONNECT_TOKEN=test-token SANDBOX_GRANT=none INGRESS_URL=https://ingress.e2e.test SANDBOX_HOSTNAME=box.e2e.test "
-             f"SANDBOX_IMAGE={image} PLATFORM_URL=https://platform.e2e.test WEB_ORIGIN=http://localhost:47145")
-    healthy = "docker exec intentic-sandbox-box curl -fsS --max-time 5 localhost:8787/health"
     with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")], memory=5120) as vm:
         vm.ready()
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
         install(vm, "/dev/nvme0n1")
         vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"' && ! test -e /run/os/installing", 60)
         began = time.time()
-        vm.run(f"docker pull -q {image}", 900)
+        vm.run(f"docker pull -q {SANDBOX}", 900)
         note("the sandbox image fetched and unpacked", time.time() - began)
         # Not trusted, it has a machine and a kernel of its own. Trusted, it runs on this one's.
         vm.run("mkdir -p /var/lib/intentic-os/etc; echo '{\"isolation\": \"vm\"}' > /var/lib/intentic-os/etc/os.json; chown -R intentic /var/lib/intentic-os/etc")
@@ -142,10 +145,10 @@ def test_sandbox():
             if kind == "trusted":
                 print("    " + vm.run(owner("ic os trust box") + " 2>&1"))
                 vm.run(owner("ic sandbox remove box --yes") + " || docker rm -f intentic-sandbox-box", 120, check=False)
-            vm.run(f"rm -f /tmp/well; (while ! {healthy} > /dev/null 2>&1; do sleep 0.2; done; echo $(($(date +%s) - $(date -d \"$(docker inspect -f '{{{{.State.StartedAt}}}}' intentic-sandbox-box | tr T ' ' | cut -c1-19)\" +%s))) > /tmp/well) > /dev/null 2>&1 &")
-            said = vm.run(owner(f"{setup} ic sandbox connect -y") + " 2>&1", 600, check=False)
+            vm.run(f"rm -f /tmp/well; (while ! {HEALTHY} > /dev/null 2>&1; do sleep 0.2; done; echo $(($(date +%s) - $(date -d \"$(docker inspect -f '{{{{.State.StartedAt}}}}' intentic-sandbox-box | tr T ' ' | cut -c1-19)\" +%s))) > /tmp/well) > /dev/null 2>&1 &")
+            said = vm.run(owner(f"{SANDBOX_SETUP} ic sandbox connect -y") + " 2>&1", 600, check=False)
             print("    " + "\n    ".join(line for line in said.split("\n") if re.search("ok |FAIL|microVM|trusted|started|rror", line)))
-            vm.until(healthy, 240, 0.5)
+            vm.until(HEALTHY, 240, 0.5)
             note(f"a sandbox made and healthy, {kind}", time.time() - began)
             vm.until("test -s /tmp/well")
             note(f"of it, from its start to its first answer, {kind}", int(vm.run("cat /tmp/well")))
@@ -156,7 +159,7 @@ def test_sandbox():
         vm.os("restart")
         note("restart to a shell", vm.restarted())
         vm.until("test -d /var/lib/os", 20)
-        vm.until(healthy, 240, 0.2)
+        vm.until(HEALTHY, 240, 0.2)
         note("sandbox healthy, on the machine's clock", float(vm.run("cut -d' ' -f1 /proc/uptime")))
         assert vm.run("docker exec intentic-sandbox-box cat /work/note") == "kept"
         print(say(vm))
@@ -550,6 +553,134 @@ def test_desktop():
             raise
         vm.os("off")
         vm.ended()
+
+
+SWAY = "XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock /usr/lib/os/programs/bin/swaymsg"
+USB_ONLY = ["-machine", "i8042=off"]
+
+
+def session(command):
+    """A command of the owner's, in their session."""
+    return owner(f"export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock; {command}")
+
+
+def hears(path, what):
+    """Until the headphones play the page's tone, and nothing much else."""
+    until = time.time() + 15
+    while person.played(path)[0] < 0.003 or person.played(path)[1] < 0.8:
+        assert time.time() < until, f"{what} is not in the headphones: loudness and share of the tone {person.played(path)}"
+        time.sleep(1)
+
+
+def windows(vm):
+    """The windows on the screen: the sandbox each belongs to, or None, and where it is."""
+    found, look = [], [json.loads(vm.run(f"{SWAY} -t get_tree -r"))]
+    while look:
+        node = look.pop()
+        look += node["nodes"] + node["floating_nodes"]
+        if node.get("pid"):
+            found.append((node.get("sandbox_app_id"), node["app_id"], node["rect"]))
+    return found
+
+
+def test_plugged():
+    """On the desktop `desktop` installed: a USB keyboard, mouse and headphones plugged into it, and the owner's browser with them."""
+    folder = work / "desktop"
+    page, sounds = person.Page(), [folder / "first.wav", folder / "second.wav"]
+    for sound in sounds:
+        sound.unlink(missing_ok=True)
+    recorded = [word for sound in sounds for word in person.headphones(sound.stem, inside(sound))]
+    # The sound card of the main board is there too, so the headphones have to be chosen over it.
+    board = ["-audiodev", "none,id=board", "-device", "ich9-intel-hda", "-device", "hda-micro,audiodev=board"]
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=[*USB_ONLY, *recorded, *board]) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        plugged = lambda: vm.run(f"{SWAY} -t get_inputs -r | grep -c 'QEMU USB' || true")
+        assert plugged() == "0"
+        for turn, sound in enumerate(sounds):
+            person.plug(vm, "usb-kbd", f"keyboard{turn}")
+            person.plug(vm, "usb-mouse", f"mouse{turn}")
+            person.plug(vm, "usb-audio", f"phones{turn}", audiodev=sound.stem)
+            vm.until(f"{SWAY} -t get_inputs -r | grep -q 'QEMU USB Mouse'", 10)
+            vm.until(session("wpctl inspect @DEFAULT_AUDIO_SINK@ | grep -q usb"), 10)
+            if turn == 0:
+                # `desktop` gave the owner a PIN, so the machine starts locked.
+                if vm.run("pgrep -f '[s]waylock -f' || true"):
+                    vm.type("4711\n")
+                    vm.until("! pgrep -f '[s]waylock -f'", 20)
+                vm.run(session("wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.4"))
+                person.press(vm, "meta_l", "b")
+                vm.until(f"{SWAY} -t get_tree | grep -qi chromium", 60)
+                time.sleep(5)
+                vm.run(owner(f"os browse http://10.0.2.2:{page.port}/?who=owner"))
+                page.wait("owner", "ready", timeout=30)
+                [at] = [rect for box, app, rect in windows(vm) if "chromium" in (app or "").lower()]
+                vm.run(f"{SWAY} seat - cursor set {at['x'] + at['width'] // 2} {at['y'] + at['height'] // 2}")
+                person.move(vm, 30, 30)
+                page.wait("owner", "move")
+                person.click(vm)
+                page.wait("owner", "tone", lambda state: state == "running")
+                for button, said in (("wheel-down", "wheel"), ("right", "right")):
+                    person.click(vm, button)
+                    page.wait("owner", said)
+            vm.type("ab"[turn])
+            page.wait("owner", "key", lambda key: key == "ab"[turn])
+            hears(sound, "the browser")
+            volume = lambda: vm.run(session("wpctl get-volume @DEFAULT_AUDIO_SINK@"))
+            before = volume()
+            person.press(vm, "volumeup")
+            assert volume() != before, before
+            person.press(vm, "audiomute")
+            assert "MUTED" in volume()
+            person.press(vm, "audiomute")
+            for thing in ("keyboard", "mouse", "phones"):
+                person.unplug(vm, f"{thing}{turn}")
+            vm.until(f"! {SWAY} -t get_inputs -r | grep -q 'QEMU USB'", 10)
+        vm.os("off")
+        vm.ended()
+
+
+def test_windows():
+    """A trusted sandbox on the desktop, after a restart: its browser is a window on the owner's screen, and is heard."""
+    folder = work / "windows"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk, page, sound = blank(folder / "disk.img", 48), person.Page(), folder / "phones.wav"
+    with VM(folder, [("~stick", images / "desktop" / "disk.img", "usb"), ("main", disk, "nvme")], memory=6144) as vm:
+        vm.ready()
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        install(vm, "/dev/nvme0n1")
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"' && ! test -e /run/os/installing", 200)
+        vm.run(f"docker pull -q {SANDBOX}", 900)
+        vm.run(owner("ic os trust box") + " 2>&1")
+        vm.run(owner(f"{SANDBOX_SETUP} ic sandbox connect -y") + " 2>&1", 600, check=False)
+        vm.until(HEALTHY, 240, 0.5)
+        vm.os("off")
+        vm.ended(60)
+    args = [*USB_ONLY, *person.headphones("phones", inside(sound)), "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0", "-device", "usb-audio,bus=xhci.0,audiodev=phones"]
+    with VM(folder, [("main", disk, "nvme")], memory=6144, args=args) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(HEALTHY, 240, 0.5)
+        vm.until("docker exec intentic-sandbox-box sh -c 'test -S /run/intentic/screen/wayland-0 && test -p /run/intentic/screen/sound'", 30)
+        # The sandbox's own sound server comes a moment after its first answer, and a program started before it is silent.
+        vm.until("docker exec intentic-sandbox-box test -S /run/intentic/audio/pulse.sock", 30)
+        vm.run(f"docker exec -d intentic-sandbox-box on-screen chromium 'http://10.0.2.2:{page.port}/?who=box'")
+        page.wait("box", "ready", timeout=60)
+        time.sleep(2)
+        [at] = [rect for box, app, rect in windows(vm) if box == "box"]
+        vm.run(f"{SWAY} seat - cursor set {at['x'] + at['width'] // 2} {at['y'] + at['height'] // 2}")
+        person.move(vm, 30, 30)
+        page.wait("box", "move")
+        person.click(vm)
+        page.wait("box", "tone", lambda state: state == "running")
+        vm.type("z")
+        page.wait("box", "key", lambda key: key == "z")
+        hears(sound, "the sandbox's browser")
+        picture(vm, "windows")
+        vm.os("off")
+        vm.ended(60)
 
 
 def cryptsetup(disk, words, *command):

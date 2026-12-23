@@ -92,7 +92,8 @@ test("native apps get only Wayland, a private writable runtime, literal argument
             display: process.env.DISPLAY ?? null, inheritedFd: process.env.WAYLAND_SOCKET ?? null,
             wayland: process.env.WAYLAND_DISPLAY, gtk: process.env.GDK_BACKEND, qt: process.env.QT_QPA_PLATFORM,
             sdl: process.env.SDL_VIDEODRIVER, mozilla: process.env.MOZ_ENABLE_WAYLAND,
-            electron: process.env.ELECTRON_OZONE_PLATFORM_HINT, runtime: process.env.XDG_RUNTIME_DIR,
+            electron: process.env.ELECTRON_OZONE_PLATFORM_HINT, session: process.env.XDG_SESSION_TYPE, runtime: process.env.XDG_RUNTIME_DIR,
+            unsandboxed: process.env.ELECTRON_DISABLE_SANDBOX ?? null,
             mode: fs.statSync(process.env.XDG_RUNTIME_DIR).mode & 511, args: process.argv.slice(1)
         }));
         process.exit(17);
@@ -103,8 +104,9 @@ test("native apps get only Wayland, a private writable runtime, literal argument
     expect(result.status).toBe(17);
     const output = JSON.parse(result.stdout);
     expect(output).toEqual({
-        display: null, inheritedFd: null, wayland: socket, gtk: "wayland", qt: "wayland", sdl: "wayland", mozilla: "1", electron: "wayland",
+        display: null, inheritedFd: null, wayland: socket, gtk: "wayland", qt: "wayland", sdl: "wayland", mozilla: "1", electron: "wayland", session: "wayland",
         runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./), mode: 0o700, args: ["argument with spaces", "literal$(command)"],
+        unsandboxed: process.getuid?.() === 0 ? "1" : null,
     });
     expect(existsSync(output.runtime)).toBe(false);
     // Without the xwayland pack (no xwayland-satellite on the path), --x11 names the pack to ask for.
@@ -464,7 +466,7 @@ while :; do sleep 1 & wait $!; done
         console.log(JSON.stringify({
             display: process.env.DISPLAY ?? null, wayland: process.env.WAYLAND_DISPLAY ?? null,
             inheritedFd: process.env.WAYLAND_SOCKET ?? null, gtk: process.env.GDK_BACKEND, qt: process.env.QT_QPA_PLATFORM,
-            sdl: process.env.SDL_VIDEODRIVER, electron: process.env.ELECTRON_OZONE_PLATFORM_HINT,
+            sdl: process.env.SDL_VIDEODRIVER, electron: process.env.ELECTRON_OZONE_PLATFORM_HINT, session: process.env.XDG_SESSION_TYPE,
             mozilla: process.env.MOZ_ENABLE_WAYLAND ?? null, runtime: process.env.XDG_RUNTIME_DIR,
             vulkan: process.env.VK_DRIVER_FILES ?? null,
             served: fs.existsSync(${JSON.stringify(x11Sockets)} + "/X" + process.env.DISPLAY.slice(1)),
@@ -510,7 +512,7 @@ while :; do sleep 1 & wait $!; done
         expect(result.status).toBe(17);
         const output = JSON.parse(result.stdout);
         expect(output).toEqual({
-            display: ":200", wayland: null, inheritedFd: null, gtk: "x11", qt: "xcb", sdl: "x11", electron: "x11", mozilla: null,
+            display: ":200", wayland: null, inheritedFd: null, gtk: "x11", qt: "xcb", sdl: "x11", electron: "x11", session: "x11", mozilla: null,
             runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./), vulkan: null, served: true,
         });
         // Satellite reaches the sandbox's screen socket and nothing else, from a runtime directory of its own.
