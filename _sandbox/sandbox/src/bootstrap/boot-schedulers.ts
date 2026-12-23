@@ -109,7 +109,7 @@ const childReportDeps = (services: BootPhase["services"], logger: BootPhase["log
     landingOf: (childId) => childLandingWords(services.agents, childId),
     machineOf: (childId) => worktreeOf(services.agents.entry(childId))?.runner,
     movingOn: (childId) => childMovingOn(services.conversations, childId),
-    resultOf: (childId, closing) => resultWords(childTurnResult(services.conversations, childId, closing)),
+    resultOf: (childId, closing, finished) => resultWords(childTurnResult(services.conversations, childId, closing, finished)),
     worker: (childId) => isWorker(services.conversations, childId),
 });
 

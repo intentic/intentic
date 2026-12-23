@@ -1,6 +1,6 @@
 import { watch } from "node:fs";
 import { stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import type { Logger } from "pino";
 
 /* THE SCREEN SINK (2026-12-07), audio-pulse.ts's server writing the sound of apps on the owner's screen into the FIFO the
@@ -77,11 +77,16 @@ export const fifoAt = async (path: string): Promise<ScreenPipe | undefined> => {
     }
 };
 
-// `changed` whenever the FIFO's folder changes, until the answer is called. The host makes the FIFO in that folder, so
-// the watch sees every one come and go; a sandbox with no such folder has no screen to play on, and nothing to watch.
+// `changed` whenever the FIFO comes or goes, until the answer is called: a watch on its folder, where the host makes it.
+// Others write there too (each command run into the container leaves its `runc-process…` files), so only its own name is
+// heard. A sandbox with no such folder has no screen to play on, and nothing to watch.
 export const watchScreenFolder = (pipe: string, changed: () => void): (() => void) => {
     try {
-        const watcher = watch(dirname(pipe), () => changed());
+        const watcher = watch(dirname(pipe), (_event, name) => {
+            if (name === null || name === basename(pipe)) {
+                changed();
+            }
+        });
         watcher.on("error", () => watcher.close());
         return () => watcher.close();
     } catch {

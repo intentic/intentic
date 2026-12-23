@@ -67,7 +67,9 @@ const SHIPPED_HEAVY_COMMANDS = Object.freeze({
         // work over the same tree, which turbo's cache makes nearly free once the first is done. Never two at once,
         // not even after the wait: a verification that did not run costs one more run later, and two at once cost the
         // sandbox its memory.
-        { id: "repo-verify", pattern: "\\b(pnpm|npm|yarn|bun)\\s+(run\\s+)?verify(:\\S+)?\\b", limit: 1, onDeadline: "skip" },
+        // A package manager is the program itself here and in `package-script`: a name in another program's arguments
+        // (`run.mjs --only bun-check-scripts`) starts nothing.
+        { id: "repo-verify", pattern: "^(pnpm|npm|yarn|bun)\\s+(run\\s+)?verify(:\\S+)?\\b", limit: 1, onDeadline: "skip" },
         // A project-dependency install, in a lane of its own, one at a time: the daemon's own installs take it too
         // (workspace/deps/reconcile-deps.ts), so an agent installing in the main tree never rewrites node_modules under
         // another install, and a fleet of isolated conversations installing at once does not pin the sandbox's memory
@@ -125,7 +127,7 @@ const SHIPPED_HEAVY_COMMANDS = Object.freeze({
         // A program's name joined to `.` or `-` is another word (`check-tsc`), not the program.
         { id: "typechecker", pattern: "(?<![-.])\\b(tsc|tsgo|vue-tsc)\\b(?![-.])" },
         { id: "turbo-fanout", pattern: "\\bturbo\\b.*\\brun\\b.*\\b(build|test|typecheck|check)\\b" },
-        { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
+        { id: "package-script", pattern: "^(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
         // `parallel`: started through heavy-launch.cjs, which sets its jobs and test threads from the room it was given
         // unless the command or the project already chose them.
         { id: "cargo", pattern: "^cargo\\s+(\\+\\S+\\s+)?(build|test|check|clippy|bench|doc)\\b", size: "cargo-build", parallel: "cargo" },
@@ -152,6 +154,7 @@ const EARLIER_SHIPPED_RULES = Object.freeze([
     { id: "typechecker", pattern: "(?<![-.])\\b(tsc|tsgo|vue-tsc)\\b(?![-.])" },
     { id: "turbo-fanout", pattern: "\\bturbo\\b[^&|;]*\\brun\\b[^&|;]*\\b(build|test|typecheck|check)\\b" },
     { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b[^&|;]*\\b(test|typecheck|verify|check|build)\\b" },
+    { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
 ]);
 
 const SETTING_KEYS = Object.freeze(["limit", "defaultPool", "waitSeconds", "memoryGateSeconds", "maxHoldSeconds", "onDeadline"]);
@@ -461,6 +464,17 @@ const targetedRun = (invocation) => {
     });
 };
 
+// The command `timeout` was asked to bound, from its own arguments: past its flags, two of which take a value, and its
+// duration.
+const boundedCommand = (words) => {
+    let at = 0;
+    while (words[at]?.startsWith("-")) {
+        at += ["-k", "--kill-after", "-s", "--signal"].includes(words[at]) ? 2 : 1;
+    }
+    const [command = "", ...args] = words.slice(at + 1);
+    return { program: command.split("/").at(-1), args };
+};
+
 // queue-run's `--size` for a match: its rule's own price where it names one, `targeted` for a test run aimed at named
 // files, nothing for everything else.
 const sizeArgs = (match, invocation) => {
@@ -529,6 +543,7 @@ module.exports = {
     holdWarnSeconds,
     ruleById,
     heldPoolsOf,
+    boundedCommand,
     cargoBuildArgs,
     classRules,
     heavyWords,

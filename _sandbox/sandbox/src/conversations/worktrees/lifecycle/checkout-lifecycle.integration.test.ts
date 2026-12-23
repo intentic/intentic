@@ -185,6 +185,24 @@ test("an approved archive hook that fails keeps the checkout, and revoking its a
     expect(existsSync(join(conversation.cwd, "app"))).toBe(false);
 });
 
+// 2026-12-22: git names an ignored folder and, where nothing else is in it, the folder around it too, so each file was
+// moved twice, the second move found nothing, and the checkout was left standing with its files already in the trash.
+test("a folder that holds nothing but an ignored one is kept once, and the checkout goes", async () => {
+    const { work, historyRoot, worktrees } = await setup({ ".gitignore": "app/permissions/generated\n", "app/index.ts": "v1\n" });
+    const conversation = await worktrees.ensure("c1", []);
+    const checkout = join(conversation.cwd, "app");
+    await mkdir(join(checkout, "app", "permissions", "generated"), { recursive: true });
+    await writeFile(join(checkout, "app", "permissions", "generated", "a.toml"), "a\n");
+
+    expect(await scanAtRiskLocalFiles(checkout, join(work, "app"), defaultGit)).toEqual({ atRisk: ["app/permissions/generated/a.toml"], complete: true });
+    await worktrees.retire("c1", conversation.repos, "t");
+
+    expect(existsSync(checkout)).toBe(false);
+    const [kept = ""] = (await readdir(join(historyRoot, "trash"))).filter((name) => name.includes("-local-files-"));
+    expect(await readFile(join(historyRoot, "trash", kept, "files", "app", "permissions", "generated", "a.toml"), "utf8")).toBe("a\n");
+    expect(existsSync(join(historyRoot, "trash", kept, KEPT_MANIFEST))).toBe(true);
+});
+
 test("a scan cut short by its budget keeps what it had no time to judge whole, and says so", async () => {
     const { work, worktrees } = await setup({ ".gitignore": "data/\n.env\n", "index.ts": "v1\n" });
     const conversation = await worktrees.ensure("c1", []);

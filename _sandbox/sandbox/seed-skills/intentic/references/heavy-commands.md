@@ -7,7 +7,8 @@ in this sandbox, and starts by itself once memory and a slot are free. Do not ta
 ## What the queue says, and what to do
 
 - `[queue-run] <rule>: waiting for a free slot …` or `waiting: a command that must run with nothing else heavy beside
-  it …`: it starts by itself. Leave it, or run it in the background.
+  it …`: it starts by itself. Leave it, or run it in the background. The wait is not counted against a `timeout 300`
+  in front of the command.
 - `it runs alone (…), and until it ends 3 heavy commands wait at the gate`, on a `wait` of your background command:
   others wait on yours, so keep that run short.
 - `[heavy] cargo: -j 6 and 6 test threads (…)`: the parallelism the queue chose. Pass `-j N`, `-- --test-threads=N`,

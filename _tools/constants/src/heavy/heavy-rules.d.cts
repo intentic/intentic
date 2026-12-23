@@ -151,5 +151,8 @@ export function ruleById(config: HeavyCommands, id: string): HeavyCommandRule | 
 // The pools the programs above one already hold slots of, from INTENTIC_HEAVY_HELD and INTENTIC_QUEUE_SLOT.
 export function heldPoolsOf(env: Readonly<Record<string, string | undefined>>, config: HeavyCommands): string[];
 
+// The program `timeout` was asked to bound, by its name, and that program's arguments.
+export function boundedCommand(words: readonly string[]): { readonly program: string; readonly args: string[] };
+
 // The build before a cargo run, or undefined when its arguments cannot be translated safely.
 export function cargoBuildArgs(args: readonly string[]): string[] | undefined;

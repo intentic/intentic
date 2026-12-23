@@ -16,6 +16,10 @@ export const isConversationId = (value: string): boolean => CONVERSATION_ID.test
 export const CONVERSATION_TITLE_MAX = 80;
 export const clipTitle = (title: string): string =>
     title.length <= CONVERSATION_TITLE_MAX ? title : `${title.slice(0, CONVERSATION_TITLE_MAX - 1).trimEnd()}…`;
+// For a turn the daemon starts itself, which passes no request schema: titled past the limit it was a journal row the next
+// boot could not read, so a restart lost the turn without a word (every approved action with a long summary, 2026-12-22).
+export const withClippedTitle = <T extends { readonly title?: string | undefined }>(turn: T): T =>
+    turn.title === undefined ? turn : { ...turn, title: clipTitle(turn.title) };
 
 // One word and a tail: `otter-k7mq`, about ten characters. The word is easy to say, and the tail makes collisions rare.
 //

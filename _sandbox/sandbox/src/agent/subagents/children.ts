@@ -62,7 +62,7 @@ import { type ChildRehome, type ChildSpawnAsk, canonicalRehome, canonicalSpawn, 
 import { LINKED_MERGE, LINKED_REHOME, NOT_STARTED, START_SUMMARY, carryOnWords, heldAnswer, heldMessage, heldStart, movedWords, headingsOf, nowhereToAsk, questionWords, quoted, startedWhy } from "./child-words.js";
 import { childEnding, takeServedModel } from "./child-listing.js";
 import { type HeldChild, heldChildrenOf, mergeChild, noSuchChild, settleHeldChild } from "./child-held.js";
-import { type ResultSchema, type ResultValue, turnResult } from "./child-result.js";
+import type { ResultSchema, ResultValue } from "./child-result.js";
 import { briefOf, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
 import { resetRoomLineForTest, wakeParentUnstarted } from "./starting/child-room.js";
 import { admitAndStart, type StartedChildTurn } from "./starting/child-start.js";
@@ -70,7 +70,7 @@ import type { FirstRoom } from "./starting/child-room.js";
 import type { StartHold } from "./spawned-children.js";
 import { resetChildDiskRoomLineForTest } from "../run/placement/child-disk-room.js";
 import { AFTER_SKIPPED, afterDue, afterMoved, afterRefusal, afterSummary, resetAfterForTest, startAfterNow, waitForSiblings } from "./starting/child-after.js";
-import { calledOff, CHILDREN, childOf, childResultOf, closeUnstarted, keepChild, newStartHold, parentOf, PERSON_RUNS, refundReservedSeat, SEAT_LINE, SEATS, settleChild } from "./child-records.js";
+import { calledOff, CHILDREN, childOf, childResultOf, closeUnstarted, endedTurnResult, keepChild, newStartHold, parentOf, PERSON_RUNS, refundReservedSeat, SEAT_LINE, SEATS, settleChild } from "./child-records.js";
 import { ALL_CHILDREN, cancelChild, endUnstarted } from "./family/child-cancel.js";
 import { haltOf, liftHalt, liftHaltOnStart } from "../../conversations/actor/conversation-halt.js";
 import { type Admission, admit, askOwner, HELD_MOVES, labelOf, notYet, parentTaint, refusedByRules, restoredStartAnswer, TURN_GRANTS, unanswerableWhy, unmovable } from "./child-gates.js";
@@ -561,17 +561,15 @@ const moveOnward = async (services: Services, childId: string, parent: string, k
 };
 
 // A child's record as its turn ends: no turn under way, its whole closing message as its report, and, for one spawned
-// with a result schema, what this turn handed back: its tool's value, else one read off that message. A turn that failed
-// or was cancelled hands nothing back. What the tool took stays until the next turn starts, so the report read at the
-// run's end reads the same (childTurnResult). A turn that carried the brief and finished delivered it.
+// with a result schema, what this turn handed back: its tool's value, else, off a turn that finished, one read off that
+// message (endedTurnResult). What the tool took stays until the next turn starts, so the report read at the run's end
+// reads the same (childTurnResult). A turn that carried the brief and finished delivered it.
 const closeChildTurn = (kid: ChildRecord, turn: DrivenTurn, whole: string): void => {
     const finished = turn.failure === undefined && !turn.cancelled;
     kid.briefRead = kid.briefRead === true || (finished && turn.carriesBrief);
     kid.turn = undefined;
     kid.report = whole.slice(0, REPORT_WHOLE);
-    if (finished) {
-        kid.result = turnResult(kid.spec.result?.schema, kid.submitted, whole) ?? kid.result;
-    }
+    kid.result = endedTurnResult(kid, whole, finished) ?? kid.result;
 };
 
 // Settles a child's turn: its closing text as the report, a kill named from outside, a re-run the sandbox booked making it

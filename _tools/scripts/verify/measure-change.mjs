@@ -65,10 +65,10 @@ export const sortJudged = (root, base, judged) => {
 
 /** What the `failing` checks said at `base` (reportsAt), for judgeAgainstBase, less those not in `known`. Only a check over
  *  the whole tree is asked, since a file rule's verdict already says what is new. Nothing to ask is an empty answer, and
- *  undefined is no answer. */
-export const heldAt = (root, base, failing, known = undefined) => {
+ *  undefined is no answer. `until` is when it is needed (check-snapshot.mjs checkVerdicts). */
+export const heldAt = (root, base, failing, known = undefined, until = undefined) => {
     const asked = failing.filter(({ id, added }) => added === undefined && (known === undefined || known.has(id))).map(({ id }) => id);
-    return asked.length === 0 ? new Map() : reportsAt(root, base, asked);
+    return asked.length === 0 ? new Map() : reportsAt(root, base, asked, { until });
 };
 
 /** The tidy checks the tree fails, judged against `base` and sorted by what the change is charged with (sortJudged). */

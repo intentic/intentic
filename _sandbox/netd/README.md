@@ -26,6 +26,9 @@ flowchart LR
   exit or a refused config ends netd, and with it the container. `docker run` gives the container a 30 s
   `--stop-timeout`, past the 25 s netd gives Node to stop and the 2 s it then gives every tunnel carrier, together, to
   close.
+- One netd serves a run directory: it holds a lock on `netd.lock` there for as long as it runs, and a second one
+  started on the same directory says so and exits 1, leaving the first one's sockets alone. A daemon started by hand
+  beside the sandbox's own (a test's, a developer's) names its own with `--run-dir`.
 - Daemon replies expose Resource Timing to the origin their CORS response already permits, so the editor can read the
   negotiated HTTP protocol and reserve browser connections when multiplexing is unavailable.
 - `route.rs` picks the target from the listener a request arrived on and the leftmost DNS label of its Host. On the

@@ -414,8 +414,8 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         enforcing: true,
         async *consult(program, subject, where) {
             const ask = askerFor(options, Date.now());
-            // A walk of a shared root or a change to the shared stash is refused before anything else is asked: it is no
-            // policy's or person's call, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
+            // A walk of a shared root, a change to the shared stash or a kill of everything running is refused before any
+            // policy or person is asked, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
             // So is a push from a hands-off sandbox's own checkout, which would send work nobody accepted yet.
             const shared = subject.language === "bash" ? sharedSandboxOutcome(program, where?.cwd ?? options.cwd, pushScope) : undefined;
             if (shared !== undefined) {

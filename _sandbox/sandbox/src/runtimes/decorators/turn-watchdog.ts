@@ -3,6 +3,7 @@
 // each vendor stops differently.
 
 import { opt } from "../../opt.js";
+import { loopDeafMs } from "../../system/resources/loop/loop-deaf.js";
 import { CAP_WHILE_ACTIVE } from "../../agent/run/frames/cap-words.js";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
 import type { TurnSpec } from "../../agent/providers/agent-request.js";
@@ -81,12 +82,21 @@ const duration = (ms: number): string => {
     return seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m ${String(seconds % 60)}s`;
 };
 
-// Both deadlines start now: the hard cap moves only by time held, the inactivity one with every touch.
+// Both deadlines start now: the hard cap moves only by time held, the inactivity one with every touch, and by whatever of
+// its window this process stood still and could not have heard anything (loop-deaf.ts).
 export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
     const startedAt = Date.now();
     let turnDeadline = startedAt + timeouts.maxTurnMs;
     let inactivityDeadline = startedAt + timeouts.inactivityMs;
+    // What the process had stood still for when that deadline was set.
+    let deafBefore = loopDeafMs();
     let lastActivity = startedAt;
+    const deafMs = (): number => loopDeafMs() - deafBefore;
+    const silentUntil = (): number => inactivityDeadline + deafMs();
+    const setSilence = (deadline: number): void => {
+        inactivityDeadline = deadline;
+        deafBefore = loopDeafMs();
+    };
     // Holds open now, and when the first of them was taken.
     let holds = 0;
     let heldSince = startedAt;
@@ -102,9 +112,9 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
     return {
         ...opt("local", timeouts.local === true ? true : undefined),
         touch: () => {
-            const before = inactivityDeadline;
+            const before = silentUntil();
             lastActivity = Date.now();
-            inactivityDeadline = lastActivity + timeouts.inactivityMs;
+            setSilence(lastActivity + timeouts.inactivityMs);
             // Sooner only after an announced wait pushed the window out (a foreground shell, a retry): every other touch
             // moves it later, so the frames a turn streams tell nobody.
             if (holds === 0 && inactivityDeadline < before && inactivityDeadline < turnDeadline) {
@@ -112,7 +122,7 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
             }
         },
         extendPast: (instant) => {
-            inactivityDeadline = Math.max(inactivityDeadline, instant + timeouts.inactivityMs);
+            setSilence(Math.max(silentUntil(), instant + timeouts.inactivityMs));
         },
         hold: () => {
             if (holds === 0) {
@@ -132,11 +142,11 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
                 const now = Date.now();
                 turnDeadline += now - heldSince;
                 lastActivity = now;
-                inactivityDeadline = Math.max(inactivityDeadline, now + timeouts.inactivityMs);
+                setSilence(Math.max(silentUntil(), now + timeouts.inactivityMs));
                 sooner();
             };
         },
-        remaining: (until = Number.POSITIVE_INFINITY) => (holds > 0 ? until : Math.min(inactivityDeadline, turnDeadline, until)) - Date.now(),
+        remaining: (until = Number.POSITIVE_INFINITY) => (holds > 0 ? until : Math.min(silentUntil(), turnDeadline, until)) - Date.now(),
         onSooner: (listener) => {
             // Wrapped, so the same function subscribed twice is two subscriptions, each with its own unsubscribe.
             const entry = (): void => listener();
@@ -159,12 +169,13 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
                     ? `the turn reached its ${duration(timeouts.maxTurnMs)} ${CAP_WHILE_ACTIVE} (${silent})`
                     : `the turn reached its ${duration(timeouts.maxTurnMs)} cap, ${duration(now - startedAt)} in, the loop having sent nothing for the last ${duration(quiet)}`;
             }
-            if (now >= inactivityDeadline) {
+            if (now >= silentUntil()) {
                 const limit =
                     timeouts.local === true
                         ? `the ${duration(timeouts.inactivityMs)} a model server on your own hardware is given to answer (it may still have been reading the prompt)`
                         : `the ${duration(timeouts.inactivityMs)} silence limit`;
-                return `nothing arrived for ${duration(now - lastActivity)}, past ${limit}, ${duration(now - startedAt)} into the turn`;
+                const deaf = deafMs() < 1_000 ? `` : ` (${duration(deafMs())} of it this sandbox stood still, which is not counted)`;
+                return `nothing arrived for ${duration(now - lastActivity)}${deaf}, past ${limit}, ${duration(now - startedAt)} into the turn`;
             }
             return `the loop's own deadline passed ${duration(now - startedAt)} into the turn (${silent})`;
         },

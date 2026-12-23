@@ -38,8 +38,8 @@ const actorsOf = (
             : idleConversation(),
 });
 
-// Nothing strayed, for the checks that are not about checkouts.
-const SETTLED = { elsewhere: async () => [] } as unknown as AgentWorktrees;
+// Nothing strayed, for the checks that are not about checkouts; the conversations named here have theirs on disk.
+const SETTLED = { elsewhere: async () => [], onDisk: async () => new Set(["c1", "c2", "auto"]), repoBusy: () => false } as unknown as AgentWorktrees;
 
 // By name, not by index: two checks share this owner, and picking position 0 would silently re-point every test here
 // the next time one is added.
@@ -206,6 +206,24 @@ test("at turn-settled only a conversation whose card moved is read again; the sw
     expect(asked).toEqual([]);
 });
 
+// 2026-12-23: 115 of 7,385 recorded conversations had a checkout, and reading for the rest took 1.3 to 2 s of the check's
+// five on an idle disk, so the sweep ran out of time whenever the sandbox was busy.
+test("a conversation whose checkout is retired is never read: nothing stands anywhere to have strayed", async () => {
+    const asked: string[] = [];
+    const check = checkNamed("stray-work-reaches-its-own-branch", {
+        agents: fleetOf({ c1: ONE_REPO, retired: ONE_REPO }),
+        conversations: actorsOf({}),
+        agentWorktrees: SETTLED,
+        live: () => [],
+        strays: async (id) => {
+            asked.push(id);
+            return [];
+        },
+    });
+    await check.run({ moment: "sweep", fail });
+    expect(asked).toEqual(["c1"]);
+});
+
 test("the check runs at turn-settled, after the turn's carry, and on the sweep", () => {
     const check = checkNamed("stray-work-reaches-its-own-branch", { agents: fleetOf({}), conversations: actorsOf({}), agentWorktrees: SETTLED });
     expect([...check.on].sort()).toEqual(["sweep", "turn-settled"]);
@@ -269,4 +287,26 @@ test("a shared checkout git linked into a conversation's record is put back on t
     expect(asked).toEqual([["root"]]);
     healed = [];
     await expect(check.run({ moment: "sweep", fail })).resolves.toBeUndefined();
+});
+
+// Its heal takes the repository's lock, which a land or a sync holds for seconds at a time: waiting for it ran the check
+// out of its five seconds (11 times in two days), and the next sweep finds the same link just as well.
+test("a repository something is writing to is left to the next sweep rather than waited for", async () => {
+    const asked: string[][] = [];
+    let busy = true;
+    const agentWorktrees: AgentWorktrees = {
+        ...SETTLED,
+        mainDir: () => join(tmpdir(), "intentic-no-such-workspace"),
+        repoBusy: () => busy,
+        healShared: async (repos) => {
+            asked.push([...repos]);
+            return [];
+        },
+    };
+    const check = checkNamed("shared-checkouts-stand-in-their-own-repository", { agents: fleetOf({}), conversations: actorsOf({}), agentWorktrees, now: () => NOW });
+
+    await check.run({ moment: "sweep", fail });
+    busy = false;
+    await check.run({ moment: "sweep", fail });
+    expect(asked).toEqual([[], ["root"]]);
 });

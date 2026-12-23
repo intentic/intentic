@@ -1,13 +1,14 @@
 import path from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
+import { BOUNDED_DEPTH, refusalOf, type SharedHazard, type WalkedRoot, WORKTREES } from "./shared-sandbox-hazards.js";
 import { tokenize } from "./shell-words.js";
-import { BUILTIN_SKILLS_ROOT } from "../store/loaded-skills.js";
 import { AGENT_HOME } from "../workload/domain/agent-domain.js";
 import type { GuardOutcome } from "../guard/command-guard.js";
 
-// Two commands refused outright, ahead of the safety tiers and with no card, on every runtime the turn's command gate
+// Three commands refused outright, ahead of the safety tiers and with no card, on every runtime the turn's command gate
 // serves (command-guard.ts consult), because each harms the other conversations sharing this sandbox rather than the one
-// that runs it. Until 2026-12-04 both were only sentences in the system prompt (guidance `walks` and `underfoot`).
+// that runs it. Until 2026-12-04 the first two were only sentences in the system prompt (guidance `walks` and
+// `underfoot`).
 //
 // A walk of `/`, `/history` or a home directory. `/history/worktrees` holds every conversation's checkout, tens of
 // gigabytes: one `find /` read 3.2 GB in two minutes and stalled the machine (2026-10-21), and transcripts since 11-15
@@ -23,7 +24,11 @@ import type { GuardOutcome } from "../guard/command-guard.js";
 // checkout's own branch, and clear is refused. Here it is the plain rule the prompt stated: list, show and create, which
 // leave the stack alone, go through, and nothing else does.
 //
-// A third, asked only of a turn in its own checkout while the sandbox runs hands-off (TurnPolicy.handsOff): a `git push`.
+// A `fuser -k` on a file nearly every process has open. On 2026-12-22 a stray `fuser -k /dev/null` ended the daemon and
+// everything beside it, nine other turns among them. A port (`fuser -k 8080/tcp`) or a file of the agent's own goes
+// through.
+//
+// A fourth, asked only of a turn in its own checkout while the sandbox runs hands-off (TurnPolicy.handsOff): a `git push`.
 // Such a sandbox lands, versions and backs up finished work itself, for people who never push, so a push from a
 // conversation's own branch puts work on the remote before anyone accepted it. The main tree is where a turn the sandbox
 // handed a backup problem to works, and pushes; a person's terminal never meets this gate; the git shim
@@ -33,29 +38,11 @@ import type { GuardOutcome } from "../guard/command-guard.js";
 // heredoc or behind `echo` is not one, while one behind `sudo`, `nice`, `timeout`, `bash -c '…'`, `eval`, inside
 // `( … )` or `$( … )`, or after a `cd /` in the same command is.
 
-const WORKTREES = `${HISTORY_ROOT}/worktrees`;
-
 // The homes an agent's shell may have: the sandbox's own user's, and the agent domain's (and the folder holding it).
 const HOMES: ReadonlySet<string> = new Set(["/root", AGENT_HOME, path.posix.dirname(AGENT_HOME)]);
 // What `~`, `$HOME` and a bare `cd` stand for. Whichever home a shell has, every home is a root here, so either reads
 // the same.
 const HOME = "/root";
-
-// Down to this depth a walk lists names rather than reading a tree: `find / -maxdepth 2` reaches /history/worktrees
-// but not into any checkout under it.
-const BOUNDED_DEPTH = 2;
-
-export type WalkedRoot = "filesystem" | "history" | "home";
-
-export type SharedHazard =
-    // `path` as the command spelled it (`.` when the program walks its working directory by default); `resolved` is
-    // where it points.
-    | { readonly kind: "walk"; readonly program: string; readonly path: string; readonly resolved: string; readonly root: WalkedRoot }
-    // `command` is the stash invocation as it reads (`git stash`, `git stash pop`); `action` what it does (`push` for
-    // a bare `git stash` or one with only options).
-    | { readonly kind: "stash"; readonly command: string; readonly action: string }
-    // Only where the search was asked to look for one (HazardScope.push).
-    | { readonly kind: "push" };
 
 // What a search looks for beyond the walk and the stash every turn is refused: a `git push`, for a turn in its own
 // checkout of a hands-off sandbox.
@@ -78,9 +65,16 @@ const rootOf = (resolved: string): WalkedRoot | undefined => {
 const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/;
 const GLOB = /[*?[{]/;
 
+// A last part that names files (`*.json`, `README.md`). A glob ending in one reads those files, however many folders it
+// passes through, and never the tree under any of them.
+const NAMES_FILES = /^[^.].*\.[A-Za-z][A-Za-z0-9]*$/;
+// The name xargs or find fills in, which is no glob.
+const PLACEHOLDER = "{}";
+
 // Where a path argument points, as the shell expands it and the walker reads it; undefined where that cannot be known
-// from the text (another variable, a substitution, a relative path with no working directory to read it from). A glob
-// walks every folder it expands to, so it is read as the folder it expands in: `/*` is `/`, `/history/*` is `/history`.
+// from the text (another variable, a substitution, a name a pipe fills in, a relative path with no working directory to
+// read it from) and where it names files rather than a folder. A glob walks every folder it expands to, so it is read as
+// the folder it expands in: `/*` is `/`, `/history/*` is `/history`.
 const resolvedPath = (word: string, cwd: string | undefined): string | undefined => {
     const spelled = word.replace(HOME_PREFIX, HOME);
     if (/[$`]/.test(spelled)) {
@@ -88,11 +82,16 @@ const resolvedPath = (word: string, cwd: string | undefined): string | undefined
     }
     const parts = spelled.split("/");
     const globbed = parts.findIndex((part) => GLOB.test(part));
-    const fixed = globbed === -1 ? spelled : parts.slice(0, globbed).join("/") || (spelled.startsWith("/") ? "/" : ".");
-    if (path.posix.isAbsolute(fixed)) {
-        return path.posix.resolve(fixed);
+    if (globbed !== -1 && NAMES_FILES.test(parts.at(-1) ?? "")) {
+        return undefined;
     }
-    return cwd === undefined || !path.posix.isAbsolute(cwd) ? undefined : path.posix.resolve(cwd, fixed);
+    const fixed = globbed === -1 ? spelled : parts.slice(0, globbed).join("/") || (spelled.startsWith("/") ? "/" : ".");
+    if (!path.posix.isAbsolute(fixed) && (cwd === undefined || !path.posix.isAbsolute(cwd))) {
+        return undefined;
+    }
+    const resolved = path.posix.resolve(cwd ?? "/", fixed);
+    // Which entry a placeholder stands for is not in the text, but every entry of the worktrees is a whole checkout.
+    return globbed !== -1 && !GLOB.test((parts[globbed] ?? "").replaceAll(PLACEHOLDER, "")) && resolved !== WORKTREES ? undefined : resolved;
 };
 
 // Where a `cd` leaves the shell: home with no argument, unknown for `cd -`, a glob or a variable.
@@ -348,7 +347,7 @@ const RUNNERS: ReadonlySet<string> = new Set([
     "watch", "flock", "strace", "xargs", "command", "exec", "quiet", "base",
 ]);
 
-const NAMED: ReadonlySet<string> = new Set([...WALKERS.keys(), ...SHELLS, ...RUNNERS, "su", "eval", "git"]);
+const NAMED: ReadonlySet<string> = new Set([...WALKERS.keys(), ...SHELLS, ...RUNNERS, "su", "eval", "git", "fuser"]);
 
 // `bash -lc '…'` and friends nest this deep at most before the rest is left alone.
 const NESTING_LIMIT = 4;
@@ -380,6 +379,8 @@ const suScript = (args: readonly string[]): string | undefined => {
     return at === -1 ? undefined : args[at + 1];
 };
 
+const FUSER: Grammar = { short: "n", long: new Set(["namespace"]) };
+
 // git's own options before its verb, the ones naming a value as the next word.
 const GIT_VALUED: ReadonlySet<string> = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
 // The stash verbs that leave the stack as it is.
@@ -407,6 +408,19 @@ const gitHazard = (args: readonly string[], scope: HazardScope): SharedHazard | 
     // Bare, or with only options, `git stash` is a push.
     const action = verb === undefined || verb.startsWith("-") ? "push" : verb;
     return { kind: "stash", command: verb === undefined ? "git stash" : `git stash ${verb}`, action };
+};
+
+// What every process in the sandbox holds open, runs from or stands in, so that killing its users ends them all.
+const HELD_BY_ALL: ReadonlySet<string> = new Set(["/", "/dev/null", "/dev/urandom", "/dev/random", "/dev/zero", WORKSPACE_ROOT, HISTORY_ROOT, ...HOMES]);
+
+const fuserHazard = (args: readonly string[], cwd: string | undefined): SharedHazard | undefined => {
+    const { operands, options } = parseOptions(args, FUSER);
+    // Another name space's operands are ports, not files.
+    if (!(options.has("k") || options.has("kill")) || options.has("n") || options.has("namespace")) {
+        return undefined;
+    }
+    const found = operands.find((spelled) => HELD_BY_ALL.has(resolvedPath(spelled, cwd) ?? ""));
+    return found === undefined ? undefined : { kind: "kill", path: found };
 };
 
 const walkOf = (program: string, walk: Walk, cwd: string | undefined): SharedHazard | undefined => {
@@ -468,6 +482,9 @@ function invocationHazard(words: readonly string[], cwd: string | undefined, pip
     if (program === "git") {
         return gitHazard(args, scope);
     }
+    if (program === "fuser") {
+        return fuserHazard(args, cwd);
+    }
     const walk = WALKERS.get(program)?.(args, piped);
     return walk === undefined ? undefined : walkOf(program, walk, cwd);
 }
@@ -504,66 +521,14 @@ function commandHazard(command: string, cwd: string | undefined, nesting: number
 }
 
 /**
- * The first walk of a shared root or change to the shared stash `command` makes, run from `cwd`, else undefined; with
- * `scope.push`, a `git push` too.
+ * The first walk of a shared root, change to the shared stash or kill of everything running that `command` makes, run
+ * from `cwd`, else undefined; with `scope.push`, a `git push` too.
  */
 export const sharedHazardOf = (command: string, cwd?: string, scope: HazardScope = EVERY_TURN): SharedHazard | undefined => commandHazard(command, cwd, 0, scope);
 
-const WALKED = {
-    filesystem: () => "the whole filesystem",
-    history: (resolved) => `\`${resolved}\``,
-    home: () => "the home directory",
-} satisfies Record<WalkedRoot, (resolved: string) => string>;
-
-const WHY = {
-    filesystem: `\`${WORKTREES}\` holds every conversation's checkout, tens of gigabytes, and one such walk read 3.2 GB in two minutes and stalled every session on the machine.`,
-    history: `\`${WORKTREES}\` holds every conversation's checkout, tens of gigabytes, and one such walk read 3.2 GB in two minutes and stalled every session on the machine.`,
-    home: "The home directory holds gigabytes of toolchain caches and package stores, and a walk of it slows every session on the machine.",
-} satisfies Record<WalkedRoot, string>;
-
-/** What a refused walk is told: why, and where to look instead. */
-export const walkRefusal = (hazard: Extract<SharedHazard, { kind: "walk" }>): string =>
-    [
-        `Refused: \`${hazard.program} ${hazard.path}\` walks ${WALKED[hazard.root](hazard.resolved)}.`,
-        WHY[hazard.root],
-        `Look somewhere bounded instead: \`rg --files ${WORKSPACE_ROOT} | rg <name>\` for a file in this workspace;`,
-        `every skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\`, this workspace's own included;`,
-        `another conversation's work is \`agents find '<text>'\` and \`agents show <handle>\`.`,
-        `A shallow look (\`ls /\`, \`find / -maxdepth ${BOUNDED_DEPTH}\`) and a walk under a named folder (${WORKSPACE_ROOT}, /tmp, /usr) are fine.`,
-    ].join(" ");
-
-/** What a refused stash is told: why, and the patch to save instead. */
-export const stashRefusal = (hazard: Extract<SharedHazard, { kind: "stash" }>): string =>
-    [
-        `Refused: \`${hazard.command}\` changes the stash, and every conversation's checkout of a repository shares that one stash (\`refs/stash\` in the common git dir):`,
-        "a push lands on top of other conversations' entries, a pop or apply can bring back another conversation's work, and a drop or clear deletes it.",
-        "Save a patch instead: `git diff HEAD > /tmp/<name>.patch` (staged changes included), and `git apply /tmp/<name>.patch` to bring it back.",
-        "To run something on the commit your work started from, `base run <command>` does it beside your tree without touching it.",
-        "`git stash list` and `git stash show` are fine.",
-    ].join(" ");
-
-/** What a refused push is told: why, and where the backup stands instead. The git shim says the same in its own words. */
-export const HANDS_OFF_PUSH_REFUSAL = [
-    "Refused: `git push` from your own checkout. This sandbox runs hands-off and backs up by itself when your turn ends;",
-    "pushing from your branch would put work on the remote before it is accepted.",
-    "Do not look for another way to push; it happens as your turn ends.",
-    "`backup status` shows where things stand.",
-].join(" ");
-
-const refusalOf = (hazard: SharedHazard): string => {
-    switch (hazard.kind) {
-        case "walk":
-            return walkRefusal(hazard);
-        case "stash":
-            return stashRefusal(hazard);
-        case "push":
-            return HANDS_OFF_PUSH_REFUSAL;
-    }
-};
-
 /**
- * A refusal for a shell command that walks a shared root or changes the shared stash, else undefined; with
- * `scope.push` (a turn in its own checkout of a hands-off sandbox), for a `git push` too.
+ * A refusal for a shell command that walks a shared root, changes the shared stash or kills everything running, else
+ * undefined; with `scope.push` (a turn in its own checkout of a hands-off sandbox), for a `git push` too.
  */
 export const sharedSandboxOutcome = (command: string, cwd: string | undefined, scope: HazardScope = EVERY_TURN): GuardOutcome | undefined => {
     const hazard = sharedHazardOf(command, cwd, scope);

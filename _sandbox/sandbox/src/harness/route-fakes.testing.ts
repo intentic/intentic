@@ -103,6 +103,7 @@ export const realCheckout = async (
             presence: async () => "present",
             // Read off the real checkout, so a test that moves it to a branch of its own sees what the daemon would.
             attached: async () => (await gitOut(worktree, "rev-parse", "--abbrev-ref", "HEAD")) === `agent/${id}`,
+            onDisk: async () => new Set<string>(),
             elsewhere: async () => {
                 const branch = await gitOut(worktree, "rev-parse", "--abbrev-ref", "HEAD");
                 return branch === `agent/${id}` ? [] : [{ repo: "root", ...opt("branch", branch === "HEAD" ? undefined : branch) }];

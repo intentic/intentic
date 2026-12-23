@@ -7,6 +7,7 @@ import type { ServerTool } from "../../agent/subagents/waiting/subagent-wait.js"
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
+import { LINK_EXEC_TIMEOUT_S_MAX } from "@intentic/sandbox-contract/schemas/links";
 import type { S2sCallInput, S2sCallMethod, S2sMirrorStatus } from "@intentic/sandbox-contract/schemas/s2s";
 import type { CallContact, CallResult } from "../calls/call-client.js";
 import { contactCallTools } from "../calls/call-tools.js";
@@ -54,6 +55,13 @@ export interface ContactTurn {
 
 // One group of a contact's tools: none when the contact gives this sandbox nothing the group needs.
 export type ContactToolGroup = (contact: MountedContact, turn: ContactTurn) => readonly ServerTool[];
+
+/**
+ * What the agent's MCP client is told to wait on one contact call (the mount's `timeoutMs`): longer than `run_command`
+ * follows the longest command it may start (s2s/calls/far-operate-tools.ts). Told nothing, Claude Code drops a call at 60 s
+ * ("The operation timed out"), and the command it started over there with it (2026-12-22).
+ */
+const CONTACT_CLIENT_TIMEOUT_MS = (LINK_EXEC_TIMEOUT_S_MAX + 5 * 60) * 1_000;
 
 /** Every group a contact's server is composed from, in the order its tools are listed. */
 export const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactTaskTools, contactCallTools, contactFilesTools];
@@ -188,6 +196,7 @@ export const contactMountsOf = async (
                   lease.open({
                       name: contact.server,
                       target: { kind: "daemon", server: deps.door(sdk().createSdkMcpServer({ name: contact.server, tools: [...tools, aboutTool(contact)] })) },
+                      timeoutMs: CONTACT_CLIENT_TIMEOUT_MS,
                   }),
               ];
     });

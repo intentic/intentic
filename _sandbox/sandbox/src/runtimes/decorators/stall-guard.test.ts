@@ -2,6 +2,7 @@ import { sleep } from "@intentic/base/async";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
+import { loopTicked } from "../../system/resources/loop/loop-deaf.js";
 import { stallGuarded } from "./stall-guard.js";
 
 // A loop that shows `before`, then sends nothing until it is stopped or `quietMs` passes, then shows `after`. Stopped,
@@ -106,6 +107,35 @@ test("a card open for hours sets no timer, and silence after its answer is a sta
         // A turn over leaves nothing set behind it.
         expect(jest.getTimerCount()).toBe(0);
     } finally {
+        jest.useRealTimers();
+    }
+});
+
+// 2026-12-22 00:27:46: the daemon came out of a 184 s stall on a machine out of memory, and stopped two turns in the same
+// millisecond for a silence it had not been there to hear, their frames unread in the pipe.
+test("time the daemon itself stood still is no silence of the loop's", async () => {
+    jest.useFakeTimers();
+    try {
+        const TICK_MS = 500;
+        const signal = new AbortController().signal;
+        const events = collect(stallGuarded({ signal }, loop([{ kind: "delta", text: "hi" }], 150_000, [{ kind: "delta", text: "still here" }]), { silenceMs: 60_000, said }));
+        await advanceTimersByTimeAsync(30_000);
+        loopTicked(TICK_MS);
+        // Frozen for two minutes: every timer due meanwhile fires on waking, the guard's own before the watchdog's tick.
+        await advanceTimersByTimeAsync(120_000 + TICK_MS);
+        loopTicked(TICK_MS);
+        await advanceTimersByTimeAsync(TICK_MS);
+        expect(await events).toEqual([{ kind: "delta", text: "hi" }, { kind: "delta", text: "still here" }, { kind: "done" }]);
+
+        // Listening again, a silence is one: the whole window of it, counted from the last frame.
+        const quiet = collect(stallGuarded({ signal }, loop([], 600_000, []), { silenceMs: 60_000, said }));
+        for (let at = 0; at < 60_000; at += TICK_MS) {
+            loopTicked(TICK_MS);
+            await advanceTimersByTimeAsync(TICK_MS);
+        }
+        expect((await quiet).find((event) => event.kind === "error")).toMatchObject({ code: "provider-outage" });
+    } finally {
+        loopTicked(undefined);
         jest.useRealTimers();
     }
 });

@@ -7,7 +7,7 @@ import { opt } from "../../../opt.js";
 import { type ResultSchema, ResultSchemaSchema, type ResultValue, resultSchemaFault } from "../child-result.js";
 import { type ChildParent, childReportOf, sendToChild, spawnChild } from "../children.js";
 import { cancelChild } from "../family/child-cancel.js";
-import { type ChildSettlement, childResultOf, childSettlementOf, onChildSettled } from "../child-records.js";
+import { type ChildSettlement, childResultOf, childSettlementOf, childSubmittedOf, onChildSettled } from "../child-records.js";
 import { type Cache, keepRun, type LiveRun, type ScriptCall, type ScriptDefaults } from "./script-run-store.js";
 import { workspacePaths } from "../waiting/workspace-paths.js";
 import { appendSpawnCostNote } from "./run-cost-note.js";
@@ -117,6 +117,11 @@ const answerOf = async (
     settlement: ChildSettlement,
 ): Promise<{ readonly value: ResultValue } | { readonly error: string } | { readonly again: true }> => {
     const child = call.child ?? "";
+    // Handed in before its turn failed, the value is the worker's finished answer all the same (endedTurnResult).
+    const handedIn = settlement.status === "failed" && schema !== undefined ? childSubmittedOf(services.conversations, child) : undefined;
+    if (handedIn !== undefined) {
+        return handedIn;
+    }
     if (settlement.status !== "completed") {
         return { error: `${call.label}: ${settlement.error ?? `its worker ${settlement.status === "killed" ? "was stopped" : "failed"}`}` };
     }

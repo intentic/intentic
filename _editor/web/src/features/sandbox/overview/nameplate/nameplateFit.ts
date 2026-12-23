@@ -58,19 +58,23 @@ export const fitNameplate = (widths: NameplateWidths): NameplateFit => {
     return { stacked, imageWhole: imageWhole <= line - version - between + SLACK };
 };
 
+// A template ref: undefined until its element is first drawn, null once Vue has taken the element away.
+type PartRef = Ref<HTMLElement | null | undefined>;
+
 /** The heading's elements the widths are read from. `image` and `imageText` are the image chip and its reference. */
 export interface NameplateParts {
-    readonly area: Ref<HTMLElement | undefined>;
-    readonly name: Ref<HTMLElement | undefined>;
-    readonly version: Ref<HTMLElement | undefined>;
-    readonly image: Ref<HTMLElement | undefined>;
-    readonly imageText: Ref<HTMLElement | undefined>;
+    readonly area: PartRef;
+    readonly name: PartRef;
+    readonly version: PartRef;
+    readonly image: PartRef;
+    readonly imageText: PartRef;
     /** What the facts say, as one string. A folded reference is a 1px box whose size never changes, so a new one
      *  re-measures here. */
     readonly said: () => string;
 }
 
 const px = (value: string): number => Number.parseFloat(value) || 0;
+const drawn = (part: PartRef): HTMLElement | undefined => part.value ?? undefined;
 const widthOf = (el: HTMLElement | undefined): number => el?.getBoundingClientRect().width ?? 0;
 
 /** Keeps the heading's fit current as the pane, the name or a fact changes width. Without a ResizeObserver (a test's
@@ -79,12 +83,12 @@ export const useNameplateFit = (parts: NameplateParts): Ref<NameplateFit> => {
     const fit = ref<NameplateFit>({ stacked: false, imageWhole: true });
 
     const measure = (): void => {
-        const area = parts.area.value;
+        const area = drawn(parts.area);
         if (area === undefined) {
             return;
         }
-        const image = parts.image.value;
-        const text = parts.imageText.value;
+        const image = drawn(parts.image);
+        const text = drawn(parts.imageText);
         let imageFolded = 0;
         let imageWhole = 0;
         if (image !== undefined && text !== undefined) {
@@ -95,12 +99,13 @@ export const useNameplateFit = (parts: NameplateParts): Ref<NameplateFit> => {
             // `scrollWidth` is the reference's whole width in either state: hidden, it is clipped, not reflowed.
             imageWhole = imageFolded + gapInside + text.scrollWidth;
         }
-        const facts = parts.version.value?.parentElement ?? image?.parentElement;
+        const version = drawn(parts.version);
+        const facts = version?.parentElement ?? image?.parentElement;
         const next = fitNameplate({
             area: widthOf(area),
-            name: widthOf(parts.name.value),
+            name: widthOf(drawn(parts.name)),
             gap: px(getComputedStyle(area).columnGap),
-            version: widthOf(parts.version.value),
+            version: widthOf(version),
             factsGap: facts === undefined || facts === null ? 0 : px(getComputedStyle(facts).columnGap),
             imageFolded,
             imageWhole,
@@ -114,7 +119,7 @@ export const useNameplateFit = (parts: NameplateParts): Ref<NameplateFit> => {
     // loaded late). The parts come and go with the facts the sandbox reports, so each new set gets its own observer,
     // whose first report is the first measure.
     watch(
-        () => [parts.area.value, parts.name.value, parts.version.value, parts.imageText.value],
+        () => [parts.area, parts.name, parts.version, parts.imageText].map(drawn),
         (elements, _, onCleanup) => {
             if (!(`ResizeObserver` in globalThis)) {
                 return;

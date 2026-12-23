@@ -2,6 +2,8 @@ import { IN_MEMORY } from "@intentic/base/sqlite";
 import type { Logger } from "pino";
 import type { AgentDomainPolicy } from "@intentic/sandbox-contract/schemas/settings";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { clipTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { AgentTurnSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../../../composition.js";
@@ -575,6 +577,22 @@ describe(`turn runs`, () => {
         await waitFor(() => expect(turnRunOf(conversations, `c-journal`)!.done).toBe(true));
 
         await waitFor(() => expect(writes).toEqual([`record`, `record:sess-7`, `clear:c-journal`]));
+    });
+
+    // 2026-12-22: an approved action's one-line summary (up to 200 characters) was its turn's title, and the journal's
+    // reader refuses a title past 80, so those turns were the ones a restart would have lost.
+    it(`journals a turn the daemon named at length as one the next boot can read`, async () => {
+        const { turnFn, push, close } = crankedTurn();
+        const { entries, journalDeps, beginning, conversations } = journalledFleet();
+        const title = `Message @noiceninja on X: invite to a Shinobi Society fight Short against @lopez_gillopez`;
+        startTurnRun(journalDeps, beginning(turnFn), { ...turn(`c-long-title`), title }, { journalled: true });
+        push({ kind: `done` });
+        close();
+        await waitFor(() => expect(turnRunOf(conversations, `c-long-title`)!.done).toBe(true));
+
+        const [entry] = entries;
+        expect(AgentTurnSchema.safeParse(entry?.turn).error).toBeUndefined();
+        expect(entry?.turn.title).toBe(clipTitle(title));
     });
 
     it(`clears the entry for a FAILED turn too: only a turn nobody saw the end of deserves resuming`, async () => {

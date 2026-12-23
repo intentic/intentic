@@ -1,6 +1,7 @@
 import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
 import { signIdentity } from "@intentic/sandbox-contract/s2s";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import { LINK_EXEC_TIMEOUT_S_MAX } from "@intentic/sandbox-contract/schemas/links";
 import { S2sGrantsSchema, type S2sContactScope, type S2sGrants,type S2sCallMethod } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
@@ -234,4 +235,10 @@ test("a contact never takes a daemon server's name, another server's the turn mo
         "watch-2",
         undefined,
     ]);
+});
+
+// Told nothing, Claude Code gives one call 60 s and then drops it, while run_command follows a command for up to ten minutes.
+test("a turn's client is told to wait on a contact for longer than the longest command it may run there", async () => {
+    const [opened] = await mounted([row("c1", "Ops", S2sGrantsSchema.parse({ operate: true }))]);
+    expect(opened?.timeoutMs ?? 0).toBeGreaterThan(LINK_EXEC_TIMEOUT_S_MAX * 1_000);
 });

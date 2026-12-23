@@ -38,7 +38,8 @@ export interface RepoSync {
 
 // How far a sync may go. `always` rebases whatever moved, as every sync before a turn, after a card and before a land.
 // `clear` is the mid-turn catch-up's (agent/run/main-catch-up.ts): main-line repos only, and only where nothing the
-// main line moved is a file this branch changed, so the rebase cannot conflict and rewrites no line the agent wrote.
+// main line moved is a file this branch changed, so the rebase cannot conflict and rewrites no line the agent wrote. It runs
+// between two tool calls, so what the agent had not committed is left uncommitted (`reopenRemainder`).
 export type SyncGate = "always" | "clear";
 
 // Whether a sync moved the branch: neither refused by git nor held back by the gate.
@@ -166,6 +167,22 @@ const settleAfterSync = async (repo: string, worktree: string, rows: readonly st
     } catch {}
 };
 
+// The commit a mid-turn sync made of the agent's open edits, taken back once the rebase carried it: the branch as the
+// agent left it, on the main line's new tip. Left as a commit, the agent's next `git status` read empty (about fifteen
+// conversations on 2026-12-21 and 22 stopped to look for their work), and a check given the files it lists had none to
+// check. Only a tip that still is that commit is taken back, by the date and message a rebase keeps. Paths come back
+// unstaged. On a failure the commit stands, as every other sync leaves it.
+const reopenRemainder = async (worktree: string, remainder: string, git: GitRunner): Promise<void> => {
+    const identityOf = async (rev: string): Promise<string> => (await git(worktree, ["log", "-1", "--format=%at%x00%B", rev])).stdout;
+    try {
+        const [made, carried] = await Promise.all([identityOf(remainder), identityOf("HEAD")]);
+        if (made === carried) {
+            await git(worktree, ["reset", "--mixed", "-q", "HEAD~1"]);
+        }
+        // allow(silent-catch): the rebase stands and the edits are safe in the commit; a land takes them from there.
+    } catch {}
+};
+
 const syncOne = async (
     worktrees: AgentWorktrees,
     id: string,
@@ -222,7 +239,7 @@ const syncOne = async (
         return { ...behind, held: true };
     }
     // Commits the dirty remainder first; `git rebase` refuses to start on a dirty tree.
-    await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
+    const committed = await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
     const beforeTip = await standingAt(worktree, git);
     // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
     const beforeIgnored = await ignoredUnderFolders(worktree, [...moved, ...mine].filter(isIgnoreFile), git).catch((): readonly string[] => []);
@@ -230,6 +247,10 @@ const syncOne = async (
     const ok = rebased.ok || (await replaySinceLanded(worktree, worktrees.mainDir(repo), head, landedTip, moved, id, git)) === true;
     if (ok) {
         await settleAfterSync(repo, worktree, beforeIgnored, beforeTip, git);
+    }
+    // Refused or not: a refusal rolled the branch back onto that same commit.
+    if (gate === "clear" && committed) {
+        await reopenRemainder(worktree, beforeTip, git);
     }
     return ok ? behind : { ...behind, blocked: true };
 };

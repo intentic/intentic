@@ -403,6 +403,28 @@ test("a synced branch still lands only its own work", async () => {
     expect(await readFile(join(work, "other.ts"), "utf8")).toBe("moved\n");
 });
 
+// A turn's own catch-up runs between two of its tool calls. On 2026-12-21 and 22 about fifteen agents met an empty `git
+// status` where their edits had been a call earlier, and checks given the files it lists checked nothing.
+test("a mid-turn catch-up leaves what was uncommitted uncommitted, on the main line it took in", async () => {
+    const { work, worktree, worktrees } = await setup();
+    await turn(worktree, () => writeFile(join(worktree, "own.ts"), "committed by the agent\n"));
+    await writeFile(join(worktree, "app.ts"), "one\ntwo\nthree\nfour\nAGENT\n");
+    await writeFile(join(worktree, "new.ts"), "not committed\n");
+    await writeFile(join(work, "other.ts"), "moved\n");
+    await sh(work, "commit", "-q", "-a", "--author=t <t@t>", "-m", "user work");
+    const before = await sh(worktree, "status", "--porcelain");
+
+    const [caught] = await syncConversation(worktrees, "c1", [{ repo: "root" }], "fix the thing", undefined, undefined, "clear");
+
+    expect(caught).toMatchObject({ repo: "root", commits: 1, moved: ["other.ts"], overlap: [] });
+    expect(await readFile(join(worktree, "other.ts"), "utf8")).toBe("moved\n");
+    expect(await sh(worktree, "status", "--porcelain")).toBe(before);
+    expect(await readFile(join(worktree, "app.ts"), "utf8")).toBe("one\ntwo\nthree\nfour\nAGENT\n");
+    expect(await readFile(join(worktree, "new.ts"), "utf8")).toBe("not committed\n");
+    // The agent's own commit is all the branch adds to the main line.
+    expect(await sh(worktree, "log", "--format=%s", `${await sh(work, "rev-parse", "HEAD")}..HEAD`)).toBe("agent work");
+});
+
 // Sync runs at turn start, but a long turn leaves time for main to move again before the land, so the land's `apply
 // --check` sees a patch whose context no longer matches, though nothing about the work itself conflicts.
 const midTurnDrift = async (): Promise<{ work: string; worktrees: AgentWorktrees; base: string }> => {

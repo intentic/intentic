@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // Reports added findings once at an isolated turn's end, without blocking land/commit/push.
 // Usage: node _tools/scripts/verify/verify-turn.mjs [--base <sha>] [--all]. Base: flag, INTENTIC_TURN_BASE, then main divergence.
-// Asks only the checks the change can move (checksFor); --all asks every check about the whole tree.
+// Asks only the checks the change can move (checksFor), and says what they found by ANSWER_MS; --all asks every check about
+// the whole tree, however long it takes.
 // Compare committed, uncommitted and untracked files with that base using the push check's attribution; existing failures are not charged.
 // Exit 1 with added findings on stdout; exit 0 when clean or unable to judge (reason on stderr).
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { repoRoot } from "../../constants/src/node.mjs";
 import { changesSince, git } from "../lib/git.mjs";
+import { indexWithNewFiles } from "../../checks/lib/new-files-index.mjs";
 import { movedSince } from "../../checks/lib/tree.mjs";
 import { checkVerdicts } from "./check-snapshot.mjs";
 import { heldAt, sortJudged } from "./measure-change.mjs";
@@ -23,6 +24,14 @@ const MAIN_LINES = ["main", "origin/HEAD", "origin/main"];
 // Findings printed per check before the rest are counted: enough to act on, while a check that broke wholesale cannot
 // fill the turn's context.
 export const LINES_PER_CHECK = 15;
+
+/* A TURN'S END HAS THREE MINUTES (the sandbox's TURN_CHECK_CEILING_MS), AND AN ANSWER PAST THEM IS NONE (2026-12-23). On a
+   machine full of agents 18 of 282 runs in three days were stopped there, waiting for the slots every checkout shares, and
+   what they had found went with them, the rules over the changed files included, which answer in seconds. Those agents
+   were told the check could not run, and several spent minutes more asking it again. So the run keeps its own time: at
+   ANSWER_MS less BASE_MS the whole-tree checks still running are stopped and named, and the base has what is left. */
+const ANSWER_MS = 150_000;
+const BASE_MS = 35_000;
 
 const MANIFEST = "_tools/checks/manifest.mjs";
 
@@ -118,7 +127,12 @@ const idsOf = (group) => group.map(({ verdict }) => verdict.id).join(", ");
 export const turnReport = ({ base, verdicts, judged }) => {
     const at = base.slice(0, 9);
     const notes = [];
-    const unmeasured = verdicts.filter((verdict) => !verdict.measured);
+    const late = verdicts.filter((verdict) => verdict.late === true);
+    if (late.length > 0) {
+        const ids = late.map(({ id }) => id).join(",");
+        notes.push(`${late.length} whole-tree check(s) had not finished when a turn's end needs its answer, so nothing there is judged: node _tools/checks/run.mjs --only ${ids}`);
+    }
+    const unmeasured = verdicts.filter((verdict) => !verdict.measured && verdict.late !== true);
     if (unmeasured.length > 0) {
         notes.push(`${unmeasured.map(({ id }) => id).join(", ")}: could not measure, so nothing there is judged — the check needs a look, not the change`);
     }
@@ -176,49 +190,26 @@ const unjudged = (root, base, changed) => {
     return changed !== undefined && changed.length === 0 ? `nothing changed since ${base.slice(0, 9)}` : undefined;
 };
 
-/**
- * A throwaway copy of the checkout's index that also lists every untracked, unignored file, as intent-to-add; undefined
- * when git cannot build one. Most checks find their files with `git ls-files`, and a file a turn created stays untracked
- * until the work is committed, so without this the checks would read the change minus everything new in it, which is
- * where a change adds most. A copy, so the checkout's own index, which is the agent's and the land's, is never touched.
- * It also lists scratch the sandbox keeps out of a land (a log, a new hidden folder), which can surface here as a
- * finding nobody will push.
- */
-export const indexWithNewFiles = (root, dir) => {
-    const own = git(root, "rev-parse", "--git-path", "index")?.trim();
-    if (own === undefined) {
-        return undefined;
-    }
-    const copy = join(dir, "index");
-    try {
-        copyFileSync(resolve(root, own), copy);
-    } catch {
-        // allow(silent-catch): a checkout with no index yet (nothing ever added) is read through git's own listing
-        return undefined;
-    }
-    const added = spawnSync("git", ["add", "--intent-to-add", "--", "."], { cwd: root, env: { ...process.env, GIT_INDEX_FILE: copy }, stdio: "ignore" });
-    return added.status === 0 ? copy : undefined;
-};
-
 // What `plan` (checksFor) asks: the rules about the changed files, then the whole-tree checks it names; every check about
-// the whole tree when there is no plan. Undefined when a run did not answer.
-const askChecks = (root, base, plan, env) => {
+// the whole tree when there is no plan. Undefined when a run did not answer, except that a whole-tree run that did not
+// comes back as its checks unfinished: what the rules found is an answer of its own.
+const askChecks = (root, base, plan, env, until) => {
     if (plan === undefined) {
         return checkVerdicts(root, undefined, { env, base });
     }
-    const rules = plan.paths?.length === 0 ? [] : checkVerdicts(root, plan.rules, { env, base, paths: plan.paths });
-    const whole = rules === undefined || plan.whole.length === 0 ? [] : checkVerdicts(root, plan.whole, { env });
-    return rules === undefined || whole === undefined ? undefined : [...rules, ...whole];
+    const rules = plan.paths?.length === 0 ? [] : checkVerdicts(root, plan.rules, { env, base, paths: plan.paths, until: plan.paths === undefined ? until - BASE_MS : undefined });
+    const whole = rules === undefined || plan.whole.length === 0 ? [] : checkVerdicts(root, plan.whole, { env, until: until - BASE_MS });
+    return rules === undefined ? undefined : [...rules, ...(whole ?? plan.whole.map((id) => ({ id, ok: false, measured: false, late: true, stdout: "", stderr: "" })))];
 };
 
 // The checks `plan` names, once on the tree as it stands, new files included (indexWithNewFiles), with the files the
 // change moved; undefined when the checks did not answer.
-const verdictsNow = (root, base, plan) => {
+const verdictsNow = (root, base, plan, until) => {
     const scratch = mkdtempSync(join(tmpdir(), "verify-turn-"));
     try {
         const index = indexWithNewFiles(root, scratch);
         const env = index === undefined ? process.env : { ...process.env, GIT_INDEX_FILE: index };
-        const verdicts = askChecks(root, base, plan, env);
+        const verdicts = askChecks(root, base, plan, env, until);
         return verdicts === undefined ? undefined : { verdicts, renames: movedSince(root, base, env).renames };
     } finally {
         rmSync(scratch, { recursive: true, force: true });
@@ -226,16 +217,22 @@ const verdictsNow = (root, base, plan) => {
 };
 
 // What the change is charged with, from every check's verdict on the tree as it stands: only a whole-tree check that did
-// not pass is asked again, at the base. Undefined when the base could not be asked.
-const judgeTree = async (root, base, verdicts, renames) => {
+// not pass is asked again, at the base. When the base could not be asked, what the file rules say is new still stands, and
+// the rest is charged to nobody; undefined when there is nothing else.
+const judgeTree = async (root, base, verdicts, renames, until) => {
     const failing = verdicts.filter((verdict) => verdict.measured && !verdict.ok);
-    const before = heldAt(root, base, failing, failing.length === 0 ? undefined : await checksAt(root, base));
-    return before === undefined ? undefined : sortJudged(root, base, judgeAgainstBase(failing, before, root, renames));
+    const before = heldAt(root, base, failing, failing.length === 0 ? undefined : await checksAt(root, base), until);
+    if (before === undefined && failing.every(({ added }) => added === undefined)) {
+        return undefined;
+    }
+    const asked = before ?? new Map(failing.map(({ id }) => [id, { ok: false, lines: new Map(), blind: true }]));
+    return sortJudged(root, base, judgeAgainstBase(failing, asked, root, renames));
 };
 
 // `root` and `args` are the checkout and the command line's arguments; exported so the whole run can be exercised in a
 // checkout of a test's own. Throws only for a fault of its own, which `runGuarded` answers.
 export const run = async (root, args) => {
+    const started = Date.now();
     const baseArg = args.includes("--base") ? (args[args.indexOf("--base") + 1] ?? "") : nonEmpty(process.env.INTENTIC_TURN_BASE);
     const base = baseOf(root, baseArg);
     const changed = base === undefined ? undefined : changesSince(root, base).paths;
@@ -251,12 +248,13 @@ export const run = async (root, args) => {
     if (plan !== undefined) {
         note(`asked ${plan.rules.length} rule(s) about ${plan.paths?.length ?? "all"} changed file(s) and ${plan.whole.length} whole-tree check(s); ${plan.skipped.length} read nothing this change touched`);
     }
-    const now = verdictsNow(root, base, plan);
+    const until = plan === undefined ? undefined : started + ANSWER_MS;
+    const now = verdictsNow(root, base, plan, until);
     if (now === undefined) {
         note("the checks did not answer (node _tools/checks/run.mjs --json), so nothing is judged");
         return 0;
     }
-    const { out, notes, code } = turnReport({ base, verdicts: now.verdicts, judged: await judgeTree(root, base, now.verdicts, now.renames) });
+    const { out, notes, code } = turnReport({ base, verdicts: now.verdicts, judged: await judgeTree(root, base, now.verdicts, now.renames, until) });
     for (const line of notes) {
         note(line);
     }

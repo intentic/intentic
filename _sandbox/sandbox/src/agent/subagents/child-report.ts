@@ -45,8 +45,9 @@ export interface ChildReportDeps {
     // Whether the child is moving itself onto a fallback (children.ts childMovingOn): the move says its own words.
     readonly movingOn?: (childId: string) => boolean;
     // For a child spawned with a result schema, what the turn that ended with this closing message handed back
-    // (children.ts childTurnResult); undefined for one spawned without.
-    readonly resultOf?: (childId: string, closing: string) => ChildReportFields["result"];
+    // (child-records.ts childTurnResult); undefined for one spawned without, and for a turn that did not finish and had
+    // handed in nothing by then.
+    readonly resultOf?: (childId: string, closing: string, finished: boolean) => ChildReportFields["result"];
     // Whether the child is a workflow run's worker (children.ts isWorker), whose endings its run reads instead.
     readonly worker?: (childId: string) => boolean;
     // The mark each report on its way holds on its parent, given back as the report goes (owedReports).
@@ -192,8 +193,7 @@ export const reportChildTurn = async (deps: ChildReportDeps, ended: DomainEventM
             landing: deps.landingOf(settled.conversationId),
             machine: deps.machineOf?.(settled.conversationId),
             review: target.review,
-            // A turn that failed or was stopped hands nothing back, which its ending already says.
-            result: settled.failure === undefined && settled.stopped !== true ? deps.resultOf?.(settled.conversationId, settled.closing) : undefined,
+            result: deps.resultOf?.(settled.conversationId, settled.closing, settled.failure === undefined && settled.stopped !== true),
         });
         // Asked again after the awaits above: a wait of the parent's may have taken this ending meanwhile.
         if (subagentEndingReported(deps.conversations, settled.conversationId)) {

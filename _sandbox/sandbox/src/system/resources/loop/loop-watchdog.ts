@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import type { Activity } from "../../../seams/gates/activity.js";
 import { readPressure } from "../cgroup.js";
 import { ioPoolState, startIoPoolProbe } from "./io-pool-probe.js";
+import { loopTicked } from "./loop-deaf.js";
 import type { PerfTracker, SpanActivity } from "../perf.js";
 
 // Detects why the event loop stalled: in-process (CPU burns, PSI quiet), environmental (PSI screams, no daemon fault),
@@ -224,6 +225,7 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
     };
     const arm = (): void => {
         armedMs = busy === undefined || busy.active() ? TICK_MS : IDLE_TICK_MS;
+        loopTicked(armedMs);
         // allow(product-polling): a watchdog: the event loop's own lag, and a host that slept, are measured only by a timer that fires late; every 500 ms while work runs or an editor is connected, every 30 s otherwise.
         timer = setTimeout(tick, armedMs);
         // The watchdog must never be what keeps the daemon alive.
@@ -238,6 +240,7 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
         stop: () => {
             stopped = true;
             clearTimeout(timer);
+            loopTicked(undefined);
             unfollow?.();
             ioPool.stop();
         },

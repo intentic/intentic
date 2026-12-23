@@ -176,6 +176,62 @@ describe.skipIf(!kernel.runs)(kernel.title("a native program behind its wrapper"
     });
 });
 
+// A limit an agent puts on its command is for the command: it once ran out while the command stood in the queue.
+describe.skipIf(!kernel.runs)(kernel.title("timeout behind its wrapper"), () => {
+    const bounded = async (args: readonly string[], heavyOverrides: Record<string, unknown> = {}): Promise<{ stdout: string; code: number; queued: string[] | undefined }> => {
+        const bin = join(dir, "real-bin");
+        const shims = join(dir, "shims");
+        await mkdir(bin);
+        await mkdir(shims);
+        for (const name of ["timeout", "pnpm", "cargo"]) {
+            await copyFile(join(SHIMS, name), join(shims, name));
+            await chmod(join(shims, name), 0o755);
+        }
+        await writeFile(join(dir, "report.js"), reporter);
+        await writeFile(join(bin, "pnpm"), `#!/bin/sh\n[ "$1" = slow ] && exec sleep 5\nexec node ${JSON.stringify(join(dir, "report.js"))} "$@"\n`);
+        await chmod(join(bin, "pnpm"), 0o755);
+        await writeFile(join(bin, "cargo"), `#!/bin/sh\necho "$* jobs=$CARGO_BUILD_JOBS threads=$RUST_TEST_THREADS"\n`);
+        await chmod(join(bin, "cargo"), 0o755);
+        // A queue with a wait in it: longer than the limits below.
+        const queueRun = join(dir, "queue-run");
+        await writeFile(queueRun, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > ${JSON.stringify(join(dir, "queue-run.args"))}\nsleep 1.5\nwhile [ "$1" != "--" ]; do shift; done; shift\nINTENTIC_QUEUE_SLOT=${JSON.stringify(join(dir, "slot.1"))} exec "$@"\n`);
+        await chmod(queueRun, 0o755);
+        const { INTENTIC_QUEUE_SLOT: _slot, INTENTIC_HEAVY_HELD: _held, ...env } = process.env;
+        const ran = await run(join(shims, "timeout"), args, {
+            env: { ...env, ...NO_DAEMON, NODE_OPTIONS: "", PATH: `${shims}:${bin}:${env["PATH"] ?? ""}`, INTENTIC_HEAVY_EXEC: EXEC, INTENTIC_HEAVY: spec({ queue: true, queueRun, ...heavyOverrides }) },
+            // SAFETY: promisified execFile rejects with its callback's ExecFileException, its output beside it.
+        }).then(({ stdout }) => ({ stdout, code: 0 }), (error: unknown) => ({ stdout: "", code: Number((error as ExecFileException).code) }));
+        const queued = await readFile(join(dir, "queue-run.args"), "utf8").then((text) => text.trim().split("\n"), () => undefined);
+        return { ...ran, queued };
+    };
+
+    test("the wait for a turn is not counted against the command's limit", async () => {
+        const { stdout, code, queued } = await bounded(["-k", "5", "1", "pnpm", "--filter", "web", "test"]);
+        expect(code).toBe(0);
+        expect(JSON.parse(stdout.trim())).toMatchObject({ argv: ["--filter", "web", "test"], held: "package-script", slot: join(dir, "slot.1") });
+        // Judged and named as the command, and started by the real `timeout`.
+        expect(queued).toContain("package-script");
+        expect(queued?.slice(queued.indexOf("--") + 2)).toEqual(["-k", "5", "1", "pnpm", "--filter", "web", "test"]);
+    });
+
+    test("the limit still ends the command, and a command no rule names never queues", async () => {
+        const { code, queued } = await bounded(["1", "pnpm", "slow"]);
+        expect(code).toBe(124);
+        expect(queued).toBeUndefined();
+    });
+
+    test("cargo's own flags are read past the limit, so its jobs and test threads are still chosen for it", async () => {
+        const { stdout } = await bounded(["30", "cargo", "test", "-j", "2"]);
+        expect(stdout.trim()).toMatch(/^test -j 2 jobs= threads=[1-9]\d*$/u);
+    });
+
+    test("a kind the owner sends to a runner is left for the command itself to send", async () => {
+        const { queued } = await bounded(["4", "pnpm", "test"], { offload: { "package-script": "runner-omen" } });
+        // What queued is the program itself, under its limit: with no runner answering here, that is where it takes its turn.
+        expect(queued?.slice(queued.indexOf("--") + 2)).toEqual(["test"]);
+    });
+});
+
 describe.skipIf(!kernel.runs)(kernel.title("cargo run behind its wrapper"), () => {
     const cargoRun = async (args: string[], buildExit = 0, heavyOverrides: Record<string, unknown> = {}) => {
         const bin = join(dir, "real-bin");

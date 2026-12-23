@@ -84,10 +84,17 @@ describe("a spawned child's report", () => {
         expect(missing.started[0]?.prompt).toContain("Result: none. It ended without calling its result tool. Ask it for one with send.");
     });
 
-    it("reads no result off a turn that failed", async () => {
-        const doors = doorsOf();
-        await reportChildTurn({ ...doors.deps, resultOf: () => ({ json: "{}" }) }, settledOf({ failure: "Provider refused." }));
-        expect(doors.started[0]?.prompt).not.toContain("Result");
+    it("says of a failed or stopped turn that it did not finish, so only a value already handed in goes with the report", async () => {
+        const finished: boolean[] = [];
+        const resultOf = (_child: string, _closing: string, whole: boolean): { json: string } => {
+            finished.push(whole);
+            return { json: '{"tests": 12}' };
+        };
+        const failed = doorsOf();
+        await reportChildTurn({ ...failed.deps, resultOf }, settledOf({ failure: "Provider refused." }));
+        await reportChildTurn({ ...doorsOf().deps, resultOf }, settledOf({ stopped: true }));
+        expect(finished).toEqual([false, false]);
+        expect(failed.started[0]?.prompt).toContain('The turn failed: Provider refused.\n\nResult (it matches the schema you gave it):\n```json\n{"tests": 12}\n```');
     });
 
     it("tells the parent a killed child can be continued, in place of a bare failure", async () => {

@@ -33,6 +33,8 @@ flowchart LR
   `vue-typecheck` lane, one at a time, from under a `pnpm -r typecheck`. Only a pool no `nests` rule names may wait on
   one that does, so the waits cannot form a cycle. `cargoBuildArgs` translates supported `cargo run` options into
   a build; `heavy-exec.cjs` queues that build in a child and starts the original run once its slot is released.
+  Behind the sandbox's `timeout` wrapper it judges the command `timeout` bounds and takes its turn first, so a limit
+  an agent sets starts with the command, not with its wait in the queue.
   Unknown arguments retain the original invocation. The prebuild stays local even when ordinary Cargo builds
   are offloaded, so its artifacts warm the original run.
 - (2026-11-19) A repository declares its own heavy commands in `.intentic/heavy.json` (`classes`), which

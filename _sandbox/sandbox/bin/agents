@@ -29,7 +29,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { runInstead } from "./needs-cli.mjs";
+import { messageOf, runInstead } from "./needs-cli.mjs";
 
 // Overridable only so a suite can stand the command up against a stub daemon (fleet-cli.integration.test.ts).
 const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_FILE ?? "/run/intentic/agent.token";
@@ -288,7 +288,7 @@ const call = (method, path, body) =>
 const refusalOf = (text) => {
     try {
         const parsed = JSON.parse(text);
-        if (typeof parsed?.message === "string") return parsed.message;
+        if (typeof parsed?.message === "string") return messageOf(parsed);
         if (typeof parsed?.note === "string") return parsed.note;
     } catch {
         // Not JSON — fall through to the raw text.

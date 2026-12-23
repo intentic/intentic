@@ -27,6 +27,7 @@ mod uplinks;
 mod vitals;
 
 use std::ffi::OsString;
+use std::fs::{File, TryLockError};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -95,6 +96,20 @@ fn main() -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
+// ONE NETD PER RUN DIRECTORY. netd removes the socket files it finds and binds its own, so a second one on the same
+// directory took the first one's place, and once it ended nothing listened there: on 2026-12-22 a daemon started from
+// source inside the sandbox did that, and every request to the real one answered 502 for 14 minutes. A lock on a file in
+// the directory holds across PID and mount namespaces, which that daemon had of its own. Nothing netd starts inherits it.
+fn claim(run_dir: &Path) -> Result<File, TryLockError> {
+    let file = File::options()
+        .create(true)
+        .append(true)
+        .open(run_dir.join("netd.lock"))
+        .map_err(TryLockError::Error)?;
+    file.try_lock()?;
+    Ok(file)
+}
+
 async fn run(run_dir: PathBuf, program: OsString, args: Vec<OsString>) -> i32 {
     // Owner-only: the sockets inside carry the loopback certificate and every request unauthenticated.
     if let Err(error) = std::fs::create_dir_all(&run_dir)
@@ -103,6 +118,19 @@ async fn run(run_dir: PathBuf, program: OsString, args: Vec<OsString>) -> i32 {
         tracing::error!(%error, dir = %run_dir.display(), "could not prepare the run directory");
         return 1;
     }
+    // Held for as long as this process runs, and let go by the kernel however it ends.
+    let _claim = match claim(&run_dir) {
+        Ok(claim) => Some(claim),
+        Err(TryLockError::WouldBlock) => {
+            tracing::error!(dir = %run_dir.display(), "another intentic-netd serves from this run directory: give this one its own with --run-dir");
+            return 1;
+        }
+        // A file system that keeps no locks is no reason to leave the sandbox without a way in.
+        Err(TryLockError::Error(error)) => {
+            tracing::warn!(%error, dir = %run_dir.display(), "could not lock the run directory");
+            None
+        }
+    };
     // An earlier netd's vitals say nothing of this one's daemon, and a host reading them as this one's could take a crash
     // loop that ended with the last start for the current one: gone before anything else, rewritten once Vitals runs.
     let _ = std::fs::remove_file(run_dir.join(VITALS_FILE_NAME));

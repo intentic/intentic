@@ -63,6 +63,17 @@ const lockName = (window: string): string => `intentic.operations.${window}`;
 // in which case the others are told the run without it.
 const bare = (run: SharedRun): SharedRun => ({ ...run, value: undefined, progress: undefined, failure: undefined });
 
+// Whether a note can be posted at all: what a channel sends is a structured clone.
+const travels = (sent: unknown): boolean => {
+    try {
+        structuredClone(sent);
+        return true;
+    } catch {
+        // allow(silent-catch): the answer is the finding; what cannot travel is told without it, and said by its caller
+        return false;
+    }
+};
+
 /** One window's side of the conversation between the editor's windows about their runs. */
 export class LedgerWindowLink {
     private readonly peers = new Map<string, Peer>();
@@ -94,7 +105,9 @@ export class LedgerWindowLink {
     /** Says this window is here again (back from the back-forward cache, which the others heard as leaving). */
     rejoin(): void {
         this.options.channel.post({ kind: `hello`, from: this.self, role: this.options.role });
-        this.say(this.state(undefined));
+        if (this.peers.size > 0) {
+            this.greet(undefined);
+        }
     }
 
     /** Handles one incoming note; public so a suite can drive a window directly. */
@@ -113,7 +126,7 @@ export class LedgerWindowLink {
                 peer.role = note.role;
                 // A window met just now was told everything as it was met; one heard again is back from the cache.
                 if (known) {
-                    this.options.channel.post(this.state(note.from));
+                    this.greet(note.from);
                 }
                 return;
             case `state`:
@@ -169,7 +182,7 @@ export class LedgerWindowLink {
         const peer: Peer = { role: undefined, scopes: [], stop: new AbortController() };
         this.peers.set(window, peer);
         // Everything this window holds, which it told nobody while nobody was there: its runs and what its views watch.
-        this.options.channel.post(this.state(window));
+        this.greet(window);
         // Granted only once that window's realm is gone, which is the moment it went, however it went.
         this.options.locks?.request(lockName(window), { signal: peer.stop.signal }, () => this.part(window)).catch((cause: Error) => {
             if (cause.name !== `AbortError`) {
@@ -199,8 +212,16 @@ export class LedgerWindowLink {
         return mains.toSorted()[0];
     }
 
-    private state(to: string | undefined): LedgerNote {
-        return { kind: `state`, from: this.self, to, role: this.options.role, runs: this.ledger.own(), watching: this.ledger.scopes() };
+    // Tells `to`, or every window, all this one holds. One run no window can be sent does not keep the rest from being told.
+    private greet(to: string | undefined): void {
+        const state = (runs: readonly SharedRun[]): LedgerNote => ({ kind: `state`, from: this.self, to, role: this.options.role, runs, watching: this.ledger.scopes() });
+        const runs = this.ledger.own();
+        try {
+            this.options.channel.post(state(runs));
+        } catch (cause) {
+            console.warn(`operations: some of this window's answers cannot be sent to another window, so it is told without them`, cause);
+            this.options.channel.post(state(runs.map((run) => (travels(run) ? run : bare(run)))));
+        }
     }
 
     // Told only while another window is there to hear it; one that arrives later is answered with everything at once.

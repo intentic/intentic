@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { repoRoot } from "../../constants/src/node.mjs";
 import { movedSince } from "../../checks/lib/tree.mjs";
-import { baseOf, checksAt, checksFor, indexWithNewFiles, LINES_PER_CHECK, run, runGuarded, SCOPED_FILES_MAX, turnReport } from "./verify-turn.mjs";
+import { indexWithNewFiles } from "../../checks/lib/new-files-index.mjs";
+import { baseOf, checksAt, checksFor, LINES_PER_CHECK, run, runGuarded, SCOPED_FILES_MAX, turnReport } from "./verify-turn.mjs";
 
 // A run keeps its base checkouts under the temp dir for the next run (check-snapshot.mjs); this file's repositories, and
 // the checkouts kept for them, go under a temp dir of its own, removed when it ends.
@@ -94,6 +95,74 @@ test("a check that could not measure is said, and is never a finding", () => {
     assert.equal(code, 0);
     assert.deepEqual(out, []);
     assert.deepEqual(notes, ["peer-deps: could not measure, so nothing there is judged — the check needs a look, not the change", `nothing added against ${AT}`]);
+});
+
+// 2026-12-23: 18 of 282 turn checks ran out the sandbox's three minutes and said nothing at all, the findings of the rules
+// that had long answered included.
+test("a whole-tree check stopped for time is named, and takes nothing from what the others found", () => {
+    const keys = verdict("i18n-keys", "code");
+    const late = { ...verdict("dead-code", "tidy", { measured: false }), late: true };
+    const { out, notes, code } = turnReport({ base: BASE, verdicts: [keys, late], judged: { ...NOTHING, mine: [{ verdict: keys, added: ["  - a.vue: x.y"] }] } });
+    assert.equal(code, 1);
+    assert.equal(out[0], "✗ i18n-keys: a.vue: x.y");
+    assert.deepEqual(notes, ["1 whole-tree check(s) had not finished when a turn's end needs its answer, so nothing there is judged: node _tools/checks/run.mjs --only dead-code"]);
+});
+
+test("a base that does not answer costs the whole-tree findings alone, not what a rule says the change added", async () => {
+    const { root, commit } = repo();
+    const write = { err: process.stderr.write, out: process.stdout.write };
+    const said = [];
+    try {
+        mkdirSync(join(root, "_tools/checks"), { recursive: true });
+        writeFileSync(join(root, "_tools/checks/manifest.mjs"), `export const CHECKS = [{ id: "smell", gate: "tidy", scoped: true }, { id: "graph", gate: "tidy" }];\n`);
+        writeFileSync(join(root, "_tools/checks/run.mjs"), `process.stdout.write("no answer here");\n`);
+        const base = commit("checks that do not answer");
+        const found = [
+            { ...verdict("smell", "tidy"), added: ["  - new.bad: smells"] },
+            { ...verdict("graph", "tidy"), stdout: "  - a.ts: unused\n" },
+        ];
+        writeFileSync(
+            join(root, "_tools/checks/run.mjs"),
+            `const only = process.argv[process.argv.indexOf("--only") + 1];\nprocess.stdout.write(JSON.stringify(${JSON.stringify(found)}.filter(({ id }) => id === only)));\n`,
+        );
+        process.stderr.write = (line) => said.push(line) > 0;
+        process.stdout.write = (line) => said.push(line) > 0;
+        assert.equal(await run(root, ["--base", base]), 1);
+    } finally {
+        process.stderr.write = write.err;
+        process.stdout.write = write.out;
+        rmSync(root, { recursive: true, force: true });
+    }
+    assert.ok(said.includes("✗ smell: new.bad: smells\n"), said.join(""));
+    assert.ok(said.some((line) => /^verify-turn: graph: \w+ could not run these/u.test(line)), said.join(""));
+    assert.ok(!said.some((line) => line.startsWith("✗ graph")), said.join(""));
+});
+
+// 2026-12-23: a runner the whole-tree checks kept past its limit took with it what the rules had already answered.
+test("a whole-tree run that never answers costs its own checks alone, not what a rule says the change added", async () => {
+    const { root, commit } = repo();
+    const write = { err: process.stderr.write, out: process.stdout.write };
+    const said = [];
+    try {
+        mkdirSync(join(root, "_tools/checks"), { recursive: true });
+        writeFileSync(join(root, "_tools/checks/manifest.mjs"), `export const CHECKS = [{ id: "smell", gate: "tidy", scoped: true }, { id: "graph", gate: "tidy" }];\n`);
+        const found = [{ ...verdict("smell", "tidy"), added: ["  - new.bad: smells"] }];
+        writeFileSync(
+            join(root, "_tools/checks/run.mjs"),
+            `process.stdout.write(process.argv[process.argv.indexOf("--only") + 1] === "smell" ? ${JSON.stringify(JSON.stringify(found))} : "cut off");\n`,
+        );
+        const base = commit("a runner cut off over the whole tree");
+        writeFileSync(join(root, "_tools/checks/new.mjs"), "export {};\n");
+        process.stderr.write = (line) => said.push(line) > 0;
+        process.stdout.write = (line) => said.push(line) > 0;
+        assert.equal(await run(root, ["--base", base]), 1);
+    } finally {
+        process.stderr.write = write.err;
+        process.stdout.write = write.out;
+        rmSync(root, { recursive: true, force: true });
+    }
+    assert.ok(said.includes("✗ smell: new.bad: smells\n"), said.join(""));
+    assert.ok(said.some((line) => /^verify-turn: 1 whole-tree check\(s\) had not finished .* --only graph/u.test(line)), said.join(""));
 });
 
 test("a base that could not be asked judges nothing, rather than charging the change with every failure there is", () => {

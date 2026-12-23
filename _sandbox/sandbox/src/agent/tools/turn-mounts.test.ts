@@ -2,7 +2,7 @@ import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { createTurnMounts, type InProcessServer, type RpcMessage } from "./turn-mounts.js";
-import { createTurnMountRoute, type MountEndpoints } from "./turn-mounts.routes.js";
+import { createTurnMountRoute, daemonEndpoint, type MountEndpoints } from "./turn-mounts.routes.js";
 
 // Every daemon-hosted MCP server a turn mounts: one bearer per turn (a warm session's turns share their conversation's,
 // one live turn at a time), a lease naming what it reaches, and the one door that holds a request to that lease before
@@ -178,6 +178,7 @@ const doorFor = () => {
         mounts,
         unstubbed<MountEndpoints>("endpoints", {
             browser: (target, message, call) => target.router.handle(message, call.signal),
+            daemon: daemonEndpoint,
             device,
             tools,
             extension,
@@ -240,6 +241,32 @@ test("the door hands a peer the turn's client ceiling, when its runtime has one"
     const { token } = mounts.lease("conv-a", { clientCeilingMs: 60_000 }).open({ name: "laptop", target: { kind: "device", id: "laptop" } });
     await send("laptop", token, { body: { jsonrpc: "2.0", id: 5, method: "tools/call" } });
     expect(device).toHaveBeenCalledWith({ kind: "device", id: "laptop" }, expect.anything(), expect.objectContaining({ clientCeilingMs: 60_000 }));
+});
+
+// A contact's server answers in this process like the daemon's own, and none of theirs wraps it in a hold: ten minutes of
+// its run_command read as a silent turn to a loop with a 120 s limit (2026-12-23).
+test("a call to a server of this process holds the turn's watchdog while it runs, and a listing does not", async () => {
+    const { mounts, send } = doorFor();
+    const lease = mounts.lease("conv-a");
+    let held = 0;
+    lease.holdWith(() => {
+        held += 1;
+        return () => {
+            held -= 1;
+        };
+    });
+    const during: number[] = [];
+    const server: InProcessServer = {
+        handle: async (message) => {
+            during.push(held);
+            return { jsonrpc: "2.0", id: message.id ?? null, result: {} };
+        },
+        close: () => undefined,
+    };
+    const { token } = lease.open({ name: "ops", target: { kind: "daemon", server } });
+    await send("ops", token, { body: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    await send("ops", token, { body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "run_command", arguments: {} } } });
+    expect({ during, after: held }).toEqual({ during: [0, 1], after: 0 });
 });
 
 test("an extension's host-served tools are answered message by message, with the card the turn mounted", async () => {

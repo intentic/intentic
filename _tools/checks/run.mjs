@@ -12,7 +12,15 @@
 // reading, and its caller compares two runs (_tools/scripts/verify/). Without a base, a rule main holds findings of
 // counts them and passes, and `--standing` lists them instead. `--paths a,b,c` asks the file rules alone, about those
 // files: the turn check's question, narrower rather than cheaper, since it vouches for nothing it did not read.
+//
+// `--within <seconds>` bounds a whole-tree run, counted from the runner's own start: a check not done by then is stopped and answered as one that could not
+// measure (`late`), and every check that did finish keeps its verdict.
+//
+// A run by hand reads the files git does not track yet too, and says how many: most checks list the tree with git, and a
+// clean answer over a tree missing its newest files is the wrong one. `--report` and `--json` read it as their caller set it.
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "../constants/src/node.mjs";
 import { blocksCi, CI_REPORTED } from "./ci-gates.mjs";
@@ -21,6 +29,7 @@ import { checkPool, editLane, pooledMap } from "./lib/check-pool.mjs";
 import { createReporter } from "./lib/ci-report.mjs";
 import { cacheCompiles } from "./lib/compile-cache.mjs";
 import { judgeFiles } from "./lib/file-rules.mjs";
+import { indexWithNewFiles, newFiles } from "./lib/new-files-index.mjs";
 
 // Before the rules load: under `--paths` they are imported into this process, and every run starts its own node.
 cacheCompiles();
@@ -28,6 +37,31 @@ cacheCompiles();
 const here = import.meta.dirname;
 const root = repoRoot(import.meta.url);
 const args = process.argv.slice(2);
+
+const USAGE = `node _tools/checks/run.mjs [options]     every check over the whole tree, new files included
+  --list                 the checks: id, what each needs, its gate, whether it judges one file at a time
+  --only a,b             only these checks
+  --skip a,b             every check but these
+  --paths a,b            only the per-file checks, about these files
+  --base <commit>        charge a per-file check only with what the tree added to that commit
+  --within <seconds>     stop the whole-tree checks still running after this long; the rest keep their verdicts
+  --standing             list the findings main already holds instead of counting them
+  --gate=code|tidy       only the checks of that gate
+  --tidy=warn            a tidy finding is printed without failing the run
+  --report               as CI runs it: only a check CI blocks on fails the run
+  --json                 the verdicts as JSON`;
+const VALUED = new Set(["--only", "--skip", "--base", "--paths", "--within"]);
+const FLAGS = new Set(["--list", "--standing", "--report", "--json"]);
+if (args.includes("--help") || args.includes("-h")) {
+    console.log(USAGE);
+    process.exit(0);
+}
+// Refused rather than passed over: a misread option ran the whole set, minutes of it, on a question nobody asked.
+const unread = args.filter((arg, at) => !VALUED.has(arg) && !VALUED.has(args[at - 1]) && !FLAGS.has(arg) && !/^--(?:gate|tidy)=/u.test(arg));
+if (unread.length > 0) {
+    console.error(`checks: no such option ${unread.join(" ")}\n\n${USAGE}`);
+    process.exit(2);
+}
 const option = (name) => {
     const at = args.indexOf(name);
     return at === -1 ? undefined : (args[at + 1] ?? "").split(",").filter(Boolean);
@@ -50,6 +84,13 @@ const reportOnly = args.includes("--report");
 const json = args.includes("--json");
 const every = args.includes("--standing");
 const base = option("--base")?.[0];
+const within = args.includes("--within") ? Number(option("--within")[0]) : undefined;
+if (within !== undefined && !(within >= 0)) {
+    console.error("checks: --within takes a number of seconds");
+    process.exit(2);
+}
+// From the process's start, not this line: on a busy machine loading the runner alone takes seconds its caller counts.
+const until = within === undefined ? Number.POSITIVE_INFINITY : performance.timeOrigin + within * 1000;
 // Repo-relative paths to judge. Present and empty is a real answer (nothing this run can judge), not a request for the
 // whole tree, so this keeps `[]` rather than collapsing it to `undefined`.
 const paths = args.includes("--paths") ? option("--paths").map((path) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path)) : undefined;
@@ -71,12 +112,13 @@ const selected = CHECKS.filter(
 );
 // `measured: false` is exit 2 (lib/report.mjs's cannotMeasure) or a process that never started: the check did not
 // judge the tree, so nothing it printed is a finding about the tree and no caller may treat it as one.
-const resultOf = (check, started, { code, stdout, stderr }) => ({
+const resultOf = (check, started, { code, stdout, stderr, late }) => ({
     id: check.id,
     file: check.file,
     gate: check.gate,
     ok: code === 0,
     measured: code !== 2,
+    ...(late === true ? { late } : {}),
     stdout,
     stderr,
     ms: Date.now() - started,
@@ -84,12 +126,32 @@ const resultOf = (check, started, { code, stdout, stderr }) => ({
 
 // The whole-tree runs' slots; a `--paths` run takes its own lane instead (`scoped`, below).
 const pool = paths === undefined ? checkPool() : undefined;
+const LATE = { code: 2, stdout: "", stderr: `not finished in the ${within} s this run had\n`, late: true };
 const spawned = (slot, file, argv) =>
     new Promise((resolve) => {
+        if (Date.now() >= until) {
+            resolve(LATE);
+            return;
+        }
         const [command, wrapped] = pool.command(slot, process.execPath, [join(here, file), ...argv]);
-        const child = spawn(command, wrapped, {
-            stdio: ["ignore", "pipe", "pipe"],
-        });
+        // A bounded run's child leads a group of its own, so stopping it stops the check behind `flock` too, which would
+        // otherwise go on holding the slot every checkout shares.
+        const child = spawn(command, wrapped, { stdio: ["ignore", "pipe", "pipe"], detached: within !== undefined });
+        const stop = () => {
+            resolve(LATE);
+            try {
+                process.kill(-child.pid, "SIGKILL");
+            } catch {
+                // allow(silent-catch): it ended by itself in the same moment
+            }
+            // What the check started outside its group outlives it with the check's output open, which would keep this
+            // process waiting past its answer.
+            child.stdout.destroy();
+            child.stderr.destroy();
+            child.unref();
+        };
+        const timer = within === undefined ? undefined : setTimeout(stop, until - Date.now());
+        child.on("close", () => clearTimeout(timer));
         let stdout = "";
         let stderr = "";
         child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -107,11 +169,11 @@ const run = async (check, slot) => {
 const runRules = async (checks, slot) => {
     const argv = ["--only", checks.map(({ id }) => id).join(","), ...(base === undefined ? [] : ["--base", base]), ...(every ? ["--standing"] : [])];
     const started = Date.now();
-    const { stdout, stderr } = await spawned(slot, "file-rules.mjs", argv);
+    const { stdout, stderr, late } = await spawned(slot, "file-rules.mjs", argv);
     try {
         return JSON.parse(stdout);
     } catch {
-        return checks.map((check) => resultOf(check, started, { code: 2, stdout: "", stderr }));
+        return checks.map((check) => resultOf(check, started, { code: 2, stdout: "", stderr, late }));
     }
 };
 
@@ -134,6 +196,17 @@ const scoped = async () => {
         release();
     }
 };
+
+// Every child, and the rules under `--paths`, inherit the index named here; one a caller named stands.
+const unadded = reportOnly || json || process.env.GIT_INDEX_FILE !== undefined ? [] : newFiles(root);
+const scratch = unadded.length === 0 ? undefined : mkdtempSync(join(tmpdir(), "checks-"));
+const index = scratch === undefined ? undefined : indexWithNewFiles(root, scratch);
+if (index !== undefined) {
+    process.env.GIT_INDEX_FILE = index;
+}
+if (scratch !== undefined) {
+    process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+}
 
 const started = Date.now();
 const results = paths === undefined ? await wholeTree() : await scoped();
@@ -185,7 +258,7 @@ if (json) {
     const summary =
         `${results.filter(({ ok }) => ok).length} passed${ 
         named(reportOnly ? "reported" : `tidy warning${warned.length === 1 ? "" : "s"}`, warned) 
-        }${named("unmeasured", unmeasured)}`;
+        }${named("unmeasured", unmeasured)}${index === undefined ? "" : `, with ${unadded.length} file(s) git does not track yet`}`;
     // An unmeasured check refuses where a tidy one does (see `refuses`), and says so in its own words: "failed" would
     // claim it looked.
     const stops = [...failed, ...unmeasured.filter(refuses)];

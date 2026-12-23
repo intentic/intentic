@@ -88,6 +88,10 @@ const unknownRefusal = (unknown: readonly string[], known: readonly string[]): S
     };
 };
 
+// Said where a command is refused: most of these wrote source or docs that name a reference (11 on 2026-12-22), which
+// a command cannot do, since every reference in it is one to resolve.
+const LITERAL_REFERENCE = "To put the reference itself in a file, write it with a file tool: only a command has it replaced.";
+
 // What a reference may resolve from: every value a sandbox store holds, and the names a computer's keyring answers to.
 // A value the registry lists as released by a computer is never one of them: it is there to mask, and reusing it would
 // spend a person's yes twice.
@@ -156,7 +160,7 @@ export const resolveCommandSecrets = async (
     const known = new Set([...holdings.held.map((secret) => secret.name), ...holdings.onDevice]);
     const unknown = names.filter((name) => !known.has(name));
     if (unknown.length > 0) {
-        return unknownRefusal(unknown, [...known]);
+        return { refusal: `${unknownRefusal(unknown, [...known]).refusal} ${LITERAL_REFERENCE}` };
     }
     // After the all-names-known check: a command with one gated and one nonexistent name shouldn't spend anyone's
     // attention. Before the audit rows: a refused resolution never left, so recording it would corrupt last-used.

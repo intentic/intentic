@@ -23,7 +23,8 @@
 const { spawn, spawnSync } = require("node:child_process");
 const { accessSync, constants, readFileSync } = require("node:fs");
 const { availableParallelism, constants: osConstants, cpus: osCpus, loadavg } = require("node:os");
-const { delimiter, dirname, join, resolve } = require("node:path");
+const { basename, delimiter, dirname, join, resolve } = require("node:path");
+const { boundedCommand } = require("./heavy-rules.cjs");
 
 const GIB = 1024 ** 3;
 // What one cargo job takes at its peak, to size the jobs to the room: the `cargo-build` admission (7 GiB,
@@ -413,7 +414,9 @@ const main = async (argv, env = { ...process.env }) => {
     let look = calm?.look;
     if (options.parallel === "cargo") {
         look ??= await lookAtCpus();
-        const chosen = cargoParallelism({ args: command.slice(1), env, cwd: process.cwd(), cores: usableCores(), slots: options.slots, look, roomBytes: await roomOf(env) });
+        // `timeout 300 cargo test`: cargo's own flags are read past the limit's.
+        const args = basename(command[0]) === "timeout" ? boundedCommand(command.slice(1)).args : command.slice(1);
+        const chosen = cargoParallelism({ args, env, cwd: process.cwd(), cores: usableCores(), slots: options.slots, look, roomBytes: await roomOf(env) });
         if (chosen !== undefined) {
             Object.assign(env, chosen.set);
             say("heavy", chosen.line);

@@ -119,8 +119,9 @@ const cleansHere = (target: MountTarget, reach: { readonly cleanOutput?: false; 
 
 // A forwarded tools/call holds the turn's watchdog while it runs: the turn is waiting on the daemon and what it reaches
 // (a device's command, a browser's nine-minute wait_for), not on its vendor, and a loop's 120 s silence limit
-// (runtimes/decorators/turn-watchdog.ts) ended such turns mid-call. The turn's hard cap still bounds them. A daemon server
-// holds its own (daemon-servers.ts heldDoor).
+// (runtimes/decorators/turn-watchdog.ts) ended such turns mid-call. The turn's hard cap still bounds them. Most daemon
+// servers hold it too (daemon-servers.ts heldDoor), for the loop that serves them itself: holds nest. A contact's server
+// is a daemon target that does not, and was left unheld here until 2026-12-23.
 const held =
     (handle: (message: RpcMessage) => Promise<RpcMessage | undefined>, hold: TurnHold | undefined) =>
     async (message: RpcMessage): Promise<RpcMessage | undefined> => {
@@ -229,7 +230,7 @@ export const createTurnMountRoute =
         const answering =
             (signal: AbortSignal) =>
             async (message: RpcMessage): Promise<RpcMessage | undefined> => {
-                const handle = held(rpcOf(endpoints, target, { ...call, signal }), target.kind === "daemon" ? undefined : reach.hold);
+                const handle = held(rpcOf(endpoints, target, { ...call, signal }), reach.hold);
                 // In the turn's dialect before anything else reads it, so what is recorded is what the turn was shown.
                 const answered = listedIn(reach.schemaDialect, message, await handle(message));
                 return leaving(message, answered, { name, reach }, { clean, mask, listed });

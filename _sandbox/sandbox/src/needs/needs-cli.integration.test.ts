@@ -212,6 +212,30 @@ describe("the asking commands speak the needs contract", () => {
         expect(NeedRaiseSchema.parse(server.seen[0]?.body).ask).toEqual({ kind: "capability", entry: "komodo", reconnect: true });
     });
 
+    // 2026-12-22: `secrets: Input validation failed` was all an agent was told of a --where past its length.
+    it("a field the daemon refused is named with why, whichever command sent it", async () => {
+        const issues = [
+            { code: "too_big", path: ["ask", "where"], message: "Too big: expected string to have <=200 characters" },
+            { code: "custom", path: [], message: "Nothing to ask" },
+        ];
+        server.answer = () => ({ status: 400, body: { code: "BAD_REQUEST", message: "Input validation failed", data: { issues } } });
+        const said = "Input validation failed (ask.where: Too big: expected string to have <=200 characters; Nothing to ask)\n";
+        expect(await run(server.port, "secrets", ["ask", "OPENAI_API_KEY", "--where", "x"])).toMatchObject({ code: 2, stdout: `secrets: ${said}` });
+        const agents = await run(server.port, "agents", ["ls"]);
+        expect(`${agents.stdout}${agents.stderr}`).toContain(said);
+    });
+
+    it("--help after a verb prints the command's usage rather than refusing the option", async () => {
+        const usage = await run(server.port, "capabilities", ["--help"]);
+        for (const [command, ...args] of [["capabilities", "request", "--help"], ["secrets", "ask", "--help"], ["automations", "propose", "--help"]] as const) {
+            const result = await run(server.port, command, args);
+            expect(result.code, command).toBe(0);
+            expect(result.stdout, command).toStartWith(`${command} — `);
+        }
+        expect((await run(server.port, "capabilities", ["request", "--help"])).stdout).toBe(usage.stdout);
+        expect(server.seen).toEqual([]);
+    });
+
     it("a refusal exits 1 with the daemon's sentence on stdout", async () => {
         server.answer = raised({ state: "refused", code: "unknown_capability", message: 'No catalog entry or connection is named "notion".' });
         const result = await run(server.port, "capabilities", ["request", "notion"]);

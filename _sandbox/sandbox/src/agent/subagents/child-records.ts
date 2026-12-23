@@ -226,13 +226,21 @@ export const keepChild = (services: KeepDeps, childId: string): void => {
 };
 
 /**
+ * What a child's ended turn handed back. One that failed or was stopped has only what its tool took before that: the tool
+ * told the child its parent receives it, and on 2026-12-22 a worker's finished page was lost to the provider refusing the
+ * closing words after it. Nothing is read off such a turn's text, and no missing value is held against it.
+ */
+export const endedTurnResult = (kid: Pick<ChildRecord, "spec" | "submitted">, closing: string, finished: boolean): ReturnType<typeof turnResult> =>
+    finished ? turnResult(kid.spec.result?.schema, kid.submitted, closing) : kid.submitted;
+
+/**
  * What a child spawned with a result schema handed back in the turn that ended with this closing message: its tool's value,
  * else a value read off the message, else why there is none. Undefined for a child spawned without one. Read the same way
  * by the report a parent is woken with and by the settle that files it (settleChildTurn), whichever comes first.
  */
-export const childTurnResult = (actors: Actors, childId: string, closing: string): ReturnType<typeof turnResult> => {
+export const childTurnResult = (actors: Actors, childId: string, closing: string, finished: boolean): ReturnType<typeof turnResult> => {
     const kid = actors.holdings(CHILDREN).get(childId);
-    return kid === undefined ? undefined : turnResult(kid.spec.result?.schema, kid.submitted, closing);
+    return kid === undefined ? undefined : endedTurnResult(kid, closing, finished);
 };
 
 /** A turn's result in the report's terms: the value written out as JSON, or why there is none. */
@@ -286,6 +294,9 @@ export const childResultDoor = (services: KeepDeps, conversationId: string | und
 
 /** A child's last settled turn's result, for the wait that hands its ending over; undefined for one spawned without a schema. */
 export const childResultOf = (actors: Actors, childId: string): ChildRecord["result"] => actors.holdings(CHILDREN).get(childId)?.result;
+
+/** The value a child's result tool took in its last turn, however that turn ended after it. */
+export const childSubmittedOf = (actors: Actors, childId: string): ChildRecord["submitted"] => actors.holdings(CHILDREN).get(childId)?.submitted;
 
 // A refused or cancelled start must not reappear as held on the next boot, even before its conversation exists.
 export const closeUnstarted = (actors: Pick<ConversationActors, "holdings">, id: string): void => {

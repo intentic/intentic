@@ -15,7 +15,7 @@ import { childActor } from "../../../../auth/principal.js";
 import { resetChildrenForTest, spawnChild } from "../../children.js";
 import { cancelChild } from "../../family/child-cancel.js";
 import { stopFamily } from "../../family/family-stop.js";
-import { isWorker } from "../../child-records.js";
+import { childResultDoor, isWorker } from "../../child-records.js";
 import { resetSubagents, waitForSubagent } from "../../subagents.js";
 import { awaitScriptRun, resetScriptRunsForTest, type ScriptRunStatus, scriptRunsInFlight, startScriptRun, stopScriptRun } from "../script-runs.js";
 import { recoverKinds } from "../../../../seams/restart/in-flight.testing.js";
@@ -122,6 +122,25 @@ describe("a fan-out", () => {
         expect(told[0]).toContain('"Checked: review a.ts"');
         // Its workers' endings are the run's: a wait of the parent's on "any" has nothing to hand over.
         expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 100 })).toMatchObject({ outcome: "unknown-target" });
+    });
+
+    it("hands the script the value a worker submitted before its provider refused the rest of its turn", async () => {
+        const { services } = await daemon(async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
+            if (input.prompt.startsWith("hand it in")) {
+                childResultDoor(services, input.conversationId)?.take({ ok: true });
+            }
+            yield { kind: "error", message: "No capacity available for this model" };
+        });
+        const run = await started(
+            services,
+            `export const meta = { name: "refused" };
+             const schema = { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false };
+             const handed = await agent("hand it in", { schema });
+             const silent = await agent("say nothing", { schema }).catch((error) => error.message);
+             return { handed, silent };`,
+        );
+
+        expect((await finished(services, run)).result).toEqual({ handed: { ok: true }, silent: expect.stringContaining("No capacity available") });
     });
 
     it("sends a worker back to fix a result that does not match its schema, and hands the script the fixed value", async () => {

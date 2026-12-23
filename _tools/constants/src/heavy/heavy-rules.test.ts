@@ -142,6 +142,15 @@ test.each([
     expect(matchInvocation(invocation, mergeHeavyRules())).toEqual({ id: "dependency-install", pool: "install", limit: 1, maxHold: HOLD, onDeadline: "run" });
 });
 
+// 2026-12-23: `bun-check-scripts`, the name of a check, read as `bun … check`, and the check runner waited for memory as a
+// package's script would until whoever asked it had given up.
+test.each(["run --json --only engines,bun-check-scripts,vue-templates", "release --with pnpm --then verify", "notes npm verify"])(
+    "%s is a program of its own, whatever package manager its arguments name",
+    (invocation) => {
+        expect(matched(invocation)).toBeUndefined();
+    },
+);
+
 test("a test run that merely mentions an install is a test run", () => {
     expect(matched("pnpm --filter web test -- --grep install")).toBe("package-script");
 });

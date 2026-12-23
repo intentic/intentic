@@ -64,6 +64,8 @@ export interface AgentWorktrees {
     // nothing to restore it from (`gone`). `unknown` when either probe failed rather than answered: only ENOENT reads
     // as off disk, since EACCES, EIO or ENOTDIR say nothing about whether the checkout is there.
     readonly presence: (id: string) => Promise<"present" | "restorable" | "gone" | "unknown">;
+    // Every conversation whose checkout is on disk, from one listing, for a sweep over all of them.
+    readonly onDisk: () => Promise<ReadonlySet<string>>;
     // Is this repo's checkout on disk AND still on `agent/<id>`; `archivedAt` cannot answer it since a restored agent's
     // checkout stays retired until the next ensure().
     // Diff, fileDiff and land branch on this: the checkout when present, branch refs when not. A checkout the turn moved
@@ -611,13 +613,11 @@ export const createAgentWorktrees = (
         sessionStore: (entry) => claudeStoreOf(workspace.root, historyRoot, entry),
         presence: (id) => presenceOf(conversationDir(id), mainDir("root"), id, git, logger),
         attached: async (id, repo) => (await checkedOutBranch(worktreeDir(id, repo))) === `agent/${id}`,
+        onDisk: async () => new Set((await readdir(worktreesRoot).catch(undefinedIfMissing)) ?? []),
         elsewhere: elsewhereIn,
         snapshot: async () => {
-            const repos = await liveRepos();
-            const heads = await Promise.all(repos.map(async (repo) => ({ repo, base: await composableHead(repo) })));
-            return heads
-                .filter((entry): entry is { repo: string; base: string } => entry.base !== undefined)
-                .map(({ repo, base }) => ({ repo, base }));
+            const heads = await Promise.all((await liveRepos()).map(async (repo) => ({ repo, base: await composableHead(repo) })));
+            return heads.filter((entry): entry is { repo: string; base: string } => entry.base !== undefined);
         },
         ensure: async (id, recorded, base, namespaced, selection, fence, buildsHere, admissionOwner, checkoutPaths) => {
             const branch = `agent/${id}`;

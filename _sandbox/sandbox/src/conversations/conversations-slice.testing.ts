@@ -45,6 +45,7 @@ const absentWorktrees = () =>
         // Live checkout standing on its own branch: routes read the worktree path, the steady state these fakes
         // model, and nothing has strayed off it.
         attached: async () => true,
+        onDisk: async () => new Set<string>(),
         elsewhere: async () => [],
         snapshot: async () => [{ repo: "root", base: "a".repeat(40) }],
         sessionStore: (entry) => claudeStoreOf(ABSENT_MAIN, HISTORY_ROOT, entry),

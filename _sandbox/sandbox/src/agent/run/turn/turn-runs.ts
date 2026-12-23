@@ -2,6 +2,7 @@ import { type AgentEvent, isTurnFact, type TurnFact } from "@intentic/sandbox-co
 import { isParkKind, type ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
 import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { withClippedTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { TranscriptFold, type TurnEnding } from "@intentic/sandbox-contract/transcript-fold";
@@ -401,7 +402,7 @@ export function startTurnRun(
     { observer, journalled = false, opening, continues, transcript, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
-    let input: RoutedTurn = withRuntimeDefaults(sent);
+    let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
     const run = continues === undefined ? newRun(opening) : new TurnRun(continues.rows, continues.startedAt, continues.id);
     run.begunBy(sent.speaker, journalled);
     const claimed = claimRun(deps.conversations, input.conversationId, run);
@@ -497,7 +498,7 @@ export function startTurnRun(
         }
         const accepted = input;
         // The turn as it was sent: the defaults `accepted` carries would read as a provider the turn chose.
-        input = await route(sent);
+        input = await route(withClippedTitle(sent));
         if (input.agent !== accepted.agent || input.model !== accepted.model) {
             deps.logger?.info(
                 { conversationId: input.conversationId, run: run.id, provider: input.agent, ...opt("model", input.model === "" ? undefined : input.model) },

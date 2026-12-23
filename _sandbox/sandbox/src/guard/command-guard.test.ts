@@ -8,7 +8,7 @@ import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { commandGateHooks, type CommandGuardOptions, judgedOrAsked } from "./command-guard.js";
 import { MAIN_LINE_REFUSAL } from "../git/main-line-guard.js";
-import { HANDS_OFF_PUSH_REFUSAL } from "../safety/shared-sandbox-refusals.js";
+import { HANDS_OFF_PUSH_REFUSAL } from "../safety/shared-sandbox-hazards.js";
 import { createTurnTaint, NO_TAINT } from "./turn-taint.js";
 import type { ClassifiedInstall } from "../environment/runtime-installs.js";
 import { PROJECT_INSTALL_RULE, type ProjectInstallGate } from "../agent/providers/project-installs.js";

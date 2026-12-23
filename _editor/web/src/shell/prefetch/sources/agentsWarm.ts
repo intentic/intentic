@@ -1,16 +1,15 @@
 import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { navigation } from "../../../workbench/navigation/navigation";
-import { agentChangesKey, agentFileDiffQuery, fetchAgentChanges } from "../../../features/agents/review/useAgentChanges";
+import { agentChangesKey, agentFileDiffQuery } from "../../../features/agents/review/useAgentChanges";
 import { unregistered } from "../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { type FleetAgent, windowFinished } from "../../../models/fleet/useAgents-fleet";
-import { agentTranscriptQuery } from "../../../models/conversations/transcript/agentTranscript";
-import { isSealed } from "../../../models/agent-status/sealView";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { queryClient } from "../../../lib/queryPersistence";
 import { isPage } from "../../../lib/routes/links";
-import type { WarmBand, WarmTask } from "../warmPlan";
+import type { WarmTask } from "../warmPlan";
 import { warmQuery } from "../warmQuery";
+import { cardWishes } from "./cardWishes";
 import { reviewsToRead, type ReviewToRead } from "./reviewsToRead";
 
 // Warms each board card's transcript and changes before the click, for the cards visible on /agents
@@ -22,13 +21,6 @@ const MAX_CARDS = 40;
 
 const { lanes } = useAgents();
 const { active } = useChat();
-
-// A card sealed from the reader has no words to warm (the daemon refuses them); its changes are the team's, and warm.
-const wishesFor = (agent: FleetAgent, focused: boolean): readonly WarmTask[] => {
-    const band: WarmBand = focused ? `now` : `near`;
-    const changes = warmQuery(`agent:${agent.id}:changes`, band, { queryKey: agentChangesKey(agent.id), queryFn: () => fetchAgentChanges(agent.id) });
-    return isSealed(agent) ? [changes] : [warmQuery(`agent:${agent.id}:transcript`, band, agentTranscriptQuery(agent.id)), changes];
-};
 
 // Rows for a review whose list is already in hand, warmed the beat after it lands. A card with no
 // changes contributes nothing. Which reviews to warm is reviewsToRead's job.
@@ -64,7 +56,7 @@ export const agentsWarmSource = (): readonly WarmTask[] => {
     const cards = [...board.attention, ...board.active, ...finished]
         .filter((agent) => !unregistered(agent.status))
         .slice(0, MAX_CARDS)
-        .flatMap((agent) => wishesFor(agent, agent.id === focused));
+        .flatMap((agent) => cardWishes(agent, agent.id === focused));
     // Review rows come first: within a band, source order decides, and an open review outranks the card list.
     const reviews = reviewsToRead(
         openAgentId(),

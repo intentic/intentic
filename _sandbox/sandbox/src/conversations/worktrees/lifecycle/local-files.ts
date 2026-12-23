@@ -157,6 +157,17 @@ const judge = async (worktree: string, main: string, rel: string, budget: Budget
     return "judged";
 };
 
+// Whether a folder above `entry` is listed itself: git names an ignored folder and also the folder around it where nothing
+// else is in there, and what is under both is judged, and moved, once.
+const underAnother = (entry: string, listed: ReadonlySet<string>): boolean => {
+    for (let above = dirname(entry); above !== "."; above = dirname(above)) {
+        if (listed.has(above)) {
+            return true;
+        }
+    }
+    return false;
+};
+
 /** The checkout's ignored files that would be lost with it: neither regenerable nor identical to the main checkout's. */
 export const scanAtRiskLocalFiles = async (
     worktree: string,
@@ -167,11 +178,14 @@ export const scanAtRiskLocalFiles = async (
 ): Promise<LocalFilesScan> => {
     // `--directory` reports a wholly ignored directory once, so a dependency tree is never listed file by file.
     const { stdout } = await git(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]);
-    const entries = stdout
-        .split("\0")
-        .filter((entry) => entry !== "")
-        .map((entry) => entry.replace(/\/$/u, ""))
-        .filter((entry) => !entry.split("/").some((segment) => REGENERABLE_DIRS.has(segment)))
+    const listed = new Set(
+        stdout
+            .split("\0")
+            .filter((entry) => entry !== "")
+            .map((entry) => entry.replace(/\/$/u, "")),
+    );
+    const entries = [...listed]
+        .filter((entry) => !entry.split("/").some((segment) => REGENERABLE_DIRS.has(segment)) && !underAnother(entry, listed))
         .toSorted();
     const budget: Budget = { entries: 0, bytes: 0, until: now() + limits.deadlineMs, limits, now };
     const atRisk: string[] = [];

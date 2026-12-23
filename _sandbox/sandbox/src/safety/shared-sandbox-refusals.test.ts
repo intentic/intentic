@@ -1,5 +1,6 @@
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
-import { HANDS_OFF_PUSH_REFUSAL, sharedHazardOf, sharedSandboxOutcome, stashRefusal, walkRefusal } from "./shared-sandbox-refusals.js";
+import { HANDS_OFF_PUSH_REFUSAL, stashRefusal, walkRefusal } from "./shared-sandbox-hazards.js";
+import { sharedHazardOf, sharedSandboxOutcome } from "./shared-sandbox-refusals.js";
 
 // A walk of `/`, `/history` or a home, and a change to the shared stash, read off the words a shell would run: every
 // spelling the transcripts show and the ones a parser could miss, against the commands that only look like one.
@@ -171,6 +172,25 @@ describe("walks", () => {
         }
     });
 
+    // 2026-12-22, from the transcripts: each was refused as a walk of the folder its glob or placeholder sits in.
+    test("a glob that names files, or a name a pipe fills in, is not a walk of the folder it stands in", () => {
+        for (const command of [
+            "rg -n autoResumeOnRestart /history/*.json /work/.intentic/*.json",
+            "cd /history && rg -l needle *.jsonl",
+            "grep -rln 'shell/browser.rs' /history/worktrees/*/intentic/_editor/desktop-app/README.md",
+            "printf '%s\\n' trash blobs gits | xargs -P 3 -I{} timeout 50 nice -n 10 du -xsh \"/history/{}\"",
+            "cd /history && printf '%s\\n' trash blobs | xargs -I{} du -sh {}",
+        ]) {
+            expect(sharedHazardOf(command, WORK), command).toBeUndefined();
+        }
+        // Folders still, whatever else the glob holds: each of these reads whole checkouts.
+        expect(walked("rg needle /history/worktrees/*/intentic")).toBe("/history/worktrees");
+        expect(walked("du -sh /history/worktrees/*/node_modules/.pnpm")).toBe("/history/worktrees");
+        expect(walked("du -sh /history/{worktrees,trash}")).toBe("/history");
+        expect(walked("ls /history/worktrees | xargs -I{} du -sh /history/worktrees/{}")).toBe("/history/worktrees");
+        expect(walked("ls /history/worktrees | xargs -I{} rg needle /history/worktrees/{}/intentic")).toBe("/history/worktrees");
+    });
+
     test("a `/` that is a pattern, a message or a quoted string, not a path, is not a walk", () => {
         for (const command of [
             "rg '/' src",
@@ -261,6 +281,47 @@ describe("stash", () => {
         ]) {
             expect(sharedHazardOf(command, WORK), command).toBeUndefined();
         }
+    });
+});
+
+// 2026-12-22: a stray `fuser -k /dev/null` ended the sandbox and nine other conversations' turns.
+describe("kill", () => {
+    const killed = (command: string, cwd: string = WORK): string | undefined => {
+        const hazard = sharedHazardOf(command, cwd);
+        return hazard?.kind === "kill" ? hazard.path : undefined;
+    };
+
+    test("ending whatever has a file open that everything has open is caught, however it is spelled", () => {
+        expect(killed("fuser -k /dev/null")).toBe("/dev/null");
+        expect(killed("fuser -k 47393/tcp /dev/null 2>&1")).toBe("/dev/null");
+        expect(killed("fuser -vkTERM /dev/null")).toBe("/dev/null");
+        expect(killed("fuser --kill -9 /dev/urandom")).toBe("/dev/urandom");
+        expect(killed("sudo timeout 5 fuser -km /")).toBe("/");
+        expect(killed(`bash -c 'cd /tmp; fuser -k ${WORKSPACE_ROOT}'`)).toBe(WORKSPACE_ROOT);
+        expect(killed("cd .. && fuser -k .")).toBe(".");
+    });
+
+    test("a port, a file of one's own, or only asking who has it open goes through", () => {
+        for (const command of [
+            "fuser -k 47393/tcp 2>/dev/null; sleep 1",
+            "fuser -k 47161/tcp >/dev/null 2>&1",
+            "fuser -k 4391/tcp &> /dev/null",
+            "fuser -k 4391/tcp </dev/null",
+            "fuser -k -n tcp 8080",
+            "fuser -k /tmp/rig/server.log",
+            "fuser /dev/null",
+            "fuser -v /",
+            "echo fuser -k /dev/null",
+            "rg 'fuser -k /dev/null' src",
+        ]) {
+            expect(sharedHazardOf(command, WORK), command).toBeUndefined();
+        }
+    });
+
+    test("the refusal says what it would have ended and what to name instead", () => {
+        const outcome = sharedSandboxOutcome("fuser -k /dev/null", WORK);
+        expect(outcome).toMatchObject({ allow: false, reason: expect.stringContaining("every other conversation's work") });
+        expect(outcome).toMatchObject({ reason: expect.stringContaining("fuser -k <port>/tcp") });
     });
 });
 

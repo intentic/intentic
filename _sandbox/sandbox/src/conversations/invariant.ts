@@ -38,12 +38,14 @@ export const owner = "agents";
 // conversation's worktree, and any later `worktree repair` re-points the shared one into that record (targowisko,
 // 2026-11-11). Healed here under each repo's lock (worktrees.ts healShared, worktree-links.ts) and said, since a
 // sandbox nobody lands in or presses Back to main in would otherwise stand on a conversation's branch unseen.
-const sharedCheckoutsCheck = (agentWorktrees: Pick<AgentWorktrees, "mainDir" | "healShared">): InvariantCheck => ({
+const sharedCheckoutsCheck = (agentWorktrees: Pick<AgentWorktrees, "mainDir" | "healShared" | "repoBusy">): InvariantCheck => ({
     name: "shared-checkouts-stand-in-their-own-repository",
     on: ["sweep"],
     run: async ({ fail }) => {
         const repos = [ROOT_REPO, ...(await discoverRepos(agentWorktrees.mainDir(ROOT_REPO)))];
-        const healed = await agentWorktrees.healShared(repos);
+        // The heal takes each repository's lock. One a land or a sync holds is the next sweep's: queued behind it, this
+        // check outlasted its own five seconds (2026-12-22), and a land heals the checkouts it writes to by itself.
+        const healed = await agentWorktrees.healShared(repos.filter((repo) => !agentWorktrees.repoBusy(repo)));
         if (healed.length > 0) {
             fail(
                 `${healed.length} git link(s) had put a shared checkout into a conversation's worktree record, and were pointed back: ${healed.map(({ repo, kind }) => `${repo} (${kind})`).join(", ")}`,
@@ -62,6 +64,7 @@ const sharedCheckoutsCheck = (agentWorktrees: Pick<AgentWorktrees, "mainDir" | "
 // pulling the checkout back, which would have taken the other branch's context from an agent asked to work there.
 const strayWorkCheck = (
     agents: AgentsRegistry,
+    agentWorktrees: Pick<AgentWorktrees, "onDisk">,
     live: () => readonly { readonly conversationId: string }[],
     strays: NonNullable<FleetRegistryDeps["strays"]>,
 ): InvariantCheck => {
@@ -76,12 +79,15 @@ const strayWorkCheck = (
         // A conversation whose turn is still running is mid-work: its carry has not run yet, and a checkout it is
         // rebasing stands on a detached HEAD until the rebase ends. Its own turn-settled asks again.
         const running = new Set(live().map(({ conversationId }) => conversationId));
+        // A retired checkout stands nowhere, and nearly every recorded conversation's is retired: one listing says which
+        // are not, where asking each cost two file reads per repository (52,000 a sweep here, 2026-12-23).
+        const standing = await agentWorktrees.onDisk();
         // A few conversations at a time: one after another, the archive's thousands of checkouts outlasted the
         // check's five seconds on a busy disk and the check failed to run (35 times in a week).
         await mapPool(ids, STRAY_READS_AT_ONCE, async (id) => {
             const entry = agents.entry(id);
             // Non-isolated conversations run in the owner's own tree and have no branch of their own to stand on.
-            if (entry === undefined || !isIsolated(entry) || running.has(id)) {
+            if (entry === undefined || !isIsolated(entry) || running.has(id) || !standing.has(id)) {
                 read.delete(id);
                 return;
             }
@@ -126,7 +132,7 @@ export const checks = ({
     now = Date.now,
     strays = (id, repos) => strayStandings(agentWorktrees, id, repos),
 }: FleetRegistryDeps): readonly InvariantCheck[] => [
-    strayWorkCheck(agents, live, strays),
+    strayWorkCheck(agents, agentWorktrees, live, strays),
     sharedCheckoutsCheck(agentWorktrees),
     // A spent allowance's held turn is written onto its entry so a restart keeps the turn and its booking (limit-hold.ts).
     // One the schema refuses lives only as long as the daemon: a restart loses it with no card and no line, as a batch of

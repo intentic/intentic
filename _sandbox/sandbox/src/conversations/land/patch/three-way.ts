@@ -159,6 +159,23 @@ export const writeThreeWay = async (dir: string, merge: ThreeWay, patchPath: str
     }
 };
 
+const REGULAR_FILE = /^100\d{3}$/u;
+
+// The paths whose contents differ between two trees. A regular file's executable bit alone is no difference: the
+// daemon's git leaves modes alone (core.fileMode=false), so a snapshot files a new executable as a plain one.
+const differingContents = async (dir: string, one: string, other: string, git: GitRunner): Promise<ReadonlySet<string>> => {
+    // `:<mode> <mode> <object> <object> <status>`, then its path, repeated.
+    const fields = listed((await git(dir, ["diff", "--raw", "--no-abbrev", "--no-renames", "-z", one, other, ...UNDERIVED])).stdout);
+    const differing = new Set<string>();
+    for (let at = 0; at + 1 < fields.length; at += 2) {
+        const [oneMode = "", otherMode = "", oneObject, otherObject] = (fields[at] ?? "").slice(1).split(" ");
+        if (oneObject !== otherObject || !REGULAR_FILE.test(oneMode) || !REGULAR_FILE.test(otherMode)) {
+            differing.add(fields[at + 1] ?? "");
+        }
+    }
+    return differing;
+};
+
 /**
  * The paths a written merge did not leave as its result says, read back off the tree by content: empty exactly when the
  * tree now holds the merge on every path it wrote. Anything else is a write that cannot be called landed.
@@ -169,6 +186,6 @@ export const unwrittenThreeWay = async (dir: string, merge: ThreeWay, scratch: s
         return [];
     }
     const now = await snapshotTree(dir, scratch, `${name}.after`, git);
-    const differing = new Set(listed((await git(dir, ["diff", "--name-only", "--no-renames", "-z", now, merge.result, ...UNDERIVED])).stdout));
+    const differing = await differingContents(dir, now, merge.result, git);
     return written.filter((path) => differing.has(path));
 };

@@ -33,18 +33,23 @@ import { blindAtBase, findingCounts, problemLines } from "./turn-findings.mjs";
 // its own to answer for. `undefined` when the runner couldn't run or answer in JSON; the caller treats that as "cannot say".
 // `env` is the checks' environment, for a caller that points their git at an index of its own (verify-turn.mjs).
 // `base` has the rules over one file say what the tree added to that commit (`added` on their verdicts), and `paths`
-// asks them about those files alone (run.mjs `--base`, `--paths`).
-export const checkVerdicts = (at, only, { env = process.env, base, paths } = {}) => {
+// asks them about those files alone (run.mjs `--base`, `--paths`). `until` (epoch ms) is when the answer is needed: what
+// has not finished then comes back unmeasured (`--within`), and a runner from before that option is stopped a moment later.
+const STOP_GRACE_MS = 5_000;
+export const checkVerdicts = (at, only, { env = process.env, base, paths, until } = {}) => {
     const runner = join(at, "_tools/checks/run.mjs");
     if (!existsSync(runner)) {
         return undefined;
     }
-    const asked = Object.entries({ "--only": only?.join(","), "--base": base, "--paths": paths?.join(",") }).flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
+    const withinMs = until === undefined ? undefined : Math.max(0, until - Date.now());
+    const within = withinMs === undefined ? undefined : String(Math.floor(withinMs / 1000));
+    const asked = Object.entries({ "--only": only?.join(","), "--base": base, "--paths": paths?.join(","), "--within": within }).flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
     const result = spawnSync(process.execPath, [runner, "--tidy=warn", "--json", ...asked], {
         cwd: at,
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
         env,
+        ...(withinMs === undefined ? {} : { timeout: withinMs + STOP_GRACE_MS }),
     });
     try {
         return JSON.parse(result.stdout);
@@ -352,9 +357,9 @@ export const withSnapshot = (root, rev, use) => {
 /**
  * What each of `ids` said at `rev`, keyed by check id, for turn-findings.mjs to read the live run against, from a
  * snapshot of `rev` (withSnapshot). `undefined` when the snapshot couldn't be taken, in which case the caller counts
- * every problem as its own: the safe direction to be wrong in.
+ * every problem as its own: the safe direction to be wrong in. `until` is checkVerdicts'.
  */
-export const reportsAt = (root, rev, ids) => {
+export const reportsAt = (root, rev, ids, { until } = {}) => {
     if (ids.length === 0) {
         return undefined; // nothing askable
     }
@@ -364,14 +369,14 @@ export const reportsAt = (root, rev, ids) => {
         return kept.reports;
     }
     const fresh = withSnapshot(root, rev, (snapshot, lent) => {
-        const verdicts = checkVerdicts(snapshot, asked);
+        const verdicts = checkVerdicts(snapshot, asked, { until });
         return verdicts === undefined
             ? undefined
             : new Map(
                   verdicts.map((verdict) => {
                       // `findings` keys each line with the source it anchors to in the snapshot, read before it is removed.
                       const report = { ok: verdict.ok, lines: problemLines(verdict), findings: findingCounts(verdict, snapshot), blind: blindAtBase(verdict, lent) };
-                      if (lent && !BESIDE.has(verdict.id)) {
+                      if (lent && verdict.late !== true && !BESIDE.has(verdict.id)) {
                           kept.keep(verdict.id, report);
                       }
                       return [verdict.id, report];

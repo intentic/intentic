@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -138,6 +138,27 @@ test("holds the whole land off the parent's checkout where it clashes with the p
     // All or nothing, as a land into the main tree is: not even the file that would have applied.
     expect(existsSync(join(parent, "checkout.ts"))).toBe(false);
     expect(await readFile(join(parent, "app.ts"), "utf8")).toBe("line one\nline two PARENT AGAIN\nline three\n");
+});
+
+// 2026-12-22 (falcon-zj7q): the merge was in the parent's checkout, markers and all, and the parent was told "Nothing was
+// written". The daemon's git leaves a file's mode alone (core.fileMode=false), so the script the child had added as
+// executable read back as a plain file, which the read-back took for a write that never happened.
+test("a merge that brings an executable file beside a clash is landed with its markers, not called unwritten", async () => {
+    const { worktrees, parent, child, cut } = await family();
+    await writeFile(join(parent, "app.ts"), "line one\nline two PARENT AGAIN\nline three\n");
+    await writeFile(join(child, "app.ts"), "line one\nline two CHILD\nline three\n");
+    await writeFile(join(child, "run.mjs"), "#!/usr/bin/env node\n");
+    await sh(child, "add", "--chmod=+x", "run.mjs");
+
+    const merged = await landAgent(worktrees, childEntry([{ repo: "root", base: cut }]), "merge", "outstanding", "p1");
+
+    expect({ landed: merged.landed, conflicts: merged.conflicts, resolving: merged.resolving }).toEqual({
+        landed: true,
+        conflicts: undefined,
+        resolving: [{ repo: "root", paths: ["app.ts"] }],
+    });
+    expect(await readFile(join(parent, "app.ts"), "utf8")).toContain("<<<<<<<");
+    expect((await stat(join(parent, "run.mjs"))).mode & 0o111).not.toBe(0);
 });
 
 // 2026-12-07: a child's land clashed with its parent's uncommitted edits and was filed as the owner's own edits

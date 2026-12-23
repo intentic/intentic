@@ -653,3 +653,19 @@ it(`hands a closed window's run to the main window, which follows the work its f
     await delivered();
     expect(main.ledger.entries.get(pushed.address)).toMatchObject({ state: `done`, value: `pushed` });
 });
+
+// 2026-12-22: what a task answered can hold what no window can be sent. A run told on its own went without it, but the
+// greeting that tells a new window every run was refused whole, so that window heard of none of them.
+it(`tells a window that opens later every run, one whose answer cannot travel without it`, async () => {
+    activeSandboxId.value = `alpha`;
+    const open = windows();
+    const main = open(`main`, `main`);
+    const [live, plain] = [placeOf(`browsers/help`), placeOf(`browsers/plain`)];
+    await main.ledger.start(live, { what: `Replying`, failed: `No`, task: async () => ({ stop: () => undefined }) }, {}, asStarted);
+    await main.ledger.start(plain, { what: `Replying`, failed: `No`, task: async () => `sent` }, {}, asStarted);
+
+    const popped = open(`popped`, `floating`);
+    await delivered();
+    expect(popped.ledger.entries.get(plain.address)).toMatchObject({ state: `done`, value: `sent` });
+    expect(popped.ledger.entries.get(live.address)).toMatchObject({ state: `done`, value: undefined });
+});

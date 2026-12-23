@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { promisify } from "node:util";
 import { sleep } from "../async.js";
+import { settleOnCopy } from "./index-settle.js";
 import { stderrOf } from "../errors.js";
 import { untranslatedEnv } from "../node/untranslated-env.js";
 import { GIT_DURABILITY_ARGS, reportGitFailure } from "./durability.js";
@@ -552,7 +553,7 @@ const nicedGit: GitRunner = gitRunnerVia(["nice", "-n", "10", "ionice", "-c", "2
 });
 const plainBulkGit: GitRunner = gitRunnerVia(["git"], { bulk: true, globals: GIT_GLOBAL_ARGS, gated: true });
 
-// A status that may write back the index it refreshed, as a plain `git status` does, holding index.lock for the write.
+// A status that may write back the index it refreshed, as a plain `git status` does: here only ever a copy of one.
 const settlingGit: GitRunner = gitRunnerVia(["git"], { bulk: false, globals: GIT_CONFIG_ARGS, gated: false });
 
 // Past the second boundary, for the kernel's coarse file clock.
@@ -563,21 +564,21 @@ const SETTLE_MARGIN_MS = 50;
  * was is "racily clean", and every status re-reads it until the index is written again from a later second. A fresh
  * checkout holds thousands (1,824 in this repository: 357 ms a status, against 34 ms settled), and the daemon's own
  * `--no-optional-locks` statuses never write. This is one status that may, run once the current second is over; it
- * answers false, running nothing, when the daemon's own git is busy in that checkout.
+ * answers false when it wrote nothing: the daemon's own git is busy in that checkout, or another git wrote or holds its
+ * index.
  */
 export const settleIndex = async (dir: string): Promise<boolean> => {
     await sleep(1000 - (Date.now() % 1000) + SETTLE_MARGIN_MS);
     if (runningIn.has(dir) || settling.has(dir)) {
         return false;
     }
-    const run = settlingGit(dir, ["status", "--porcelain", "-uno"]);
+    const run = settleOnCopy(settlingGit, dir);
     const done = run.then(
         () => settling.delete(dir),
         () => settling.delete(dir),
     );
     settling.set(dir, done);
-    await run;
-    return true;
+    return run;
 };
 
 // Falls back to plain bulk git if nice/ionice are missing (e.g. macOS dev); failing to start is worse than competing.

@@ -1,0 +1,27 @@
+#!/bin/sh
+# `timeout` on an agent command's PATH, ahead of everything else like the other wrappers in this directory. A heavy
+# command queues as it starts, so under `timeout 100 pnpm test` the limit ran out while the command waited for a slot or
+# for memory: 22 commands of 20 conversations in three days ended with 124 that way, nothing of theirs run (2026-12-23).
+# Where the command it bounds may be a heavy one, heavy-exec.cjs judges that command first and takes its turn; the real
+# `timeout` starts after it, so the limit is the command's own. Anything else is the real one at once.
+here=$(cd "$(dirname "$0")" && pwd)
+exec_js=${INTENTIC_HEAVY_EXEC:-/opt/sandbox/node_modules/@intentic/constants/src/heavy/heavy-exec.cjs}
+if [ -n "${INTENTIC_HEAVY:-}" ] && [ -z "${INTENTIC_HEAVY_HELD:-}${INTENTIC_QUEUE_SLOT:-}" ] && [ -f "$exec_js" ]; then
+    for word in "$@"; do
+        case ${word##*/} in
+            pnpm | npm | npx | yarn | bun | bunx | cargo | tsc | tsgo | vue-tsc | turbo)
+                command -v node >/dev/null 2>&1 && exec node "$exec_js" "$here" timeout "$@"
+                break
+                ;;
+        esac
+    done
+fi
+# The real one: the first `timeout` on the PATH past this directory.
+old_ifs=$IFS
+IFS=:
+for dir in $PATH; do
+    [ -n "$dir" ] && [ "$(cd "$dir" 2>/dev/null && pwd)" != "$here" ] && [ -x "$dir/timeout" ] && { IFS=$old_ifs; exec "$dir/timeout" "$@"; }
+done
+IFS=$old_ifs
+echo "timeout: command not found" >&2
+exit 127

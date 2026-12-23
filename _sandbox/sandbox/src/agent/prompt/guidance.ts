@@ -166,7 +166,7 @@ const ENTRIES: readonly GuidanceEntry[] = [
         id: "secrets",
         shared: true,
         when: (facts) => facts.runtime.secretRefs,
-        text: "Stored secrets show as `{{secret:name}}`. That reference resolves in commands and MCP arguments at execution; files keep the reference. Secret and account access is subject to the owner’s grants. `secrets --help` describes the commands.",
+        text: "Stored secrets show as `{{secret:name}}`. That reference resolves at execution in commands and in calls to connected MCP servers, not in calls to the sandbox’s own tools (`type_secret` types one into a page or window); files keep the reference. Secret and account access is subject to the owner’s grants. `secrets --help` describes the commands.",
     },
     {
         id: "needs",

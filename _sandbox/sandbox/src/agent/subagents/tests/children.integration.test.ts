@@ -28,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childActor } from "../../../auth/principal.js";
 import { spawnedChildren } from "../spawned-children.js";
-import { CHILDREN, childRerunHorizonMs, childResultDoor, childResultOf, ledgerOf, SEATS } from "../child-records.js";
+import { CHILDREN, childRerunHorizonMs, childResultDoor, childResultOf, childTurnResult, ledgerOf, SEATS } from "../child-records.js";
 import { childRecordOf } from "../child-spec.js";
 import type { DelegateAsk } from "../../../links/linked-children.js";
 import { cutChildrenInFlight, RESTART_CUT, spawnedChildrenInFlight } from "../child-restore.js";
@@ -4276,6 +4276,33 @@ describe("a child spawned with a result schema", () => {
         expect(childResultOf(actors, result.id)).toEqual({
             error: "It ended without calling its result tool, and its last message holds no JSON value.",
         });
+    });
+
+    // 2026-12-22, `onion-ekt2`: Gemini handed its finished page in, was told its parent receives it, and was refused for
+    // capacity on its closing words; the parent read a failure with no value and went looking for the page by hand.
+    it("keeps the value its tool took when the turn fails after it, and reads none off a failed turn's words", async () => {
+        const gate = Promise.withResolvers<void>();
+        const body = async function* (): AsyncGenerator<AgentEvent> {
+            await gate.promise;
+            yield { kind: "delta", text: 'Closing.\n```json\n{"verdict": "false-positive", "line": 7}\n```' };
+            yield { kind: "text_end" };
+            yield { kind: "error", message: "No capacity available for this model" };
+        };
+        const services = drivenBy(spawnServices({}, [], actors), body);
+        const spec = { prompt: "Verify finding 6", provider: "claude", model: "claude-sonnet-4-6", result: { schema: VERDICT } } as const;
+        const [handed, silent] = [await spawnChild(services, parent, spec), await spawnChild(services, parent, { ...spec, prompt: "Verify finding 7" })];
+        if (!handed.ok || !silent.ok) {
+            throw new Error("a child did not start");
+        }
+        expect(childResultDoor(services, handed.id)?.take({ verdict: "real", line: 41 })).toEqual({ value: { verdict: "real", line: 41 } });
+        gate.resolve();
+
+        await settled(handed.id);
+        await settled(silent.id);
+        expect(listSubagentSessions(actors).map(({ status }) => status)).toEqual(["failed", "failed"]);
+        expect(childResultOf(actors, handed.id)).toEqual({ value: { verdict: "real", line: 41 } });
+        expect(childTurnResult(actors, handed.id, "Closing.", false)).toEqual({ value: { verdict: "real", line: 41 } });
+        expect(childResultOf(actors, silent.id)).toBeUndefined();
     });
 
     it("is refused before anything starts when the schema reaches past the subset", async () => {

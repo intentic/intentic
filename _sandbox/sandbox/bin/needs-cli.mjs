@@ -86,13 +86,21 @@ export const call = (command, method, path, body) =>
         req.end(body);
     });
 
+// An oRPC refusal's sentence, with the fields a schema refused: beside them it says only "Input validation failed", which
+// names nothing to fix. Worded as the editor words it (client/sandbox/sandboxHttpError.ts).
+export const messageOf = ({ message, data }) => {
+    const issues = Array.isArray(data?.issues) ? data.issues : [];
+    const named = issues.flatMap(({ message: why, path }) => (typeof why !== "string" ? [] : [Array.isArray(path) && path.length > 0 ? `${path.join(".")}: ${why}` : why]));
+    return named.length === 0 ? message : `${message} (${named.join("; ")})`;
+};
+
 // The daemon's refusals arrive as {message} (oRPC) or {error:{message}} (a raw route): the sentence is already written
 // to be acted on.
 export const refusalOf = (text) => {
     try {
         const parsed = JSON.parse(text);
         if (typeof parsed?.message === "string") {
-            return parsed.message;
+            return messageOf(parsed);
         }
         if (typeof parsed?.error === "string") {
             return parsed.error;
@@ -131,6 +139,9 @@ export const parseArgs = (command, args, { values = [], switches = [], repeated 
             } else {
                 flags[name] = value;
             }
+        } else if (name === "help") {
+            // Asked after a verb (`secrets ask --help`): the command's own usage, which covers its every verb.
+            runInstead(command, ["--help"]);
         } else {
             die(command, `unknown option --${name}`);
         }

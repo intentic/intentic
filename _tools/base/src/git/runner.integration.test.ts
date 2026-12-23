@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -245,8 +245,50 @@ test("settleIndex runs nothing in a checkout the daemon's own git is busy in", a
     expect(await racyEntries(dir)).toBe(5);
 });
 
-// A settle holds index.lock for its write; the daemon's own git in that checkout starts only once it is done, so a
-// multi-step command (a rebase) never meets the lock halfway through.
+// An agent's own git shares the checkout and knows nothing of the daemon's settle: a commit that met its lock failed.
+test("settleIndex reads the tree without holding the lock an agent's commit needs", async () => {
+    const dir = await tempRepo();
+    // Git reads the moved file through this filter while it compares the tree, so the filter says what was locked then.
+    const seen = join(dir, "seen");
+    const filter = join(dir, "clean.sh");
+    await writeFile(filter, `#!/bin/sh\n[ -e "${dir}/.git/index.lock" ] && echo locked >> "${seen}" || echo free >> "${seen}"\ncat\n`, {
+        mode: 0o755,
+    });
+    await writeFile(join(dir, "old.txt"), Array.from({ length: 40 }, (_, line) => `line ${String(line)}\n`).join(""));
+    await exec("git", ["-C", dir, "add", "old.txt"]);
+    await exec("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "files"]);
+    await exec("git", ["-C", dir, "config", "filter.seen.clean", filter]);
+    await writeFile(join(dir, ".git", "info", "attributes"), "new.txt filter=seen\n");
+    await rename(join(dir, "old.txt"), join(dir, "new.txt"));
+    await exec("git", ["-C", dir, "add", "-N", "new.txt"]);
+    await rm(seen, { force: true });
+
+    await settleIndex(dir);
+
+    expect([...new Set((await readFile(seen, "utf8")).trim().split("\n"))]).toEqual(["free"]);
+});
+
+test("settleIndex leaves an index another git holds or wrote meanwhile", async () => {
+    const held = await racyCheckout(5);
+    await writeFile(join(held, ".git", "index.lock"), "");
+    expect(await settleIndex(held)).toBe(false);
+    expect(await racyEntries(held)).toBe(5);
+    expect(await readFile(join(held, ".git", "index.lock"), "utf8")).toBe("");
+
+    const written = await racyCheckout(5);
+    // The commit runs inside the settle's own status, through a filter git reads a file with.
+    const staged = join(written, "staged.sh");
+    await writeFile(staged, `#!/bin/sh\nenv -u GIT_INDEX_FILE git -C "${written}" add late.txt >&2\ncat\n`, { mode: 0o755 });
+    await writeFile(join(written, "late.txt"), "staged by the agent\n");
+    await exec("git", ["-C", written, "config", "filter.late.clean", staged]);
+    await writeFile(join(written, ".git", "info", "attributes"), "f0.txt filter=late\n");
+    expect(await settleIndex(written)).toBe(false);
+    expect((await exec("git", ["-C", written, "diff", "--cached", "--name-only"])).stdout.trim()).toBe("late.txt");
+    expect((await readdir(join(written, ".git"))).filter((name) => name.startsWith("index."))).toEqual([]);
+});
+
+// The daemon's own git in a checkout starts only once a settle there is done, so a multi-step command (a rebase) never
+// meets the lock halfway through.
 test("the daemon's git in a checkout waits out a settle running there", async () => {
     // Enough racy content that the settle's status takes a measurable while to re-read it.
     const dir = await racyCheckout(400, 16_384);

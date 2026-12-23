@@ -1,4 +1,5 @@
-import { fitNameplate, type NameplateWidths } from "./nameplateFit";
+import { effectScope, nextTick, ref } from "vue";
+import { fitNameplate, type NameplateWidths, useNameplateFit } from "./nameplateFit";
 
 // The order the heading gives way in, as the widths a pane hands it. A browser measures them; here they are the numbers
 // the demo's acme-shop heading came to (2026-12-05): a 130px name, a 40px version, the image folded to 26px and whole
@@ -53,4 +54,41 @@ describe(`fitNameplate`, () => {
     it(`does not fold a chip over a fraction of a pixel read back under what was laid out`, () => {
         expect(fitNameplate(acme(601.6))).toEqual({ stacked: false, imageWhole: true });
     });
+});
+
+// Vue empties a template ref to null as its element goes: a sandbox that restarted took its version and image off the
+// heading, and the watch threw on the null it was handed (2026-12-23).
+it(`goes on fitting the heading when a fact leaves it`, async () => {
+    const realObserver = globalThis.ResizeObserver;
+    const observed: unknown[] = [];
+    globalThis.ResizeObserver = class {
+        observe(target: Element): void {
+            getComputedStyle(target);
+            observed.push(target);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+            observed.length = 0;
+        }
+    };
+    const scope = effectScope();
+    try {
+        const [area, name] = [document.createElement(`div`), document.createElement(`div`)];
+        const version = ref<HTMLElement | null>(document.createElement(`span`));
+        const image = ref<HTMLElement | null>(document.createElement(`span`));
+        const imageText = ref<HTMLElement | null>(document.createElement(`span`));
+        const fit = scope.run(() =>
+            useNameplateFit({ area: ref(area), name: ref(name), version, image, imageText, said: () => String(version.value === null) }),
+        );
+        expect(observed).toHaveLength(4);
+        version.value = null;
+        image.value = null;
+        imageText.value = null;
+        await nextTick();
+        expect(observed).toEqual([area, name]);
+        expect(fit?.value).toEqual({ stacked: false, imageWhole: true });
+    } finally {
+        scope.stop();
+        globalThis.ResizeObserver = realObserver;
+    }
 });
