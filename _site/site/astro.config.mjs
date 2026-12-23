@@ -210,7 +210,7 @@ export default defineConfig({
                 ...docsMap.map(({ label, paths }) => ({ label, paths })),
                 // Own section after the authoring one: route-group answers no prose derives; last as the most specific.
                 { label: "Sandbox HTTP API", paths: referencePages.map((page) => referenceHref(page.id)) },
-                { label: "Optional", paths: ["/privacy/", "/terms/", "/acceptable-use/", "/dpa/", "/subprocessors/"] },
+                { label: "Optional", paths: ["/privacy/", "/terms/", "/acceptable-use/", "/dpa/", "/subprocessors/", "/delete-account/"] },
             ],
         }),
         // Rebuilds the search index from the pages just written, driven by the trees so an unreachable page is never

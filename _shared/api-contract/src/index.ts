@@ -95,7 +95,7 @@ export const meContract = {
     preferences: oc.route({ method: "GET", path: "/me/preferences" }).output(AccountPreferencesSchema),
     // A patch: each named preference set, or removed with null; every other one stands. Answers the whole set after it.
     setPreferences: oc.route({ method: "POST", path: "/me/preferences" }).input(AccountPreferencesPatchSchema).output(AccountPreferencesSchema),
-    // A message of an agent's, reported to the platform's operators by mail and kept nowhere; a few an hour per account.
+    // A message, an agent's or a person's, reported to the platform's operators by mail and kept nowhere; a few an hour per account.
     reportMessage: oc
         .route({ method: "POST", path: "/me/message-report" })
         .input(MessageReportSchema)

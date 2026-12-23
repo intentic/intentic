@@ -4,7 +4,8 @@ What Play Console asks for about `dev.intentic.app`, written out so submitting i
 flavor only: the `direct` one is not on Google Play. Keep this file and the console in step.
 
 The account is "intentic" (personal, id 7048067852242117419). `mobile-release.yml` uploads bundles; everything below is
-entered by hand.
+entered by hand. All of it was entered and saved on 2026-12-23. Nothing has been sent for review yet: saved changes wait in
+the console under Publishing overview.
 
 ## Create app
 
@@ -13,7 +14,7 @@ entered by hand.
 | App name | `intentic` |
 | Package name | `dev.intentic.app` (permanent) |
 | Default language | English (United States) |
-| App or game | App. Created as a game by mistake on 2026-12-23: change it under Store settings, App category, before the forms below, since some of them ask a game other questions |
+| App or game | App |
 | Free or paid | Free (a free app can never become a paid one) |
 
 ## Store settings
@@ -79,6 +80,10 @@ intentic is open source: https://github.com/intentic/intentic
 | Feature graphic, 1024 × 500 | made 2026-12-23, not kept in the repository |
 | Phone screenshots, 2 to 8 | made 2026-12-23 from the `bench` build's preview screens (README, Commands), at 1080 × 2160 and density 490 |
 
+The console asks which images were made or edited with AI and labels those in the store. The feature graphic is labelled:
+the temple artwork behind it (`_site/site/src/assets/plate/temple-master.png`) came from an image model, which its
+embedded content credentials say. The icon and the screenshots are not. A graphic without that artwork needs no label.
+
 ## App content
 
 ### Sign-in details for reviewers
@@ -97,7 +102,9 @@ There is no password. On the sign-in screen enter the email address, tap "Email 
 ```
 
 **Still to do**: the account has to be signed in to once, given a sandbox that is awake or wakes when opened, and an AI
-model its agent can answer with. After the review, empty `SIGN_IN_REVIEW_EMAIL` and `SIGN_IN_REVIEW_CODE` to end it.
+model its agent can answer with. The form has a required box saying these details open every feature, so do not send the
+app for review before that is true. The switch that lets Google and its partners use the account for other testing is off.
+After the review, empty `SIGN_IN_REVIEW_EMAIL` and `SIGN_IN_REVIEW_CODE` to end it.
 
 ### Ads, news, health, government, finance
 
@@ -110,19 +117,30 @@ cryptocurrency wallet, and Play then asks for a licence per region (FinCEN in th
 more: <https://support.google.com/googleplay/android-developer/answer/16329703>). So hide the wallet in the app, as
 `sellsPlans` hides the plans, before turning it on in production.
 
-### Trader status
+**Health**: no health features. **Advertising ID**: No. No build declares the `AD_ID` permission.
 
-Trader (the owner's answer, 2026-12-23: a Polish sole proprietorship, JDG). A trader's name, address, phone number and
-email address are shown on the listing in the European Union, so they have to be the business's own.
+### Trader status and terms
+
+Trader, taken over from the developer account (a Polish sole proprietorship, JDG). A trader's name, address, phone number
+and email address are shown on the listing in the European Union. Terms of service: <https://intentic.dev/terms/>.
 
 ### Target audience
 
-18 and over. The app is not made for children.
+18 and over. The app is not made for children. The optional block on people Google takes for minors is off.
 
 ### Content rating
 
-Utility, productivity or communication app. No violence, sexual content, gambling or drugs. People can talk to each
-other (a shared sandbox), and the app shows text written by AI models.
+Category "All other app types". The result is Teen in the US, Parental guidance (PEGI) in Europe and 12 in Germany, the same
+as ChatGPT, Claude and GitHub. The app itself holds none of what the questions name, but a model can write about it when
+asked, so mentions in text are declared (the owner's choice, 2026-12-23).
+
+| Question | Answer |
+| --- | --- |
+| Violence, strong language, drugs | Yes, in text only, never the app's main purpose. Language: mild and moderate. No slurs, no sexual expletives |
+| Sexual content, nudity, gambling, age-restricted goods | No |
+| People interact or share content | Yes. Only invited people, who can be removed; messages can be reported; chat is not moderated |
+| Content from the internet | Yes |
+| Exact location shared, digital purchases, cash or crypto rewards, a browser, news | No |
 
 ### Data safety
 
@@ -133,19 +151,22 @@ intentic address the traffic passes through our relay, which decrypts it to rout
 | --- | --- |
 | Encrypted in transit | Yes |
 | Accounts can be created in the app | Yes: OAuth, and an emailed code |
-| Deletion | In the app and on the web: <https://app.intentic.dev/settings/data> |
+| Deletion link | <https://app.intentic.dev/settings/data> today. Change it to <https://intentic.dev/delete-account/> once that page is live: Google wants the steps and what is kept, readable without signing in |
 | Shared with third parties | No. Processors work for us, and a model provider receives data under the person's own agreement |
 
 | Data type | Why it leaves the phone | Optional |
 | --- | --- | --- |
 | Name, email address, user IDs | the account | No |
 | Other in-app messages | conversations with agents and teammates, and a message a person reports to us | No |
-| Photos, files and docs | what a person attaches, or a folder they let an agent use | Yes |
+| Photos, videos, files and docs | what a person attaches, or a folder they let an agent use | Yes |
 | Installed apps | the app list, once the phone is connected to an agent | Yes |
 | Other user-generated content | a screen shared with an agent, other apps' notifications | Yes |
-| App interactions, diagnostics | product analytics in the web screens (PostHog), off in Settings ▸ Data | Yes |
+| App interactions, crash logs, diagnostics | product analytics and error reports in the web screens (PostHog), off in Settings ▸ Data; the battery level, once the phone is connected to an agent | Yes |
 | Approximate location | PostHog may derive it from the network address | Yes |
-| Device or other IDs | the Firebase token that delivers notifications | Yes |
+| Device or other IDs | the Firebase token that delivers notifications, registered whether or not notifications are allowed | No |
+
+Dictation uses Android's own speech recognizer, so the app sends the words and never the sound. The form can be exported
+and imported as CSV.
 
 Passwords filled or saved through autofill are sealed on the phone for the person's own computer. Nobody between them
 can read them, and Play leaves end-to-end encrypted data out of this form.
@@ -169,20 +190,19 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
 ## Before production review
 
 1. **A build with Report in it.** Play requires apps that show AI output to let people report it without leaving the
-   app. A message's menu does since 2026-12-23, so bundles built before then (1.0.0, version code 2, included) lack it.
+   app. Every message's menu does, an agent's or a person's, since 2026-12-23, so bundles built before then (1.0.0, version code 2, included) lack it.
    The platform must be deployed first: a report is mailed to `ADMIN_EMAILS`, and refused where there are none.
 2. **The web editor deployed.** Play requires its own billing for digital services. The app's web screens sell no hosted
-   plan since 2026-12-23 (`nativeApp.ts`, `sellsPlans`), which reaches the app with the web's deploy, not with a build.
+   plan since 2026-12-23 (`nativeApp.ts`, `sellsPlans`). `app.intentic.dev` moves only with a release (`ship-web.sh`), so
+   this needs the first release after v1.468.0, not a new bundle.
 3. **Privacy policy deployed.** Since 2026-12-23 it has a section on the Android app: what an agent can read on the
-   phone, and that a reported message is mailed to us and kept at most 12 months. Google reads the live page.
+   phone, and that a reported message is mailed to us and kept at most 12 months. Google reads the live page, which has
+   the section.
 4. **Certificates.** Play signs this app with three keys: one for Android 16 and older, and for Android 17 an RSA and a
-   post-quantum (ML-DSA) one. One SHA-256, the one in Play's own asset links snippet, is in the infra repository's `ANDROID_APP_FINGERPRINTS` since 2026-12-23. The other
-   two are missing there, so passkeys and App Links fail on the phones that check them. No Android OAuth client in the
-   Google Cloud project names any of the three (checked 2026-12-23), so Google sign-in fails in every build installed
-   from Play; an emailed code works.
-5. **The release workflow's access.** Play Console, Users and permissions, lists nobody but the owner. The
-   `play-publisher` service account behind `PLAY_SERVICE_ACCOUNT_JSON` has to be invited there with leave to release to
-   testing tracks, or `mobile-release.yml` cannot upload.
+   post-quantum (ML-DSA) one. All three SHA-256 are in the infra repository's `ANDROID_APP_FINGERPRINTS`, and each key has
+   an Android OAuth client in the Google Cloud project (2026-12-23). Passkeys and App Links work once the
+   `intentic-platform` stacks are deployed with them.
+5. **The deletion page deployed**, then its address put into the data safety form (above).
 6. **Twelve testers, or an organization account.** The account is a personal one, so Play opens production only after a
    closed test with at least 12 testers opted in for 14 days in a row
    (<https://support.google.com/googleplay/android-developer/answer/14151465>). Google's page asks that of personal

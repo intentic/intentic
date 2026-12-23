@@ -24,14 +24,14 @@ interface MessageHost {
     /** Goes back to the message, dropping it and everything below. */
     fun rewind(actions: MessageActions)
 
-    /** Sends an agent's message to the people who run intentic. */
+    /** Sends a message to the people who run intentic. */
     fun report(text: String, reason: ReportReason)
 }
 
 /**
  * What a long press on a row offers, as the web's "Fork here" menu and its reply actions: select or copy the row's
  * text, edit the message, fork (with its files as they were there, or as they are), rewind (pressed twice, as the web's),
- * read a reply aloud, and report one. On the last turn the only fork is the whole conversation's. Without [forks], where the
+ * read a reply aloud, and report a message. On the last turn the only fork is the whole conversation's. Without [forks], where the
  * access has no other conversation to cut one into, it is the rest.
  */
 class MessageMenu(private val activity: Activity, private val host: MessageHost, private val speech: Speech, private val forks: Boolean = true) {
@@ -53,8 +53,10 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
                 onClick = press { if (reading) speech.stop() else speech.read(words) })
         }
         if (actions != null) changes(sheet, actions, live, isolated, ::press)
-        // An agent's words only: Google Play asks every app that shows what an AI wrote for a way to report it in the app.
-        actions?.speech?.let { words ->
+        // Every message, whoever wrote it: Google Play asks for a way to report, in the app, both what an AI wrote and what
+        // other people did, and a row does not say which of a shared conversation's people a message is from.
+        val words = actions?.let { it.speech ?: text.toString() }
+        if (!words.isNullOrBlank()) {
             sheet.row(R.drawable.ic_msg_flag, activity.getString(R.string.chat_message_report_action), onClick = press { report(words) })
         }
         sheet.show()

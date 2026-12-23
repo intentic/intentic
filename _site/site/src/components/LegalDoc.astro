@@ -22,6 +22,7 @@ const measure = doc.sections.some((section) => section.table !== undefined) ? "m
             <div class="eyebrow">{eyebrow}</div>
             <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">{doc.title}</h1>
             <p class="mt-4 max-w-copy text-base leading-relaxed text-muted">{doc.intro}</p>
+            <slot />
 
             <div class="mt-10 flex flex-col gap-8">
                 {

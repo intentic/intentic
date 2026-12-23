@@ -267,7 +267,7 @@ impl Platform<'_> {
         Ok(list.sandboxes)
     }
 
-    /// Reports a message of an agent's to the platform's operators.
+    /// Reports a message to the platform's operators.
     pub async fn report_message(
         &self,
         cookie: &str,

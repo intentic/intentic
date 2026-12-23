@@ -1,0 +1,9 @@
+---
+import { deleteAccountDoc } from "@intentic/site-content/delete-account";
+import { APP_URL } from "@intentic/site-content/site";
+import LegalDoc from "../components/LegalDoc.astro";
+---
+
+<LegalDoc doc={deleteAccountDoc} eyebrow="Your account">
+    <a href={`${APP_URL}/settings/data`} class="btn btn-primary mt-8">Open Data &amp; privacy</a>
+</LegalDoc>

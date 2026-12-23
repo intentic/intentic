@@ -7,7 +7,7 @@ import { takeHourlyAllowance } from "../directory/hourly-allowance.js";
 import { escapeHtml, linkEmail, operatorEmails, sendMail } from "../mail.js";
 import { prismaCodeAllowances } from "../sign-in.js";
 
-/* A MESSAGE OF AN AGENT'S, REPORTED BY ITS READER (the Android app's message menu): mailed to the platform's operators
+/* A MESSAGE, AN AGENT'S OR A PERSON'S, REPORTED BY ITS READER (the Android app's message menu): mailed to the platform's operators
  * and kept nowhere here, neither in a table nor in a log, since it is a piece of somebody's own conversation. The mail
  * is therefore the whole of it, so a report nobody was mailed is refused, for the reader to send again. */
 
@@ -21,7 +21,7 @@ export interface MessageReportDeps {
 
 const reportEmail = (config: Config, reporter: string, report: MessageReport): string =>
     linkEmail({
-        heading: `An agent's message was reported`,
+        heading: `A message was reported`,
         body: `${escapeHtml(reporter)} reported a message as <b>${escapeHtml(report.reason)}</b>. This mail is the only copy.`,
         details: `<pre style="white-space: pre-wrap; word-break: break-word; background: #f5f5f5; border-radius: 0.5rem; padding: 0.8rem; font-size: 0.85rem;">${escapeHtml(report.text)}</pre>`,
         action: `Open intentic`,

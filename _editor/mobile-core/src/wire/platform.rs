@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// The signed-in account, or JSON `null` without a session: the cheap way to ask whether the cookie still holds.
 pub const ME: Endpoint = Endpoint::get("/rpc/me");
-/// A message of an agent's its reader reports to the platform's operators: [`MessageReport`] in, [`Done`] out
+/// A message its reader reports to the platform's operators: [`MessageReport`] in, [`Done`] out
 /// (2026-12-23). The one call that carries a conversation's words here, and only on the reader's press.
 pub const MESSAGE_REPORT: Endpoint = Endpoint::post("/rpc/me/message-report");
 /// Which ways in this platform offers, asked before anyone has signed in: [`SignInOptions`].

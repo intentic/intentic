@@ -758,7 +758,7 @@ impl Client {
         Ok(Outcome::Deleted { count })
     }
 
-    /// Reports an agent's message to the platform's operators, over the person's own session.
+    /// Reports a message to the platform's operators, over the person's own session.
     async fn report_message(&self, reason: ReportReason, text: &str) -> Result<(), SessionError> {
         let cookie = self
             .state

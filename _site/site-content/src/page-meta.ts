@@ -42,6 +42,11 @@ export const pageMeta: Record<string, PageMeta> = {
         description: "Every provider we use to run the intentic platform, what each one does, where it processes data and under what safeguard.",
         datePublished: "2026-08-13",
     },
+    "/delete-account/": {
+        title: "Delete your account · intentic",
+        description: "How to delete your intentic account and its data, in the Android app or in a browser, and what is kept afterwards.",
+        datePublished: "2026-12-23",
+    },
     // Every sitemap route needs an entry here, or it falls back to BaseLayout's generic brand line.
     "/about/": aboutMeta,
     // The dated fact sheet answer engines check with a `site:` search; its rows live in facts.ts.

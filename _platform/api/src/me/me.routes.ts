@@ -47,7 +47,7 @@ export const meRoutes = {
         });
         return { values };
     }),
-    // A message of an agent's, reported from the Android app: mailed to the operators, stored nowhere (message-report.ts).
+    // A message, an agent's or a person's, reported from the Android app: mailed to the operators, stored nowhere (message-report.ts).
     reportMessage: os.me.reportMessage.handler(async ({ context, input }) => {
         await mailMessageReport(context, requireUser(context), input);
         return { ok: true };

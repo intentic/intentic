@@ -263,7 +263,7 @@ pub enum Request {
         agent: String,
         message_id: String,
     },
-    /// Reports an agent's message to the people who run intentic: `text` is its words as the reader saw them
+    /// Reports a message to the people who run intentic: `text` is its words as the reader saw them
     /// ([`MessageActions::speech`]), cut to what the platform takes.
     ReportMessage {
         reason: ReportReason,
