@@ -122,13 +122,23 @@ appimage_fetch_tools() {
 
 # The NSIS bundler's one download on a Linux host (its makensis is the system's): the nsis-tauri-utils plugin, which it
 # fetches into a cache no CI container keeps, so every Windows cross-build met the network at its very last step and a
-# DNS blip there threw away the whole build (nightly run 42603122329). The path, URL and asset are the ones tauri-cli
-# 2.12.3 pins (bundle/windows/nsis: NSIS_REQUIRED_FILES_HASH, whose SHA-1 75197FEE… this asset matches, so the bundler
-# keeps the seeded copy rather than fetching again); the SHA-256 is the asset's own.
+# DNS blip there threw away the whole build (nightly run 42603122329). The paths, URLs and assets are the ones tauri-cli
+# 2.12.3 pins (bundle/windows/nsis), whose SHA-1s they match; the SHA-256s are the assets' own.
+#
+# NSIS.exe is Windows' own and no Linux build runs it, but the bundler checks it on every host, and where it is missing
+# deletes the whole folder, the seeded plugin with it, and downloads the plugin again (nightly run 51207197823, a 504).
 nsis_fetch_tools() {
+    local cache="${XDG_CACHE_HOME:-$HOME/.cache}/tauri" exe_sha=78e17de55fa013be7620487e85b6676c204c6c51d7ebabb74ee8a9cfce6252a0
     tauri_cache_fetch "NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll" \
         "https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll" \
-        5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709
+        5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709 || return 1
+    if printf '%s  %s\n' "$exe_sha" "$cache/NSIS/NSIS.exe" | sha256sum -c - >/dev/null 2>&1; then
+        return 0
+    fi
+    tauri_cache_fetch "nsis-3.13.zip" "https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip" \
+        ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8 || return 1
+    7z e -y -bso0 -bsp0 -o"$cache/NSIS" "$cache/nsis-3.13.zip" nsis-3.13/NSIS.exe || return 1
+    printf '%s  %s\n' "$exe_sha" "$cache/NSIS/NSIS.exe" | sha256sum -c -
 }
 
 # Runs a command that bundles an AppImage ("$@", a `tauri build`) up to three times, five then ten seconds apart:
