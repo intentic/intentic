@@ -15,8 +15,8 @@ ENV UV_CACHE_DIR=/work/.intentic/local/cache/uv \
     HF_HOME=/work/.intentic/local/cache/huggingface \
     TORCH_HOME=/work/.intentic/local/cache/torch \
     CUDA_CACHE_PATH=/work/.intentic/local/cache/cuda
-RUN version=0.13.17 \
-    && ruff_version=0.17.7 \
+RUN version=0.14.0 \
+    && ruff_version=0.17.8 \
     && case "$(dpkg --print-architecture)" in \
         amd64) triple=x86_64-unknown-linux-gnu ;; \
         arm64) triple=aarch64-unknown-linux-gnu ;; \

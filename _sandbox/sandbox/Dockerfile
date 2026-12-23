@@ -181,7 +181,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # this spot with a `zrok2` binary that WAS the reachability fabric; that fabric is the platform's own edge now,
 # which the daemon dials over an outbound WebSocket with no binary to install (sandbox-contract/ingress-contract.ts).
 # Placed HERE, before the tree COPYs below, so the layer stays cache-stable across source changes.
-ARG CLOUDFLARED_VERSION=2026.12.1
+ARG CLOUDFLARED_VERSION=2026.12.2
 RUN arch="$(dpkg --print-architecture)" \
     && curl -fsSL --retry 5 --retry-all-errors "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${arch}" -o /usr/local/bin/cloudflared \
     && chmod +x /usr/local/bin/cloudflared \
