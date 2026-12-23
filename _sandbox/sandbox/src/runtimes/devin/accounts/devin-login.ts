@@ -127,8 +127,10 @@ const cliEnv = (dir: string): NodeJS.ProcessEnv => ({
 // person's, elsewhere. The CLI takes a zero exit as a browser opened and goes on to wait for the landing, printing no
 // address. It opens pages with `xdg-open` and never reads BROWSER itself, so the script goes first on its PATH under that
 // name: published images carry no xdg-open, and there the CLI found no opener and waited silently with nothing to show.
-// BROWSER names it too, for a CLI version that reads it. The address goes down ended by a newline, so a read that lands
-// between the file's creation and the end of its write is not taken for the whole address.
+// BROWSER names it too, for a CLI version that reads it. The address is written beside its file and renamed into place, so
+// it is whole at the first event the watch hears: Bun's watch drops a second change to one file within about a
+// millisecond of the first, so a file seen empty could stay unread until the deadline (2026-12-23). The newline that ends
+// it says it is whole.
 const OPENER = "xdg-open";
 const OPENED = "browser-url";
 const openerDir = (dir: string): string => join(dir, "bin");
@@ -136,7 +138,8 @@ const openedFile = (dir: string): string => join(dir, OPENED);
 const writeOpener = async (dir: string): Promise<string> => {
     await mkdir(openerDir(dir));
     const path = join(openerDir(dir), OPENER);
-    await writeFile(path, `#!/bin/sh\nprintf '%s\\n' "$1" > ${quoted(openedFile(dir))}\n`, { mode: 0o700 });
+    const opened = quoted(openedFile(dir));
+    await writeFile(path, `#!/bin/sh\nprintf '%s\\n' "$1" > ${opened}.$$ && mv -f ${opened}.$$ ${opened}\n`, { mode: 0o700 });
     return path;
 };
 // The address the opener wrote down, once all of it is there; empty until then.

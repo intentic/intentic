@@ -176,11 +176,14 @@ export const createProblems = (deps: ProblemsDeps): Problems => {
     const soon = new Delayer<void>(deps.passDelayMs ?? PASS_DELAY_MS, { maxWaitMs: PASS_CEILING_MS, unref: true });
     // The last pass left a problem waiting for an agent on another to end.
     let short = false;
+    // An agent ended since the last pass began: that pass may have counted the room before it did.
+    let ended = false;
     let hearing = false;
 
     const pass: Problems["pass"] = () =>
         serially(async () => {
             short = false;
+            ended = false;
             const owed = startable((await Promise.all([...sources.values()].map(owedBy))).flat(), agents.ids(), Date.now());
             if (owed.length === 0) {
                 return;
@@ -191,6 +194,9 @@ export const createProblems = (deps: ProblemsDeps): Problems => {
                 if (begun >= Math.min(atOnce, today)) {
                     // A day's starts spent wait for the sources' next word, not for the next agent to end.
                     short = begun < today;
+                    if (short && ended) {
+                        passSoon();
+                    }
                     return;
                 }
                 begun += (await startUnasked(source, id)) ? 1 : 0;
@@ -213,6 +219,7 @@ export const createProblems = (deps: ProblemsDeps): Problems => {
             if (!hearing) {
                 hearing = true;
                 events.subscribe("run.settled", () => {
+                    ended = true;
                     if (short) {
                         passSoon();
                     }

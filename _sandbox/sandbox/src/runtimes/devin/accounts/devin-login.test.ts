@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { access, appendFile, writeFile } from "node:fs/promises";
+import { access, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -114,12 +114,13 @@ describe("the sign-in page", () => {
         cancelDevinLogin(page.handshake);
     });
 
-    test("is offered once the opener has written it down, re-read as the write lands after the file appears", async () => {
+    test("is offered once the opener has written it down", async () => {
         const running = nextCli();
         const started = startDevinLogin("devin", "browser");
         const cli = await running;
-        await writeFile(join(cli.dir, "browser-url"), "");
-        await appendFile(join(cli.dir, "browser-url"), `${BROWSER_PAGE}\n`);
+        // Beside its file, then renamed into place, as the opener does (devin-login.integration.test.ts runs the opener itself).
+        await writeFile(join(cli.dir, "browser-url.1"), `${BROWSER_PAGE}\n`);
+        await rename(join(cli.dir, "browser-url.1"), join(cli.dir, "browser-url"));
         const page = await started;
         expect(page.url).toBe(BROWSER_PAGE);
         expect(page.landing).toEqual({ host: "127.0.0.1", port: 45267, path: "/callback", state: "s1" });

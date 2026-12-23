@@ -31,8 +31,8 @@ const world = (options: { readonly historyRoot?: string } = {}) => {
     const owed: Record<string, { readonly id: string; readonly since: number }[] | undefined> = {};
     const offLadder = new Set<string>();
     const settled: (() => void)[] = [];
-    // What a start answers with instead of opening the conversation, by id.
-    const answers: Record<string, () => Promise<MessageReceipt>> = {};
+    // What a start answers with instead of opening the conversation, by id; undefined opens it after all.
+    const answers: Record<string, () => Promise<MessageReceipt | undefined>> = {};
     const needsNone = new Set<string>();
     let keepsAttempt: string | undefined;
     const services = unstubbed<Services>("services", {
@@ -179,6 +179,19 @@ describe("the starts nobody pressed for", () => {
         live.set("health-2", agent("health-2", { status: "ready" }));
         settle();
         await waitFor(() => expect(started()).toEqual(["forge-2", "health-2", "health-1", "forge-1"]), SETTLES);
+    });
+
+    // (2026-12-23) Heard while the pass was still starting agents, before it knew one was left waiting: nothing woke it again.
+    test("an agent that ends while a pass is still starting others makes room for the one that pass leaves waiting", async () => {
+        const { problems, owed, live, started, settle, answers } = world();
+        owed[FORGE.job] = [1, 2, 3, 4].map((each) => ({ id: `forge-${each}`, since: minutesAgo(each) }));
+        answers["forge-3"] = async () => {
+            live.set("forge-1", agent("forge-1", { status: "ready" }));
+            settle();
+            return undefined;
+        };
+        problems.owedChanged(FORGE);
+        await waitFor(() => expect(started()).toEqual(["forge-1", "forge-2", "forge-3", "forge-4"]), SETTLES);
     });
 
     test("an agent somebody pressed for takes the room as one started here does; anybody else's conversation does not", async () => {

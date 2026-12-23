@@ -791,6 +791,8 @@ test("what an editor's connection starts stops when it leaves", async () => {
     await pass(MINUTE_MS);
     unsubscribe();
     leave();
+    // What the leaving itself published goes out within the runtime feed's rate limit, a second at the most.
+    await pass(2_000);
     stretch = "after";
     await pass(HOUR_MS);
     // The runtime sampler runs while an /events connection is subscribed, the extensions' health sweep while anyone is
