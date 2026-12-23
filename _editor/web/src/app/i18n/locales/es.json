@@ -3141,6 +3141,34 @@
                 "write": {
                     "label": "Cambiar archivos en esas carpetas"
                 }
+            },
+            "webext": {
+                "act": {
+                    "label": "Hacer clic y escribir"
+                },
+                "confirm": {
+                    "label": "Preguntar antes en el navegador",
+                    "options": {
+                        "always": "Para cada acción",
+                        "never": "Nunca",
+                        "sensitive": "Para contraseñas, pagos y eliminaciones"
+                    }
+                },
+                "cookies": {
+                    "hint": "Copia el inicio de sesión de un sitio entre este navegador y el del sandbox. Tu navegador te pregunta cada vez.",
+                    "label": "Pasar sesiones al sandbox"
+                },
+                "read": {
+                    "label": "Leer la página"
+                },
+                "screenshot": {
+                    "hint": "Todo lo que muestra la pestaña del agente, incluidos los marcos de sitios que no has permitido.",
+                    "label": "Hacer capturas de pantalla"
+                },
+                "scripts": {
+                    "hint": "Solo en los sitios que permitas. Un script instalado sigue funcionando con el sandbox desconectado. También hay que activar «Permitir secuencias de comandos de usuario» en el navegador.",
+                    "label": "Ejecutar scripts que escribe"
+                }
             }
         },
         "catalogOptions": {

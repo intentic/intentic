@@ -3141,6 +3141,34 @@
                 "write": {
                     "label": "Dateien in diesen Ordnern ändern"
                 }
+            },
+            "webext": {
+                "act": {
+                    "label": "Klicken und tippen"
+                },
+                "confirm": {
+                    "label": "Zuerst im Browser fragen",
+                    "options": {
+                        "always": "Bei jeder Aktion",
+                        "never": "Nie",
+                        "sensitive": "Bei Passwörtern, Zahlungen und Löschen"
+                    }
+                },
+                "cookies": {
+                    "hint": "Kopiert die Anmeldung einer Website zwischen diesem Browser und dem der Sandbox. Ihr Browser fragt jedes Mal nach.",
+                    "label": "Sitzungen an die Sandbox übergeben"
+                },
+                "read": {
+                    "label": "Die Seite lesen"
+                },
+                "screenshot": {
+                    "hint": "Alles, was der Tab des Agenten zeigt, auch Frames von Websites, die Sie nicht erlaubt haben.",
+                    "label": "Screenshots aufnehmen"
+                },
+                "scripts": {
+                    "hint": "Nur auf Websites, die Sie erlauben. Ein installiertes Skript läuft weiter, auch wenn die Sandbox offline ist. Im Browser selbst muss außerdem „Nutzerskripts zulassen“ aktiv sein.",
+                    "label": "Selbst geschriebene Skripte ausführen"
+                }
             }
         },
         "catalogOptions": {

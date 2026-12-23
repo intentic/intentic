@@ -62,8 +62,8 @@ const sentences = (id: string, words: Words): [string, string][] => [
 
 const PACKAGE_ENTRIES = new Map(CAPABILITY_CATALOG.flatMap((entry) => sentences(entry.id, entry)));
 
-// The fields the core adds to every device, phone and browser tile, under `<kind>.<key>`.
-const CORE_KINDS: readonly CapabilityKind[] = [`device`, `phone`, `browser`];
+// The fields the core adds to every device, phone, browser and own-browser tile, under `<kind>.<key>`.
+const CORE_KINDS: readonly CapabilityKind[] = [`device`, `webext`, `phone`, `browser`];
 const coreSentences = (kind: CapabilityKind, fields: readonly Field[]): [string, string][] =>
     fieldSentences(`${kind}.`, fields, (index) => fields[index]?.key);
 const PACKAGE_CORE = new Map(CORE_KINDS.flatMap((kind) => coreSentences(kind, coreFields(kind))));

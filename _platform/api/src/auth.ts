@@ -9,6 +9,7 @@ import type { Config } from "./config.js";
 import { encryptSecret } from "./crypto.js";
 import { deviceSessions } from "./device-sessions/device-sessions.js";
 import { eraseAccount, ErasureRefused } from "./account-erase.js";
+import { reviewCodeFor } from "./sign-in/review-code.js";
 import {
     type CodeAllowances,
     emailSignInEnabled,
@@ -46,6 +47,8 @@ export const emailCodes = (config: Config, allowances: CodeAllowances, logger: L
         allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
         storeOTP: `hashed`,
         rateLimit: { window: 60, max: 5 },
+        // The store reviewer's one address gets its standing code (review-code.ts); undefined has the plugin make one.
+        generateOTP: ({ email, type }) => (type === `sign-in` ? reviewCodeFor(config, email) : undefined),
         // Only sign-in codes: there are no passwords here to reset, so that kind is never mailed.
         sendVerificationOTP: async ({ email, otp, type }, ctx) => {
             if (type === `forget-password`) {

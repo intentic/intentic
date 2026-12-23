@@ -131,6 +131,27 @@ export const privacyDoc: LegalDoc = {
             ],
         },
         {
+            heading: "The Android app",
+            paragraphs: [
+                "The intentic app for Android shows your sandboxes on your phone. It talks to them the way your browser does: at a sandbox's intentic address the traffic passes through our ingress, which stores none of it (see Sandboxes you run yourself). Some of its screens are pages of app.intentic.dev, and what Product analytics says about the workspace app applies to them. The rest of the app carries no analytics and sends no crash reports.",
+                "On your phone the app keeps your sign-ins, encrypted under a key that Android's keystore holds, and a copy of your board, the conversations you opened and your drafts, so that it opens without waiting for the network. Signing out deletes them. If your phone backs up its apps, that copy is part of the backup, and the sign-ins in it cannot be opened on another phone.",
+                "Notifications from your sandboxes reach the phone through Google's Firebase Cloud Messaging. For that we store the token Google gives the app and which sandbox it is for. The message Google carries holds no notification text: it tells the app which sandbox to ask and which page to open, and the app fetches the words from your sandbox itself.",
+                "When you report an agent's message from its menu, the message, the reason you picked and your account's email address are sent to us by email, so that we can look into it. This is the one case in which the app sends us part of a conversation, and it happens only when you press Report.",
+                "Connecting the phone to a sandbox, so that its agent can use the phone, is a separate step. Until you take it, an agent can read nothing on your phone. After it:",
+            ],
+            list: [
+                "Screen: the agent sees it only while you share it. Android asks you each time, and sharing ends when you stop it, when you pause the agent, when the connection closes, or after 15 minutes in which the agent looked at nothing. What is on the screen then can include other apps' content.",
+                "Files: only the folders you pick, in Android's own folder picker.",
+                "Notifications: only if you give the app Android's notification access. The agent can then read recent notifications from all your apps, which can include messages and one-time codes.",
+                "Apps: the list of apps that can be opened, so that the agent can open one.",
+                "Clipboard: the agent can put text on it and cannot read it.",
+                "Passwords, if you choose the app as your phone's autofill service: a sign-in you save is encrypted on the phone for the computer of yours that keeps your passwords, and one you fill is encrypted there for the phone. We cannot read either, and they are not given to the agent.",
+                "Where it goes: what the agent reads on the phone travels to your sandbox and from there to the AI model you configured, under your agreement with that provider.",
+                "What it records: a log on the phone of what the agent did, which the app shows you.",
+                "How to stop it: pause the agent from the notification or the Quick Settings tile, take an access back in Android's settings, disconnect the phone, or uninstall the app.",
+            ],
+        },
+        {
             heading: "Sandboxes we host for you",
             paragraphs: [
                 "If you take the free hosted sandbox, we create a virtual machine and a disk for it at Fly.io and we pay for them. Everything you then put in that workspace: repositories, files, environment variables, credentials you choose to store there, and everything the agent writes, sits on that disk, which is infrastructure we arranged rather than infrastructure you own. This is the one part of the service where your working content is in our sphere, and it is why the Data Processing Agreement exists.",
@@ -193,6 +214,7 @@ export const privacyDoc: LegalDoc = {
                 "Analytics events and session replays: held by PostHog under the retention of our plan with them, and nowhere else. Ask and we delete yours before that.",
                 "Account, sandbox and hosted plan records: until you delete your account. When you do, we also delete your customer record at Stripe, with the payment method saved there; the invoices already issued stay with Stripe for the payment records below.",
                 "Hosted standing after you delete your account: a one-way keyed hash of your Google account identifier and one of a canonical form of your email address (lowercased, without a +tag, and for Gmail without dots), kept with your hosted standing (whether hosted sandboxes were suspended for you, the abuse watch's strike count, and the free hosted hours you used this calendar month) so that deleting an account and signing in again does not reset them. We keep it under our legitimate interest in preventing abuse of the free hosted plan (Art. 6(1)(f)): the suspension and strike count for 12 months after the latest of them, the used hours until the end of that month.",
+                "Messages you report to us from the Android app: in our mailbox until we have dealt with the report, at most 12 months.",
                 "Payment records: as long as tax law requires us to keep them, currently five years from the end of the accounting year in Poland.",
                 "A hosted sandbox's disk: destroyed with the machine, immediately, when you delete the sandbox or your account (if our infrastructure provider does not answer at that moment, we retry every minute until it does), and, for a machine whose owner is not on the hosted plan, when it has gone unopened for the period published in the app, which we warn you about by email first. Our infrastructure provider's automatic daily snapshots of that disk are not destroyed with it, they expire on their own retention schedule, currently five days, so erasure completes within that window rather than instantly. We hold no other copy.",
             ],
@@ -518,7 +540,7 @@ export const subprocessorsDoc: LegalDoc = {
                     ],
                     [
                         "Resend (Plus Five Five, Inc., US)",
-                        "Sends the platform's email: sign-in codes, sandbox invitations and notices about a hosted sandbox. It receives the recipient's address and the message",
+                        "Sends the platform's email: sign-in codes, sandbox invitations, messages you report to us and notices about a hosted sandbox. It receives the recipient's address and the message",
                         "United States",
                         "Standard Contractual Clauses",
                     ],

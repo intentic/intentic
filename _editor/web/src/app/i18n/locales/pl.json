@@ -3141,6 +3141,34 @@
                 "write": {
                     "label": "Zmienianie plików w tych folderach"
                 }
+            },
+            "webext": {
+                "act": {
+                    "label": "Klikanie i pisanie"
+                },
+                "confirm": {
+                    "label": "Najpierw pytaj w przeglądarce",
+                    "options": {
+                        "always": "Przy każdym działaniu",
+                        "never": "Nigdy",
+                        "sensitive": "Przy hasłach, płatnościach i usuwaniu"
+                    }
+                },
+                "cookies": {
+                    "hint": "Kopiuje logowanie do jednej strony między tą przeglądarką a przeglądarką sandboxa. Twoja przeglądarka pyta za każdym razem.",
+                    "label": "Przekazywanie sesji do sandboxa"
+                },
+                "read": {
+                    "label": "Czytanie strony"
+                },
+                "screenshot": {
+                    "hint": "Wszystko, co pokazuje karta agenta, także ramki ze stron, na które nie pozwolono.",
+                    "label": "Robienie zrzutów ekranu"
+                },
+                "scripts": {
+                    "hint": "Tylko na stronach, na które pozwolisz. Zainstalowany skrypt działa dalej, gdy sandbox jest offline. W samej przeglądarce musi być też włączone „Zezwalaj na skrypty użytkownika”.",
+                    "label": "Uruchamianie napisanych przez siebie skryptów"
+                }
             }
         },
         "catalogOptions": {

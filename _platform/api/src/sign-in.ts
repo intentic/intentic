@@ -10,6 +10,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { Config } from "./config.js";
 import { sendMail, signInCodeEmail } from "./mail.js";
+import { reviewCodeFor } from "./sign-in/review-code.js";
 
 // Sign-in besides Google: a code mailed to the address (Better Auth emailOTP, auth.ts), and the identity assertion that
 // carries an email account's sign-in on to its sandboxes (sandbox.identityAssertion, sandbox-contract
@@ -59,6 +60,12 @@ const CODE_WINDOWS = [
     { name: `hour`, ms: 60 * 60_000, max: 5 },
 ] as const;
 
+type CodeWindow = { readonly name: string; readonly ms: number; readonly max: number };
+
+// The store reviewer's address (review-code.ts) has no inbox to fill, and several reviewers sign in close together, so
+// only the hour counts for it. With SIGN_IN_CODE_ATTEMPTS tries a code, that is 50 guesses an hour at a million.
+const REVIEW_CODE_WINDOWS: readonly CodeWindow[] = [{ name: `hour`, ms: 60 * 60_000, max: 10 }];
+
 // One address's count in one window, as the allowance table keeps it.
 export interface CodeAllowanceRow {
     readonly count: number;
@@ -82,15 +89,20 @@ export const prismaCodeAllowances = (prisma: Pick<PrismaClient, "signInCodeAllow
     },
 });
 
-export const takeCodeAllowance = async (allowances: CodeAllowances, email: string, now = new Date()): Promise<boolean> => {
+export const takeCodeAllowance = async (
+    allowances: CodeAllowances,
+    email: string,
+    now = new Date(),
+    windows: readonly CodeWindow[] = CODE_WINDOWS,
+): Promise<boolean> => {
     const address = sha256Hex(email.trim().toLowerCase());
-    const keys = CODE_WINDOWS.map((window) => `${window.name}:${address}`);
+    const keys = windows.map((window) => `${window.name}:${address}`);
     const rows = await Promise.all(keys.map((key) => allowances.read(key)));
-    const current = CODE_WINDOWS.map((window, index) => {
+    const current = windows.map((window, index) => {
         const row = rows[index];
         return row !== null && row !== undefined && now.getTime() - row.windowStart.getTime() < window.ms ? row : undefined;
     });
-    if (CODE_WINDOWS.some((window, index) => (current[index]?.count ?? 0) >= window.max)) {
+    if (windows.some((window, index) => (current[index]?.count ?? 0) >= window.max)) {
         return false;
     }
     await Promise.all(keys.map((key, index) => (current[index] === undefined ? allowances.restart(key, now) : allowances.increment(key))));
@@ -119,7 +131,8 @@ export const maySendSignInCode = async (deps: CodeDeps, rawEmail: string): Promi
         deps.logger.warn({ address }, `sign-in code: refused for the canary's address, which nobody signs in as`);
         return false;
     }
-    if (!(await takeCodeAllowance(deps.allowances, email))) {
+    const windows = reviewCodeFor(deps.config, email) === undefined ? CODE_WINDOWS : REVIEW_CODE_WINDOWS;
+    if (!(await takeCodeAllowance(deps.allowances, email, new Date(), windows))) {
         deps.logger.warn({ address }, `sign-in code: this address was sent its share of codes for now; not minting another`);
         return false;
     }
@@ -165,6 +178,10 @@ export const sendSignInCode = async (
     const canary = deps.config.hosted.canaryEmail.trim().toLowerCase();
     if (canary !== `` && email === canary) {
         deps.logger.warn({ address }, `sign-in code: refused for the canary's address, which nobody signs in as`);
+        return;
+    }
+    if (reviewCodeFor(deps.config, email) !== undefined) {
+        deps.logger.info({ address }, `sign-in code: the review account's, which never changes and is not mailed`);
         return;
     }
     const link = signInCodeLink(deps.config, email, request.code, request.returnTo);

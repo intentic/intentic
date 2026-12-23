@@ -54,9 +54,13 @@ export const configSchema = z.object({
     // Sign-in besides Google (sign-in.ts). `email` offers a code mailed to the address (Better Auth emailOTP), so an
     // address no identity provider vouches for can sign in; production refuses it while mail is unconfigured, since a
     // code nobody receives is a door nobody can use and a logged one is a door anybody reading logs can.
+    // `reviewEmail` and `reviewCode` are one account an app store's reviewer signs in to (review-code.ts): its code is
+    // always this one and is never mailed. Both or neither; empty (the default) and no address has a standing code.
     signIn: z
         .object({
             email: z.stringbool().default(true),
+            reviewEmail: z.string().default(``),
+            reviewCode: z.string().default(``).meta({ secret: true }),
         })
         .prefault({}),
     // The key this platform signs identity assertions with (sandbox-contract policy/identity-assertion.ts), Ed25519 in

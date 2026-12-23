@@ -3141,6 +3141,34 @@
                 "write": {
                     "label": "Change files in those folders"
                 }
+            },
+            "webext": {
+                "act": {
+                    "label": "Click and type"
+                },
+                "confirm": {
+                    "label": "Ask in the browser first",
+                    "options": {
+                        "always": "For every action",
+                        "never": "Never",
+                        "sensitive": "For passwords, payments and deleting"
+                    }
+                },
+                "cookies": {
+                    "hint": "Copies one site's sign-in between this browser and the sandbox's own. Your browser asks you every time.",
+                    "label": "Hand sessions to the sandbox"
+                },
+                "read": {
+                    "label": "Read the page"
+                },
+                "screenshot": {
+                    "hint": "Whatever the agent's tab shows, frames from sites you did not allow included.",
+                    "label": "Take screenshots"
+                },
+                "scripts": {
+                    "hint": "Only on sites you allow. A script you install keeps running with the sandbox offline. The browser's own Allow User Scripts must be on too.",
+                    "label": "Run scripts it writes"
+                }
             }
         },
         "catalogOptions": {

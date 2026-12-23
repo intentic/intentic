@@ -7,7 +7,8 @@ import {
     localModelChoice,
     SshConfigSchema,
 } from "@intentic/sandbox-contract/schemas/capabilities";
-import { CAPABILITY_CATALOG, contributionEntry } from "./index.js";
+import { WebExtScopesSchema, type WebExtSwitch, webextSwitchedOff } from "@intentic/sandbox-contract/schemas/webext";
+import { CAPABILITY_CATALOG, contributionEntry, coreFields } from "./index.js";
 
 // Real shapes from _extensions/connectors/intentic-extension.json, abridged to the card-relevant fields.
 const postgres: CapabilityContribution = {
@@ -234,6 +235,25 @@ describe("the ssh tile", () => {
         for (const arm of SshConfigSchema.options) {
             expect(Object.keys(arm.shape)).toEqual(expect.arrayContaining(["adminPassword", "adminPasswordOf"]));
             expect(whose?.options?.map((option) => option.value).toSorted()).toEqual([...arm.shape.adminPasswordOf.unwrap().options].toSorted());
+        }
+    });
+});
+
+// The extension refuses with "<switch> is switched off … Turn it on in its capability card", so every switch it
+// enforces has to be on that card, under the name the refusal uses and at the default it falls back to.
+describe("the browser card's switches", () => {
+    const fields = coreFields("webext");
+
+    it("are the ones the extension enforces, at the same defaults", () => {
+        expect(Object.fromEntries(fields.map((field) => [field.key, field.default]))).toEqual({ ...WebExtScopesSchema.parse({}) });
+    });
+
+    it("go by the names its refusals send the reader to look for", () => {
+        const switches = fields.filter((field) => field.boolean === true);
+        expect(switches).toHaveLength(5);
+        for (const field of switches) {
+            // SAFETY: the test above holds the keys to the schema's own.
+            expect(webextSwitchedOff(field.key as WebExtSwitch)).toContain(`"${field.label}"`);
         }
     });
 });

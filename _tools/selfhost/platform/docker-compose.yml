@@ -95,6 +95,10 @@ services:
             # Email sign-in: a six-digit code mailed to the address (on unless `false`, and off in production while
             # EMAIL_API_KEY or EMAIL_FROM is unset).
             SIGN_IN_EMAIL: ${SIGN_IN_EMAIL:-}
+            # One account an app store's reviewer signs in to: its six-digit code is always this one and is never
+            # mailed. Both or neither; blank gives no address a standing code.
+            SIGN_IN_REVIEW_EMAIL: ${SIGN_IN_REVIEW_EMAIL:-}
+            SIGN_IN_REVIEW_CODE: ${SIGN_IN_REVIEW_CODE:-}
             # The Ed25519 private key (PKCS8 PEM, `openssl genpkey -algorithm ed25519`) that signs identity assertions,
             # the platform's word to a sandbox that a person who signs in by email controls their address. A pair of
             # its own, never INGRESS_SIGNING_KEY's. The api hands sandboxes the public half when they announce. Same

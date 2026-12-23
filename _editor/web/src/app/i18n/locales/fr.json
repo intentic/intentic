@@ -3141,6 +3141,34 @@
                 "write": {
                     "label": "Modifier les fichiers de ces dossiers"
                 }
+            },
+            "webext": {
+                "act": {
+                    "label": "Cliquer et saisir"
+                },
+                "confirm": {
+                    "label": "Demander d'abord dans le navigateur",
+                    "options": {
+                        "always": "Pour chaque action",
+                        "never": "Jamais",
+                        "sensitive": "Pour les mots de passe, les paiements et les suppressions"
+                    }
+                },
+                "cookies": {
+                    "hint": "Copie la connexion d'un site entre ce navigateur et celui du sandbox. Votre navigateur vous demande à chaque fois.",
+                    "label": "Transmettre des sessions au sandbox"
+                },
+                "read": {
+                    "label": "Lire la page"
+                },
+                "screenshot": {
+                    "hint": "Tout ce que montre l'onglet de l'agent, y compris les cadres de sites que vous n'avez pas autorisés.",
+                    "label": "Prendre des captures d'écran"
+                },
+                "scripts": {
+                    "hint": "Uniquement sur les sites que vous autorisez. Un script installé continue de fonctionner quand le sandbox est hors ligne. « Autoriser les scripts utilisateur » doit aussi être activé dans le navigateur.",
+                    "label": "Exécuter des scripts qu'il écrit"
+                }
             }
         },
         "catalogOptions": {

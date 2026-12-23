@@ -24,6 +24,7 @@ flowchart LR
 ## Key files
 
 - [src/index.ts](src/index.ts) — the tile list, categories, `contributionEntry` and `instancesOf`.
+- [src/scope-fields.ts](src/scope-fields.ts) — the permission switches every device, phone and own-browser card carries.
 - [src/effects.ts](src/effects.ts) — `CapabilityEffect` and the per-kind table behind `capabilityEffects`.
 - [src/index.test.ts](src/index.test.ts) — how a contribution becomes a tile, and the local model tile's sizing.
 - [src/effects.test.ts](src/effects.test.ts) — which effects each kind discloses.

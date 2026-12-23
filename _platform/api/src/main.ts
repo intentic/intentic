@@ -28,6 +28,7 @@ import { startRetention } from "./retention.js";
 import { startWalletCardSweep } from "./wallet/cards/card-lifecycle.js";
 import { shareOriginRefusal } from "./share/share-rules.js";
 import { shareStoreRefusal } from "./share/share-store.js";
+import { reviewCodeProblem } from "./sign-in/review-code.js";
 import { emailSignInEnabled } from "./sign-in.js";
 import { startTracing } from "./tracing/setup.js";
 import { startBrowsingCatalog } from "./models/model-catalog.js";
@@ -77,6 +78,12 @@ if (config.signIn.email && !emailSignInEnabled(config)) {
 } else if (emailSignInEnabled(config) && !config.identity.signingKey) {
     // Not a gap any more (sign-in.ts identitySigningKeyOf), but said, since the key now moves with BETTER_AUTH_SECRET.
     logger.info(`IDENTITY_SIGNING_KEY unset: identity assertions are signed with a key derived from BETTER_AUTH_SECRET`);
+}
+const reviewProblem = reviewCodeProblem(config);
+if (reviewProblem !== undefined) {
+    logger.error(`${reviewProblem}; no address has a standing sign-in code`);
+} else if (config.signIn.reviewEmail !== ``) {
+    logger.info({ email: config.signIn.reviewEmail }, `the store reviewer's account signs in with a standing code`);
 }
 // A plan on sale with no webhook secret would take payment and refuse activation for every buyer via a 400.
 if (hostedPlanEnabled(config) && !config.hostedPlan.stripeWebhookSecret) {

@@ -66,7 +66,9 @@ export const collectPage = (): DriverSnapshot => {
             return false;
         }
         const style = window.getComputedStyle(el);
-        return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
+        // A box or a radio is often the real control at opacity 0 over a drawn one (Material Design): a click lands on it.
+        const drawnOver = el.matches("input[type=checkbox i], input[type=radio i]");
+        return style.visibility !== "hidden" && style.display !== "none" && (drawnOver || style.opacity !== "0");
     };
 
     // What a person calls an element: its own role when it states one, else its tag's, an input's by its type.
@@ -91,9 +93,11 @@ export const collectPage = (): DriverSnapshot => {
     const nameOf = (el: Element): string => {
         const labelled = el.getAttribute("aria-labelledby");
         const byId = labelled === null ? null : document.getElementById(labelled.split(/\s+/)[0] ?? "");
+        const label = (el as HTMLInputElement).labels?.[0];
         const candidates = [
             el.getAttribute("aria-label"),
             byId?.textContent ?? null,
+            label?.innerText ?? label?.textContent ?? null,
             el.getAttribute("alt"),
             el.getAttribute("placeholder"),
             el.getAttribute("title"),
@@ -102,12 +106,8 @@ export const collectPage = (): DriverSnapshot => {
             (el as HTMLElement).innerText ?? el.textContent ?? "",
             secret(el) ? "" : ((el as HTMLInputElement).value ?? ""),
         ];
-        for (const candidate of candidates) {
-            if (typeof candidate === "string" && candidate.trim() !== "") {
-                return candidate.trim().replace(/\s+/g, " ").slice(0, 120);
-            }
-        }
-        return "";
+        const named = candidates.find((candidate) => typeof candidate === "string" && candidate.trim() !== "");
+        return named?.trim().replace(/\s+/g, " ").slice(0, 120) ?? "";
     };
 
     // Pictures, videos, sounds and drawings a person sees as content, so save_media has a ref to aim at: undefined for
@@ -146,7 +146,7 @@ export const collectPage = (): DriverSnapshot => {
     };
     // Roles listed even with no name, since they are aimed at by ref; past the cap, media is still listed, this many more,
     // since a sidebar that fills the list (ChatGPT's chat history) would otherwise hide the picture the agent came for.
-    const NAMELESS = new Set(["textbox", "password", "checkbox", "file"]);
+    const NAMELESS = new Set(["textbox", "password", "checkbox", "radio", "file"]);
     const MEDIA_BEYOND = 20;
 
     // Shadow roots are walked; iframes are not, since a cross-document ref couldn't be acted on from here.

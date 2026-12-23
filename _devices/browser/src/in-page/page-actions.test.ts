@@ -40,6 +40,31 @@ test("the walk names what a person could act on, and never says a password", () 
     expect(rendered).not.toContain(`hunter2`);
 });
 
+// Material Design (every form of Google's) lays the real radio at opacity 0 over a drawn one and names it with a label.
+test("a radio or a box the page draws itself is listed by its label, says whether it is ticked, and takes a click", () => {
+    document.body.innerHTML = `
+        <div role="radiogroup" aria-label="Ads">
+            <input type="radio" name="ads" id="yes" style="opacity: 0" /><label for="yes">Yes, it has ads</label>
+            <input type="radio" name="ads" id="no" style="opacity: 0" /><label for="no">No ads</label>
+        </div>
+        <label><input type="checkbox" style="opacity: 0" />I accept</label>
+        <input type="radio" />
+        <button style="opacity: 0">Faded out</button>`;
+    const listed = (): unknown[] =>
+        collectPage()
+            .elements.filter((element) => element.role !== "radiogroup")
+            .map((element) => [element.role, element.name, element.value]);
+    expect(listed()).toEqual([
+        ["radio", "Yes, it has ads", "unchecked"],
+        ["radio", "No ads", "unchecked"],
+        ["checkbox", "I accept", "unchecked"],
+        ["radio", "on", "unchecked"],
+    ]);
+    const no = collectPage().elements.find((element) => element.name === "No ads");
+    expect(clickRef(no?.ref ?? "none").ok).toBe(true);
+    expect(listed()[1]).toEqual(["radio", "No ads", "checked"]);
+});
+
 // A password reaches the agent by none of the routes a page offers: a role it gives the field, a "show password" button
 // that makes it a text input, a field that says it holds one only in its autocomplete, or a value read as a name.
 const valuesIn = (): string => JSON.stringify(collectPage().elements);

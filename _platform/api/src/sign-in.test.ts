@@ -183,7 +183,7 @@ const mailed: Array<z.infer<typeof GateMailSchema>> = [];
 // The code a mail carried, read off its confirm link.
 const codeIn = (mail: z.infer<typeof GateMailSchema> | undefined): string => /code=(\d{6})/u.exec(mail?.html ?? ``)?.[1] ?? `none`;
 
-const testAuth = () => {
+const testAuth = (config: Config = gateConfig) => {
     const allowances = memoryAllowances();
     const auth = betterAuth({
         secret: `test-secret-of-at-least-thirty-two-characters`,
@@ -191,7 +191,7 @@ const testAuth = () => {
         basePath: `/api/auth`,
         database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
         emailAndPassword: { enabled: false },
-        plugins: [...emailCodes(gateConfig, allowances, logger)],
+        plugins: [...emailCodes(config, allowances, logger)],
     });
     const call = async (path: string, body: unknown): Promise<{ status: number; body: unknown }> => {
         const response = await auth.handler(
@@ -289,6 +289,49 @@ describe(`the per-address gate, ahead of Better Auth`, () => {
         expect(mailed).toEqual([]);
         // Nothing was minted, so no six digits sign in as it.
         expect((await platform.signIn(`canary@intentic.test`, `000000`)).status).toBe(400);
+    });
+
+    // The store reviewer's account (review-code.ts): the same code every time, with no inbox and no minute to wait.
+    describe(`with a review account`, () => {
+        const reviewed: Config = { ...gateConfig, signIn: { email: true, reviewEmail: `review@intentic.test`, reviewCode: `048213` } };
+
+        it(`signs in with the standing code each time one is asked for, and mails nothing`, async () => {
+            const platform = testAuth(reviewed);
+            for (let visit = 0; visit < 3; visit++) {
+                expect(await platform.send(`Review@Intentic.test`)).toEqual({ status: 200, body: { success: true } });
+                expect((await platform.signIn(`review@intentic.test`, `048213`)).status).toBe(200);
+                later(1_000);
+            }
+            expect(mailed).toEqual([]);
+        });
+
+        it(`opens nothing before a code is asked for, nor any other account`, async () => {
+            const platform = testAuth(reviewed);
+            expect((await platform.signIn(`review@intentic.test`, `048213`)).status).toBe(400);
+            await platform.send(`ada@example.org`);
+            // One run in a million mints ada the same six digits.
+            if (codeIn(mailed[0]) !== `048213`) {
+                expect((await platform.signIn(`ada@example.org`, `048213`)).status).toBe(400);
+            }
+        });
+
+        // What bounds guessing at a code that never changes: five tries kill the one asked for, ten may be asked for an hour.
+        it(`stops after five wrong tries a code and ten codes an hour`, async () => {
+            const platform = testAuth(reviewed);
+            for (let asked = 0; asked < 10; asked++) {
+                await platform.send(`review@intentic.test`);
+                for (let guess = 0; guess < 5; guess++) {
+                    expect((await platform.signIn(`review@intentic.test`, `999999`)).status).toBe(400);
+                }
+                expect((await platform.signIn(`review@intentic.test`, `048213`)).status).not.toBe(200);
+                later(61_000);
+            }
+            await platform.send(`review@intentic.test`);
+            expect((await platform.signIn(`review@intentic.test`, `048213`)).status).not.toBe(200);
+            later(60 * 60_000);
+            await platform.send(`review@intentic.test`);
+            expect((await platform.signIn(`review@intentic.test`, `048213`)).status).toBe(200);
+        });
     });
 
     // What the editor's send names on its query (useAuth's sendEmailCode) is the link's destination, by the same rule.

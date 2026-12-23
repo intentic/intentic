@@ -83,8 +83,21 @@ intentic is open source: https://github.com/intentic/intentic
 
 ### Sign-in details for reviewers
 
-Every feature sits behind a sign-in, and the ways in are Google and an emailed code. Reviewers need an account they can
-open on their own, with a sandbox that is awake. **None exists yet.**
+Every feature sits behind a sign-in, and the ways in are Google and an emailed code. Reviewers cannot read an inbox, so
+one address has a code that never changes and is never mailed (`_platform/api/src/sign-in/review-code.ts`, 2026-12-23).
+
+| Field | Value |
+| --- | --- |
+| Name | Review account |
+| Username | `play-review@intentic.dev` |
+| Password | the six digits in the secret `INTENTIC_PLATFORM__SIGN_IN_REVIEW_CODE` |
+
+```
+There is no password. On the sign-in screen enter the email address, tap "Email me a sign-in code", then type the six digits given as the password. The code is always the same and no email is sent. It can be asked for ten times an hour.
+```
+
+**Still to do**: the account has to be signed in to once, given a sandbox that is awake or wakes when opened, and an AI
+model its agent can answer with. After the review, empty `SIGN_IN_REVIEW_EMAIL` and `SIGN_IN_REVIEW_CODE` to end it.
 
 ### Ads, news, health, government, finance
 
@@ -99,8 +112,8 @@ more: <https://support.google.com/googleplay/android-developer/answer/16329703>)
 
 ### Trader status
 
-Asked for the European Union, and the owner's to answer: a trader's name, address, phone number and email address are
-shown on the listing there. The account sells hosted plans, on the web.
+Trader (the owner's answer, 2026-12-23: a Polish sole proprietorship, JDG). A trader's name, address, phone number and
+email address are shown on the listing in the European Union, so they have to be the business's own.
 
 ### Target audience
 
@@ -160,13 +173,19 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
    The platform must be deployed first: a report is mailed to `ADMIN_EMAILS`, and refused where there are none.
 2. **The web editor deployed.** Play requires its own billing for digital services. The app's web screens sell no hosted
    plan since 2026-12-23 (`nativeApp.ts`, `sellsPlans`), which reaches the app with the web's deploy, not with a build.
-3. **Privacy policy.** It does not describe what the Android app can read (notifications, a shared screen, picked
-   folders, the app list, sign-in forms) or that a reported message is mailed to us.
-4. **Certificates.** Play signs this app with three keys (README, "Passkeys and App Links"). One SHA-256, the one in
-   Play's own asset links snippet, is in the infra repository's `ANDROID_APP_FINGERPRINTS` since 2026-12-23. The other
+3. **Privacy policy deployed.** Since 2026-12-23 it has a section on the Android app: what an agent can read on the
+   phone, and that a reported message is mailed to us and kept at most 12 months. Google reads the live page.
+4. **Certificates.** Play signs this app with three keys: one for Android 16 and older, and for Android 17 an RSA and a
+   post-quantum (ML-DSA) one. One SHA-256, the one in Play's own asset links snippet, is in the infra repository's `ANDROID_APP_FINGERPRINTS` since 2026-12-23. The other
    two are missing there, so passkeys and App Links fail on the phones that check them. No Android OAuth client in the
    Google Cloud project names any of the three (checked 2026-12-23), so Google sign-in fails in every build installed
    from Play; an emailed code works.
 5. **The release workflow's access.** Play Console, Users and permissions, lists nobody but the owner. The
    `play-publisher` service account behind `PLAY_SERVICE_ACCOUNT_JSON` has to be invited there with leave to release to
    testing tracks, or `mobile-release.yml` cannot upload.
+6. **Twelve testers, or an organization account.** The account is a personal one, so Play opens production only after a
+   closed test with at least 12 testers opted in for 14 days in a row
+   (<https://support.google.com/googleplay/android-developer/answer/14151465>). Google's page asks that of personal
+   accounts only, and tells anyone publishing for a business to use an organization account, which needs a D-U-N-S number
+   (free, up to 30 days: <https://support.google.com/googleplay/android-developer/answer/13628312>). A personal account
+   can be converted. Google does not say whether a converted one skips the test.
