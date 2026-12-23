@@ -225,11 +225,15 @@ const creating = ref(false);
 // repository as either type that can be, each on its own form at its install's address, where the agent's ask for one
 // also lands; that page leads back here.
 const addMenu = ref<{ show: (event: Event) => void } | undefined>();
-const fromGit = (entry: `extension` | `plugin`): void => void router.push(here(page.capabilities(entry, { query: { new: `1` } })));
+// `url` makes each a link the browser can open elsewhere; a plain press goes there in the app.
+const fromGit = (entry: `extension` | `plugin`, label: string): MenuItem => {
+    const to = here(page.capabilities(entry, { query: { new: `1` } }));
+    return { label, url: router.resolve(to).href, command: () => void router.push(to) };
+};
 const addItems = computed<MenuItem[]>(() => [
     { label: t(`sandbox.words.newExtension`), command: () => (creating.value = true) },
-    { label: t(`sandbox.sandboxExtensions.gitExtension`), command: () => fromGit(`extension`) },
-    { label: t(`sandbox.sandboxExtensions.gitPlugin`), command: () => fromGit(`plugin`) },
+    fromGit(`extension`, t(`sandbox.sandboxExtensions.gitExtension`)),
+    fromGit(`plugin`, t(`sandbox.sandboxExtensions.gitPlugin`)),
 ]);
 // Browse's way to an extension it just installed, and a new extension's way to itself: its page on the Installed tab.
 // The list opens it once its row arrives, which for a just-made one can be after the creation's host reload.

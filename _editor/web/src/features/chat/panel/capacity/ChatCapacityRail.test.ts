@@ -45,8 +45,9 @@ const claude = (over: Partial<OauthAccount>): OauthAccount => ({ id: `acc`, labe
 
 let app: App | undefined;
 
-const mount = (accounts: Partial<OauthAccount>[], routed: TranslatorAccounts = NO_ROUTED): HTMLElement => {
-    providerAccounts.value = { claude: accounts.map(claude) };
+// `cursor`: the provider here that publishes no limits.
+const mount = (accounts: Partial<OauthAccount>[], routed: TranslatorAccounts = NO_ROUTED, cursor: Partial<OauthAccount>[] = []): HTMLElement => {
+    providerAccounts.value = { claude: accounts.map(claude), cursor: cursor.map(claude) };
     translatorAccounts.value = routed;
     accountsLoaded.value = true;
     const el = document.createElement(`div`);
@@ -143,8 +144,8 @@ it(`names a credential that can serve nothing, and leaves it out of the ratio`, 
     expect(el.textContent).toContain(`1 of 2 accounts have room`);
 });
 
-// "Most room" names a comparison; a plan that publishes no limits has had none made, so it must not appear beside
-// "no published limits".
+// "Most room" names a comparison; a pool nobody has read has had none made, so it must not appear beside
+// "no reading yet".
 it(`does not claim a pool has the most room when nothing in it was measured`, () => {
     const el = mount([], {
         ...NO_ROUTED,
@@ -157,9 +158,9 @@ it(`does not claim a pool has the most room when nothing in it was measured`, ()
     // Absent from both media: the drawn line and the spoken sentence are built separately.
     expect(el.textContent).not.toContain(`most room`);
     // The one true fact appears once on the drawn line, not once as the row's name and again below it.
-    expect(drawn(el).match(/no published limits/g)).toHaveLength(1);
+    expect(drawn(el).match(/no reading yet/g)).toHaveLength(1);
     // The screen-reader sentence says only that, and how many accounts the line stands for: its one drawn figure.
-    expect(spoken(el)).toEqual([`no published limits`, `2 accounts with room`]);
+    expect(spoken(el)).toEqual([`no reading yet`, `2 accounts with room`]);
     expect(drawn(el)).not.toContain(`more with room`);
 });
 
@@ -221,9 +222,9 @@ it(`folds what has no bar into the column's mark while bars are drawn`, () => {
         ],
         {
             ...NO_ROUTED,
-            grok: [{ name: `grok-1`, label: `grok` }],
             gemini: [{ name: `g-1`, label: `g`, usage: weeklyUsage(40) }],
         },
+        [{ id: `cursor-1`, label: `cursor` }],
     );
 
     expect(barWidths(el)).toEqual([`60%`]);
@@ -231,18 +232,18 @@ it(`folds what has no bar into the column's mark while bars are drawn`, () => {
     expect(mark).not.toBeNull();
     expect(drawn(el)).not.toContain(`no published limits`);
     expect(drawn(el)).not.toContain(`Claude Code`);
-    expect(mark?.textContent).toContain(`Grok · no published limits`);
+    expect(mark?.textContent).toContain(`Cursor · no published limits`);
     expect(mark?.textContent).toMatch(/Unavailable.*Claude Code · spent/);
 });
 
 // The column has no heading row: its controls stand on the first provider's line and on no other, so the height goes to bars.
 it(`puts the age and its mark on the first provider's row alone, under no heading`, () => {
     heldAccounts.value = [{ provider: `claude`, account: `a`, resumesAt: HELD_UNTIL }];
-    const el = mount([{ id: `a`, label: `first@example.com`, usage: weeklyUsage(60, undefined, Date.now() - 10 * 3_600_000) }], {
-        ...NO_ROUTED,
-        grok: [{ name: `grok-1`, label: `grok` }],
-        gemini: [{ name: `g-1`, label: `g`, usage: weeklyUsage(40) }],
-    });
+    const el = mount(
+        [{ id: `a`, label: `first@example.com`, usage: weeklyUsage(60, undefined, Date.now() - 10 * 3_600_000) }],
+        { ...NO_ROUTED, gemini: [{ name: `g-1`, label: `g`, usage: weeklyUsage(40) }] },
+        [{ id: `cursor-1`, label: `cursor` }],
+    );
 
     expect(visible(el)).not.toContain(`Usage left`);
     const [press, ...others] = remeasureButtons(el);
@@ -254,7 +255,7 @@ it(`puts the age and its mark on the first provider's row alone, under no headin
     const marks = el.querySelectorAll(`[data-capacity-mark]`);
     expect(marks).toHaveLength(1);
     expect(marks[0]?.querySelector(`.tabular-nums`)?.textContent).toBe(`1`);
-    expect(marks[0]?.textContent).toContain(`Grok · no published limits`);
+    expect(marks[0]?.textContent).toContain(`Cursor · no published limits`);
     expect(marks[0]?.textContent).toContain(`Can't re-read first@example.com yet`);
 });
 
@@ -415,13 +416,9 @@ it(`displays remaining minutes on 5h window and remaining time on weekly window 
 });
 
 it(`collapses unmeasured providers to title row and groups them together`, () => {
-    const el = mount([], {
-        ...NO_ROUTED,
-        grok: [{ name: `grok-1`, label: `grok` }],
-        kimi: [{ name: `kimi-1`, label: `kimi` }],
-    });
+    const el = mount([], { ...NO_ROUTED, kimi: [{ name: `kimi-1`, label: `kimi` }] }, [{ id: `cursor-1`, label: `cursor` }]);
 
-    expect(drawn(el)).toContain(`Grok`);
+    expect(drawn(el)).toContain(`Cursor`);
     expect(drawn(el)).toContain(`no published limits`);
     expect(drawn(el)).toContain(`Kimi Code`);
     expect(drawn(el)).toContain(`no reading yet`);
