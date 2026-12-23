@@ -13,7 +13,8 @@ import { openRecorded, pageMediaKeyPath, verifiedPageMedia } from "../workspace/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGES_DIR } from "../workspace/files/stored/stored-pages.js";
-import { ARTIFACTS_DIR, sha256Of } from "../workspace/files/stored/stored-artifacts.js";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { sha256Of } from "../workspace/files/stored/stored-artifacts.js";
 import { type DispatchedChild, dispatchRemoteTurn, RUNNER_PREP_FAILED,type DispatchServices } from "./runner-dispatch.js";
 import { opt } from "../opt.js";
 import { drainRunner, resetRunnerDrainsForTest } from "./fleet/runner-drain.js";

@@ -14,6 +14,7 @@ import {
     type TranscriptAgent,
 } from "./agent-transcript.js";
 import { purgeConversationState } from "./conversation-purge.js";
+import { createNamedArtifacts, type NamedArtifacts } from "./record/named-artifacts.js";
 import { migrateOnThreads } from "./record/record-migration.js";
 import { backfillSearchIndex, type BackfillSource } from "./search/search-backfill.js";
 import { openSearchIndex, type SearchIndex } from "./search/search-index.js";
@@ -84,6 +85,9 @@ export interface SessionsSlice {
         // Hears an index write that failed beside its record (a turn's, a rewind's), which a backfill puts right.
         readonly onBehind?: (listener: () => void) => () => void;
     };
+    // Which files in the artifacts folder the conversations' messages name: what a settling turn's links are bound by, and
+    // what the disk clean-up asks before it deletes one.
+    readonly namedArtifacts: NamedArtifacts;
     readonly purgeConversationState: NonNullable<AgentArchiveDeps["purgeConversationState"]>;
 }
 
@@ -161,6 +165,15 @@ const listenTo = (listeners: Set<() => void>, listener: () => void): (() => void
     listeners.add(listener);
     return () => listeners.delete(listener);
 };
+
+// The record migration over this sandbox's records, its phrase index kept in step with each record it adopts.
+const migrationOf = (deps: SessionsDeps, record: FileTranscriptRecord, index: SearchIndex): Parameters<typeof migrateOnThreads>[0] => ({
+    historyRoot: deps.historyRoot,
+    adopt: record.adopt,
+    indexed: () => index.versions("conversation"),
+    repin: (id, pinned) => index.extend(id, "conversation", pinned, []),
+    logger: deps.logger,
+});
 
 // Builds the sessions slice: the durable record, its blob sweeps, the phrase index and its backfill, and the purge.
 export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: SessionsSlice; readonly saidIndexMetrics: () => unknown } => {
@@ -298,16 +311,7 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
                     return dropped;
                 },
                 migrate: async (signal) => {
-                    const pass = migrateOnThreads(
-                        {
-                            historyRoot,
-                            adopt: transcriptRecord.adopt,
-                            indexed: () => saidIndex.versions("conversation"),
-                            repin: (id, pinned) => saidIndex.extend(id, "conversation", pinned, []),
-                            logger: deps.logger,
-                        },
-                        signal,
-                    );
+                    const pass = migrateOnThreads(migrationOf(deps, transcriptRecord, saidIndex), signal);
                     // allow(silent-catch): this pass's caller has its rejection from `await pass`; `migrating` only lets a later one wait it out.
                     migrating = pass.catch(() => undefined);
                     await pass;
@@ -321,6 +325,7 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
                 coverage: () => coverage,
                 onBehind: (listener) => listenTo(behind, listener),
             },
+            namedArtifacts: createNamedArtifacts({ historyRoot, workspaceRoot: deps.workspaceRoot, record: transcriptRecord, roster: deps.roster, logger: deps.logger }),
             // The index goes with the state; a purged conversation's rows would otherwise still be findable by phrase.
             purgeConversationState: async (removed, retained) => {
                 await purgeConversationState(deps.workspaceRoot, historyRoot, transcriptRecord.stored, removed, retained, deps.removeCodexRollout);

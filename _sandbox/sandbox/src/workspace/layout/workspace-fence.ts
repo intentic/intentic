@@ -107,6 +107,7 @@ export const fencedResolve = (fence: Fence, resolved: WorkspaceResolve): Workspa
     const nearby = (resolved.nearby ?? []).filter(opens);
     return {
         ...opt("path", path),
+        ...opt("folder", path === resolved.path ? resolved.folder : undefined),
         ...opt("others", others.length === 0 ? undefined : others),
         // The rename belongs to the match it was found as; one promoted past a fenced match was not renamed from it.
         ...opt("renamedFrom", path !== undefined && path === resolved.path ? resolved.renamedFrom : undefined),

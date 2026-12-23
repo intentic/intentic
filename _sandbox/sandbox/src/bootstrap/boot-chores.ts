@@ -207,7 +207,7 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                   },
                   // Base checkouts no live conversation asked for in a day (conversations/worktrees/bases/base-checkouts.ts).
                   { name: "base-checkouts", everyMs: HOUR_MS, run: async (): Promise<void> => void (await baseCheckoutsOf(services).sweep(Date.now())) },
-                  { name: "state-aged", everyMs: HOUR_MS, run: () => sweepAgedState(services.workspace.root, Date.now(), logger) },
+                  { name: "state-aged", everyMs: HOUR_MS, run: () => sweepAgedState(services.workspace.root, Date.now(), logger, services.namedArtifacts.all) },
                   // Root-scoped: a guest sharing the history root prunes nothing.
                   { name: "log-retention", everyMs: HOUR_MS, run: () => pruneLogFiles(logsRoot(config.historyRoot)) },
               ]
@@ -398,7 +398,7 @@ const startDiskPressure = (phase: BootPhase): (() => void) => {
             // What git and docker make again by themselves, before any file an agent left is deleted.
             referenceClonesRelief({ roots, logger }),
             ...(role.container ? [createDockerStorage({ processes: services.processes, logger }).relief(config.historyRoot)] : []),
-            leftoversRelief({ roots, historyRoot: config.historyRoot, now: Date.now }),
+            leftoversRelief({ roots, historyRoot: config.historyRoot, named: services.namedArtifacts.all, now: Date.now }),
         ],
         lastScan: () => readLastStorageScan(config.historyRoot),
         tell: async (level, state) => {

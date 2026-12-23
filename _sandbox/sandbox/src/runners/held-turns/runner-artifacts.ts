@@ -1,12 +1,12 @@
 import { open } from "node:fs/promises";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { ORPCError } from "@orpc/client";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 import {
     ARTIFACT_CHUNK_BYTES,
     ARTIFACT_FILE_MAX_BYTES,
-    ARTIFACTS_DIR,
     artifactDigest,
     artifactPart,
     fileDigest,

@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
 import { reportBox } from "../../../models/workspace/home/mediaBoxes";
 import { stopWaiting, whenNear } from "../../../models/workspace/home/nearViewport";
 import { queueArt } from "../../../models/workspace/home/artQueue";
+import { useViewScope } from "../../../app/workspaceScope";
 import { type ThumbnailKind, type TileEdge, tileArt } from "../../../models/workspace/home/thumbnails";
 
 // What a home tile draws in place of its glyph, a grid tile's and a gallery picture's alike: fetched once the tile is
@@ -80,6 +81,7 @@ export const useTileArt = (
     edge: () => TileEdge,
     art: Ref<HTMLElement | undefined>,
 ): TileArtState => {
+    const scope = useViewScope();
     const src = ref<string>();
     const as = ref<"picture" | "video">();
     const shown = ref(false);
@@ -104,7 +106,7 @@ export const useTileArt = (
         const version = versionOf(entry());
         takeBack?.();
         takeBack = queueArt(() =>
-            tileArt(entry(), wanted, at).then(
+            tileArt(entry(), wanted, at, scope.value).then(
                 async (answer) => {
                     // A larger picture replacing one already painted is decoded first; a first one paints as it lands.
                     if (src.value !== undefined && answer.as === `picture`) {

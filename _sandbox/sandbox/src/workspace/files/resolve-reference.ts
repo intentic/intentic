@@ -1,3 +1,4 @@
+import { ARTIFACTS_DIR, artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { MAX_REF_CANDIDATES, rankRefCandidates, referenceTails } from "@intentic/sandbox-contract/text/path-refs";
 import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 
@@ -5,11 +6,15 @@ import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/worksp
 // true path, the reference is tried as written, then progressively shorter tails, first match wins. When nothing
 // matches, that is the answer, with the files it may have meant beside it, rather than a path left to fail as if
 // deleted. The copy it resolves in arrives as a ReferenceView, so the ordering is testable without a workspace or index.
+//
+// The artifacts folder is a second place to look, a view of its own: no file search of the workspace lists it, and it is
+// the same folder in every copy. A reference that spells it out is looked for nowhere else, or a deleted
+// `…/artifacts/repro/src/index.ts` would open some project's `src/index.ts`.
 
 /** One copy of the workspace as a resolver sees it: a conversation's checkout over the shared tree, or the shared tree. */
 export interface ReferenceView {
-    // Whether a workspace-relative path names a real file in this copy; a `../` escape never counts as one.
-    readonly exists: (relPath: string) => boolean;
+    // What a path names in this copy; nothing for one that is not there, a `../` escape included.
+    readonly holds: (relPath: string) => Promise<"file" | "folder" | undefined>;
     // Files whose path is `tail` or ends in `/tail`, unranked, at most `limit`.
     readonly endingWith: (tail: string, limit: number) => Promise<readonly string[]>;
     // Files directly inside a folder whose path is `folder` or ends in `/folder`, unranked, at most `limit`.
@@ -112,22 +117,29 @@ const renameEndingWith = (view: ReferenceView, tail: string): WorkspaceResolve |
     return undefined;
 };
 
-export const resolveReference = async (reference: string, root: string, view: ReferenceView): Promise<WorkspaceResolve> => {
-    const tails = referenceTails(reference, root);
-    // The reference as written: only this branch sees paths the search index ignores.
-    const literal = tails[0];
-    if (literal === undefined) {
-        return {};
-    }
-    // Before existence: the shared tree still holds the name this copy moved its file away from, and showing that
-    // stale namesake is how a renamed file reads as the wrong one.
-    const moved = view.renamed.get(literal);
-    if (moved !== undefined) {
-        return { path: moved, renamedFrom: literal };
-    }
-    if (view.exists(literal)) {
-        return { path: literal };
-    }
+// The path itself, where the view holds it.
+const literallyIn = async (path: string, view: ReferenceView): Promise<WorkspaceResolve | undefined> => {
+    const held = path === `` ? undefined : await view.holds(path);
+    return held === undefined ? undefined : { path, ...(held === `folder` ? { folder: true as const } : {}) };
+};
+
+const nearbyAnswer = (nearby: readonly string[]): WorkspaceResolve =>
+    nearby.length === 0 ? {} : { nearby: [...new Set(nearby)].slice(0, MAX_REF_CANDIDATES) };
+
+// The workspace paths of what the artifacts view answers by paths of its own.
+const fromArtifacts = (found: string): string => `${ARTIFACTS_DIR}${found}`;
+
+// What a reference names as a path from the artifacts folder, as an agent that has been working there writes it, however
+// much of the way there it says.
+const pathInArtifacts = (reference: string): string => reference.replace(/^\.\//, ``).replace(/^(?:records\/)?artifacts\//, ``).replace(/\/+$/, ``);
+
+const inArtifacts = async (path: string, artifacts: ReferenceView): Promise<WorkspaceResolve | undefined> => {
+    const found = await literallyIn(path, artifacts);
+    return found?.path === undefined ? undefined : { ...found, path: fromArtifacts(found.path) };
+};
+
+// The first of the reference's tails that anything in this copy ends in.
+const byTail = async (tails: readonly string[], view: ReferenceView): Promise<WorkspaceResolve | undefined> => {
     for (const tail of tails) {
         // A tail can match several files; shared ranking puts the shallowest first, usually the one meant, and the rest
         // ride along so the reader can switch rather than be handed one silently.
@@ -140,6 +152,34 @@ export const resolveReference = async (reference: string, root: string, view: Re
             return renamed;
         }
     }
-    const nearby = await nearbyOf(literal, view);
-    return nearby.length === 0 ? {} : { nearby };
+    return undefined;
+};
+
+/** `artifacts` is the artifacts folder as a view of its own, its paths from that folder. */
+export const resolveReference = async (reference: string, root: string, view: ReferenceView, artifacts: ReferenceView): Promise<WorkspaceResolve> => {
+    const tails = referenceTails(reference, root);
+    // The reference as written: only this branch sees paths the search index ignores.
+    const literal = tails[0];
+    if (literal !== undefined) {
+        // Before existence: the shared tree still holds the name this copy moved its file away from, and showing that
+        // stale namesake is how a renamed file reads as the wrong one.
+        const moved = view.renamed.get(literal);
+        const found = moved === undefined ? await literallyIn(literal, view) : { path: moved, renamedFrom: literal };
+        if (found !== undefined) {
+            return found;
+        }
+    }
+    const spelled = artifactPathOf(reference)?.slice(ARTIFACTS_DIR.length);
+    if (spelled !== undefined) {
+        return (await inArtifacts(spelled, artifacts)) ?? nearbyAnswer((await nearbyOf(spelled, artifacts)).map(fromArtifacts));
+    }
+    const found = await byTail(tails, view);
+    if (found !== undefined || reference.startsWith(`/`)) {
+        return found ?? nearbyAnswer(literal === undefined ? [] : await nearbyOf(literal, view));
+    }
+    const path = pathInArtifacts(reference);
+    return (
+        (await inArtifacts(path, artifacts)) ??
+        nearbyAnswer([...(literal === undefined ? [] : await nearbyOf(literal, view)), ...(await nearbyOf(path, artifacts)).map(fromArtifacts)])
+    );
 };

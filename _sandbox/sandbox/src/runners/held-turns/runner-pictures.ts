@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { ToolCallContent } from "@intentic/sandbox-contract/events/requests";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { opt } from "../../opt.js";
-import { ARTIFACTS_DIR } from "../../workspace/files/stored/stored-artifacts.js";
 import { type ArtifactsHomeContext, askOptions, fetchHome } from "./runner-artifacts.js";
 
 /* THE PICTURES A RUNNER'S TURN SHOWED, BROUGHT HOME. A screenshot or a generated picture is written into the artifacts

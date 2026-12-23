@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, utimes, writeFil
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { type PageMediaFile, pageMediaScript } from "@intentic/sandbox-contract/text/pages";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { pageMediaKeyPath, signPageMedia } from "../../workspace/files/stored/stored-page-media.js";
-import { ARTIFACT_CHUNK_BYTES, ARTIFACTS_DIR, sha256Of } from "../../workspace/files/stored/stored-artifacts.js";
+import { ARTIFACT_CHUNK_BYTES, sha256Of } from "../../workspace/files/stored/stored-artifacts.js";
 import { PAGES_DIR } from "../../workspace/files/stored/stored-pages.js";
 import { type FileDoorDeps, listArtifactsDoor, readArtifactDoor, readPageMediaDoor } from "./runner-file-doors.js";
 import { replyHere, steerHere } from "../runner-service.js";

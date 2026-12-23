@@ -181,11 +181,12 @@ export const registerCoreSideViews = (): readonly Disposable[] => {
             const path = parsed?.path ?? ``;
             const name = basename(path);
             const agent = parsed?.agent;
+            const type = parsed?.folder === true ? `dir` : `file`;
             return {
                 title: name,
                 // A reference nothing matched has no file to wear the glyph of.
-                icon: parsed?.missing === true ? `link-broken` : isLockedWorkspacePath(path) ? `lock` : iconForEntry(name, `file`),
-                iconClass: explorerColorClass(name, `file`, false),
+                icon: parsed?.missing === true ? `link-broken` : isLockedWorkspacePath(path) ? `lock` : iconForEntry(name, type),
+                iconClass: explorerColorClass(name, type, false),
                 tip: {
                     title: path,
                     rows: agent === undefined ? undefined : [{ label: words.value.Agent, value: agentById(agent)?.title ?? agent }],

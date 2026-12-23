@@ -137,6 +137,7 @@ const body = useMarkdown(
     () => props.streaming,
     () => conversation.value.scope.value,
     prosePicture,
+    () => props.message.artifacts,
 );
 // A finished reply's values its model only ever read as tokens, marked, with a hover saying so (useShieldedWords.ts).
 const shielded = useShieldedMarks(body, () => props.message.role === `assistant` && !props.streaming);

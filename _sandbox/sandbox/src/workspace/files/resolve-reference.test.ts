@@ -1,4 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { type ReferenceView, resolveReference } from "./resolve-reference.js";
 
 const WORKSPACE = [
@@ -14,7 +15,7 @@ const endsWithPath = (path: string, tail: string): boolean => path === tail || p
 // One copy as the route presents it: existence, the two listings over the same files, and the copy's renames. `seen`
 // records what was searched for, in order.
 const viewOf = (files: readonly string[], renamed: ReadonlyMap<string, string> = new Map(), seen: string[] = []): ReferenceView => ({
-    exists: (relPath) => files.includes(relPath),
+    holds: async (relPath) => (files.includes(relPath) ? "file" : files.some((file) => file.startsWith(`${relPath}/`)) ? "folder" : undefined),
     endingWith: async (tail) => {
         seen.push(`**/${tail}`);
         return files.filter((file) => endsWithPath(file, tail));
@@ -26,8 +27,10 @@ const viewOf = (files: readonly string[], renamed: ReadonlyMap<string, string> =
     renamed,
 });
 
+const NO_ARTIFACTS = viewOf([]);
+
 const resolve = (reference: string, files: readonly string[] = WORKSPACE, seen: string[] = []) =>
-    resolveReference(reference, WORKSPACE_ROOT, viewOf(files, new Map(), seen));
+    resolveReference(reference, WORKSPACE_ROOT, viewOf(files, new Map(), seen), NO_ARTIFACTS);
 
 test("resolves the abbreviated path an agent writes once the area is established", async () => {
     expect(await resolve("pages/workspace/WorkspaceDesktop.vue")).toEqual({ path: "_editor/web/src/pages/workspace/WorkspaceDesktop.vue" });
@@ -70,7 +73,7 @@ describe("a file the conversation renamed", () => {
     const files = ["intentic/_hosts/installer/bib-config.toml", "intentic/_hosts/installer/config.toml"];
 
     test("opens the file where it went, even though the old name still exists in the shared tree", async () => {
-        expect(await resolveReference("intentic/_hosts/installer/config.toml", WORKSPACE_ROOT, viewOf(files, renamed))).toEqual({
+        expect(await resolveReference("intentic/_hosts/installer/config.toml", WORKSPACE_ROOT, viewOf(files, renamed), NO_ARTIFACTS)).toEqual({
             path: "intentic/_hosts/installer/bib-config.toml",
             renamedFrom: "intentic/_hosts/installer/config.toml",
         });
@@ -78,7 +81,7 @@ describe("a file the conversation renamed", () => {
 
     test("follows it from the short form an agent writes too", async () => {
         const moved = ["intentic/_hosts/installer/bib-config.toml"];
-        expect(await resolveReference("installer/config.toml", WORKSPACE_ROOT, viewOf(moved, renamed))).toEqual({
+        expect(await resolveReference("installer/config.toml", WORKSPACE_ROOT, viewOf(moved, renamed), NO_ARTIFACTS)).toEqual({
             path: "intentic/_hosts/installer/bib-config.toml",
             renamedFrom: "intentic/_hosts/installer/config.toml",
         });
@@ -111,5 +114,38 @@ describe("a reference nothing matches", () => {
         expect(nearby).toEqual(["intentic/_hosts/os-image/installer/bib-config.toml"]);
         expect(seen).toContain("**/os-image/installer/*");
         expect(seen).not.toContain("**/installer/*");
+    });
+});
+
+test("a folder is an answer, and says it is one", async () => {
+    expect(await resolve("docs/pages/")).toEqual({ path: "docs/pages", folder: true });
+});
+
+describe("the artifacts folder", () => {
+    const FOLDER = ARTIFACTS_DIR.slice(0, -1);
+    // Paths from the artifacts folder, as its own view answers them.
+    const LEFT = ["blood-port/cut-over.md", "blood-port/reports/a.md", "repro/src/bar.ts"];
+    const ask = (reference: string, files: readonly string[] = WORKSPACE) => resolveReference(reference, WORKSPACE_ROOT, viewOf(files), viewOf(LEFT));
+
+    test("a report is found by its path from there, the short form an agent working there writes", async () => {
+        const report = { path: `${FOLDER}/blood-port/cut-over.md` };
+        expect(await ask("blood-port/cut-over.md")).toEqual(report);
+        expect(await ask("artifacts/blood-port/cut-over.md")).toEqual(report);
+        expect(await ask(`/history/worktrees/agent-7/${FOLDER}/blood-port/cut-over.md`)).toEqual(report);
+        expect(await ask("blood-port/reports/")).toEqual({ path: `${FOLDER}/blood-port/reports`, folder: true });
+    });
+
+    test("a file of the code goes first", async () => {
+        expect(await ask("blood-port/cut-over.md", ["docs/blood-port/cut-over.md"])).toEqual({ path: "docs/blood-port/cut-over.md" });
+    });
+
+    test("a path that spells the folder out never opens a file of the code that ends alike", async () => {
+        expect(await ask(`/work/${FOLDER}/gone/src/foo.ts`)).toEqual({});
+        // Moved within the folder: offered from there.
+        expect(await ask(`/work/${FOLDER}/gone/src/bar.ts`)).toEqual({ nearby: [`${FOLDER}/repro/src/bar.ts`] });
+    });
+
+    test("a code path the workspace lacks is not answered with one an agent left there, only offered it", async () => {
+        expect(await ask("src/bar.ts")).toEqual({ nearby: [`${FOLDER}/repro/src/bar.ts`] });
     });
 });

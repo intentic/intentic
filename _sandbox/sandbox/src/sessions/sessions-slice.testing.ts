@@ -73,6 +73,8 @@ export const sessionsSliceFake = (context: SliceFakeContext) => {
             backfill: async () => {},
             indexing: () => false,
         },
+        // No artifacts folder to look in, so nothing is named.
+        namedArtifacts: { inTurn: async (_conversationId, rows) => rows.map(() => []), all: async () => new Set() },
         purgeConversationState: async () => {},
     } satisfies SessionsSlice;
 };

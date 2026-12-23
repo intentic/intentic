@@ -893,7 +893,8 @@ flowchart LR
   panel's lower part, under the tabs. A popped-out chat has a panel of its own, right of the chat where its checklist
   and usage strip stand while it is empty; "Open in …" from there goes to the main window, and a popped-out terminal
   or Browsers hands its references to the main window's panel. A phone has no side panel: there every reference
-  navigates as before. A file peek reads the copy it names (`VIEW_SCOPE`)
+  navigates as before. A reference to a folder lists it (`SideFolder.vue`), and what is picked there opens in a tab of its
+  own, so the folder stays to pick the next from. A file peek reads the copy it names (`VIEW_SCOPE`)
   without switching the Workspace's scope, and never edits, since the Workspace may hold the same path unsaved.
   _2026-09-29: peeks stack above the chat rather than sharing tabs with it. A tab would hide the chat that linked to
   the file, and typing to an agent while its preview updates needs both on screen. References from the side panel's

@@ -1,4 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 
 import { treeCache, treeCacheModule } from "../../testing/treeCache";
 
@@ -6,7 +7,7 @@ import { treeCache, treeCacheModule } from "../../testing/treeCache";
 // that key fails here rather than in every chat.
 jest.doMock("../queryPersistence", treeCacheModule);
 
-const { FILE_REF, parseRef, resolveInTree, toWorkspacePath } = await import("./fileRefs");
+const { resolveInTree, toWorkspacePath } = await import("./fileRefs");
 const { workspaceTreeKeyFor } = await import("./workspaceTreeCache");
 const { workspaceTreeKey } = await import("../../models/workspace/tree/workspaceTreeKey");
 const { workspaceAgent } = await import("../../app/workspaceScope");
@@ -48,21 +49,6 @@ beforeEach(() => {
     workspaceAgent.value = undefined;
 });
 
-describe(`parseRef`, () => {
-    it(`splits colon and paren line[:col] tails to the 1-based line`, () => {
-        expect(parseRef(`src/foo.ts:12:3`)).toEqual({ path: `src/foo.ts`, line: 12 });
-        expect(parseRef(`src/foo.ts:9`)).toEqual({ path: `src/foo.ts`, line: 9 });
-        expect(parseRef(`src/foo.ts(12,4)`)).toEqual({ path: `src/foo.ts`, line: 12 });
-        expect(parseRef(`src/foo.ts`)).toEqual({ path: `src/foo.ts` });
-    });
-
-    it(`reads a #L anchor, range and all`, () => {
-        expect(parseRef(`src/foo.ts#L12`)).toEqual({ path: `src/foo.ts`, line: 12 });
-        expect(parseRef(`src/foo.ts#L12-L20`)).toEqual({ path: `src/foo.ts`, line: 12 });
-        expect(parseRef(`src/foo.ts#L12-20`)).toEqual({ path: `src/foo.ts`, line: 12 });
-    });
-});
-
 describe(`toWorkspacePath`, () => {
     it(`strips git-diff side prefixes so a copied diff path opens the real file`, () => {
         // a/b are git's default prefixes, i/w/c/o mnemonicPrefix, 1/2 --no-index.
@@ -99,8 +85,18 @@ describe(`toWorkspacePath`, () => {
         expect(toWorkspacePath(`/work/intentic/src/foo.ts`, { agent: `c-1` })).toBe(`intentic/src/foo.ts`);
     });
 
-    it(`can't map an absolute path until the tree (container root) has loaded`, () => {
-        expect(toWorkspacePath(`/work/src/foo.ts`)).toBeUndefined();
+    it(`maps an absolute path before any tree has loaded, as a popped-out or a phone's chat never loads one`, () => {
+        expect(toWorkspacePath(`/work/src/foo.ts`)).toBe(`src/foo.ts`);
+        expect(toWorkspacePath(`/usr/lib/node.js`)).toBeUndefined();
+    });
+
+    it(`maps a path into the artifacts folder from any copy's root, whatever the tree holds`, () => {
+        seed(treeOf(WORKSPACE_ROOT, `repro/a.ts`));
+        const path = `${ARTIFACTS_DIR}repro/a.ts`;
+        for (const written of [path, `/work/${path}`, `/history/worktrees/agent-7/${path}`]) {
+            expect(toWorkspacePath(written)).toBe(path);
+            expect(resolveInTree(written)).toBeUndefined();
+        }
     });
 });
 
@@ -150,36 +146,5 @@ describe(`resolveInTree`, () => {
         expect(resolveInTree(`src/only-here.ts`)).toBeUndefined();
         workspaceAgent.value = `c-1`;
         expect(resolveInTree(`src/only-here.ts`)).toBe(`intentic/src/only-here.ts`);
-    });
-});
-
-// Grammar shared by the terminal's link addon and chat's markdown linkifier: too loose and ordinary prose sprouts dead
-// links.
-describe(`FILE_REF`, () => {
-    const matchOf = (text: string): string | undefined => FILE_REF.exec(text)?.[0];
-
-    it(`matches the reference forms tools and agents emit`, () => {
-        expect(matchOf(`see src/foo.ts for details`)).toBe(`src/foo.ts`);
-        expect(matchOf(`at ./src/foo.ts:42`)).toBe(`./src/foo.ts:42`);
-        expect(matchOf(`/work/src/foo.ts:12:3`)).toBe(`/work/src/foo.ts:12:3`);
-        expect(matchOf(`src/foo.ts(12,4)`)).toBe(`src/foo.ts(12,4)`);
-    });
-
-    it(`needs a directory segment and an extension, so ordinary words are never links`, () => {
-        expect(matchOf(`run package.json through it`)).toBeUndefined();
-        expect(matchOf(`import from @intentic/ui`)).toBeUndefined();
-        expect(matchOf(`the and/or case`)).toBeUndefined();
-        // A fraction or a version range is prose, not a path: the extension has to hold a letter.
-        expect(matchOf(`ratio 3/4.5`)).toBeUndefined();
-        expect(matchOf(`see v1.2/3.4 for details`)).toBeUndefined();
-        expect(matchOf(`scores 10/9.5 overall`)).toBeUndefined();
-    });
-
-    it(`still matches an extension that merely starts with a digit`, () => {
-        expect(matchOf(`dist/archive.7z`)).toBe(`dist/archive.7z`);
-    });
-
-    it(`does not start mid-token inside a URL: the URL linker owns that`, () => {
-        expect(matchOf(`https://example.com/foo.ts`)).toBeUndefined();
     });
 });

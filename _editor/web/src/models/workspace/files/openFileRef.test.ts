@@ -1,6 +1,7 @@
 // The full gesture: a rendered markdown link, a real click on it, and the editor tab that opens.
 import "@intentic/testing/dom";
 import { waitFor, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
+import { STATE_DIR } from "@intentic/constants";
 import { effectScope } from "vue";
 import { insidePath, type LinkQuery, page } from "@intentic/sandbox-contract/app-routes";
 import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
@@ -30,7 +31,7 @@ jest.doMock("../../../workbench/views/registry", () => ({ sectionReachable }));
 
 const { fileLinkDecorator, renderMarkdown } = await import("../../../lib/markdown/renderMarkdown");
 const { renderMarkdown: renderEngine } = await import("@intentic/ui/markdown");
-const { openFileRefFromEvent, openInWorkspace } = await import("./openFileRef");
+const { openFileRefFromEvent, openInWorkspace, openWorkspaceRef } = await import("./openFileRef");
 const { workspaceAgent } = await import("../../../app/workspaceScope");
 const { claimFloating } = await import("../../../workbench/window/floating");
 const { sideDocked, sideTabId, useSidePanel, closeAllTabs } = await import("../../../workbench/side/sideTabs");
@@ -303,6 +304,28 @@ describe(`a reference that is not simply one file`, () => {
         await waitFor(() => expect(inputs()).toEqual([{ path: `src/nowhere.ts`, missing: true }]));
         expect(openFile).not.toHaveBeenCalled();
         expect(push).not.toHaveBeenCalled();
+        expect(workspaceAgent.value).toBeUndefined();
+    });
+});
+
+describe(`a reference to a folder`, () => {
+    const panel = useSidePanel();
+    const FOLDER = `${STATE_DIR}/records/artifacts/blood-port`;
+
+    beforeEach(() => {
+        resolve.mockResolvedValue({ path: FOLDER, folder: true });
+    });
+
+    it(`is listed beside the section, from the tree every copy shares`, async () => {
+        sideDocked.value = true;
+        await openWorkspaceRef(`blood-port`, undefined, { agent: `c-1` });
+        expect(panel.tabs.value.map((tab) => tab.input)).toEqual([{ path: FOLDER, folder: true }]);
+    });
+
+    it(`opens as a folder in the Workspace, never as a file tab`, async () => {
+        await openWorkspaceRef(`blood-port`, undefined, { agent: `c-1` });
+        expect(openFile).not.toHaveBeenCalled();
+        expect(push).toHaveBeenCalledWith(atFile(FOLDER));
         expect(workspaceAgent.value).toBeUndefined();
     });
 });

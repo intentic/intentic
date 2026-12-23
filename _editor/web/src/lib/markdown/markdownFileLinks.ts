@@ -1,17 +1,28 @@
 import { agentScope, branchScope, scopeFields, type ViewScope } from "../../app/workspaceScope";
-import { FILE_REF, parseRef, resolveInTree, toWorkspacePath } from "../files/fileRefs";
+import type { NamedArtifact } from "@intentic/sandbox-contract/events/transcript";
+import { artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { FILE_REF, fileOfHref, isExternalHref, mentionKey, namesFile, parseRef } from "@intentic/sandbox-contract/text/files/file-mentions";
+import { resolveInTree, toWorkspacePath } from "../files/fileRefs";
 import { here, linkOf, page } from "../routes/links";
 import { namedPicture } from "./namedPictures";
 
 // File mentions in rendered markdown become clickable: a path is matched against the workspace tree and shown by
 // filename. Runs on the sanitized DOM, not the source or an HTML string, via a text-node walk, since a regex cannot
 // distinguish text from markup; the click lives in openFileRef.
+//
+// A message may carry the artifacts its words name, each found as its turn ended (TranscriptRow.artifacts). Such a name
+// links to that file whatever it looks like: a bare name, a folder, a path from the artifacts folder. Everything else is
+// matched here, or resolved on the click.
 
 // Global twin of the shared grammar; a text node is scanned for every match, unlike xterm's single-match need.
 const FILE_REF_ALL = new RegExp(FILE_REF.source, `g`);
 
-// Leaves the app: any scheme (http:, mailto:, vscode:) or protocol-relative `//host`; else it's a path.
-const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+/** Where the words being linked stand: the document's folder, whose copy they are about, and what they are known to name. */
+interface Words {
+    readonly dir: string | undefined;
+    readonly scope: ViewScope;
+    readonly named: ReadonlyMap<string, string>;
+}
 
 // A same-origin link to a file of the Workspace written out in full (in either frame, or in the form addresses had before
 // frames) is unwrapped back into its reference; any other host or page is left alone, since guessing more broadly would
@@ -68,9 +79,9 @@ export const resolveIn = (dir: string | undefined, path: string): string => {
 // a model's path is often only the tail. Matched in the copy the words are about (`agent`), never the one on screen: a
 // conversation's new file is in its checkout alone, and another copy's same-named file is a different file. An
 // unmatched reference keeps its literal form, resolved daemon-side on click.
-const linkTarget = (rawPath: string, dir: string | undefined, scope: ViewScope): string | undefined => {
-    const target = toWorkspacePath(rawPath, scope);
-    if (target === undefined || rawPath.startsWith(`/`)) {
+const linkTarget = (rawPath: string, { dir, scope, named: known }: Words): string | undefined => {
+    const target = known.get(mentionKey(rawPath)) ?? toWorkspacePath(rawPath, scope);
+    if (target === undefined || rawPath.startsWith(`/`) || known.has(mentionKey(rawPath)) || artifactPathOf(rawPath) !== undefined) {
         return target;
     }
     const named = resolveIn(dir, target);
@@ -79,8 +90,9 @@ const linkTarget = (rawPath: string, dir: string | undefined, scope: ViewScope):
 
 // What a scanned reference reads as once linked: `name.ext:line`, since the path identifies by tail, not full text.
 // Never applied to a link markdown itself authored, whose text is the author's own words.
+// A folder keeps its closing slash.
 const linkLabel = (rawPath: string, line: number | undefined): string => {
-    const name = rawPath.slice(rawPath.lastIndexOf(`/`) + 1);
+    const name = rawPath.slice(rawPath.lastIndexOf(`/`, rawPath.length - 2) + 1);
     return line === undefined ? name : `${name}:${line}`;
 };
 
@@ -104,53 +116,68 @@ const markFileLink = (anchor: HTMLAnchorElement, path: string, line: number | un
     anchor.title = line === undefined ? path : `${path}:${line}`;
 };
 
+// Whether a root-relative address is one of the app's own pages, which a link in prose may well point at.
+const ownPage = (href: string): boolean => {
+    const url = URL.parse(href, window.location.href);
+    return url !== null && linkOf(url.pathname) !== undefined;
+};
+
 // An anchor markdown itself produced. A relative target resolves as a file reference (`[label](path#L42)`); an
-// outbound one opens its own tab instead, since navigating in place would tear down the chat's running view.
-const linkifyAnchor = (anchor: HTMLAnchorElement, dir: string | undefined, scope: ViewScope): void => {
+// outbound one opens its own tab instead, since navigating in place would tear down the chat's running view. One to a
+// path of the container outside the workspace leads nowhere from here, so it stops being a link.
+const linkifyAnchor = (anchor: HTMLAnchorElement, words: Words): void => {
     const href = anchor.getAttribute(`href`);
     if (href === null || href === `` || href.startsWith(`#`)) {
         return;
     }
     // Checked before the external test, since a self-referencing full URL would otherwise be treated as external.
-    const own = EXTERNAL.test(href) ? ownWorkspaceRef(href) : undefined;
-    if (own === undefined && EXTERNAL.test(href)) {
-        anchor.setAttribute(`target`, `_blank`);
-        anchor.setAttribute(`rel`, `noopener noreferrer`);
+    const external = isExternalHref(href);
+    const written = external ? ownWorkspaceRef(href) : fileOfHref(href);
+    if (written === undefined) {
+        if (external) {
+            anchor.setAttribute(`target`, `_blank`);
+            anchor.setAttribute(`rel`, `noopener noreferrer`);
+        }
         return;
     }
-    const { path, line } = parseRef(own ?? href);
-    const target = linkTarget(path, dir, scope);
-    if (target === undefined) {
-        return;
+    const { path, line } = parseRef(written);
+    const target = linkTarget(path, words);
+    if (target !== undefined) {
+        markFileLink(anchor, target, line, words.scope);
+    } else if (!ownPage(href)) {
+        anchor.removeAttribute(`href`);
     }
-    markFileLink(anchor, target, line, scope);
 };
 
-// A bare file name with no folder (`shot-apply.png`), which FILE_REF leaves alone: too like any other word.
-const BARE_NAME = /^[\w@+-][\w.@+-]*\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/;
+// What a whole run of inline code names: an artifact the message is known to name or that it spells out, or the picture
+// this conversation's tools showed under that bare name (namedPictures.ts), which is all there is to go by while the turn
+// still runs. Only whole inline code: in running prose a name is too often the word, not the file.
+const codeTarget = (code: string, { named, scope }: Words): string | undefined => {
+    if (!namesFile(code)) {
+        return undefined;
+    }
+    const key = mentionKey(code);
+    return named.get(key) ?? artifactPathOf(key) ?? (key.includes(`/`) ? undefined : namedPicture(scope.agent, key));
+};
 
-// Inline code that is nothing but the bare name of a picture this conversation's tools showed (namedPictures.ts) links
-// to that picture. Only whole inline code: in running prose a name is too often the word, not the file.
-const linkifyNamedPicture = (node: Text, scope: ViewScope): boolean => {
-    const name = node.data.trim();
-    if (node.parentElement?.tagName !== `CODE` || node.parentElement.textContent?.trim() !== name || !BARE_NAME.test(name)) {
+const linkifyCode = (node: Text, words: Words): boolean => {
+    const code = node.data.trim();
+    const target = node.parentElement?.tagName === `CODE` && node.parentElement.textContent?.trim() === code ? codeTarget(code, words) : undefined;
+    if (target === undefined) {
         return false;
     }
-    const path = namedPicture(scope.agent, name);
-    if (path === undefined) {
-        return false;
-    }
+    const { path, line } = parseRef(code);
     const anchor = document.createElement(`a`);
-    anchor.textContent = node.data;
-    markFileLink(anchor, path, undefined, scope);
+    anchor.textContent = linkLabel(path, line);
+    markFileLink(anchor, target, line, words.scope);
     node.replaceWith(anchor);
     return true;
 };
 
 // Splits one text node around every file reference in it; left untouched as the original node when nothing maps
 // into the workspace.
-const linkifyText = (node: Text, dir: string | undefined, scope: ViewScope): void => {
-    if (linkifyNamedPicture(node, scope)) {
+const linkifyText = (node: Text, words: Words): void => {
+    if (linkifyCode(node, words)) {
         return;
     }
     const text = node.data;
@@ -160,7 +187,7 @@ const linkifyText = (node: Text, dir: string | undefined, scope: ViewScope): voi
     let taken = 0;
     for (let match = FILE_REF_ALL.exec(text); match !== null; match = FILE_REF_ALL.exec(text)) {
         const { path, line } = parseRef(match[0]);
-        const target = linkTarget(path, dir, scope);
+        const target = linkTarget(path, words);
         if (target === undefined) {
             // A path outside the workspace stays plain text.
             continue;
@@ -168,7 +195,7 @@ const linkifyText = (node: Text, dir: string | undefined, scope: ViewScope): voi
         parts.append(text.slice(taken, match.index));
         const anchor = document.createElement(`a`);
         anchor.textContent = linkLabel(path, line);
-        markFileLink(anchor, target, line, scope);
+        markFileLink(anchor, target, line, words.scope);
         parts.append(anchor);
         taken = match.index + match[0].length;
     }
@@ -179,10 +206,20 @@ const linkifyText = (node: Text, dir: string | undefined, scope: ViewScope): voi
     node.replaceWith(parts);
 };
 
+/** What a message is known to name, by the key a mention is looked up under (mentionKey). */
+export const artifactsByName = (artifacts: readonly NamedArtifact[] | undefined): ReadonlyMap<string, string> =>
+    new Map((artifacts ?? []).map(({ name, path }) => [name, path]));
+
 // Linkify every reference in a sanitized fragment, in place; `dir` resolves relative refs, `scope` names the
-// workspace copy. Skips <a> (already targeted) and <pre> (still the code placeholder); inline <code> is scanned.
-export const linkifyFileRefs = (fragment: DocumentFragment, dir: string | undefined, scope: ViewScope): void => {
-    fragment.querySelectorAll(`a`).forEach((anchor) => linkifyAnchor(anchor, dir, scope));
+// workspace copy, `named` what the words are known to name. Skips <a> (already targeted) and <pre> (still the code placeholder); inline <code> is scanned.
+export const linkifyFileRefs = (
+    fragment: DocumentFragment,
+    dir: string | undefined,
+    scope: ViewScope,
+    named: ReadonlyMap<string, string> = new Map(),
+): void => {
+    const words: Words = { dir, scope, named };
+    fragment.querySelectorAll(`a`).forEach((anchor) => linkifyAnchor(anchor, words));
     // Collected before any rewriting: replacing a node mid-walk invalidates the walker's position.
     const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
     const texts: Text[] = [];
@@ -193,5 +230,5 @@ export const linkifyFileRefs = (fragment: DocumentFragment, dir: string | undefi
             texts.push(node as Text);
         }
     }
-    texts.forEach((text) => linkifyText(text, dir, scope));
+    texts.forEach((text) => linkifyText(text, words));
 };

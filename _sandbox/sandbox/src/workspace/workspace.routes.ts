@@ -4,6 +4,7 @@ import { isInside } from "@intentic/base/contained";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { MAX_REF_CANDIDATES } from "@intentic/sandbox-contract/text/path-refs";
 import { previewUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { workspaceContract } from "@intentic/sandbox-contract/contracts/workspace.contract";
@@ -21,8 +22,8 @@ import { runFileApps } from "./layout/run-file.js";
 import { classifyWorkspace } from "./deps/classify.js";
 import { readModules } from "./deps/modules.js";
 import { discoverRepos, isValidRepoName, ROOT_REPO } from "./layout/repo-discovery.js";
-import { resolveReference } from "./files/resolve-reference.js";
-import { createCheckoutOverlays, NO_OVERLAY, overlaidView } from "./files/checkout-overlay.js";
+import { type ReferenceView, resolveReference } from "./files/resolve-reference.js";
+import { createCheckoutOverlays, NO_OVERLAY, overlaidView, searchIn } from "./files/checkout-overlay.js";
 import { type IsolatedAgent, isIsolated, type RepoRecord } from "../conversations/registry/agents-store.js";
 import { agentRepoChanges } from "../conversations/land/agent-changes.js";
 import { behindCount } from "./layout/workspace-setup.js";
@@ -50,17 +51,20 @@ import { callerEditFence } from "../areas/area-scope.js";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { publicAddressOf } from "../env.config.js";
 
-// Every shared-tree file a glob matches, listed by the search box's own file search (a ripgrep walk, 25 to 40 ms over
-// /work on 2026-11-18): what a reference is searched with.
-const sharedGlob =
-    (services: Services, signal: AbortSignal | undefined) =>
-    async (glob: string): Promise<readonly string[]> => {
-        const found = await services.textSearch.files(
-            { root: services.workspace.root, query: glob, ignored: false, paths: undefined, globs: [], notGlobs: [], limit: MAX_REF_CANDIDATES },
-            signal,
-        );
+// Every file below `root` a glob matches, listed by the search box's own file search (a ripgrep walk, 25 to 40 ms over
+// /work on 2026-11-18): what a reference is searched with. `ignored` walks what git ignores too.
+const globIn = (services: Services, folder: string, ignored: boolean, signal: AbortSignal | undefined) =>
+    searchIn(folder, async (root, query) => {
+        const found = await services.textSearch.files({ root, query, ignored, paths: undefined, globs: [], notGlobs: [], limit: MAX_REF_CANDIDATES }, signal);
         return found.groups.map((group) => group.path);
-    };
+    });
+
+// The artifacts folder as a reference is looked for in it: one for every copy, which the search of the shared tree
+// leaves out.
+const artifactsView = (services: Services, signal: AbortSignal | undefined): ReferenceView => {
+    const root = join(services.workspace.root, ARTIFACTS_DIR);
+    return overlaidView({ checkout: root, shared: root, overlay: NO_OVERLAY, matching: globIn(services, root, true, signal) });
+};
 
 // A conversation's whole change list per repo, since it branched: what its checkout holds that the index cannot see.
 const cumulativeChanges =
@@ -191,11 +195,9 @@ export const createWorkspaceRoutes = (services: Services) => {
             // A branch has no such list: its checkout answers for a name as written, the shared tree for a partial one.
             const entry = input.agent === undefined ? undefined : services.agents.entry(input.agent);
             const overlay = checkout === services.workspace.root || entry === undefined || !isIsolated(entry) ? NO_OVERLAY : await overlays.of(entry);
-            const resolved = await resolveReference(
-                input.path,
-                services.workspace.root,
-                overlaidView({ checkout, shared: services.workspace.root, overlay, matching: sharedGlob(services, signal) }),
-            );
+            const { root } = services.workspace;
+            const copy = overlaidView({ checkout, shared: root, overlay, matching: globIn(services, root, false, signal) });
+            const resolved = await resolveReference(input.path, root, copy, artifactsView(services, signal));
             // Unresolvable, not refused: to a fenced reader a file outside their folders simply is not in the
             // workspace, and a refusal here would confirm that it is.
             return fencedResolve(fence, resolved);

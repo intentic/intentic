@@ -2,14 +2,14 @@ import { execFile } from "node:child_process";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
-import { statePath } from "../../state-paths.js";
+import { statePath, stateRelPath } from "../../state-paths.js";
 import { createWorkspaceTrash } from "../files/trash/workspace-trash.js";
 
 // Garbage collection for everything under `.intentic` classified as disposable; the state table says what a tree is,
 // this decides what happens to it. Every rule is derived from a class, not a judgment about content:
 // - tmp/ (derived scratch) is emptied at boot, when nothing can be mid-write
 // - the pnpm store is pruned via pnpm's own unreferenced-blob definition of garbage
-// - browser screenshots age out after 30 days, since a transcript that outlives its images degrades to a path string
+// - browser screenshots age out after 30 days, those a message still names aside
 // - the file view's trash ages out after a day, its Undo window
 // - what a removed feature left behind is deleted at boot, once nothing can be writing it
 
@@ -42,16 +42,19 @@ const emptyDir = async (dir: string, log: Logger, what: string): Promise<void> =
 
 // Top-level files only, the shape both capture dirs have: @playwright/mcp writes flat page-*/console-* files alongside
 // named shots.
-const sweepAgedCaptures = async (dir: string, now: number, log: Logger): Promise<void> => {
+const sweepAgedCaptures = async (dir: string, now: number, log: Logger, named: () => Promise<ReadonlySet<string>>): Promise<void> => {
     const entries = await readdir(dir).catch(() => [] as string[]);
-    await Promise.all(
+    const looked = await Promise.all(
         entries.map(async (entry) => {
-            const path = join(dir, entry);
-            const stats = await stat(path).catch(() => undefined);
-            if (stats?.isFile() === true && now - stats.mtimeMs > SCREENSHOT_RETENTION_MS) {
-                await remove(path, log, "an aged browser capture");
-            }
+            const stats = await stat(join(dir, entry)).catch(() => undefined);
+            return stats?.isFile() === true && now - stats.mtimeMs > SCREENSHOT_RETENTION_MS ? [entry] : [];
         }),
+    );
+    const aged = looked.flat();
+    // Asked only once there is something to delete: the first answer reads every conversation's record.
+    const spare = aged.length === 0 ? new Set<string>() : await named();
+    await Promise.all(
+        aged.filter((entry) => !spare.has(stateRelPath(".intentic/records/artifacts/", "browser", entry))).map((entry) => remove(join(dir, entry), log, "an aged browser capture")),
     );
 };
 
@@ -76,11 +79,11 @@ export const sweepStateAtBoot = async (workspaceRoot: string, log: Logger): Prom
     if ((await stat(storeDir).catch(() => undefined))?.isDirectory() === true) {
         await pruneStore(storeDir, log);
     }
-    await sweepAgedState(workspaceRoot, Date.now(), log);
 };
 
 // The recurring half; cheap enough to run hourly, as a chore on the housekeeping clock (bootstrap/boot-chores.ts).
-export const sweepAgedState = async (workspaceRoot: string, now: number, log: Logger): Promise<void> => {
-    await sweepAgedCaptures(statePath(workspaceRoot, ".intentic/records/artifacts/", "browser"), now, log);
+// `named` answers which artifacts the conversations' messages name (sessions/record/named-artifacts.ts).
+export const sweepAgedState = async (workspaceRoot: string, now: number, log: Logger, named: () => Promise<ReadonlySet<string>>): Promise<void> => {
+    await sweepAgedCaptures(statePath(workspaceRoot, ".intentic/records/artifacts/", "browser"), now, log, named);
     await createWorkspaceTrash(statePath(workspaceRoot, ".intentic/local/trash/")).sweep(now);
 };

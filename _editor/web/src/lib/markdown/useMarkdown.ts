@@ -1,3 +1,4 @@
+import type { NamedArtifact } from "@intentic/sandbox-contract/events/transcript";
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from "vue";
 import { fileRefTree } from "../files/fileRefs";
 import { agentScope } from "../../app/workspaceScope";
@@ -27,8 +28,10 @@ const parses = new Map<
     { readonly tree: unknown; readonly named: unknown; readonly drawn: ReadonlyMap<string, string | null | undefined>; readonly parsed: ParsedMarkdown }
 >();
 
-export const cachedParse = (source: string, agent: string | undefined, picture?: ScopedPicture): ParsedMarkdown => {
-    const key = `${agent ?? ``}\u0000${picture === undefined ? `` : `p`}\u0000${source}`;
+export const cachedParse = (source: string, agent: string | undefined, picture?: ScopedPicture, artifacts?: readonly NamedArtifact[]): ParsedMarkdown => {
+    // What the words are known to name is part of what they are: a turn's names land once it has settled.
+    const names = (artifacts ?? []).map(({ name, path }) => `${name}\u0001${path}`).join(`\u0001`);
+    const key = `${agent ?? ``}\u0000${picture === undefined ? `` : `p`}\u0000${names}\u0000${source}`;
     const scope = agentScope(agent);
     // The tree of the copy these words are about, which is the one their file links resolved against.
     const tree = fileRefTree(scope);
@@ -50,7 +53,7 @@ export const cachedParse = (source: string, agent: string | undefined, picture?:
                   drawn.set(path, answer);
                   return answer;
               };
-    const parsed = parseMarkdownParts(source, agent, draw);
+    const parsed = parseMarkdownParts(source, agent, draw, artifacts);
     parses.set(key, { tree, named, drawn, parsed });
     if (parses.size > CACHED_PARSES) {
         const oldest = parses.keys().next().value;
@@ -62,17 +65,19 @@ export const cachedParse = (source: string, agent: string | undefined, picture?:
 };
 
 // `picture` draws the pictures the words name by file (markdownImages.ts' prosePicturePath); without it they are left as
-// written. It lives above this layer (the workspace's picture cache), so the surface hands it in.
+// written. It lives above this layer (the workspace's picture cache), so the surface hands it in. `artifacts` is what the
+// finished words are known to name (TranscriptRow.artifacts).
 export const useMarkdown = (
     source: MaybeRefOrGetter<string>,
     streaming: MaybeRefOrGetter<boolean>,
     agent?: MaybeRefOrGetter<string | undefined>,
     picture?: ScopedPicture,
+    artifacts?: MaybeRefOrGetter<readonly NamedArtifact[] | undefined>,
 ): ComputedRef<RenderedMarkdown> => {
     // Held for the caller's lifetime so a message keeps its boundary; unused cost when the text never streams.
     const stream = createStreamingMarkdown(() => toValue(agent), picture);
     // Finished text parses once per source; a highlight landing or a copy press anywhere re-runs only the render.
-    const parsed = computed(() => (toValue(streaming) ? undefined : cachedParse(toValue(source), toValue(agent), picture)));
+    const parsed = computed(() => (toValue(streaming) ? undefined : cachedParse(toValue(source), toValue(agent), picture, toValue(artifacts))));
     return computed(() => {
         const whole = parsed.value;
         return whole === undefined ? stream.render(toValue(source)) : renderParsedMarkdown(whole);

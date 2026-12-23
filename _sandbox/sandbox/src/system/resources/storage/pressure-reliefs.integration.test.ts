@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { statePath } from "../../../state-paths.js";
 import { expireLeftovers, leftoversRelief, LEFTOVERS_KEEP_MS } from "./pressure-reliefs.js";
 import { SHELF_BYTES } from "./storage-catalog.js";
+import { NAMED_WHOLE_BYTES } from "./storage-clean.js";
 
 let base: string;
 let work: string;
@@ -31,8 +32,14 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe("week-old leftovers", () => {
     const artifacts = (): string => statePath(work, ".intentic/records/artifacts/");
-    const relief = () =>
-        leftoversRelief({ roots: async () => ({ workspace: work, history }), historyRoot: history, programs: async () => [], now: Date.now });
+    const relief = (named: readonly string[] = []) =>
+        leftoversRelief({
+            roots: async () => ({ workspace: work, history }),
+            historyRoot: history,
+            named: async () => new Set(named.map((path) => `.intentic/records/artifacts/${path}`)),
+            programs: async () => [],
+            now: Date.now,
+        });
 
     test("browser captures and artifacts untouched for a week go, oldest first; newer ones and conversations' attachments stay", async () => {
         put(join(artifacts(), "browser/page-old.png"), LEFTOVERS_KEEP_MS + 60_000);
@@ -65,6 +72,32 @@ describe("week-old leftovers", () => {
         expect(existsSync(join(artifacts(), "report/img/chart.png"))).toBe(true);
         expect(readdirSync(join(artifacts(), "subagents"))).toEqual(["sub-new"]);
         expect(existsSync(join(artifacts(), "pages/fair-sage-ey2r/1.html"))).toBe(true);
+    });
+
+    // Every dead link in one sandbox's chats named a file this had taken from under the message (2026-12-23).
+    test("what a conversation's message names stays, with the folder it came in; its neighbours go", async () => {
+        const old = LEFTOVERS_KEEP_MS * 10;
+        for (const path of ["blood-port/cut-over.md", "blood-port/img/chart.png", "gallery/index.html", "scratch/notes.md", "app.png", "browser/shot.png", "browser/page-1.png"]) {
+            put(join(artifacts(), path), old);
+        }
+        expect(await relief(["blood-port/cut-over.md", "gallery", "app.png", "browser/shot.png", "browser"]).free(async () => false)).toBe(2);
+        expect(readdirSync(artifacts()).toSorted()).toEqual(["app.png", "blood-port", "browser", "gallery"]);
+        expect(existsSync(join(artifacts(), "blood-port/img/chart.png"))).toBe(true);
+        expect(readdirSync(join(artifacts(), "browser"))).toEqual(["shot.png"]);
+    });
+
+    test("a big working folder keeps only the files a message names", async () => {
+        const old = LEFTOVERS_KEEP_MS * 2;
+        put(join(artifacts(), "motion/out/final.mp4"), old);
+        put(join(artifacts(), "motion/frames/0002.png"), old);
+        put(join(artifacts(), "motion/frames/0001.png"));
+        truncateSync(join(artifacts(), "motion/frames/0001.png"), NAMED_WHOLE_BYTES);
+        utimesSync(join(artifacts(), "motion/frames/0001.png"), (Date.now() - old) / 1000, (Date.now() - old) / 1000);
+        expect(await relief(["motion/out/final.mp4", "motion"]).free(async () => false)).toBe(1);
+        expect(readdirSync(join(artifacts(), "motion"))).toEqual(["out"]);
+        // Trimmed already: nothing more to take, so nothing is said to have been taken.
+        expect(await relief(["motion/out/final.mp4", "motion"]).free(async () => false)).toBe(0);
+        expect(existsSync(join(artifacts(), "motion/out/final.mp4"))).toBe(true);
     });
 
     test("none goes once the disk has room", async () => {

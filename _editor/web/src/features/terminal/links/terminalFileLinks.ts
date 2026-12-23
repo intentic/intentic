@@ -1,6 +1,7 @@
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import type { Terminal } from "@xterm/xterm";
-import { FILE_REF, parseRef, toWorkspacePath } from "../../../lib/files/fileRefs";
+import { FILE_REF, parseRef } from "@intentic/sandbox-contract/text/files/file-mentions";
+import { toWorkspacePath } from "../../../lib/files/fileRefs";
 import { openWorkspaceRef } from "../../../models/workspace/files/openFileRef";
 
 /* Ctrl/Cmd+click a file reference in terminal output → open it in the workspace editor at the referenced line. */

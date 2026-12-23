@@ -263,15 +263,15 @@ let heldBytes = 0;
 const largest = new Map<string, TileArt>();
 
 // A rewritten file (same path, new size) is a new picture.
-const versionKey = (entry: WorkspaceTreeEntry): string => `${scopeKey(workspaceView.value)}\n${entry.path} ${entry.size ?? 0}`;
-const artKey = (entry: WorkspaceTreeEntry, use: TileEdge | "stream" | "original"): string => `${versionKey(entry)}\n${use}`;
+const versionKey = (entry: WorkspaceTreeEntry, scope: ViewScope = workspaceView.value): string => `${scopeKey(scope)}\n${entry.path} ${entry.size ?? 0}`;
+const artKey = (entry: WorkspaceTreeEntry, use: TileEdge | "stream" | "original", scope?: ViewScope): string => `${versionKey(entry, scope)}\n${use}`;
 
 // A video's frame as the daemon cut it, or undefined where it cannot: a sandbox without ffmpeg refuses a video as it
 // refuses an SVG (415).
-const posterAt = async (entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Blob | undefined> => {
+const posterAt = async (scope: ViewScope, entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Blob | undefined> => {
     try {
         // allow(route-literal): the daemon's own rendition route, which blobOf asks the sandbox for
-        return await blobOf(`/workspace/thumb?${queryOf(workspaceView.value, entry.path, renditionAt(edge))}`, `image/webp`);
+        return await blobOf(`/workspace/thumb?${queryOf(scope, entry.path, renditionAt(edge))}`, `image/webp`);
     } catch (error) {
         if (refusedWith(error, NOT_RENDERED)) {
             return undefined;
@@ -280,14 +280,14 @@ const posterAt = async (entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Blob
     }
 };
 
-const fetchArt = async (entry: WorkspaceTreeEntry, kind: ThumbnailKind, edge: TileEdge): Promise<TileArt> => {
+const fetchArt = async (scope: ViewScope, entry: WorkspaceTreeEntry, kind: ThumbnailKind, edge: TileEdge): Promise<TileArt> => {
     // A video's frame first: a player seeking into a film that opens on a fade draws a white card.
-    const drawn = kind === `video` ? await posterAt(entry, edge) : await pictureBlob(workspaceView.value, entry.path, renditionAt(edge));
+    const drawn = kind === `video` ? await posterAt(scope, entry, edge) : await pictureBlob(scope, entry.path, renditionAt(edge));
     if (drawn !== undefined) {
         return { url: URL.createObjectURL(drawn), as: `picture`, edge, bytes: drawn.size };
     }
     if (kind === `video`) {
-        return { url: await mediaUrl(entry.path), as: `video`, edge, bytes: 0 };
+        return { url: await mediaUrl(entry.path, { scope }), as: `video`, edge, bytes: 0 };
     }
     throw new Error(`Nothing to draw for ${entry.path}.`);
 };
@@ -355,9 +355,9 @@ const once = (key: string, version: string, fetch: () => Promise<TileArt>): Prom
     return kept.art;
 };
 
-/** What a home tile draws for an entry at `edge` device pixels, fetched once per version of the file and edge. */
-export const tileArt = (entry: WorkspaceTreeEntry, kind: ThumbnailKind, edge: TileEdge = 256): Promise<TileArt> =>
-    once(artKey(entry, edge), versionKey(entry), () => fetchArt(entry, kind, edge));
+/** What a home tile draws for an entry of `scope`'s copy at `edge` device pixels, fetched once per version of the file and edge. */
+export const tileArt = (entry: WorkspaceTreeEntry, kind: ThumbnailKind, edge: TileEdge = 256, scope: ViewScope = workspaceView.value): Promise<TileArt> =>
+    once(artKey(entry, edge, scope), versionKey(entry, scope), () => fetchArt(scope, entry, kind, edge));
 
 // Past this a picture is not fetched whole for a look, and its largest rendition is what the lightbox keeps drawing.
 const ORIGINAL_MAX_BYTES = 24 * 1024 * 1024;

@@ -1,5 +1,6 @@
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import type { Logger } from "pino";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { AgentDomainPolicy } from "@intentic/sandbox-contract/schemas/settings";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { clipTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -1005,6 +1006,39 @@ describe(`the record`, () => {
         await waitFor(() => expect(order).toEqual([`finished`]));
         write?.();
         await waitFor(() => expect(order).toEqual([`finished`, `recorded`]));
+    });
+
+    it(`keeps which artifacts its words name, looked up as the turn ends and told to whoever is watching`, async () => {
+        const { turnFn, push, close } = crankedTurn();
+        const artifacts = [{ name: `plan.md`, path: `${ARTIFACTS_DIR}plan/plan.md` }];
+        const recorded: (readonly TranscriptRow[])[] = [];
+        const run = started(
+            startTurnRun(deps, turnFn, turn(`c-names`), {
+                opening,
+                named: async (rows) => rows.map((row) => (row.role === `assistant` ? artifacts : [])),
+                transcript: async (rows) => void recorded.push(rows),
+            }),
+        );
+        const { head, entries } = run.attach(() => new Error(`fell behind`));
+        push({ kind: `delta`, text: `See \`plan.md\`.` });
+        push({ kind: `done` });
+        close();
+        let watched: TranscriptRow[] = [...head.rows];
+        for await (const entry of entries) {
+            watched = entry.kind === `patch` ? applyTranscriptPatch(watched, entry.patch) : watched;
+        }
+        expect(recorded[0]?.map((row) => row.artifacts)).toEqual([undefined, artifacts]);
+        expect(watched).toEqual([...(recorded[0] ?? [])]);
+    });
+
+    it(`is written with the names as they stand when looking them up fails`, async () => {
+        const { turnFn, push, close } = crankedTurn();
+        const transcript = jest.fn(async () => {});
+        const run = started(startTurnRun(deps, turnFn, turn(`c-names-fail`), { opening, named: () => Promise.reject(new Error(`no folder`)), transcript }));
+        push({ kind: `done` });
+        close();
+        await run.waitUntilRecorded();
+        expect(transcript).toHaveBeenCalledTimes(1);
     });
 
     // A reader that asks the record for the run as its stream ends must find it there: `end` waits for the write.

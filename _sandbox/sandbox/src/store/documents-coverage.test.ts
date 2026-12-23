@@ -73,6 +73,8 @@ const CACHES_OUTSIDE_RUNTIMES = [
     "endpoints/endpoint-tool-calls.ts",
     // A geo exit provider's relay or server catalog, refreshed past its TTL.
     "exit/exit-catalog.ts",
+    // The artifacts each conversation's messages name, read off the records again when it is lost or no longer reads.
+    "sessions/record/named-artifacts.ts",
     // The last finished disk scan, shown until the next scan replaces it; one this build cannot read is no scan yet.
     "system/resources/storage/disk-storage.ts",
 ];

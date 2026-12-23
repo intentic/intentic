@@ -1,7 +1,7 @@
 import { type AgentEvent, isTurnFact, type TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { isParkKind, type ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
-import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { NamedArtifact, TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { withClippedTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
@@ -18,7 +18,8 @@ import { opt } from "../../../opt.js";
 import { commandListOf, recordCommands } from "../../providers/agent-commands.js";
 import { Mailbox } from "../../../seams/frame-backlog.js";
 import { turnPulseOf } from "./turn-pulse.js";
-import { settledOf } from "./turn-closing.js";
+import { notedNames, type RecordPorts, settleRecord } from "./settle/settle-record.js";
+import { settledOf } from "./settle/turn-closing.js";
 import { StandingFacts } from "./attach/standing-facts.js";
 import { planAnswerRows } from "./plan-answer.js";
 import type { RunLog, RunLogHead } from "../../../sessions/run-log.js";
@@ -150,6 +151,11 @@ export class TurnRun implements LiveRun {
         this.wake();
     }
 
+    // Which artifacts each row names, by position, told to its followers as any change to a row is.
+    nameArtifacts(named: readonly (readonly NamedArtifact[])[]): void {
+        this.publish(notedNames(this.fold.rows, named));
+    }
+
     // Resolves once the run has finished: its last frame is folded and it no longer holds the conversation. Stop uses this
     // as its acknowledgement boundary. The durable transcript may still be being written then (waitUntilRecorded).
     async waitUntilFinished(): Promise<void> {
@@ -267,7 +273,7 @@ export class TurnRun implements LiveRun {
 const heldWhole = (event: AgentEvent): AgentEvent => (event.kind === "error" ? { ...event, held: { ran: false } } : event);
 
 // Everything a run needs beyond the turn; every field optional, since the turn must run without any of them.
-export interface RunOptions {
+export interface RunOptions extends RecordPorts {
     readonly observer?: TurnObserver;
     // Whether the in-flight turn is written down so a daemon death doesn't lose it: filed with the conversation's actor,
     // whose `begin` writes it with the turn's opening entry (turn-journal.ts).
@@ -277,9 +283,6 @@ export interface RunOptions {
     // The run a restart cut while it waited on a person, carried on as itself (turn-resume.ts, rehydrateParkedTurn): its
     // id, its start, and the rows it had drawn, which stand in for `opening`. Absent, the run is a new one.
     readonly continues?: { readonly id: string; readonly startedAt: number; readonly rows: readonly TranscriptRow[] };
-    // Where the settled turn's durable transcript is written down (sessions/transcript-record.ts); `false` is a write
-    // that did not land, which keeps the run's log and its journal entry for whoever records it next.
-    readonly transcript?: (rows: readonly TranscriptRow[], steerRows: readonly number[]) => Promise<unknown>;
     // Opens the log a journalled run's rows are written to as they are drawn (sessions/run-log.ts), what a boot after a
     // death mid-turn records the turn from.
     readonly log?: (head: RunLogHead) => RunLog;
@@ -366,21 +369,6 @@ const expireRetained = (deps: RunDeps, conversationId: string, run: TurnRun): vo
     expiry.unref();
 };
 
-// The settled run onto the record: true once its rows are there, or there was nothing to write (a turn refused before it
-// ran is not written at all, since the conversation's queue holds its message for another press); false for a write
-// that did not land.
-const writeSettled = async (run: TurnRun, transcript: RunOptions["transcript"]): Promise<boolean> => {
-    if (transcript === undefined || run.ranNothing) {
-        return true;
-    }
-    try {
-        return (await transcript(run.rows, run.steerRows)) !== false;
-    } catch {
-        // allow(silent-catch): a write that threw is one that did not land, which the answer carries on.
-        return false;
-    }
-};
-
 // A run of its own, opening on what `opening` builds for the instant it starts.
 const newRun = (opening: RunOptions["opening"]): TurnRun => {
     const startedAt = Date.now();
@@ -399,7 +387,7 @@ export function startTurnRun(
     deps: RunDeps,
     turnFn: TurnStarter["stream"],
     sent: ConversationTurn,
-    { observer, journalled = false, opening, continues, transcript, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
+    { observer, journalled = false, opening, continues, transcript, named, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
@@ -569,7 +557,7 @@ export function startTurnRun(
             // Durable transcript, written once the turn is whole, including a settled failure or an abort. Journal deletion
             // is the commit point, so the record goes first and a crash can't lose both. The log then goes, or is kept for
             // whoever writes the record next.
-            const recorded = await writeSettled(run, transcript);
+            const recorded = await settleRecord(run, { transcript, named });
             await runLog?.close(recorded);
             try {
                 endJournal(recorded);
