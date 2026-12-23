@@ -169,6 +169,18 @@ describe(`a sandbox that never placed its jobs`, () => {
     });
 });
 
+// A role is placed as a job is, but suggested nothing: on none it follows the chat, which nobody has to put right.
+test(`a role is listed on its setup after the jobs there, and on none apart from the jobs waiting`, () => {
+    const worn = [{ id: `role-maya` }, { id: `role-ops` }];
+    const placed = applied(FRESH, withJobOn(FRESH, KNOWN, `role-maya`, `high`));
+    const view = setupsView(applied(placed, withJobOn(placed, KNOWN, `pipeline-fix`, `high`)), [CLAUDE], JOBS, worn);
+    expect(view.setups.find((setup) => setup.id === `high`)?.roles).toEqual([`pipeline-fix`, `role-maya`]);
+    expect(view.following).toEqual([`role-ops`]);
+    expect(view.unassigned).toEqual(JOB_IDS.filter((id) => id !== `pipeline-fix`));
+    // A sandbox that never placed its jobs has every role on none, though its jobs are on their suggestions.
+    expect(setupsView({ modelSetups: [] }, [CLAUDE], JOBS, worn)).toMatchObject({ unassigned: [], following: [`role-maya`, `role-ops`] });
+});
+
 test(`a choice for a switched-off extension's job is kept through a move, and read again once it is back`, () => {
     const settings: SetupSettings = { modelSetups: [], roleSetups: { "commit-message": `low`, "nightly-audit": `high` } };
     const moved = applied(settings, withJobOn(settings, KNOWN, `commit-message`, `medium`));

@@ -48,6 +48,7 @@ const harness = (initial: Partial<SandboxSettings> = {}) => {
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
         automations: unstubbed<Services["automations"]>("automations", { list: async () => [] }),
+        roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { verifyExtensionToken: (presented) => GRANTS.get(presented) }),
         orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),
         sandboxSettings,

@@ -4,6 +4,7 @@ import type { OrpcContext } from "./app-env.js";
 import { createActivityRoutes } from "./activity/activity.routes.js";
 import { createAlertsRoutes } from "./alerts/alerts.routes.js";
 import { createAuditRoutes } from "./audit/audit.routes.js";
+import { servedModelRoles } from "./agent/models/declared-roles.js";
 import { createAgentRoutes } from "./agent/routes/agent.routes.js";
 import { createProvidersRoutes } from "./agent/routes/providers.routes.js";
 import { createAgentsRoutes } from "./conversations/agents.routes.js";
@@ -292,7 +293,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     approvals: createApprovalsRoutes(services),
     extensions: createExtensionsRoutes(services),
     forge: createForgeRoutes(services),
-    roles: createRolesRoutes(services),
+    roles: createRolesRoutes(services, () => servedModelRoles(services)),
     // A person's live view of the runner a conversation runs on (runners/live/).
     runners: createRunnerViewsRoutes(services),
     services: createServicesRoutes(services),

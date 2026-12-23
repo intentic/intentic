@@ -9,7 +9,7 @@ import { givenRole } from "../../../conversations/home/home-role.js";
 
 // Which provider, model and loop a turn runs on, decided once for every turn the daemon starts, whichever door it comes
 // through (turn-doors.ts: `start`, `run`, `stream`). A run journals its turn again once it is resolved, so a restart keeps
-// the model it started on rather than a changed setting. The role's ladder is asked before the role's; if neither answers, the
+// the model it started on rather than a changed setting. The role's setup is asked before the job's; if neither answers, the
 // turn keeps no pin.
 
 // Each knob fills only where the turn is silent about it, since these can arrive independently of the model (a surface

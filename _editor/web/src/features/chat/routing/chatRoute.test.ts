@@ -11,11 +11,15 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // halves the chat still has open, that the chat says so while the reading runs and what it cost when it lands, and
 // what a send does with the answer. The daemon's own choosing is not what this tests.
 
-const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
+// `backend` is on a model setup, `social` on none: the two cases that decide whether a routed role answers the model
+// question itself.
+const SETTINGS = SandboxSettingsSchema.parse({
+    modelSetups: [{ id: `setup-1`, name: `Heavy`, pins: [{ provider: `claude`, model: `claude-opus-5`, effort: `max` }] }],
+    roleSetups: { "role-backend": `setup-1` },
+});
+const settings = ref<SandboxSettings>(SETTINGS);
 jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings }) }));
 
-// `backend` names its own model, `social` names none: the two cases that decide whether a routed role answers the
-// model question itself.
 const roles = ref<Role[]>([
     {
         id: `backend`,
@@ -23,7 +27,6 @@ const roles = ref<Role[]>([
         capabilities: [],
         brief: `Backend work.`,
         context: { repos: [`api`] },
-        models: [{ provider: `claude`, model: `claude-opus-5`, effort: `max` }],
     },
     { id: `social`, capabilities: [] },
 ]);
@@ -37,8 +40,13 @@ jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGues
 const routeChat = jest.fn<(input: ProcedureInput<`agent.routeChat`>) => Promise<ChatRoute>>();
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { routeChat } }) }));
 
-// Claude connected, nothing else: the backend role's ladder resolves to its one pin.
-jest.doMock(`../../../models/providers/roleModel`, () => ({ roleSources: ref([{ provider: `claude`, ready: true, models: [] }]) }));
+// Claude connected, nothing else: the backend role's setup resolves to its one pin.
+jest.doMock(`../../../models/providers/roleModel`, () => ({
+    roleSources: ref([{ provider: `claude`, ready: true, models: [] }]),
+    readConnectedCatalogs: () => undefined,
+    readLatestCatalogs: () => undefined,
+    openingPin: (chain: readonly unknown[]) => chain[0],
+}));
 
 const { SEND_WAIT_MS, chatRouteWait, useChatRoute } = await import("./chatRoute");
 type Chat = Parameters<typeof useChatRoute>[0] extends () => infer C ? C : never;
@@ -112,7 +120,7 @@ beforeEach(() => {
 afterEach(() => {
     scope.stop();
     jest.useRealTimers();
-    settings.value = SandboxSettingsSchema.parse({});
+    settings.value = SETTINGS;
     isGuest.value = false;
     routeChat.mockReset();
     wearModel.mockReset();
@@ -145,7 +153,7 @@ test("both questions open: one call asks for both, and nothing is read until the
         model: true,
         role: true,
     });
-    // A role with no model of its own leaves the model question to the reading's own pick.
+    // A role on no setup leaves the model question to the reading's own pick.
     expect(chat.selection.actsAs.value).toBe(`social`);
     expect(wearModel).toHaveBeenCalledWith({ provider: `claude`, model: `claude-opus-5`, effort: `high` });
     expect(chat.selection.account.value).toBe(`work`);
@@ -155,7 +163,7 @@ test("both questions open: one call asks for both, and nothing is read until the
     );
 });
 
-test("a role that brings its own model answers the model question itself, and the line says so", async () => {
+test("a role on a model setup answers the model question itself, and the line says so", async () => {
     const chat = chatWith();
     answer({
         role: { id: `backend`, reason: `The message reads like Backend's work.` },

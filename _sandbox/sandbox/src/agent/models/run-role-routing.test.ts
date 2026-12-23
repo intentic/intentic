@@ -102,12 +102,47 @@ test("a role card's own list follows its line too", async () => {
     const deps = unstubbed<Services>(`services`, {
         ...services([ANY_SONNET], [`home`]),
         roles: unstubbed<Services[`roles`]>(`roles`, {
-            // SAFETY: roleRunModel reads the card's models alone.
-            get: async () => ({ models: [{ provider: `claude`, model: `claude-opus-5-5`, latest: true }] }) as Awaited<ReturnType<Services[`roles`][`get`]>>,
+            get: async () => ({ id: `reviewer`, capabilities: [], models: [{ provider: `claude`, model: `claude-opus-5-5`, latest: true }] }),
         }),
     });
 
     expect(await roleRunModel(deps, `reviewer`)).toEqual({ provider: `claude`, model: `claude-opus-5-6` });
+});
+
+// (2026-12-23) A role is a job of its own (schemas/roles.ts roleJob): what its conversations open on is its setup.
+describe(`a turn wearing a role`, () => {
+    const OPUS: ModelPin = { provider: `claude`, model: `claude-opus-5-5`, effort: `high` };
+    const wearing = (roleSetups: Record<string, string>): Services =>
+        unstubbed<Services>(`services`, {
+            ...services([ANY_SONNET], [`home`]),
+            sandboxSettings: unstubbed<Services[`sandboxSettings`]>(`sandboxSettings`, {
+                get: async () =>
+                    SandboxSettingsSchema.parse({
+                        modelSetups: [
+                            { id: `setup-1`, name: `Fixes`, pins: [ANY_SONNET] },
+                            { id: `setup-2`, name: `Reviews`, pins: [OPUS] },
+                        ],
+                        roleSetups,
+                    }),
+            }),
+            roles: unstubbed<Services[`roles`]>(`roles`, { get: async (id: string) => (id === `reviewer` ? { id, capabilities: [] } : undefined) }),
+        });
+
+    test(`runs on the role's setup, ahead of the job it is for`, async () => {
+        const turn = await routeTurn(wearing({ [JOB]: `setup-1`, "role-reviewer": `setup-2` }), { prompt: `review`, job: JOB, actsAs: `reviewer` });
+        expect(turn).toMatchObject({ agent: `claude`, model: `claude-opus-5-5`, effort: `high` });
+    });
+
+    test(`runs on its job's setup while the role is on none, or gone`, async () => {
+        const placed = { [JOB]: `setup-1`, "role-ghost": `setup-2` };
+        expect(await routeTurn(wearing(placed), { prompt: `review`, job: JOB, actsAs: `reviewer` })).toMatchObject({ model: `claude-sonnet-5` });
+        expect(await routeTurn(wearing(placed), { prompt: `review`, job: JOB, actsAs: `ghost` })).toMatchObject({ model: `claude-sonnet-5` });
+    });
+
+    test(`keeps the model it names, whatever setup the role is on`, async () => {
+        const turn = await routeTurn(wearing({ "role-reviewer": `setup-2` }), { prompt: `review`, actsAs: `reviewer`, agent: `claude`, model: `claude-sonnet-5` });
+        expect(turn).toMatchObject({ agent: `claude`, model: `claude-sonnet-5` });
+    });
 });
 
 // A home conversation whose person was given a role wears it whatever the turn names (conversations/home/home-role.ts).

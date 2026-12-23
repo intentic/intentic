@@ -10,7 +10,7 @@ import {
     storedSetup,
     withJobsPlaced,
 } from "@intentic/sandbox-contract/models/model-setups";
-import { type ModelRole, PRESET_SETUPS, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
+import { type ModelRole, PRESET_SETUPS, type PresetSetup, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { modelPinKey, type ModelSource, pinnedAccount, withLatest } from "@intentic/sandbox-contract/models/model-pins";
 
@@ -34,7 +34,7 @@ export interface SetupView {
     readonly pins: readonly ModelPin[];
     /** A preset's list as worked out from what is connected now, written or not; nothing on a setup of the owner's. */
     readonly suggested: readonly ModelPin[] | undefined;
-    /** In the catalog's order. */
+    /** In the catalog's order, then the roles on it (schemas/roles.ts roleJob). */
     readonly roles: readonly ModelRole[];
 }
 
@@ -42,16 +42,29 @@ export interface SetupsView {
     readonly setups: readonly SetupView[];
     /** The jobs on no setup, which run on nothing: the list a job is dragged from. */
     readonly unassigned: readonly ModelRole[];
+    /** The roles on no setup, by their jobs: nothing is owed for one, since a chat wearing it keeps the model it is on. */
+    readonly following: readonly ModelRole[];
 }
 
 /**
  * The page's whole picture: the presets, cheapest first, then the owner's own in the order they were made, each with the
- * `jobs` on it that the page shows.
+ * `jobs` on it that the page shows and the roles `worn` by conversations, which are placed the same way but suggested
+ * nothing.
  */
-export function setupsView(settings: SetupSettings, sources: readonly ModelSource[], jobs: readonly PlacedJob[]): SetupsView {
+export function setupsView(
+    settings: SetupSettings,
+    sources: readonly ModelSource[],
+    jobs: readonly PlacedJob[],
+    worn: readonly Pick<WornRole, "id">[] = [],
+): SetupsView {
     const ids = jobs.map((job) => job.id);
-    const placed = new Map(jobs.map((job) => [job.id, roleSetupId(settings, job.id, job.setup)]));
-    const rolesOn = (id: string): ModelRole[] => ids.filter((role) => placed.get(role) === id);
+    const wornIds = worn.map((role) => role.id);
+    const placed = new Map<ModelRole, string | undefined>([
+        ...jobs.map((job) => [job.id, roleSetupId(settings, job.id, job.setup)] as const),
+        ...wornIds.map((id) => [id, roleSetupId(settings, id)] as const),
+    ]);
+    const rolesOn = (id: string): ModelRole[] => [...ids, ...wornIds].filter((role) => placed.get(role) === id);
+    const onNone = (role: ModelRole): boolean => placed.get(role) === undefined;
     const presets = PRESET_SETUPS.map<SetupView>((preset) => {
         const stored = storedSetup(settings, preset);
         const suggested = presetPins(preset, sources);
@@ -73,7 +86,7 @@ export function setupsView(settings: SetupSettings, sources: readonly ModelSourc
         seen.add(setup.id);
         return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, pins: withLatest(setup.pins ?? [], sources), suggested: undefined, roles: rolesOn(setup.id) }];
     });
-    return { setups: [...presets, ...own], unassigned: ids.filter((role) => placed.get(role) === undefined) };
+    return { setups: [...presets, ...own], unassigned: ids.filter(onNone), following: wornIds.filter(onNone) };
 }
 
 /** A settings write: whole values, since the settings route merges only at the top level. */

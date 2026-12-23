@@ -7609,9 +7609,6 @@
         }
     },
     "sandbox": {
-        "addModelButton": {
-            "addModel": "Ein Modell hinzufügen…"
-        },
         "agentChangelog": {
             "changelog": "Änderungsprotokoll",
             "offEverywhere": "In keinem Repository aktiv. Wähle die, deren Commits eine tragen sollen.",
@@ -7901,6 +7898,17 @@
                 "default": "Gezeichnet vom {provider}-Standardmodell",
                 "fallbackLine": "Keines dieser Modelle erstellt Bilder, daher zeichnet stattdessen das {provider}-Standardmodell.",
                 "nothingLine": "Nichts Verbundenes erstellt Bilder, daher können Agenten keine zeichnen."
+            },
+            "roles": {
+                "following": "Rollen auf dem Modell des Chats",
+                "about": "Über Rollen auf dem Modell des Chats",
+                "hint": "Auf keiner Stufe: Ein Chat mit dieser Rolle behält sein eigenes Modell",
+                "hintChat": "Auf einer Stufe bringt die gewählte Rolle deren Modell in den Chat.",
+                "hintAutomation": "Eine Automatisierung bleibt auf ihrer eigenen Stufe, egal welche Rolle sie trägt.",
+                "dropHere": "Rolle hier ablegen, um sie von ihrer Stufe zu nehmen",
+                "chatModel": "Modell des Chats",
+                "chatModelNote": "Behält, was im Chat eingestellt ist",
+                "deleteNote": "Ihre Rollen nutzen wieder das Modell des Chats, ihre Aufgaben kommen zurück zu „Nicht zugewiesen“."
             }
         },
         "agentRunJobs": {
@@ -9697,7 +9705,6 @@
         "roleForm": {
             "checkoutCost": "Etwa {bytes} pro Unterhaltung",
             "addAnother": "Weitere hinzufügen",
-            "addModelRole": "Ein Modell für diese Rolle hinzufügen",
             "backendWorkOnApi": "Backend-Arbeit an den Diensten api und billing",
             "carries": "Trägt",
             "chooseAccounts": "Konten wählen",
@@ -9716,15 +9723,18 @@
             "reachedBy": "Jeder mit {areas} kann mit ihr sprechen.",
             "reachedByNobody": "Sie startet im Stammverzeichnis des Workspace, also kann nur mit ihr sprechen, wer den ganzen Workspace hält. Geben Sie ihr einen Startordner, damit sie die Personen erreichen, die diesen Ordner haben.",
             "stopSpeakingThrough": "Nicht mehr über {id} sprechen",
-            "treeSessionOnRole": "Der Baum, auf dem eine Session auf dieser Rolle öffnet, und das Modell, das ihn liest. Beides ist für jede Session auf dieser Rolle gleich, und genau das lässt einen ihr zugeordneten Chat auf einem Prompt öffnen, den der Anbieter schon zwischengespeichert hat.",
             "what": "Wofür sie da ist",
             "whatToChangeAbout": "Was an dieser Rolle geändert werden soll",
             "whatTold": "Was ihr gesagt wird",
-            "whateverChatJobWould": "Worauf der Chat oder der Job ohnehin gelaufen wäre. Fügen Sie ein Modell hinzu, um für jede Session auf dieser Rolle zu entscheiden; das erste, das antwortet, gewinnt, ein zweiter Eintrag fängt also ein Konto ab, das aus ist.",
             "wholeWorkspace": "Der ganze Workspace",
             "wholeWorkspaceChatNo": "Der ganze Workspace, so wie ihn ein Chat ohne Rolle sieht.",
             "workspaceNoNestedRepositories": "Dieser Workspace hat keine verschachtelten Repositorys, das Workspace-Repository ist also so oder so alles, was eine Session mitführt.",
             "accountNotSignedIn": "nicht angemeldet"
+        },
+        "roleRunsOn": {
+            "chats": "Ihre Chats",
+            "ownModels": "Eigene Modelle",
+            "outdated": "Nach dem Update läuft diese Rolle auf einer Stufe der Modell-Leiter, wie jede Aufgabe."
         },
         "harnessProfile": {
             "runsAs": "Läuft als",

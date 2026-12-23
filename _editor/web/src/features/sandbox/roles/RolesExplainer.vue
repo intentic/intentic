@@ -82,10 +82,14 @@ const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-
                         </div>
                         <div :class="TILE">
                             <span :class="TILE_HEAD"><Icon name="cpu" />{{ t(`sandbox.roleForm.runsOn`) }}</span>
-                            <!-- Its models in the order they're tried; bars stand in for names. -->
-                            <div class="flex flex-col gap-1 text-[0.625rem] leading-none text-subtle">
-                                <span class="flex items-center gap-1">1<span class="h-1.5 w-16 rounded-full bg-muted/70" /></span>
-                                <span class="flex items-center gap-1">2<span class="h-1.5 w-10 rounded-full bg-line-strong" /></span>
+                            <!-- One rung of the model ladder, the middle one lit, under its own name. -->
+                            <div class="flex items-center gap-1.5">
+                                <span class="flex w-4 flex-col gap-0.5" aria-hidden="true">
+                                    <span class="h-1 rounded-full bg-line-strong" />
+                                    <span class="h-1 rounded-full bg-link" />
+                                    <span class="h-1 rounded-full bg-line-strong" />
+                                </span>
+                                <span :class="BOX">{{ t(`sandbox.agentModels.presets.medium`) }}</span>
                             </div>
                         </div>
                         <div :class="TILE">

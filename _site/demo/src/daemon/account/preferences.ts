@@ -1,3 +1,4 @@
+import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import type { SafetyLogEntry, SafetyPolicy } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { AI_LITERACY_TEXT } from "@intentic/sandbox-contract/schemas/ai-literacy";
@@ -25,6 +26,8 @@ export const currentSettings = (): Settings => settingsNow;
 export const writeSettings = (settings: Settings): void => {
     settingsNow = settings;
 };
+/** The rungs and what is on each, as the settings hold them now. */
+export const currentLadder = (): SetupSettings => ({ modelSetups: settingsNow.modelSetups ?? [], roleSetups: settingsNow.roleSetups });
 
 // Only while nobody has chosen: the first browser's zone is taken, every later offer meets the stored one.
 export const adoptTimezone = ({ timezone }: SandboxHandlerInput<`settings`, `adoptTimezone`>): SandboxHandlerOutput<`settings`, `adoptTimezone`> => {

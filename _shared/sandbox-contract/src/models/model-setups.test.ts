@@ -15,6 +15,7 @@ import {
     setupForPins,
     setupsFromRoleLists,
     withJobsPlaced,
+    withoutJob,
     withOwnJobPlaced,
     withPlacements,
 } from "./model-setups.js";
@@ -310,5 +311,12 @@ describe(`placing jobs`, () => {
         const settings = { roleSetups: { "commit-message": `low`, "loop-iteration": `high` } };
         expect(withJobsPlaced(settings, known, [`loop-iteration`], () => undefined)).toEqual({ "commit-message": `low` });
         expect(placedJobs(settings, known)).toEqual(settings.roleSetups);
+    });
+
+    test(`forgets a job whose owner is gone, and has nothing to write for one never placed`, () => {
+        const settings = { roleSetups: { "role-x-grow": `high`, "commit-message": `low` } };
+        expect(withoutJob(settings, `role-x-grow`)).toEqual({ "commit-message": `low` });
+        expect(withoutJob(settings, `role-x-studio`)).toBeUndefined();
+        expect(withoutJob({}, `role-x-grow`)).toBeUndefined();
     });
 });

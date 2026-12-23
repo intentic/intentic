@@ -7609,9 +7609,6 @@
         }
     },
     "sandbox": {
-        "addModelButton": {
-            "addModel": "Add a model…"
-        },
         "agentChangelog": {
             "changelog": "Changelog",
             "offEverywhere": "Off in every repository. Pick the ones whose commits should carry one.",
@@ -7901,6 +7898,17 @@
                 "default": "Drawn by the {provider} default model",
                 "fallbackLine": "None of these models make images, so the {provider} default model draws instead.",
                 "nothingLine": "Nothing connected makes images, so agents can’t draw one."
+            },
+            "roles": {
+                "following": "Roles on the chat's model",
+                "about": "About roles on the chat's model",
+                "hint": "On no rung: a chat wearing one keeps its own model",
+                "hintChat": "On a rung, picking the role puts that rung's model on the chat.",
+                "hintAutomation": "An automation stays on its own rung, whatever role it wears.",
+                "dropHere": "Drop a role here to take it off its rung",
+                "chatModel": "The chat's model",
+                "chatModelNote": "Keeps what the chat is set to",
+                "deleteNote": "Its roles go back to the chat's model, its jobs to Not assigned."
             }
         },
         "agentRunJobs": {
@@ -9697,7 +9705,6 @@
         "roleForm": {
             "checkoutCost": "About {bytes} for each conversation",
             "addAnother": "Add another",
-            "addModelRole": "Add a model for this role",
             "backendWorkOnApi": "Backend work on the api and billing services",
             "carries": "Carries",
             "chooseAccounts": "Choose accounts",
@@ -9716,15 +9723,18 @@
             "reachedBy": "Anyone given {areas} can talk to it.",
             "reachedByNobody": "It starts at the workspace root, so only someone who holds the whole workspace can talk to it. Give it a starting folder to hand it to people given that folder.",
             "stopSpeakingThrough": "Stop speaking through {id}",
-            "treeSessionOnRole": "The tree a session on this role opens on, and the model that reads it. Both are the same for every session on this role, which is what lets a chat matched to it open on a prompt the provider has already cached.",
             "what": "What it's for",
             "whatToChangeAbout": "What to change about this role",
             "whatTold": "What it is told",
-            "whateverChatJobWould": "Whatever the chat or the job would have run on anyway. Add a model to decide for every session on this role; the first one that answers wins, so a second entry catches an account that is out.",
             "wholeWorkspace": "The whole workspace",
             "wholeWorkspaceChatNo": "The whole workspace, as a chat with no role sees it.",
             "workspaceNoNestedRepositories": "This workspace has no nested repositories, so the workspace repository is all a session carries either way.",
             "accountNotSignedIn": "not signed in"
+        },
+        "roleRunsOn": {
+            "chats": "Its chats",
+            "ownModels": "Its own models",
+            "outdated": "Once it updates, this role runs on a rung of the model ladder, like any job."
         },
         "harnessProfile": {
             "runsAs": "Runs as",

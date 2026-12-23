@@ -1,4 +1,4 @@
-import type { ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
+import type { ModelRoleEntry, WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import { computed, type ComputedRef } from "vue";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
@@ -9,6 +9,11 @@ import { rolesBeforeContributions } from "./modelRoles";
 export interface ModelRolesState {
     /** Every job, switched-off extensions' included, in the page's order; undefined until the list is read. */
     readonly roles: ComputedRef<readonly ModelRoleEntry[] | undefined>;
+    /**
+     * The roles this reader may see, each placed on a setup as a job is. Undefined until the list is read.
+     * compat(daemon<1.469.0): and for good, since its role cards hold their own lists of models: `roles` read and this not.
+     */
+    readonly worn: ComputedRef<readonly WornRole[] | undefined>;
 }
 
 /**
@@ -18,5 +23,8 @@ export interface ModelRolesState {
 export const useModelRoles = sharedRead((): ModelRolesState => {
     const served = computed(() => supportsRoute(`settings.modelRoles`));
     const { query } = useSandboxQuery({ ...rpcQuery(`settings.modelRoles`), enabled: served });
-    return { roles: computed(() => (served.value ? query.data.value?.roles : rolesBeforeContributions())) };
+    return {
+        roles: computed(() => (served.value ? query.data.value?.roles : rolesBeforeContributions())),
+        worn: computed(() => (served.value ? query.data.value?.worn : undefined)),
+    };
 });

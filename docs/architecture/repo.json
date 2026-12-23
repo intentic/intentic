@@ -249,7 +249,7 @@
         },
         {
             "term": "job and model ladder",
-            "means": "A job is work the sandbox runs a model for on its own: commit messages, conversation titles, the safety judge, extensions' work. Each job sits on a rung of the model ladder (Low, Medium, High, and any rung you add), an ordered list of models. Stored settings keep the old names: a rung is a setup (`modelSetups`), a job a model role (`roleSetups`). A role is only ever the Role card, who an agent is."
+            "means": "A job is work the sandbox runs a model for on its own: commit messages, conversation titles, the safety judge, extensions' work. Each job sits on a rung of the model ladder (Low, Medium, High, and any rung you add), an ordered list of models. A Role's chats are a job as well (`role-<id>`), usually on no rung, which leaves them on the chat's model. Stored settings keep the old names: a rung is a setup (`modelSetups`), a job a model role (`roleSetups`). A role is only ever the Role card, who an agent is."
         },
         {
             "term": "your assistant",

@@ -1,22 +1,17 @@
 <script setup lang="ts">
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { withLatest } from "@intentic/sandbox-contract/models/model-pins";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
 import { BrandMark, Notice, type NoticeModel, SearchBar, ToggleSwitch, ui } from "@intentic/ui";
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, ref } from "vue";
 import HarnessProfileChoice from "../../../parts/harness/HarnessProfileChoice.vue";
-import AddModelButton from "../agent-settings/models/AddModelButton.vue";
-import { pinKnobSummary, pinnedList } from "../agent-settings/models/modelPinList";
-import ModelPinList from "../agent-settings/models/ModelPinList.vue";
-import ModelPinPicker from "../agent-settings/models/ModelPinPicker.vue";
 import RoleAccessFields from "./RoleAccessFields.vue";
 import RoleBriefingFields from "./RoleBriefingFields.vue";
 import RoleFormTabs, { type RoleFormSection } from "./RoleFormTabs.vue";
 import RoleKitFields from "./RoleKitFields.vue";
+import RoleRunsOn from "./RoleRunsOn.vue";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
-import { readLatestCatalogs, roleSources } from "../../../models/providers/roleModel";
 import { useRepos } from "../../../models/workspace/tree/useRepos";
 import { formatBytes } from "@intentic/ui/format";
 import { useSandboxStorage } from "../overview/storage/useSandboxStorage";
@@ -42,8 +37,8 @@ export interface RoleDraft {
     // Which nested repositories its conversations carry (Role.context.repos). undefined means every repository (the
     // default); a list, even empty, is the role deciding, empty means the workspace repository alone.
     carries: string[] | undefined;
-    // Which models its conversations run on, in order; empty is stored as absent, so the chat's or job's own pick
-    // answers.
+    // A list of models the card still holds in place of a setup (RoleRunsOn.vue); empty, the ordinary state, is stored as
+    // absent. Carried so that a save of anything else leaves it as it is.
     models: ModelPin[];
     // Which of the notes the sandbox prepends to each message this role does without (Role.briefing.omit). Empty is
     // stored as absent: a role that dropped nothing says nothing.
@@ -118,40 +113,6 @@ const { nested } = useRepos();
 const setCarried = (repo: string, on: boolean): void => {
     const current = draft.carries ?? [];
     draft.carries = on ? [...new Set([...current, repo])] : current.filter((name) => name !== repo);
-};
-
-// Same editor Sandbox ▸ Agent ▸ Jobs uses, over the draft's own list, since the ladder rides the role's autosave like
-// any other field. Knobs on: an entry here says how it runs, not just which model. One on the latest of its line is drawn
-// at the model that is today, so its provider's list is read.
-watch(() => draft.models, readLatestCatalogs, { immediate: true });
-const models = pinnedList<ModelPin>({
-    read: () => withLatest(draft.models, roleSources.value),
-    write: (pins) => {
-        draft.models = [...pins];
-    },
-    decode: (pin) => pin,
-    encode: (pin) => pin,
-    detail: pinKnobSummary,
-    knobs: true,
-});
-// One picker for the role, over whichever entry raised it; `index` absent means adding (see AgentModels.vue). A second
-// press on the trigger that opened it closes it, as on Models.
-const editing = shallowRef<{ index: number | undefined; anchor: HTMLElement } | undefined>(undefined);
-const openPicker = (index: number | undefined, anchor: HTMLElement): void => {
-    editing.value = editing.value?.anchor === anchor ? undefined : { index, anchor };
-};
-const editingPin = computed<ModelPin | undefined>(() =>
-    editing.value?.index === undefined ? undefined : models.entries.value[editing.value.index]?.pin,
-);
-// While adding, the list ticks the role's own first model, never the chat's.
-const editingCurrent = computed<ModelPin | undefined>(() =>
-    editing.value !== undefined && editing.value.index === undefined ? models.entries.value[0]?.pin : undefined,
-);
-const pick = (pin: ModelPin): void => models.apply(editing.value?.index, pin);
-const configure = (pin: ModelPin): void => {
-    if (editing.value?.index !== undefined) {
-        models.apply(editing.value.index, pin);
-    }
 };
 </script>
 
@@ -278,30 +239,7 @@ const configure = (pin: ModelPin): void => {
         </template>
 
         <template v-else-if="section === `runs`">
-            <p class="text-xs text-subtle">
-                {{ t(`sandbox.roleForm.treeSessionOnRole`) }}
-            </p>
-
-            <div class="ui-field">
-                <span class="ui-field-label">{{ t(`shared.models`) }}</span>
-                <div class="flex flex-col gap-2">
-                    <ModelPinList
-                        v-if="models.entries.value.length > 0"
-                        :entries="models.entries.value"
-                        @promote="models.promote"
-                        @remove="models.remove"
-                        @edit="(index: number, anchor: HTMLElement) => openPicker(index, anchor)"
-                    />
-                    <!-- Empty is the ordinary state: no ladder here, so the chat's or job's own pick answers instead. -->
-                    <p v-else class="text-xs text-subtle">
-                        {{ t(`sandbox.roleForm.whateverChatJobWould`) }}
-                    </p>
-                    <AddModelButton
-                        :label="t(`sandbox.roleForm.addModelRole`)"
-                        @open="(anchor: HTMLElement) => openPicker(undefined, anchor)"
-                    />
-                </div>
-            </div>
+            <RoleRunsOn :role-id="draft.original" :own="draft.models" @placed="draft.models = []" />
 
             <!-- Wins over the model's own card: a job a small model does well can run lean on any model, and one that needs
                  its accounts and subagents can keep the whole harness on a local one. -->
@@ -345,18 +283,6 @@ const configure = (pin: ModelPin): void => {
                     </template>
                 </div>
             </div>
-
-            <ModelPinPicker
-                :open="editing !== undefined"
-                :anchor="editing?.anchor"
-                :pin="editingPin"
-                :current="editingCurrent"
-                knobs
-                :taken="models.taken.value"
-                @update:open="editing = undefined"
-                @pick="pick"
-                @configure="configure"
-            />
         </template>
 
         <!-- The kit section defines the prompt, skills, and briefing. -->

@@ -168,6 +168,11 @@ const suggestedTip = computed<Tip>(() => ({
     note: t(`sandbox.agentModels.changes.thenFollows`),
 }));
 
+// Its jobs are listed as waiting, its roles are back on the chat's model: said for whichever it holds.
+const deleteNote = computed(() =>
+    setup.roles.some((role) => jobs?.worn(role) !== undefined) ? t(`sandbox.agentModels.roles.deleteNote`) : t(`sandbox.agentModels.deleteNote`),
+);
+
 const actions = computed<readonly ActionItem[]>(() => [
     ...(setup.preset !== undefined && !setup.derived
         ? [
@@ -184,7 +189,7 @@ const actions = computed<readonly ActionItem[]>(() => [
           ]
         : []),
     ...(setup.preset === undefined
-        ? [{ id: `remove`, icon: `trash`, label: t(`sandbox.agentModels.deleteSetup`), note: t(`sandbox.agentModels.deleteNote`), danger: true, disabled, run: () => emit(`remove`) } satisfies ActionItem]
+        ? [{ id: `remove`, icon: `trash`, label: t(`sandbox.agentModels.deleteSetup`), note: deleteNote.value, danger: true, disabled, run: () => emit(`remove`) } satisfies ActionItem]
         : []),
 ]);
 

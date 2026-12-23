@@ -64,6 +64,12 @@ const bringIntoView = (card: HTMLElement, scroller: Element, behavior: ScrollBeh
     scroller.scrollTo({ top: placeIn(card, scroller) - above, behavior });
 };
 
+/**
+ * Scrolls `element` to the middle of the pane it is in, and moves nothing else. `scrollIntoView` also scrolls every
+ * clipped box around that pane, the shell's own included, and a box with no scrollbar cannot be scrolled back.
+ */
+export const centreInPane = (element: HTMLElement): void => bringIntoView(element, scrollerOf(element), `auto`);
+
 // Brings the card back into view each frame its place moves, until the page has settled or the reader takes over:
 // a reader who has started scrolling has said where they want to be. The glow starts again where the card comes back to,
 // since the one it had played out where nobody could see it.

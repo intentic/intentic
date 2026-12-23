@@ -6705,9 +6705,6 @@
         }
     },
     "sandbox": {
-        "addModelButton": {
-            "addModel": "Dodaj model…"
-        },
         "agentChangelog": {
             "changelog": "Dziennik zmian",
             "offEverywhere": "Wyłączone we wszystkich repozytoriach. Wybierz te, których commity mają ją zawierać.",
@@ -6997,6 +6994,17 @@
                 "default": "Rysuje domyślny model {provider}",
                 "fallbackLine": "Żaden z tych modeli nie tworzy obrazów, więc zamiast nich rysuje domyślny model {provider}.",
                 "nothingLine": "Nic podłączonego nie tworzy obrazów, więc agenci nie mogą żadnego narysować."
+            },
+            "roles": {
+                "following": "Role na modelu z czatu",
+                "about": "O rolach na modelu z czatu",
+                "hint": "Na żadnym szczeblu: czat z taką rolą zachowuje własny model",
+                "hintChat": "Na szczeblu wybranie roli ustawia w czacie model z tego szczebla.",
+                "hintAutomation": "Automatyzacja zostaje na swoim szczeblu, niezależnie od roli.",
+                "dropHere": "Upuść tutaj rolę, żeby zdjąć ją ze szczebla",
+                "chatModel": "Model z czatu",
+                "chatModelNote": "Zostaje to, co ustawiono w czacie",
+                "deleteNote": "Jego role wracają na model z czatu, a zadania do nieprzypisanych."
             }
         },
         "agentRunJobs": {
@@ -8838,7 +8846,6 @@
             "checkoutCost": "Około {bytes} na każdą rozmowę",
             "accountNotSignedIn": "niezalogowane",
             "addAnother": "Dodaj kolejny",
-            "addModelRole": "Dodaj model dla tej roli",
             "backendWorkOnApi": "Praca backendowa nad usługami api i billing",
             "carries": "Niesie",
             "chooseAccounts": "Wybierz konta",
@@ -8857,14 +8864,17 @@
             "speaksThrough": "Mówi przez",
             "startsIn": "Startuje w",
             "stopSpeakingThrough": "Przestań mówić przez {id}",
-            "treeSessionOnRole": "Drzewo, na którym otwiera się sesja nosząca tę kartę, i model, który je czyta. Oba są takie same dla każdej sesji na tej karcie, i to właśnie pozwala czatowi do niej dopasowanemu otworzyć się na prompcie, który dostawca ma już w pamięci podręcznej.",
             "what": "Do czego jest",
             "whatToChangeAbout": "Co zmienić w tej roli",
             "whatTold": "Co jej się mówi",
-            "whateverChatJobWould": "To, na czym czat albo zadanie i tak by poszły. Dodaj model, żeby zdecydować dla każdej sesji noszącej tę kartę; wygrywa pierwszy, który odpowie, więc drugi wpis łapie konto, które akurat wypadło.",
             "wholeWorkspace": "Cała przestrzeń robocza",
             "wholeWorkspaceChatNo": "Cała przestrzeń robocza, tak jak widzi ją czat bez roli.",
             "workspaceNoNestedRepositories": "Ta przestrzeń robocza nie ma zagnieżdżonych repozytoriów, więc repozytorium przestrzeni roboczej jest wszystkim, co sesja i tak niesie."
+        },
+        "roleRunsOn": {
+            "chats": "Jej czaty",
+            "ownModels": "Własne modele",
+            "outdated": "Po aktualizacji ta rola będzie działać na szczeblu drabiny modeli, jak każde zadanie."
         },
         "harnessProfile": {
             "runsAs": "Działa jako",

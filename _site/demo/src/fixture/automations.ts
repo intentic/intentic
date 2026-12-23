@@ -13,7 +13,8 @@ import { demoQuiet } from "../mode";
 
 // Automations acme-shop runs unattended: one of each trigger kind (schedule, once, listener, workspace, event) so the
 // page's claim that they share one machine holds, and enough on a clock (nightly, twice a weekday, every ten minutes,
-// one switched off) to fill a week of the calendar lens. `runs` give each row a real history.
+// one switched off) to fill a week of the calendar lens. `runs` give each row a real history. `setup` is the rung each is
+// first placed on; the settings hold it from then on (daemon/account/settings.ts), as the daemon's do.
 
 const minutes = (count: number): number => count * 60_000;
 const hours = (count: number): number => count * 3_600_000;
@@ -67,7 +68,7 @@ const seed = (now: number): AutomationSummary[] => [
             `Open one conversation summarising what you patched, what you left alone and why, so the owner reads one page rather than a stack of diffs.`,
         ].join(`\n`),
         chore: true,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         enabled: true,
         nextRun: nextAt(now, 3),
         runs: firesBefore(now, 3, 0, 4).map((at, index) =>
@@ -87,7 +88,7 @@ const seed = (now: number): AutomationSummary[] => [
         trigger: { kind: `schedule`, cron: `0 9,14 * * 1-5` },
         actsAs: `maya-support`,
         prompt: `Read the issues opened since the last triage. Label each, close the duplicates with a link to the original, and open one conversation listing anything that needs a person.`,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         enabled: true,
         nextRun: Math.min(nextAt(now, 9, 0, WEEKDAYS), nextAt(now, 14, 0, WEEKDAYS)),
         // The newest afternoon run failed, so the row and the calendar both have a failure to show.
@@ -111,7 +112,7 @@ const seed = (now: number): AutomationSummary[] => [
         trigger: { kind: `schedule`, cron: `*/10 * * * *` },
         guard: `curl -fsS https://acme.example/healthz > /dev/null && exit 1 || exit 0`,
         prompt: `acme.example stopped answering its health check. Find out why from the deploy log and the last landed change, and say what to roll back if it is ours.`,
-        models: [{ provider: `claude`, model: `claude-haiku-4-5` }],
+        setup: `low`,
         chore: true,
         enabled: true,
         nextRun: Math.ceil(now / minutes(10)) * minutes(10),
@@ -127,7 +128,7 @@ const seed = (now: number): AutomationSummary[] => [
         trigger: { kind: `schedule`, cron: `0 16 * * 5` },
         group: `Releases`,
         prompt: `Draft this week's release notes from what landed on main since last Friday, grouped by area, for an approver to read before they go out.`,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         // Off: the shape the calendar keeps out of the way until asked for.
         enabled: false,
         runs: [],
@@ -139,7 +140,7 @@ const seed = (now: number): AutomationSummary[] => [
         trigger: { kind: `once`, at: now + hours(20) },
         actsAs: `priya-ops`,
         prompt: `The TLS certificate for acme.example expires in a week. Check whether the renewal already went through, and if it did not, say exactly what is left to do.`,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         enabled: true,
         nextRun: now + hours(20),
         runs: [],
@@ -149,7 +150,7 @@ const seed = (now: number): AutomationSummary[] => [
         trigger: { kind: `listener`, provider: `discord`, channelId: `1180-eng-alerts`, eventType: `message`, mentioned: true },
         actsAs: `priya-ops`,
         prompt: `You were mentioned in #eng-alerts. Read the thread, check the sandbox for what it refers to, and reply in the channel. If it is a code question, answer with the file and line.`,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         allowedTools: [`Read`, `Grep`, `Bash(git log:*)`],
         enabled: true,
         runs: [
@@ -162,7 +163,7 @@ const seed = (now: number): AutomationSummary[] => [
         trigger: { kind: `listener`, provider: `webchat`, allowedOrigins: [`https://acme.example`] },
         actsAs: `maya-support`,
         prompt: `A visitor is asking on the marketing site. Answer from the docs in this workspace only; if the answer isn't there, say so and offer to pass it on.`,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         webchat: {
             title: `Ask acme`,
             greeting: `Ask anything about the product, a real agent answers.`,
@@ -179,7 +180,7 @@ const seed = (now: number): AutomationSummary[] => [
         id: `docs-after-land`,
         trigger: { kind: `workspace`, event: `agent.landed`, repo: `api` },
         prompt: `Something landed in api. Check whether the docs still describe it, the route table, the schema notes and the README, and fix what drifted.`,
-        models: [{ provider: `claude`, model: `claude-sonnet-5` }],
+        setup: `medium`,
         chore: true,
         enabled: true,
         runs: [
@@ -241,7 +242,7 @@ const seed = (now: number): AutomationSummary[] => [
         group: `Releases`,
         webhookToken: `demo-ci-webhook-token`,
         prompt: `A pipeline failed. Read the failed job's log, reproduce the failure in the sandbox, and either fix it or explain in one paragraph why it is not a code problem.`,
-        models: [{ provider: `codex`, model: `gpt-5.3-codex`, harness: `native` }],
+        setup: `medium`,
         enabled: false,
         runs: [{ at: now - hours(26), outcome: `error`, detail: `the turn ended without reaching a verdict` }],
     },
@@ -263,10 +264,7 @@ const seed = (now: number): AutomationSummary[] => [
             ``,
             `If nothing customer-facing landed, save a one-line draft saying so, so the week is not silently skipped.`,
         ].join(`\n`),
-        models: [
-            { provider: `claude`, model: `claude-sonnet-5`, effort: `medium` },
-            { provider: `codex`, model: `gpt-5.3-codex` },
-        ],
+        setup: `medium`,
         requireApproval: true,
         enabled: true,
         nextRun: nextAt(now, 8, 0, [2]),
@@ -285,7 +283,7 @@ const seed = (now: number): AutomationSummary[] => [
         note: `Growth: one post on X when something customer-facing shipped`,
         guard: `git -C web log --since=yesterday --grep='^feat' --format=%s | grep .`,
         prompt: `Something customer-facing shipped today; the guard printed the commit subjects above. Write one post for @acme on X about the most useful of them: plain words, no hashtags, a link to the changelog entry. Post it, then reply here with the link.`,
-        models: [{ provider: `claude`, model: `claude-haiku-4-5` }],
+        setup: `low`,
         enabled: true,
         nextRun: nextAt(now, 17, 30, WEEKDAYS),
         runs: firesBefore(now, 17, 30, 6, WEEKDAYS).map((at, index) =>
@@ -307,7 +305,7 @@ const seed = (now: number): AutomationSummary[] => [
         actsAs: `owen-growth`,
         note: `Growth: answers people who mention acme`,
         prompt: `Read new mentions of acme on X since the last run. Answer the questions you can answer from the docs, thank people for kind words, and leave complaints for a person.`,
-        models: [{ provider: `claude`, model: `claude-haiku-4-5` }],
+        setup: `low`,
         enabled: false,
         runs: [],
     },

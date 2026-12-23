@@ -4,22 +4,21 @@ import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { Button, SectionHeader } from "@intentic/ui";
 import { computed, inject } from "vue";
 import { RouterLink } from "vue-router";
-import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { providerReady } from "../../../../models/providers/access";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { IMAGE_ROLE, imageChoiceDetail, imageDrawer, imageWarning } from "./imageJob";
 import { JOB_STATE } from "./jobState";
 import JobWeekSpend from "./JobWeekSpend.vue";
-import { pinKnobSummary } from "./modelPinList";
 import type { SetupsView } from "./modelSetups";
-import { roleBlurb, roleLabel, setupName } from "./roleWords";
+import { roleBlurb, roleLabel, setupLine, setupName } from "./roleWords";
 import type { DropTarget } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../../lib/routes/links";
 
 // One job, opened from its chip: what it does, and which setup it runs on, as a choice between every setup on the page,
 // a new one, or none (back to the list of jobs that run on nothing). The same move a drag makes, for a phone, a keyboard, or anyone who would rather pick from a list.
-// Picking one is the whole gesture, so the panel shuts on it.
+// Picking one is the whole gesture, so the panel shuts on it. A role's panel opens on the chat's own model, the ordinary
+// place for one: no setup is suggested for it, and none means the chat decides.
 
 const t = useT();
 
@@ -36,19 +35,10 @@ const emit = defineEmits<{ move: [DropTarget]; guidance: [] }>();
 
 const jobs = inject(JOB_STATE);
 const spec = computed(() => jobs?.spec(role));
+const worn = computed(() => jobs?.worn(role));
+const title = computed(() => worn.value?.label ?? (spec.value === undefined ? role : roleLabel(spec.value)));
+const blurb = computed(() => worn.value?.brief ?? (spec.value === undefined ? undefined : roleBlurb(spec.value)));
 const kind = computed(() => spec.value?.kind ?? `run`);
-
-// A setup is told apart by its first model and how it is run; the rest is a count, since the page beside this panel
-// shows them all.
-const modelsOf = (pins: readonly ModelPin[]): string => {
-    const [first] = pins;
-    if (first === undefined) {
-        return t(`sandbox.agentModels.noModelsYet`);
-    }
-    const knobs = pinKnobSummary(first);
-    const named = knobs === undefined ? modelLabelFor(first.provider, first.model) : `${modelLabelFor(first.provider, first.model)} · ${knobs}`;
-    return pins.length > 1 ? t(`sandbox.agentModels.thenMore`, { first: named, count: pins.length - 1 }, pins.length - 1) : named;
-};
 
 // The Images job is served only by the models that draw, so each choice says what would draw there rather than its first
 // model (imageJob.ts), and a job placed where nothing draws says so above the choices.
@@ -66,31 +56,42 @@ interface Choice {
     readonly on: boolean;
 }
 
+const onNone = computed(() => view.unassigned.includes(role) || view.following.includes(role));
+
+// What running on no setup is called, and what it means: a role leaves it to the chat, a one-shot job does not run.
+const noneDetail = computed(() => {
+    if (worn.value !== undefined) {
+        return t(`sandbox.agentModels.roles.chatModelNote`);
+    }
+    if (isImage.value) {
+        return imageChoiceDetail(drawerOn([]), false);
+    }
+    return kind.value === `helper` ? t(`sandbox.agentModels.doesntRun`) : t(`sandbox.agentModels.chatModel`);
+});
+const none = computed<Choice>(() => ({
+    key: `unassigned`,
+    label: worn.value === undefined ? t(`sandbox.agentModels.notAssigned`) : t(`sandbox.agentModels.roles.chatModel`),
+    detail: noneDetail.value,
+    target: { kind: `unassigned` },
+    on: onNone.value,
+}));
+
 const choices = computed<readonly Choice[]>(() => [
+    ...(worn.value === undefined ? [] : [none.value]),
     ...view.setups.map<Choice>((setup) => ({
         key: setup.id,
         // The preset suggested for this job says so, which is what a reader placing it for the first time looks for.
         label: setup.id === spec.value?.setup ? t(`sandbox.agentModels.suggestedFor`, { name: setupName(setup) }) : setupName(setup),
-        detail: isImage.value ? imageChoiceDetail(drawerOn(setup.pins), true) : modelsOf(setup.pins),
+        detail: isImage.value ? imageChoiceDetail(drawerOn(setup.pins), true) : setupLine(setup.pins),
         target: { kind: `setup`, id: setup.id },
         on: setup.roles.includes(role),
     })),
-    {
-        key: `unassigned`,
-        label: t(`sandbox.agentModels.notAssigned`),
-        detail: isImage.value
-            ? imageChoiceDetail(drawerOn([]), false)
-            : kind.value === `helper`
-              ? t(`sandbox.agentModels.doesntRun`)
-              : t(`sandbox.agentModels.chatModel`),
-        target: { kind: `unassigned` },
-        on: view.unassigned.includes(role),
-    },
+    ...(worn.value === undefined ? [none.value] : []),
     {
         key: `new`,
         label: t(`sandbox.agentModels.newSetup`),
         // A job on none has nothing to copy, so its new setup starts as empty as the one it leaves.
-        detail: view.unassigned.includes(role) ? t(`sandbox.agentModels.startsEmpty`) : t(`sandbox.agentModels.copyOfNow`),
+        detail: onNone.value ? t(`sandbox.agentModels.startsEmpty`) : t(`sandbox.agentModels.copyOfNow`),
         target: { kind: `new` },
         on: false,
     },
@@ -100,9 +101,10 @@ const choices = computed<readonly Choice[]>(() => [
 <template>
     <div class="flex flex-col gap-3 p-3">
         <div class="flex flex-col gap-0.5">
-            <p class="text-sm font-medium text-content">{{ spec === undefined ? role : roleLabel(spec) }}</p>
-            <p v-if="spec !== undefined" class="text-2xs text-muted">{{ roleBlurb(spec) }}</p>
-            <JobWeekSpend :role="role" />
+            <p class="text-sm font-medium text-content">{{ title }}</p>
+            <p v-if="blurb !== undefined" class="text-2xs text-muted">{{ blurb }}</p>
+            <!-- Spend is filed under a job of its own; a role's conversations are filed under what they were doing. -->
+            <JobWeekSpend v-if="worn === undefined" :role="role" />
         </div>
 
         <!-- The judge reads untrusted text, and can be switched off elsewhere: both are said where its setup is picked. -->

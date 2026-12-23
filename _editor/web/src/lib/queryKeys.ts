@@ -104,7 +104,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     // What agents wait on people for: the chat's need cards, the conversation strip, the board and the inbox share it.
     needs: [`needs.list`, `needs.grants`],
     panels: [`panels.list`],
-    roles: [`roles.list`, `roles.kit`],
+    // A role is placed on a model setup as a job is, so the jobs list holds the roles too.
+    roles: [`roles.list`, `roles.kit`, `settings.modelRoles`],
     // The forward table moving: the rail's exposure indicator, Preview's targets and the preview extension's ports view.
     ports: [`ports.list`],
     // A phone dialling in, what it reported, and its rules, their exceptions and the requests on them moving (the `phones`

@@ -24,12 +24,16 @@ const AUDIT: ModelRoleEntry = {
     enabled: false,
 };
 
-const read = (): readonly ModelRoleEntry[] | undefined => {
+const readBoth = () => {
     const scope = effectScope(true);
-    const roles = scope.run(() => useModelRoles().roles.value);
+    const both = scope.run(() => {
+        const { roles, worn } = useModelRoles();
+        return { roles: roles.value, worn: worn.value };
+    });
     scope.stop();
-    return roles;
+    return both;
 };
+const read = (): readonly ModelRoleEntry[] | undefined => readBoth()?.roles;
 
 afterEach(() => {
     supported.value = true;
@@ -54,4 +58,14 @@ test(`a daemon older than the list gets its original jobs in order, with extensi
     ]);
     expect(roles.every((role) => role.enabled)).toBe(true);
     expect(roles.map((role) => role.id)).toEqual(RunRoleSchema.options);
+});
+
+// (2026-12-23) Roles are served beside the jobs. A daemon from before then answers without them, and its cards hold their
+// own models: the list read and the roles not is what tells one from an answer still on its way.
+test(`the roles come with the jobs, and are undefined from a daemon that places none`, () => {
+    const maya = { id: `role-maya`, role: `maya`, label: `Maya`, on: `high` };
+    queryClient.setQueryData(rpcKey(`settings.modelRoles`), { roles: [AUDIT], worn: [maya] });
+    expect(readBoth()).toEqual({ roles: [AUDIT], worn: [maya] });
+    queryClient.setQueryData(rpcKey(`settings.modelRoles`), { roles: [AUDIT] });
+    expect(readBoth()).toEqual({ roles: [AUDIT], worn: undefined });
 });

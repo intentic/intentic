@@ -1,7 +1,9 @@
 // The named faces a sandbox shows the outside world: which accounts each speaks for, where it works, what it is told and
 // what it runs on. What a conversation wearing one may reach is access, not the card (docs/architecture/access.md).
 import { z } from "zod";
-import { followLatest, type ModelSource, readyChain } from "../models/model-pins.js";
+import { jobIdFor } from "../models/job-ids.js";
+import { type ModelSource, readyChain } from "../models/model-pins.js";
+import { ladderPins, roleLadder, type SetupLadder, type SetupSettings } from "../models/model-setups.js";
 import { type ModelPin, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
 import { SkillDraftSchema, SkillNameSchema, SYSTEM_PROMPT_MAX, SystemPromptModeSchema } from "./settings.js";
@@ -216,14 +218,16 @@ export const RoleSchema = z.object({
     briefing: RoleBriefingSchema.optional().describe(
         "Which of the notes the sandbox prepends to every message this card's conversations do without. Absent means all of them, which is what a card written before this existed keeps.",
     ),
-    // Ladder shape (a single pin is a single point of failure); picking the card moves the composer's model pill to its
-    // head, and it fills an unattended turn's silence before the run role's list.
+    // Until 2026-12-23 a role named its own ordered list of models. What its conversations open on is its job's setup now
+    // (`roleJob`), kept with the Jobs page's placements (`roleSetups`) and not in this file. A list sent with a save is
+    // moved onto a setup, and one stored before was moved at the sandbox's first start on this version (the daemon's
+    // roles/role-setup.ts). A card still holding one, where there was no room for another setup, runs on it as before.
     models: z
         .array(ModelPinSchema)
         .max(10)
         .optional()
         .describe(
-            "Which models a conversation wearing it runs on, tried in order. Absent means whatever the chat or the job would have run on anyway; a model chosen for the turn itself always wins.",
+            "Superseded by the setup its job is on (`role-<id>` in the settings' `roleSetups`), which any number of jobs and roles share. A list of models sent with a save is moved onto a setup: the one already holding exactly these models, or a new one named after the role, and the role is put there.",
         ),
     // Absent means follow the sandbox (the fourth answer, not a fifth enum value). The actual prompt text lives in
     // `PROMPT.md` in the card's kit folder, not here; "custom" with no file yet still falls back to the sandbox's own
@@ -237,10 +241,17 @@ export const RoleSchema = z.object({
     ),
 });
 export type Role = z.infer<typeof RoleSchema>;
-// Ladder filtered to connected providers, deduplicated. Empty (absent, or every provider disconnected) means the card
-// has no opinion — the caller decides, not "run nothing".
-export const roleModels = (card: Pick<Role, "models">, sources: readonly ModelSource[]): readonly ModelPin[] =>
-    readyChain(sources, followLatest(card.models ?? [], sources));
+// (2026-12-23) THE JOB A ROLE'S CONVERSATIONS RUN AS on Sandbox ▸ Agent ▸ Jobs, the id its setup is stored under
+// (`roleSetups`). On none, or never placed, a role has no opinion: the chat or the job it is worn in decides.
+export const ROLE_JOB_PREFIX = "role-";
+export const roleJob = (id: string): string => jobIdFor(ROLE_JOB_PREFIX, id);
+/** What a role runs on before anything connected is read: a list its card still holds, else the setup its job is on. */
+export const roleCardLadder = (card: Pick<Role, "id" | "models">, settings: SetupSettings): SetupLadder =>
+    card.models !== undefined && card.models.length > 0 ? { kind: "pins", pins: card.models } : roleLadder(settings, roleJob(card.id));
+// That ladder filtered to connected providers, deduplicated. Empty (on none, or every provider disconnected) means the
+// role has no opinion: the caller decides, not "run nothing".
+export const roleModels = (card: Pick<Role, "id" | "models">, settings: SetupSettings, sources: readonly ModelSource[]): readonly ModelPin[] =>
+    readyChain(sources, ladderPins(roleCardLadder(card, settings), sources));
 // Which role a new chat belongs to is asked with what it runs on, in one reading: chat-route.ts.
 // The one stock role id; lives here because the daemon and the automations form are separate packages that must
 // agree on it exactly, or a Visitor chat pins to a card nobody creates.

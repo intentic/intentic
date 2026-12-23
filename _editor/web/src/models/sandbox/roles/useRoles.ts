@@ -16,8 +16,10 @@ export function useRoles() {
     const queryClient = useQueryClient();
     const { query, loaded } = useSandboxQuery(rpcQuery(`roles.list`));
 
-    // Invalidates only this list; capabilities, environment and panels are unaffected.
-    const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`roles.list`) });
+    // This list and the jobs list, which holds each role too; capabilities, environment and panels are unaffected.
+    const invalidate = async (): Promise<void> => {
+        await Promise.all([rpcKey(`roles.list`), rpcKey(`settings.modelRoles`)].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+    };
 
     // Upsert by id: saving an existing id edits that role. One naming the revision it was read at is refused, carrying
     // the role as it now stands, when the role moved since (schemas/revisions.ts); it answers the revision it wrote.
