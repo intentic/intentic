@@ -75,6 +75,18 @@ jobs:
             echo "::error::the keystore in ANDROID_KEYSTORE_BASE64 cannot be opened with ANDROID_KEYSTORE_PASSWORD, or holds no key named android"
             exit 1
           fi
+      # What gradle.sh and Gradle download, kept as chat-android.yml keeps it. Without it every dispatch asks Maven Central
+      # for the whole tree, and on 2026-12-23 it did not answer for the serialization plugin (run 51452343068).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/intentic-gradle
+          key: mobile-release-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_devices/android/device/*.gradle.kts', '_devices/android/control/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
+          # mobile.yml builds the same project on each push to main, so its cache holds nearly all of it.
+          restore-keys: |
+            mobile-release-gradle-${{ runner.os }}-
+            mobile-android-gradle-${{ runner.os }}-
       # The dispatched marketing version, and the run number plus one as versionCode (Play refuses a repeat or a
       # decrease). Play's API cannot upload to an app that has never had a build: run 1's bundle (versionCode 2) goes up by
       # hand from its artifact. Re-running a run repeats its code, so dispatch a new one instead. The injected properties
