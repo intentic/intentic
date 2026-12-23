@@ -1,6 +1,6 @@
 import type { RegistryEntry } from "@intentic/registry";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { checksOk, checksProblem, listingSections, listingState, splitListingName, toListing, updateCount } from "./discoverListing";
+import { checksOk, checksProblem, listingState, listingsToAdd, publisherOf, publisherShown, toListing } from "./discoverListing";
 
 const SHA = `a`.repeat(40);
 const OTHER_SHA = `b`.repeat(40);
@@ -31,26 +31,19 @@ describe(`what a registry row becomes against this sandbox`, () => {
         expect(listingState(entry(), installed).kind).toBe(`installed`);
     });
 
-    test(`the listed commit reported in its short form is installed, not an update`, () => {
-        expect(listingState(entry(), [installedAs(`intentic.saldeo`, SHA.slice(0, 7))])).toEqual({ kind: `installed` });
-        expect(listingState(entry(), [installedAs(`intentic.saldeo`, OTHER_SHA.slice(0, 7))]).kind).toBe(`update`);
-    });
-
-    test(`a different commit at the same identity is an update, and says which commit and which install is here`, () => {
-        const state = listingState(entry(), [installedAs(`intentic.saldeo`, OTHER_SHA)]);
-        expect(state).toEqual({ kind: `update`, action: `Update`, installedRef: OTHER_SHA, installedId: `saldeo` });
-    });
-
-    test(`an image-baked or workspace extension of the same name is installed, never updatable`, () => {
+    test(`one that is here is installed and says no more: an update or a block is the Installed tab's to say`, () => {
+        const here = [installedAs(`intentic.saldeo`, OTHER_SHA)];
+        expect(listingState(entry(), here)).toEqual({ kind: `installed` });
+        expect(listingState(entry({ admitted: false }), here)).toEqual({ kind: `installed` });
+        expect(listingState(entry({ trust: `blocked`, trustReason: `Exfiltrates workspace files.` }), here)).toEqual({ kind: `installed` });
         for (const source of [`builtin`, `workspace`] as const) {
-            expect(listingState(entry(), [installedAs(`intentic.saldeo`, OTHER_SHA, source)]).kind).toBe(`installed`);
+            expect(listingState(entry(), [installedAs(`intentic.saldeo`, OTHER_SHA, source)])).toEqual({ kind: `installed` });
         }
     });
 
-    test(`blocked wins over everything, including already having it`, () => {
+    test(`a blocked row carries the registry's reason`, () => {
         const blocked = entry({ trust: `blocked`, trustReason: `Exfiltrates workspace files.` });
-        const state = listingState(blocked, [installedAs(`intentic.saldeo`, SHA)]);
-        expect(state).toEqual({ kind: `blocked`, reason: `Exfiltrates workspace files.` });
+        expect(listingState(blocked, [])).toEqual({ kind: `blocked`, reason: `Exfiltrates workspace files.` });
     });
 
     test(`a blocked row with no stated reason still says something`, () => {
@@ -63,15 +56,6 @@ describe(`what a registry row becomes against this sandbox`, () => {
 
     test(`an audited row carries no unaudited flag`, () => {
         expect(listingState(entry(), []).unaudited).toBeUndefined();
-    });
-
-    test(`an unaudited newer commit is an update that carries the flag`, () => {
-        const state = listingState(entry({ admitted: false }), [installedAs(`intentic.saldeo`, OTHER_SHA)]);
-        expect(state).toEqual({ kind: `update`, action: `Update`, installedRef: OTHER_SHA, installedId: `saldeo`, unaudited: true });
-    });
-
-    test(`an unaudited commit already installed here is installed`, () => {
-        expect(listingState(entry({ admitted: false }), [installedAs(`intentic.saldeo`, SHA)])).toEqual({ kind: `installed` });
     });
 
     test(`a pointer with no exact commit reads, but cannot be installed in one click`, () => {
@@ -117,57 +101,41 @@ describe(`what last night's scan is allowed to claim`, () => {
     });
 });
 
-describe(`how the list is grouped and searched`, () => {
+describe(`what Browse lists, and by what words it is found`, () => {
     const listings = [
-        toListing(entry({ name: `intentic.saldeo`, description: `SaldeoSMART invoices and bank reconciliation.`, trust: `verified` }), []),
-        toListing(
-            entry({
-                name: `intentic.logs`,
-                description: `The sandbox debug log surface.`,
-                install: { url: `https://github.com/intentic/extension-logs.git`, ref: SHA },
-            }),
-            [],
-        ),
-        toListing(entry({ name: `acme.standup`, description: `Yesterday, today, blockers.` }), []),
+        toListing(entry({ name: `intentic.saldeo`, description: `SaldeoSMART invoices and bank reconciliation.` }), []),
+        toListing(entry({ name: `acme.gone`, trust: `blocked` }), []),
+        toListing(entry({ name: `intentic.e-urzad`, title: `e-Urząd` }), []),
+        toListing(entry({ name: `acme.standup`, description: `Yesterday, today, blockers.`, trust: `verified` }), []),
+        toListing(entry({ name: `intentic.knowledge` }), [installedAs(`intentic.knowledge`, SHA)]),
     ];
 
-    test(`verified leads, and each group is headed by its label alone`, () => {
-        const sections = listingSections(listings);
-        expect(sections.map((section) => section.id)).toEqual([`verified`, `listed`]);
-        expect(sections[0]?.listings).toHaveLength(1);
-        expect(Object.keys(sections[1] ?? {}).toSorted()).toEqual([`id`, `label`, `listings`]);
+    test(`leaves out what is already here, leads with what somebody read, and ends with what leads nowhere`, () => {
+        expect(listingsToAdd(listings).map((listing) => listing.entry.name)).toEqual([
+            `acme.standup`,
+            `intentic.saldeo`,
+            `intentic.e-urzad`,
+            `acme.gone`,
+        ]);
     });
 
-    test(`a group nothing landed in is not a heading over nothing`, () => {
-        expect(listingSections(listings.slice(1)).map((section) => section.id)).toEqual([`listed`]);
-        expect(listingSections([])).toHaveLength(0);
+    test(`is called by its title, or by its name in words`, () => {
+        expect(listings.map((listing) => listing.title)).toEqual([`Saldeo`, `Gone`, `e-Urząd`, `Standup`, `Knowledge`]);
     });
 
-    test(`the filter reaches the description, not just the name`, () => {
-        expect(listings[0]?.search).toContain(`saldeo`);
-        expect(listings.filter((listing) => listing.search.includes(`intentic`))).toHaveLength(2);
-    });
-
-    test(`the update count is what the hub row badges`, () => {
-        const withUpdate = [
-            toListing(entry({ name: `intentic.saldeo` }), [installedAs(`intentic.saldeo`, OTHER_SHA)]),
-            toListing(entry({ name: `intentic.logs`, install: { url: `https://github.com/intentic/extension-logs.git`, ref: SHA } }), []),
-        ];
-        expect(updateCount(withUpdate)).toBe(1);
-    });
-
-    test(`an unaudited update is not counted: the badge never nudges toward unaudited code`, () => {
-        const unaudited = [toListing(entry({ name: `intentic.saldeo`, admitted: false }), [installedAs(`intentic.saldeo`, OTHER_SHA)])];
-        expect(updateCount(unaudited)).toBe(0);
+    test(`the search reaches the title, the publisher and the description`, () => {
+        const found = (needle: string) => listings.filter((listing) => listing.search.includes(needle)).map((listing) => listing.entry.name);
+        expect(found(`urząd`)).toEqual([`intentic.e-urzad`]);
+        expect(found(`acme`)).toEqual([`acme.gone`, `acme.standup`]);
+        expect(found(`invoices`)).toEqual([`intentic.saldeo`]);
     });
 });
 
-describe(`drawing a name nobody has seen before`, () => {
-    test(`splits publisher from extension`, () => {
-        expect(splitListingName(`intentic.saldeo`)).toEqual({ publisher: `intentic`, title: `saldeo` });
-    });
-
-    test(`a name this app would never install still draws as something`, () => {
-        expect(splitListingName(`oddity`)).toEqual({ publisher: ``, title: `oddity` });
+describe(`who published it`, () => {
+    test(`is said only when that is somebody else`, () => {
+        expect(publisherShown(publisherOf(`acme.standup`))).toBe(`acme`);
+        expect(publisherShown(publisherOf(`intentic.saldeo`))).toBeUndefined();
+        // A name with no dot, which this app would never install, still has to draw as something.
+        expect(publisherShown(publisherOf(`oddity`))).toBeUndefined();
     });
 });

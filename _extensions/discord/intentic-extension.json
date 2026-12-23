@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "discord",
+    "title": "Discord",
+    "description": "Agents read and answer in your Discord server",
     "version": "1.0.0",
     "category": "connections",
     "logo": "discord",

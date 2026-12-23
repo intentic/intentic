@@ -108,7 +108,7 @@ Alt+Shift+A (Ctrl+Alt+A on a Mac) goes to it. Its sound is under Settings ▸ No
 sandboxes). Its side rail lists **Connected**, **Devices** (the machines it reaches, a filter of the same page, also at
 `/devices`), **Recommended**, then **Add a connection** by category. Simple leaves out the **Custom** category (an MCP
 server, model endpoint or local model of your own) and a card's background processes. Advanced opens each form's
-advanced fields. Extensions and Claude plugins installed from git are on Sandbox ▸ Extensions (**From git**). Recently
+advanced fields. Extensions and Claude plugins installed from git are on Sandbox ▸ Extensions (**Add**). Recently
 deleted sandboxes are an account page (`/deleted-sandboxes`).
 
 ## Sandbox
@@ -123,7 +123,7 @@ Advanced side opens Advanced for that visit. Simple is the few answers most owne
 | **Agent** | **From your answers**: finished work, when a turn breaks, agents' questions, when you're away, each linking to what decides it | the tabs **Jobs** (the model ladder), **Instructions** (memory, system prompt, skills), **Tools**, **Finishing** |
 | **Environment** | what is installed, each engine's version with Update | the **Recipe**, version sources, **Back to**, **Export** and **Import** |
 | **Secrets** | every secret and keyring, and an open secret's value, group and where it is stored | **Asking about secrets**, and when each secret asks first |
-| **Extensions** | Installed and Browse, update automatically, each extension's settings. **From git**, **Claude plugins** | reloading by hand, an extension's own update answer and publishing |
+| **Extensions** | **Installed** (**Needs you**, **Added by you**, **Claude plugins**, **Built in** folded), **Browse** (what isn't here yet), one search over both, **Add** (new, from git), update automatically, each extension's settings | which registry Browse reads, reloading by hand, an extension's own update answer and publishing |
 | **Access** | tabs People, Bots, Shared access, Sign-in, Programs, Allowed (`remote-access.md`) | every picker on a person or shared access |
 | **Roles** | the cards and the two built-ins (`roles-and-models.md`) | |
 | **Messages** | this sandbox's identity on the network and whom it blocked (the threads are the rail's Messages) | |

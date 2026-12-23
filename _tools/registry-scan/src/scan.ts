@@ -17,7 +17,9 @@ export interface ListingProposal {
         name: string;
         kind: "extension";
         trust: "listed";
+        title?: string;
         description?: string;
+        category?: string;
         version: string;
         logo?: string;
         icon?: string;
@@ -117,13 +119,18 @@ const propose = async (repo: GithubRepo, github: GithubReader, listed: Map<strin
     if (claimedBy !== undefined) {
         return `${repo.fullName}: claims ${id}, which is already listed from ${claimedBy[0]}`;
     }
+    const description = manifest.description ?? repo.description;
     return {
         repo: repo.fullName,
         entry: {
             name: id,
             kind: "extension",
             trust: "listed",
-            ...(repo.description !== undefined ? { description: repo.description } : {}),
+            // Said as the manifest says it, so a listing and the same extension installed read alike; the repository's
+            // own line stands in for a manifest that has none.
+            ...(manifest.title !== undefined ? { title: manifest.title } : {}),
+            ...(description !== undefined ? { description } : {}),
+            ...(manifest.category !== undefined ? { category: manifest.category } : {}),
             version: manifest.version,
             // Taken from the manifest so the two copies can't disagree; a human still reviews it in the pull request.
             ...(manifest.logo !== undefined ? { logo: manifest.logo } : {}),

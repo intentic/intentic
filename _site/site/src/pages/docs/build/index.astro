@@ -78,9 +78,9 @@ curl -X POST "$SANDBOX/agent" \\
     </p>
 
     <h2 id="ask-your-agent">Ask your agent to build one</h2>
-    <p>The builder does not have to be you. On <strong>Sandbox ▸ Extensions ▸ Installed</strong>:</p>
+    <p>The builder does not have to be you. On <strong>Sandbox ▸ Extensions</strong>:</p>
     <ol>
-        <li>Press <strong>New extension</strong>.</li>
+        <li>Press <strong>Add ▸ New extension</strong>.</li>
         <li>Give it a name. The publisher starts as <code>workspace</code>, a placeholder to replace before you publish.</li>
         <li>
             Under <strong>What should it do?</strong>, say what you want. An agent starts on it in a chat you can watch and correct. Leave it
@@ -96,13 +96,13 @@ curl -X POST "$SANDBOX/agent" \\
     </p>
     <p>
         After you edit the files, press <strong>Reload extensions</strong> (the refresh button on the Advanced side). A broken one shows under{" "}
-        <strong>Not loadable</strong> with the reason. <a href="/docs/build/extension/#workspace">Build an extension</a> has the rest of the loop.
+        <strong>Needs you</strong> with the reason. <a href="/docs/build/extension/#workspace">Build an extension</a> has the rest of the loop.
     </p>
 
     <h2 id="extension">Share it with other sandboxes</h2>
     <p>
-        Move the directory into a git repository, commit the built bundle, and install it from <strong>From git ▸ Intentic extension</strong>{" "}
-        on the same tab. Its id, switch and settings survive the move. To be installable in one click from <strong>Browse</strong>, list it:{" "}
+        Move the directory into a git repository, commit the built bundle, and install it with{" "}
+        <strong>Add ▸ Extension from git</strong> on the same page. Its id, switch and settings survive the move. To be installable in one click from <strong>Browse</strong>, list it:{" "}
         <a href="/docs/build/publish/">Publish &amp; registries</a>.
     </p>
     <table>

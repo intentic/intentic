@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "slack",
+    "title": "Slack",
+    "description": "Agents read and answer in your Slack workspace",
     "version": "1.0.0",
     "category": "connections",
     "icon": "slack",

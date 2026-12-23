@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { extensionApiVersion, satisfiesEngines } from "@intentic/extension-api";
+import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { Button, Notice, type NoticeTone, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { computed } from "vue";
+import { inTrouble } from "../../extensions/extensionsOwed";
 import type { ExtensionEntry } from "../../extensions/useExtensionList";
 import ExtensionPlaces from "./detail/ExtensionPlaces.vue";
 import ExtensionPublishing from "./detail/ExtensionPublishing.vue";
@@ -76,7 +78,7 @@ const routes = computed(() => routesOf(entry.extension));
 // where it shows up there instead, rather than beside an empty column.
 const hasMain = computed(() => manage || routes.value.length > 0 || (workspace.value && advanced.value));
 
-// Where its code comes from, in words: the heading's line, since nothing in a manifest says what it does.
+// Where its code comes from, in words, beside its id.
 const sourceWords = computed(() => {
     switch (entry.extension.source) {
         case `builtin`:
@@ -96,7 +98,7 @@ const toneOf = (variant: StatusVariant): ProfileStat[`tone`] =>
 const status = computed<ProfileStat>(() => {
     const label = t(`sandbox.extensionRow.status`);
     const word = entry.state.badge ? entry.state.label : undefined;
-    if (entry.state.attention || dev.value?.held !== undefined || registryAlert.value) {
+    if (inTrouble(entry) || registryAlert.value) {
         return {
             id: `status`,
             icon: `exclamation-triangle`,
@@ -182,9 +184,10 @@ const stats = computed<ProfileStat[]>(() => {
 <template>
     <ProfileLayout
         :back="t(`sandbox.words.installed`)"
-        :name="manifest.name"
-        :prefix="entry.extension.source === `builtin` ? undefined : manifest.publisher"
-        :description="sourceWords"
+        :id="extensionIdOf(manifest)"
+        :name="entry.title"
+        :description="entry.description"
+        :origin="sourceWords"
         :art="manifest.art"
         :logo="manifest.logo"
         :icon="manifest.icon"
@@ -199,7 +202,7 @@ const stats = computed<ProfileStat[]>(() => {
         </template>
         <template v-if="manage" #actions>
             <ExtensionUpdateButton v-if="installed" :extension="entry.extension" />
-            <ExtensionSwitch :extension="entry.extension" :pending="pending" @toggle="(enabled) => emit(`toggle`, entry.extension, enabled)" />
+            <ExtensionSwitch :extension="entry.extension" :name="entry.title" :pending="pending" @toggle="(enabled) => emit(`toggle`, entry.extension, enabled)" />
         </template>
 
         <!-- The release on offer, under the name the Update beside it acts for. -->

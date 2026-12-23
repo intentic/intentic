@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "product-health",
+    "title": "Product health",
+    "description": "Errors, alerts and failing checks from PostHog",
     "version": "1.0.0",
     "category": "work",
     "icon": "usage",

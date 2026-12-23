@@ -6484,6 +6484,9 @@
         }
     },
     "extensions": {
+        "catalogTile": {
+            "byPublisher": "by {publisher}"
+        },
         "extensionCategories": {
             "connections": "Connections",
             "knowledge": "Knowledge",
@@ -6511,7 +6514,10 @@
             "sideViews": "side panel view | {count} side panel views",
             "automationTemplates": "automation template | {count} automation templates",
             "agentTools": "agent tools",
-            "appSource": "programs in Apps"
+            "appSource": "programs in Apps",
+            "agentJobs": "agent job | {count} agent jobs",
+            "watchKinds": "kind of watch | {count} kinds of watch",
+            "publicRoutes": "public address | {count} public addresses"
         },
         "extensionHost": {
             "nothingHereViewsContent": "Nothing here: this view's content is no longer in the workspace.",
@@ -9068,9 +9074,6 @@
             "reviewBeforeInstall": "Review before install",
             "scannedAuditedRead": "Scanned, audited, read",
             "unaudited": "unaudited",
-            "unauditedUpdate": "unaudited update",
-            "update": "update",
-            "updating": "updating…",
             "wontLoad": "won't load"
         },
         "discoverDetail": {
@@ -9095,12 +9098,7 @@
             "showInInstalled": "Show in Installed",
             "staysListedRatherThan": "It stays listed rather than disappearing, because anyone who already installed it is the person this most concerns.",
             "understandNobodyAudited": "I understand this commit hasn't been security-audited, and I trust its source enough to run it here.",
-            "updateAnyway": "Update anyway",
-            "updatedNotStarted": "Updated, but the new version didn't start in this browser.",
-            "updatedRunning": "Updated, and the new version is running. Agents pick it up on their next turn.",
-            "updatedSwitchedOff": "Updated. It is still switched off, so none of it runs until you turn it on in Installed.",
             "installingWhat": "Installing: its code is cloned and started in the sandbox. A big extension can take a few minutes, and its output opens in a terminal.",
-            "updatingWhat": "Updating: the new code is fetched and started in the sandbox. A big extension can take a few minutes.",
             "noAutomatedChecks": "No automated check is bound to this source",
             "auditNotThisCommit": "The audit on record doesn't cover this commit",
             "scanClean": "{scanner} · nothing blocking",
@@ -9117,7 +9115,6 @@
             "notReviewed": "None",
             "humanReview": "human review",
             "stars": "star | stars",
-            "updateFromTo": "Installed at {installed}, listed at {listed}. Updating replaces the code wholesale and asks again for any broader host API access it declares; its internals still need a read.",
             "folderInRepository": "Folder in that repository",
             "trustHint": {
                 "scanTitle": "Every file, through fixed rules",
@@ -9144,13 +9141,11 @@
             "blockedByRegistry": "Blocked by the registry.",
             "bundle": "Bundle",
             "bundleAtPinnedCommit": "At the pinned commit, the bundle {problem}",
-            "everythingPublished": "Everything published",
             "install": "Install",
             "listingNamesNoExact": "The listing names no exact commit, so it can't be installed in one click.",
             "manifest": "Manifest",
             "publishedSomewhereSandboxCant": "Published somewhere this sandbox can't clone from.",
-            "scanFailed": "Scan failed",
-            "update": "Update"
+            "scanFailed": "Scan failed"
         },
         "enginesCard": {
             "agentEngines": "Agent engines",
@@ -9274,7 +9269,7 @@
             "installedRepository": "installed from a repository",
             "leftAlone": "Left alone",
             "ofThemCredentials": "{count} of them a stored credential | {count} of them stored credentials",
-            "remove": "Remove {publisher}.{name}?",
+            "remove": "Remove {name}?",
             "servicesStop": "a background service stops now: {names} | {count} background services stop now: {names}",
             "settingsEntered": "{count} setting you entered | {count} settings you entered",
             "switchUpdateRecordWhat": "— its switch, its update record and what it recorded about its own use are forgotten",
@@ -9419,25 +9414,23 @@
             "builtOnePut": "Built one? Put the",
             "change": "change",
             "couldNotInstall": "Could not install {name}.",
-            "couldNotUpdate": "Could not update {name}.",
             "couldntReadRegistry": "Couldn't read that registry.",
             "howPublishingWorks": "How publishing works ↗",
             "installedName": "Installed {name}.",
             "installedNotStartedName": "Installed {name}, but it didn't start in this browser.",
             "installing": "Installing {name}",
-            "nothingMatches": "Nothing matches that filter.",
-            "nothingPublished": "Nothing is published yet. Yours could be the first: see below.",
+            "nothingPublished": "Nothing is published yet.",
             "nothingReviewed": "Nothing here has been reviewed yet. Switch to All to see everything published.",
             "officialRegistry": "Official registry",
             "readingRegistry": "Reading the registry…",
             "registry": "The registry ↗",
-            "registryListsNone": "That registry lists no intentic extensions. It may hold Claude plugins: add one from Installed, with From git.",
+            "registryListsNone": "That registry lists no intentic extensions. It may hold Claude plugins: add one with Add.",
             "registryPointAtOwn": "is a registry: point this at your own and nothing here reads ours.",
             "tokenOnlyNeededPrivate": "A token is only needed for a private registry. It's kept for this session and never put in a link.",
             "topicOnRepositoryNightly": "topic on its repository and a nightly job opens the listing for you. No account, no upload, no queue.",
-            "updatedName": "Updated {name}.",
-            "updatedNotStartedName": "Updated {name}, but the new version didn't start in this browser.",
-            "updating": "Updating {name}"
+            "available": "Available",
+            "alreadyHere": "{count} more you already have.",
+            "haveEverything": "You have everything published here."
         },
         "extensionsInstalled": {
             "approve": "Approve",
@@ -9452,19 +9445,13 @@
             "couldntLeaveDev": "Could not take {manifest} back to its pinned version.",
             "couldntListSandboxsExtensions": "Couldn't list this sandbox's extensions.",
             "disabling": "Switching {manifest} off",
-            "discoverWhatPeoplePublished": "Discover what people have published →",
             "enabling": "Switching {manifest} on",
             "imageStillHas": "What it added to the sandbox image is still there until the next environment rebuild.",
             "leavingDev": "Taking {manifest} back to its pinned version",
-            "notLoadable": "Not loadable",
-            "nothingElse": "Nothing else to show: see the group above.",
-            "nothingInstalled": "Nothing installed yet.",
-            "nothingMatches": "Nothing matches that filter.",
-            "publishedMatches": "{count} published extension matches “{query}” → | {count} published extensions match “{query}” →",
+            "nothingInstalled": "Nothing added yet.",
             "readingSandboxsExtensions": "Reading this sandbox's extensions…",
             "removed": "Removed {manifest}.",
             "removing": "Removing {manifest}",
-            "runningNotListed": "Running but not listed",
             "waitingForApproval": "Waiting for your approval",
             "waitingExplainer": {
                 "title": "Nothing runs until you say yes",
@@ -9473,7 +9460,11 @@
                 "writtenHere": "Written here",
                 "runs": "Runs",
                 "asksAgain": "A new power asks again"
-            }
+            },
+            "addedByYou": "Added by you",
+            "builtIn": "Built in",
+            "countOff": "{count} off",
+            "review": "Review"
         },
         "folderPicker": {
             "change": "Change",
@@ -10340,33 +10331,28 @@
             "checkingUpdates": "Checking the registry for extension updates",
             "couldNotCheckUpdates": "Could not check the registry for updates.",
             "couldNotReload": "Could not reload the extension host.",
-            "filterInstalledExtensions": "Filter installed extensions",
             "installedSinceLoaded": "{names} isn't running in this browser yet. | {names} aren't running in this browser yet.",
             "loadNewlyInstalled": "An extension was installed elsewhere. | Extensions were installed elsewhere.",
             "loadNow": "Load now",
-            "nameContribution": "Name or contribution…",
-            "namePublisherWhatDoes": "Name, publisher, what it does…",
-            "newerCommits": "Newer commits",
-            "off": "Off",
-            "on": "On",
             "refreshRegistry": "Refresh registry",
             "reloadExtensions": "Reload extensions",
             "reloadNow": "Reload now",
             "reloadToFinishUpdating": "Reload to finish updating.",
             "reloading": "Reloading the extension host",
-            "searchPublishedExtensions": "Search published extensions",
-            "updatable": "Updatable",
             "updatedBrowserStillRunning": "{names} {plural} updated, this browser is still running the previous code until the extensions reload.",
             "updatesChecked": "Updates checked",
             "wasWere": "was | were",
             "updateAutomatically": "Update automatically",
             "updatesItself": "Updates itself",
             "newPowersWait": "New powers wait for you.",
-            "waitingForYou": "{count} update waits for you | {count} updates wait for you",
             "couldntChangeAutomatic": "Couldn't change automatic updates.",
-            "fromGit": "From git",
-            "gitExtension": "Intentic extension",
-            "gitPlugin": "Claude plugin"
+            "gitExtension": "Extension from git",
+            "gitPlugin": "Claude plugin from git",
+            "search": "Search extensions",
+            "nothingFound": "Nothing installed or published matches.",
+            "owedApprovals": "Waiting for approval",
+            "owedBroken": "Not working",
+            "owedUpdates": "Updates"
         },
         "sandboxHub": {
             "addedByExtensions": "Added by extensions"

@@ -41,6 +41,27 @@ const fakeGithub = (config: {
 const file = (plugins: unknown[]): RegistryFile => RegistryFileSchema.parse({ name: "intentic", plugins });
 
 describe(`scanRegistry`, () => {
+    it(`proposes the manifest's own title, line and category over the repository's description`, async () => {
+        const own = { title: `Incidents`, description: `Who is on call, and what is paging them`, category: `work` };
+        const result = await scanRegistry(
+            file([]),
+            fakeGithub({
+                found: [repo(`acme/incidents`, { description: `an intentic extension` })],
+                shas: { "acme/incidents": sha(`a`) },
+                files: {
+                    [`acme/incidents@${sha(`a`)}:intentic-extension.json`]: JSON.stringify({
+                        ...JSON.parse(manifest(`acme`, `incidents`)),
+                        ...own,
+                    }),
+                    [`acme/incidents@${sha(`a`)}:dist/extension.js`]: `export const activate = () => {};`,
+                },
+            }),
+            SCANNED_AT,
+        );
+
+        expect(result.proposals[0]?.entry).toMatchObject(own);
+    });
+
     it(`proposes an unlisted topic-tagged repo, keyed by the manifest's publisher.name`, async () => {
         const result = await scanRegistry(
             file([]),

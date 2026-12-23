@@ -3,15 +3,13 @@ import { BrandMark } from "@intentic/ui";
 
 // An extension the Installed list holds but has no page to open for: one written in this workspace and waiting for its
 // yes, one whose folder doesn't read as an extension, one running here that the sandbox doesn't list. Drawn in the
-// tiles' own look (<CatalogTile>: the mark down the left edge, the name, one line under it) but as wide as the list,
-// because what it carries is something to read whole (what a yes allows, why it won't load) rather than a fact to scan.
+// tiles' own look (<CatalogTile>: the mark down the left edge, the name, one line under it) but as wide as the list
+// wherever it carries something to read whole (what a yes allows, why it won't load) rather than a fact to scan.
 // That goes in the default slot, under the head and lined up with the name, where it may wrap.
 
 defineProps<{
     name: string;
-    /** Drawn before the name in a quieter tone, as the tiles draw a publisher. */
-    prefix?: string | undefined;
-    /** The head's second line: where it lives, or the state it is in. */
+    /** The head's second line: what it does, where it lives, or the state it is in. */
     line?: string | undefined;
     art?: string | undefined;
     logo?: string | undefined;
@@ -29,9 +27,7 @@ defineProps<{
             <div class="flex h-full items-stretch">
                 <BrandMark flush class="border-r border-line" :size="44" :name="name" :art="art" :logo="logo" :icon="icon" />
                 <div class="min-w-0 flex-1 px-2.5 py-2">
-                    <span class="block truncate text-xs font-semibold text-content"
-                        ><span v-if="prefix" class="font-normal text-subtle">{{ prefix }}.</span>{{ name }}</span
-                    >
+                    <span class="block truncate text-xs font-semibold text-content">{{ name }}</span>
                     <span v-tooltip.overflow="line" class="block truncate text-2xs text-muted"
                         ><slot name="line">{{ line }}</slot></span
                     >

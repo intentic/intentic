@@ -19,6 +19,8 @@ const t = useT();
 const { extension, busy } = defineProps<{
     /** The row being removed, undefined while the dialog is closed. */
     extension: ExtensionSummary | undefined;
+    /** What the list calls it. */
+    name: string | undefined;
     /** The removal is in flight; owned by the list, which is where the call and its failure live. */
     busy: boolean;
 }>();
@@ -104,7 +106,7 @@ const processesLine = computed(() => {
     <Modal
         :open="extension !== undefined"
         size="md"
-        :header="t(`sandbox.extensionRemoveDialog.remove`, { publisher: extension?.manifest.publisher, name: extension?.manifest.name })"
+        :header="t(`sandbox.extensionRemoveDialog.remove`, { name })"
         @update:open="emit(`close`)"
     >
         <!-- Waits again at every opening, drawn as the last plan read, whichever extension it was for: every plan has the same

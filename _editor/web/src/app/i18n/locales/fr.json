@@ -6484,6 +6484,9 @@
         }
     },
     "extensions": {
+        "catalogTile": {
+            "byPublisher": "par {publisher}"
+        },
         "extensionCategories": {
             "connections": "Connexions",
             "knowledge": "Connaissances",
@@ -6511,7 +6514,10 @@
             "sideViews": "vue du panneau latéral | {count} vues du panneau latéral",
             "automationTemplates": "modèle d'automatisation | {count} modèles d'automatisation",
             "agentTools": "outils de l'agent",
-            "appSource": "programmes dans Apps"
+            "appSource": "programmes dans Apps",
+            "agentJobs": "tâche d'agent | {count} tâches d'agent",
+            "watchKinds": "type de veille | {count} types de veille",
+            "publicRoutes": "adresse publique | {count} adresses publiques"
         },
         "extensionHost": {
             "nothingHereViewsContent": "Rien ici : le contenu de cette vue n'est plus dans l'espace de travail.",
@@ -9068,9 +9074,6 @@
             "reviewBeforeInstall": "Vérifier avant d'installer",
             "scannedAuditedRead": "Scanné, audité, lu",
             "unaudited": "non audité",
-            "unauditedUpdate": "mise à jour non auditée",
-            "update": "mettre à jour",
-            "updating": "mise à jour…",
             "wontLoad": "ne charge pas"
         },
         "discoverDetail": {
@@ -9095,12 +9098,7 @@
             "showInInstalled": "Voir dans Installées",
             "staysListedRatherThan": "Elle reste listée au lieu de disparaître, parce que ceux qui l'ont déjà installée sont les premiers concernés.",
             "understandNobodyAudited": "Je comprends que ce commit n'a pas été audité pour la sécurité, et je fais suffisamment confiance à sa source pour l'exécuter ici.",
-            "updateAnyway": "Mettre à jour quand même",
-            "updatedNotStarted": "Mise à jour, mais la nouvelle version n'a pas démarré dans ce navigateur.",
-            "updatedRunning": "Mise à jour ; la nouvelle version tourne. Les agents la prennent en compte à leur prochain tour.",
-            "updatedSwitchedOff": "Mise à jour. Elle reste désactivée : rien d'elle ne tourne tant que vous ne l'activez pas dans Installées.",
             "installingWhat": "Installation : son code est cloné et démarré dans le sandbox. Une grosse extension peut prendre quelques minutes, et sa sortie s'ouvre dans un terminal.",
-            "updatingWhat": "Mise à jour : le nouveau code est récupéré et démarré dans le sandbox. Une grosse extension peut prendre quelques minutes.",
             "noAutomatedChecks": "Aucune vérification automatique n'est liée à ce code",
             "auditNotThisCommit": "L'audit enregistré ne couvre pas ce commit",
             "scanClean": "{scanner} · rien de bloquant",
@@ -9117,7 +9115,6 @@
             "notReviewed": "Aucune",
             "humanReview": "relecture humaine",
             "stars": "étoile | étoiles",
-            "updateFromTo": "Installée à {installed}, publiée à {listed}. La mise à jour remplace tout le code et redemande tout accès plus large à l'API hôte qu'elle déclare ; son intérieur demande toujours une relecture.",
             "folderInRepository": "Dossier dans ce dépôt",
             "trustHint": {
                 "scanTitle": "Chaque fichier, selon des règles fixes",
@@ -9144,13 +9141,11 @@
             "blockedByRegistry": "Bloqué par le registre.",
             "bundle": "Bundle",
             "bundleAtPinnedCommit": "Au commit épinglé, le paquet {problem}",
-            "everythingPublished": "Tout ce qui est publié",
             "install": "Installer",
             "listingNamesNoExact": "Le listing ne nomme aucun commit exact : il ne peut donc pas être installé en un clic.",
             "manifest": "Manifeste",
             "publishedSomewhereSandboxCant": "Publiée quelque part d'où ce sandbox ne peut pas cloner.",
-            "scanFailed": "Scan échoué",
-            "update": "Mettre à jour"
+            "scanFailed": "Scan échoué"
         },
         "enginesCard": {
             "agentEngines": "Moteurs d'agent",
@@ -9274,7 +9269,7 @@
             "installedRepository": "installée depuis un dépôt",
             "leftAlone": "Laissé tranquille",
             "ofThemCredentials": "dont {count} identifiant stocké | dont {count} identifiants stockés",
-            "remove": "Retirer {publisher}.{name} ?",
+            "remove": "Retirer {name} ?",
             "servicesStop": "un service en arrière-plan s'arrête maintenant : {names} | {count} services en arrière-plan s'arrêtent maintenant : {names}",
             "settingsEntered": "{count} paramètre que vous avez saisi | {count} paramètres que vous avez saisis",
             "switchUpdateRecordWhat": "— son interrupteur, son historique de mises à jour et ce qu'elle a enregistré sur son propre usage sont oubliés",
@@ -9419,25 +9414,23 @@
             "builtOnePut": "Vous en avez fait une ? Mettez le",
             "change": "changer",
             "couldNotInstall": "Impossible d'installer {name}.",
-            "couldNotUpdate": "Impossible de mettre à jour {name}.",
             "couldntReadRegistry": "Impossible de lire ce registre.",
             "howPublishingWorks": "Comment fonctionne la publication ↗",
             "installedName": "{name} installée.",
             "installedNotStartedName": "{name} installée, mais elle n'a pas démarré dans ce navigateur.",
             "installing": "Installation de {name}",
-            "nothingMatches": "Rien ne correspond à ce filtre.",
-            "nothingPublished": "Rien n'a encore été publié. Votre extension pourrait être la première : voir ci-dessous.",
+            "nothingPublished": "Rien n'a encore été publié.",
             "nothingReviewed": "Rien n'a encore été examiné ici. Passez à Tout pour voir l'ensemble des publications.",
             "officialRegistry": "Registre officiel",
             "readingRegistry": "Lecture du registre…",
             "registry": "Le registre ↗",
-            "registryListsNone": "Ce registre ne répertorie aucune extension intentic. Il peut contenir des plugins Claude : ajoutez-en un depuis Installées, avec Depuis git.",
+            "registryListsNone": "Ce registre ne répertorie aucune extension intentic. Il peut contenir des plugins Claude : ajoutez-en un avec Ajouter.",
             "registryPointAtOwn": "est un registre : pointez ceci vers le vôtre et rien ici ne lit le nôtre.",
             "tokenOnlyNeededPrivate": "Un jeton n'est nécessaire que pour un registre privé. Il est gardé pour cette session et n'est jamais mis dans un lien.",
             "topicOnRepositoryNightly": "sur son dépôt et une tâche nocturne ouvre le listing pour vous. Pas de compte, pas d'envoi, pas de file d'attente.",
-            "updatedName": "{name} mise à jour.",
-            "updatedNotStartedName": "{name} mise à jour, mais la nouvelle version n'a pas démarré dans ce navigateur.",
-            "updating": "Mise à jour de {name}"
+            "available": "Disponibles",
+            "alreadyHere": "{count} de plus, déjà installées.",
+            "haveEverything": "Vous avez tout ce qui est publié ici."
         },
         "extensionsInstalled": {
             "approve": "Approuver",
@@ -9452,19 +9445,13 @@
             "couldntLeaveDev": "Impossible de ramener {manifest} à sa version épinglée.",
             "couldntListSandboxsExtensions": "Impossible de lister les extensions de ce sandbox.",
             "disabling": "Désactivation de {manifest}",
-            "discoverWhatPeoplePublished": "Découvrez ce que d'autres ont publié →",
             "enabling": "Activation de {manifest}",
             "imageStillHas": "Ce qu'elle a ajouté à l'image du sandbox reste présent jusqu'à la prochaine reconstruction de l'environnement.",
             "leavingDev": "Retour de {manifest} à sa version épinglée",
-            "notLoadable": "Non chargeable",
-            "nothingElse": "Rien d'autre à afficher : voir le groupe ci-dessus.",
-            "nothingInstalled": "Rien n'est encore installé.",
-            "nothingMatches": "Rien ne correspond à ce filtre.",
-            "publishedMatches": "{count} extension publiée correspond à « {query} » → | {count} extensions publiées correspondent à « {query} » →",
+            "nothingInstalled": "Rien d'ajouté pour l'instant.",
             "readingSandboxsExtensions": "Lecture des extensions de ce sandbox…",
             "removed": "{manifest} retirée.",
             "removing": "Suppression de {manifest}",
-            "runningNotListed": "En marche mais non listée",
             "waitingForApproval": "En attente de votre approbation",
             "waitingExplainer": {
                 "title": "Rien ne s'exécute sans votre oui",
@@ -9473,7 +9460,11 @@
                 "writtenHere": "Écrite ici",
                 "runs": "S'exécute",
                 "asksAgain": "Un nouveau droit redemande"
-            }
+            },
+            "addedByYou": "Ajoutées par vous",
+            "builtIn": "Intégrées",
+            "countOff": "{count} désactivées",
+            "review": "Examiner"
         },
         "folderPicker": {
             "change": "Changer",
@@ -10340,33 +10331,28 @@
             "checkingUpdates": "Recherche de mises à jour d'extensions dans le registre",
             "couldNotCheckUpdates": "Impossible de rechercher les mises à jour dans le registre.",
             "couldNotReload": "Impossible de recharger l'hôte d'extensions.",
-            "filterInstalledExtensions": "Filtrer les extensions installées",
             "installedSinceLoaded": "{names} ne tourne pas encore dans ce navigateur. | {names} ne tournent pas encore dans ce navigateur.",
             "loadNewlyInstalled": "Une extension a été installée ailleurs. | Des extensions ont été installées ailleurs.",
             "loadNow": "Charger maintenant",
-            "nameContribution": "Nom ou contribution…",
-            "namePublisherWhatDoes": "Nom, éditeur, ce qu'elle fait…",
-            "newerCommits": "Commits plus récents",
-            "off": "Désactivé",
-            "on": "Activé",
             "refreshRegistry": "Recharger le registre",
             "reloadExtensions": "Recharger les extensions",
             "reloadNow": "Recharger maintenant",
             "reloadToFinishUpdating": "Rechargez pour terminer la mise à jour.",
             "reloading": "Rechargement de l'hôte d'extensions",
-            "searchPublishedExtensions": "Chercher des extensions publiées",
-            "updatable": "À mettre à jour",
             "updatedBrowserStillRunning": "{names} {plural} mises à jour ; ce navigateur exécute encore le code précédent tant que les extensions ne sont pas rechargées.",
             "updatesChecked": "Mises à jour vérifiées",
             "wasWere": "était | étaient",
             "updateAutomatically": "Mettre à jour automatiquement",
             "updatesItself": "Mise à jour seule",
             "newPowersWait": "Les nouveaux droits vous attendent.",
-            "waitingForYou": "{count} mise à jour vous attend | {count} mises à jour vous attendent",
             "couldntChangeAutomatic": "Impossible de modifier les mises à jour automatiques.",
-            "fromGit": "Depuis git",
-            "gitExtension": "Extension intentic",
-            "gitPlugin": "Plugin Claude"
+            "gitExtension": "Extension depuis git",
+            "gitPlugin": "Plugin Claude depuis git",
+            "search": "Rechercher des extensions",
+            "nothingFound": "Rien d'installé ni de publié ne correspond.",
+            "owedApprovals": "En attente d'accord",
+            "owedBroken": "Ne fonctionnent pas",
+            "owedUpdates": "Mises à jour"
         },
         "sandboxHub": {
             "addedByExtensions": "Ajouté par des extensions"

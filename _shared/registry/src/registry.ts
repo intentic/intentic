@@ -59,6 +59,8 @@ export type RegistryTrust = z.infer<typeof RegistryTrustSchema>;
 const RegistryFileEntrySchema = z
     .object({
         name: z.string(),
+        // (2026-12-23) What a person calls it, where the name in words is not it: "e-Urząd" for `intentic.e-urzad`.
+        title: z.string().optional(),
         description: z.string().optional(),
         version: z.string().optional(),
         // "extension" installs as the sha-pinned `extension` capability; absent/"plugin" is a Claude Code plugin.
@@ -70,6 +72,7 @@ const RegistryFileEntrySchema = z
         securityReview: RegistrySecurityReviewSchema.optional(),
         // The pinned commit fixes a security issue in earlier ones; an installed sandbox's badge turns urgent.
         securityFix: z.boolean().optional(),
+        // What it is for, in the manifest's own words for it: the heading the app lists it under, installed or not.
         category: z.string().optional(),
         // Copied off the manifest, under its cap; kept as readable SVG text, not base64, so a reviewer can see it in the diff.
         art: z.string().max(ART_MAX_BYTES).optional(),
@@ -153,6 +156,7 @@ export type RegistryFacts = z.infer<typeof RegistryFactsSchema>;
 // Also the daemon's browse wire shape; the app renders what the site renders.
 export const RegistryEntrySchema = z.object({
     name: z.string(),
+    title: z.string().optional(),
     description: z.string().optional(),
     version: z.string().optional(),
     kind: z.enum(["plugin", "extension"]),
@@ -225,6 +229,25 @@ export const isCurrentSecurityReview = (review: RegistrySecurityReview | undefin
     review.deterministic.scanner === OFFICIAL_DETERMINISTIC_SCANNER &&
     review.deterministic.version === OFFICIAL_DETERMINISTIC_SCANNER_VERSION;
 
+// What an entry says of itself, in its own words: copied to the resolved row as written.
+const WRITTEN = [
+    "title",
+    "description",
+    "version",
+    "trustReason",
+    "securityReview",
+    "securityFix",
+    "category",
+    "art",
+    "logo",
+    "icon",
+    "homepage",
+] as const satisfies readonly (keyof RegistryFile["plugins"][number] & keyof RegistryEntry)[];
+
+// Absent stays absent, preserving what an older registry file already meant.
+const asWritten = (plugin: RegistryFile["plugins"][number]): Pick<RegistryEntry, (typeof WRITTEN)[number]> =>
+    Object.fromEntries(WRITTEN.filter((key) => plugin[key] !== undefined).map((key) => [key, plugin[key]]));
+
 // Joins the curated file to the generated facts; `facts` is undefined for a registry that runs no scanner (most private
 // ones).
 export const resolveRegistry = (file: RegistryFile, facts: RegistryFacts | undefined, registryUrl: string): RegistryEntry[] => {
@@ -241,17 +264,7 @@ export const resolveRegistry = (file: RegistryFile, facts: RegistryFacts | undef
             kind,
             trust,
             admitted,
-            // Absent stays absent, preserving what an older registry file already meant.
-            ...(plugin.description !== undefined ? { description: plugin.description } : {}),
-            ...(plugin.version !== undefined ? { version: plugin.version } : {}),
-            ...(plugin.trustReason !== undefined ? { trustReason: plugin.trustReason } : {}),
-            ...(plugin.securityReview !== undefined ? { securityReview: plugin.securityReview } : {}),
-            ...(plugin.securityFix !== undefined ? { securityFix: plugin.securityFix } : {}),
-            ...(plugin.category !== undefined ? { category: plugin.category } : {}),
-            ...(plugin.art !== undefined ? { art: plugin.art } : {}),
-            ...(plugin.logo !== undefined ? { logo: plugin.logo } : {}),
-            ...(plugin.icon !== undefined ? { icon: plugin.icon } : {}),
-            ...(plugin.homepage !== undefined ? { homepage: plugin.homepage } : {}),
+            ...asWritten(plugin),
             ...(install !== undefined ? { install } : {}),
             ...(upstream?.stars !== undefined ? { stars: upstream.stars } : {}),
             ...(upstream?.pushedAt !== undefined ? { pushedAt: upstream.pushedAt } : {}),

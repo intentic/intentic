@@ -81,9 +81,9 @@ import {
     sectionOpens,
 } from "../../models/sandbox/sandboxNav";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
-import { useExtensions } from "../../models/extensions/useExtensions";
 import { usePanels } from "../../models/extensions/usePanels";
-import { useRegistry } from "../extensions/useRegistry";
+import { type ExtensionsOwed, extensionsOwed, NOTHING_OWED } from "../extensions/extensionsOwed";
+import { useExtensionList } from "../extensions/useExtensionList";
 import { useWants } from "./secrets/useWants";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import type { AccessReason } from "../../client/sandbox/access/accessReason";
@@ -104,7 +104,6 @@ import { useModelSources } from "./models/useModelSources";
 import { providerDisplayLabel } from "../../models/providers/providerCatalog";
 import { useChat } from "../../models/conversations/run/useChat";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
-import { toListing, updateCount } from "../../models/sandbox/discoverListing";
 import OrgHeldSection from "../organisations/OrgHeldSection.vue";
 import { useOrgPolicy } from "../organisations/useOrgPolicy";
 import { useT } from "@intentic/ui/i18n";
@@ -131,22 +130,23 @@ const openRole = computed(() => (typeof route.query[`open`] === `string` ? route
 // The route these sections live on, and half of the address their long-running work reports under.
 const HUB = `sandbox`;
 
-// The count the index carries, and whatever is running behind the row. Extensions counts installed extensions with a
-// newer registry commit waiting for a person; info, not warning, since an old version still runs. Models counts what needs a person (an
+// The count the index carries, and whatever is running behind the row. Extensions counts what waits for a person there
+// (extensionsOwed.ts), in the worst tone it holds: an approval or a broken one, or an update, which is news since the old
+// version still runs. Models counts what needs a person (an
 // account to sign in again or verify, a seat only an admin can restore, a sign-in that ended without connecting) as a
 // warning, since a model that cannot serve is a turn that will not run. Secrets counts the credentials agents asked the
 // owner's computers for that wait on an answer (secrets/useWants.ts), as info: the answer is given in Passwords on that
 // computer, and the turn that asked is woken by it. A run is not an errand, so it adds no count of its own: it rides
 // `running`, which the row draws as a turning mark, and a sign-in waiting on the reader is one.
 interface Counts {
-    readonly updates: number;
+    readonly extensions: ExtensionsOwed;
     readonly models: number;
     readonly wants: number;
 }
 const countOf = (slug: string, counts: Counts): number => {
     switch (slug) {
         case `extensions`:
-            return counts.updates;
+            return counts.extensions.total;
         case `models`:
             return counts.models;
         case `secrets`:
@@ -163,8 +163,8 @@ const sectionBadge = (slug: string, counts: Counts, running: string | undefined)
     const badge: { -readonly [K in keyof ViewBadge]: ViewBadge[K] } = {};
     if (count > 0) {
         badge.count = count;
-        badge.tone = slug === `models` ? `warning` : `info`;
-        if (slug === `models`) {
+        badge.tone = slug === `models` ? `warning` : slug === `extensions` ? counts.extensions.tone : `info`;
+        if (slug === `models` || slug === `extensions`) {
             badge.tooltip = t(`connect.modelSources.badgeNeedsYou`, { count }, count);
         }
         if (slug === `secrets`) {
@@ -209,10 +209,13 @@ const withheld = computed<readonly string[]>(() =>
 const placeOf = (slug: string): string => sandboxSectionOf(slug)?.label ?? slug;
 const { allPanels: panels, isLoading } = usePanels();
 const { capabilities } = useCapabilities();
-// Extensions row's count reads the cached registry only (`read: false`), never triggering a clone.
-const { entries: listedExtensions } = useRegistry({ read: false });
-const { extensions: installedExtensions } = useExtensions();
-const updatable = computed(() => updateCount(listedExtensions.value.map((entry) => toListing(entry, installedExtensions.value))));
+// What Extensions' row says without being opened, read off the daemon's own list, for whoever may act on it.
+const { entries: extensionEntries, pending: unapproved, invalid, unlisted } = useExtensionList();
+const extensionsWaiting = computed(() =>
+    canShip.value
+        ? extensionsOwed({ entries: extensionEntries.value, pending: unapproved.value, invalid: invalid.value, unlisted: unlisted.value })
+        : NOTHING_OWED,
+);
 
 // What Models' row says without being opened: sources that need a person, plus a sign-in that ended badly, and the one in
 // flight as the row's turning mark.
@@ -281,7 +284,7 @@ const sectionOf = (row: SandboxSection): readonly HubTab[] => {
             ...row,
             badge: sectionBadge(
                 row.slug,
-                { updates: updatable.value, models: modelsNeedingSomeone.value, wants: wantsWaiting.value },
+                { extensions: extensionsWaiting.value, models: modelsNeedingSomeone.value, wants: wantsWaiting.value },
                 runningIn(row.slug),
             ),
         },

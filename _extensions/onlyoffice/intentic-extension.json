@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "onlyoffice",
+    "title": "ONLYOFFICE",
+    "description": "Edit documents, spreadsheets and slides in the workspace",
     "version": "1.2.0",
     "category": "workspace",
     "logo": "onlyoffice",

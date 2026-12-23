@@ -19,6 +19,7 @@ const manifestOf = (publisher: string, name: string): string =>
             publisher,
             name,
             version: `0.1.0`,
+            title: labelOf(name),
             icon: `sparkles`,
             engines: { intentic: `^${extensionApiVersion}` },
             entry: `extension.js`,
@@ -73,13 +74,13 @@ deleting this directory.
 
 | File | What it is |
 | --- | --- |
-| \`intentic-extension.json\` | What this extension is allowed to do. The host refuses anything it does not declare. |
+| \`intentic-extension.json\` | What this extension is called, what it does (\`title\`, \`description\`) and what it is allowed to do. The host refuses anything it does not declare. |
 | \`extension.js\` | The code, as a single ESM file. No build step: the bytes here are the bytes that run. |
 
 ## Changing it
 
 Edit \`extension.js\` and reload the extensions from the Extensions tab. If the manifest stops parsing, the tab
-says so on this directory's row rather than dropping it silently.
+lists this directory under Needs you with the reason.
 
 ## Reaching the daemon
 

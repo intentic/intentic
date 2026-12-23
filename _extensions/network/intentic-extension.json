@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "network",
+    "title": "Network",
+    "description": "Read, verify and curate feeds from the data network",
     "version": "1.0.0",
     "category": "work",
     "icon": "globe",

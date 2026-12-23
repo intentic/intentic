@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "automations",
+    "title": "Automations",
+    "description": "Agent runs on a schedule, a webhook or an event",
     "version": "1.0.0",
     "category": "work",
     "icon": "clock",

@@ -1,4 +1,4 @@
-<!-- Installed's list before it is read: one section of tiles under a heading bar, drawn by the list's own wait and by the wait for its code (SandboxExtensions.vue), so the two cannot differ. -->
+<!-- Installed's list before it is read: what was added, as tiles, over the folded line of what comes built in; drawn by the list's own wait and by the wait for its code (SandboxExtensions.vue), so the two cannot differ. -->
 <script setup lang="ts">
 import { Section } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -11,12 +11,13 @@ const access = useAccess();
 </script>
 
 <template>
-    <div role="status" aria-busy="true">
+    <div role="status" aria-busy="true" class="flex flex-col gap-6">
         <span class="sr-only">{{ t(`sandbox.extensionsInstalled.readingSandboxsExtensions`) }}</span>
-        <!-- The list is grouped by what each extension is for, so the heading is a bar: no group is known yet. -->
+        <Section :label="t(`sandbox.extensionsInstalled.addedByYou`)">
+            <CatalogSkeleton roomy :control="access.can(`extensions.setEnabled`)" />
+        </Section>
         <Section>
-            <template #label><span class="skeleton block h-2.5 w-32" aria-hidden="true" /></template>
-            <CatalogSkeleton :control="access.can(`extensions.setEnabled`)" />
+            <template #label><span class="skeleton block h-2.5 w-20" aria-hidden="true" /></template>
         </Section>
     </div>
 </template>

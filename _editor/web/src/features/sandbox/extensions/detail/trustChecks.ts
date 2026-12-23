@@ -1,4 +1,4 @@
-import { isCurrentSecurityReview } from "@intentic/registry";
+import { isCurrentSecurityReview, isShaPinned } from "@intentic/registry";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { checksOk, checksProblem, type DiscoverListing } from "../../../../models/sandbox/discoverListing";
@@ -108,9 +108,10 @@ const loadCheck = (listing: DiscoverListing): TrustCheck[] => {
           ];
 };
 
-// The commit a listing installs, which no force-push upstream can change; absent for a listing with no pinned commit.
+// The commit a listing installs, which no force-push upstream can change; absent for a listing that names a branch or a
+// tag instead, since either moves.
 const pinnedCheck = (listing: DiscoverListing): TrustCheck[] => {
-    const ref = listing.entry.install?.ref;
+    const ref = isShaPinned(listing.entry.install) ? listing.entry.install?.ref : undefined;
     return ref === undefined
         ? []
         : [

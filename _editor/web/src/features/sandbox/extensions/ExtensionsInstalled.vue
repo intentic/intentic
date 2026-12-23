@@ -1,46 +1,42 @@
 <script setup lang="ts">
-import { extensionIdOf } from "@intentic/extension-manifest";
+import { extensionIdOf, extensionTitleOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary, PendingWorkspaceExtension } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { Await, Button, type NoticeModel, Section, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { type ExtensionSection, sectionsOf } from "../../extensions/extensionCategories";
-import { hostStateWord } from "../../extensions/extensionState";
-import { useExtensionList } from "../../extensions/useExtensionList";
+import { inTrouble } from "../../extensions/extensionsOwed";
+import { type ExtensionEntry, useExtensionList } from "../../extensions/useExtensionList";
 import { reloadExtensions } from "../../../extension-host/useExtensionHost";
 import { dismissOperation, useOperations } from "../../../workbench/operations/operations";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
-import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import ClaudePlugins from "./ClaudePlugins.vue";
 import ExtensionsInstalledOutline from "./ExtensionsInstalledOutline.vue";
-import ExtensionCard from "./ExtensionCard.vue";
 import ExtensionDetail from "./ExtensionDetail.vue";
 import ExtensionRemoveDialog from "./ExtensionRemoveDialog.vue";
-import { openEntryOf } from "./extensionRoute";
-import ExtensionTile from "./ExtensionTile.vue";
+import ExtensionUpdatesLine from "./ExtensionUpdatesLine.vue";
 import { extensionBusy, ROWS } from "./extensionWork";
-import WaitingApprovalExplainer from "./WaitingApprovalExplainer.vue";
-import AccessDiff from "./detail/AccessDiff.vue";
+import BuiltInExtensions from "./installed/BuiltInExtensions.vue";
+import { pluginTiles } from "./installed/claudePlugins";
+import ExtensionGrid from "./installed/ExtensionGrid.vue";
+import ExtensionsOwed from "./installed/ExtensionsOwed.vue";
 import { useT } from "@intentic/ui/i18n";
 
-// Every extension this sandbox has (first-party, baked, git-installed, workspace), the half of the Extensions section
-// answering 'what do I have and is it working' (Browse is the other half). Drawn as Browse draws the registry, so the
-// section reads as one catalog: tiles in the catalog grid under section labels (ExtensionTile), each opening its own page
-// in the list's place (ExtensionDetail) and keeping its switch. Built to be scanned: the nominal case is silent,
-// exceptions pin to a group at the top, and sections group by manifest-declared purpose. What has no page to open
-// (waiting for approval, not loadable, running unlisted) is a card as wide as the list, since its words are read whole.
+// Every extension this sandbox has, the half of the Extensions section answering 'what do I have and is it working'
+// (Browse is the other half). Ordered by whose business it is: what waits for a person, what somebody added, and, folded
+// to a line, what the sandbox comes with (BuiltInExtensions). Drawn as Browse draws the registry, so the section reads
+// as one catalog: tiles in the catalog grid under section labels, each opening its own page in the list's place
+// (ExtensionDetail) and keeping its switch. A search answers with one flat list instead, since whoever types a name
+// knows it and does not care which group it is in.
 
 const t = useT();
 // The Claude plugins installed here, a type of extension listed with the rest (ClaudePlugins.vue).
 const { capabilities } = useCapabilities();
 
-const { query, mode, publishedMatches, manage } = defineProps<{
-    /** The section's search text: matches the id and everything the extension contributes. */
+const { query, open, manage } = defineProps<{
+    /** The section's search text: matches what an extension is called, what it does, its id and everything it adds. */
     query: string;
-    /** The section's state pills: which of 'I have it on' / 'I switched it off' is asked for. */
-    mode: `all` | `on` | `off`;
-    /** How many published extensions the same search matches; the section knows, this half doesn't. */
-    publishedMatches: number;
+    /** The id of the extension whose page is open in the list's place. */
+    open: string | undefined;
     /** Whether this reader may change what is installed; below maintainer the list is read, with nothing to press. */
     manage: boolean;
     /** Whether Browse is offered to this reader, which an empty list points at. */
@@ -49,12 +45,10 @@ const { query, mode, publishedMatches, manage } = defineProps<{
 const emit = defineEmits<{
     /** The list's own read failing, raised so the section keeps one notice region above the instrument. */
     notice: [NoticeModel | undefined];
-    /** How many rows the section's query left, drawn on the search field. */
+    /** How many the search found here, which the section adds to what Browse found before it says nothing matches. */
     matched: [number];
-    /** The reader has nothing installed and is asking where extensions come from: switch to Browse. */
+    /** The reader has added nothing and is asking where extensions come from: switch to Browse. */
     browse: [];
-    /** Their filter matched nothing and they pressed the way out. */
-    clear: [];
     /** Whether an extension's page stands where the list was, so the section can put away the list's own instrument. */
     detail: [open: boolean];
 }>();
@@ -73,72 +67,62 @@ watch(
     { immediate: true },
 );
 
-// The open extension rides the URL (`?ext=<id>`) beside the `view` pill, so a reload, a pasted link or the browser's Back
-// lands on the same page; both opening and the way back push, as Capabilities' tiles do (capabilityRoute.ts). An id
-// the list doesn't hold yet leaves the list showing until it does: a just-created extension, or one just installed from
-// Browse, opens by itself once its row arrives.
+// The open extension rides the URL (`?ext=<id>`, read by the section) beside the `view` tab, so a reload, a pasted link
+// or the browser's Back lands on the same page; both opening and the way back push, as Capabilities' tiles do
+// (capabilityRoute.ts). Opening names the tab too, since a search shows this list from Browse as well. An id the list
+// doesn't hold yet leaves the list showing until it does: a just-created extension, or one just installed from Browse,
+// opens by itself once its row arrives.
 const route = useRoute();
 const router = useRouter();
-const openId = computed(() => openEntryOf(route.query));
-const opened = computed(() => entries.value.find((entry) => entry.extension.id === openId.value));
-const openExtension = (id: string): void => {
-    void router.push({ query: { ...route.query, ext: id } });
+const opened = computed(() => entries.value.find((entry) => entry.extension.id === open));
+const openExtension = (entry: ExtensionEntry): void => {
+    void router.push({ query: { ...route.query, view: `installed`, ext: entry.extension.id } });
 };
 const closeExtension = (): void => {
     void router.push({ query: { ...route.query, ext: undefined } });
 };
 watch(
     () => opened.value !== undefined,
-    (open) => emit(`detail`, open),
+    (standing) => emit(`detail`, standing),
     { immediate: true },
 );
 
-const matches = computed(() => {
-    const needle = query.trim().toLowerCase();
-    return entries.value.filter(
-        (entry) => (mode === `all` || (mode === `on`) === entry.extension.enabled) && (needle === `` || entry.search.includes(needle)),
-    );
-});
-const attention = computed(() => matches.value.filter((entry) => entry.state.attention));
-const healthy = computed(() => matches.value.filter((entry) => !entry.state.attention));
+const needle = computed(() => query.trim().toLowerCase());
+const searching = computed(() => needle.value !== ``);
+const found = (...words: readonly (string | undefined)[]): boolean =>
+    needle.value === `` || words.some((word) => word?.toLowerCase().includes(needle.value) === true);
+
+const matches = computed(() => entries.value.filter((entry) => found(entry.search)));
+const plugins = computed(() => pluginTiles(capabilities.value, query));
+// What waits for a person, whoever added it: a broken extension shouldn't hide under the heading you'd look for it on a
+// good day, nor behind the fold.
+const troubled = computed(() => matches.value.filter(inTrouble));
+const unapproved = computed(() =>
+    waiting.value.filter(({ id, manifest }) => found(id, extensionTitleOf(manifest), manifest.description)),
+);
+const unreadable = computed(() => invalid.value.filter((entry) => found(entry.dir, entry.error)));
+const strays = computed(() => unlisted.value.filter((status) => found(status.extensionId)));
+const owed = computed(() => troubled.value.length + unapproved.value.length + unreadable.value.length + strays.value.length);
+// A group that IS a state heads itself in that state's ink: danger once anything in it failed, else a warning.
+const owedTone = computed(() =>
+    unreadable.value.length > 0 || troubled.value.some((entry) => entry.state.variant === `danger`) ? `danger` : `warning`,
+);
+
+const healthy = computed(() => matches.value.filter((entry) => !inTrouble(entry)));
+const added = computed(() => healthy.value.filter((entry) => entry.extension.source !== `builtin`));
+const builtIn = computed(() => healthy.value.filter((entry) => entry.extension.source === `builtin`));
+// Only an install from a registry has updates to take; without one the line would answer a question nobody has.
+const fromRegistry = computed(() => added.value.some((entry) => entry.extension.source === `installed`));
+// Nobody added anything yet, whatever state it is in: the moment to answer where extensions come from.
+const bare = computed(
+    () => owed.value === 0 && plugins.value.length === 0 && entries.value.every((entry) => entry.extension.source === `builtin`),
+);
+
 watch(
-    () => matches.value.length,
+    () => matches.value.length + plugins.value.length + unapproved.value.length + unreadable.value.length + strays.value.length,
     (count) => emit(`matched`, count),
     { immediate: true },
 );
-
-// The exception group is an ordinary section, just pinned first, overriding the purpose taxonomy: a broken extension
-// shouldn't hide under the heading you'd look for it on a good day.
-const sections = computed<ExtensionSection[]>(() => [
-    ...(attention.value.length === 0
-        ? []
-        : [
-              {
-                  id: `attention`,
-                  label: t(`sandbox.words.needsAttention`),
-                  entries: attention.value,
-              },
-          ]),
-    ...sectionsOf(healthy.value),
-]);
-// A group that IS a state heads itself in that state's ink: danger once anything in it failed, else a warning.
-const attentionTone = computed(() => (attention.value.some((entry) => entry.state.variant === `danger`) ? `danger` : `warning`));
-
-// Three distinct empty reasons: an attention row still counts as a match, so 'nothing matches' would be visibly false
-// while one sits above. Only drawn once the list is read (<Await>), so none of them speaks for a list still on its way.
-const emptyNote = computed<string | undefined>(() => {
-    if (healthy.value.length > 0) {
-        return undefined;
-    }
-    if (entries.value.length === 0) {
-        // The other half of this section, not another page: why Browse is a pill, not a nav row.
-        return t(`sandbox.extensionsInstalled.nothingInstalled`);
-    }
-    if (attention.value.length > 0) {
-        return t(`sandbox.extensionsInstalled.nothingElse`);
-    }
-    return t(`sandbox.extensionsInstalled.nothingMatches`);
-});
 
 // The row verbs, kept in the operations ledger under the extension's id (extensionWork.ts) rather than here: switching to
 // Browse unmounts this list while the daemon stops, starts or removes what the press asked, and the section's notice
@@ -153,13 +137,18 @@ const verb = async (id: string, what: string, failed: string, task: () => Promis
     return rows.run(id, { what, failed, task, done: (said) => said?.title, quiet });
 };
 
+// What the list calls it, for a sentence about it.
+const nameOf = (extension: ExtensionSummary): string =>
+    entries.value.find((entry) => entry.extension.id === extension.id)?.title ?? extensionTitleOf(extension.manifest);
+
 // The daemon has already stopped or started the processes; reloadExtensions activates or retires the row here, without
 // a page reload.
+const flip = (entry: ExtensionEntry, enabled: boolean): void => void toggle(entry.extension, enabled);
 const toggle = async (extension: ExtensionSummary, enabled: boolean): Promise<void> => {
     if (extensionBusy(extension.id, extensionIdOf(extension.manifest))) {
         return;
     }
-    const manifest = extensionIdOf(extension.manifest);
+    const manifest = nameOf(extension);
     await verb(
         extension.id,
         enabled ? t(`sandbox.extensionsInstalled.enabling`, { manifest }) : t(`sandbox.extensionsInstalled.disabling`, { manifest }),
@@ -179,7 +168,7 @@ const leaveDev = async (extension: ExtensionSummary): Promise<void> => {
     if (extensionBusy(extension.id, extensionIdOf(extension.manifest))) {
         return;
     }
-    const manifest = extensionIdOf(extension.manifest);
+    const manifest = nameOf(extension);
     await verb(
         extension.id,
         t(`sandbox.extensionsInstalled.leavingDev`, { manifest }),
@@ -198,14 +187,15 @@ const approveExtension = async (extension: PendingWorkspaceExtension): Promise<v
     if (extensionBusy(extension.id)) {
         return;
     }
+    const manifest = extensionTitleOf(extension.manifest);
     await verb(
         extension.id,
-        t(`sandbox.extensionsInstalled.approving`, { manifest: extension.id }),
-        t(`sandbox.extensionsInstalled.couldntApprove`, { manifest: extension.id }),
+        t(`sandbox.extensionsInstalled.approving`, { manifest }),
+        t(`sandbox.extensionsInstalled.couldntApprove`, { manifest }),
         async () => {
             await approve(extension.id, extension.digest);
             await reloadExtensions();
-            return { tone: `info`, title: t(`sandbox.extensionsInstalled.approvedNow`, { manifest: extension.id }) };
+            return { tone: `info`, title: t(`sandbox.extensionsInstalled.approvedNow`, { manifest }) };
         },
     );
 };
@@ -219,7 +209,7 @@ const confirmRemove = async (): Promise<void> => {
     if (extension === undefined || extensionBusy(extension.id, extensionIdOf(extension.manifest))) {
         return;
     }
-    const manifest = extensionIdOf(extension.manifest);
+    const manifest = nameOf(extension);
     const ended = await verb(
         extension.id,
         t(`sandbox.extensionsInstalled.removing`, { manifest }),
@@ -252,7 +242,7 @@ const confirmRemove = async (): Promise<void> => {
     if (ended?.state === `done` && removing.value?.id === extension.id) {
         removing.value = undefined;
         // Its page goes with it: back to the list, where the receipt is said.
-        if (openId.value === extension.id) {
+        if (open === extension.id) {
             closeExtension();
         }
     }
@@ -273,138 +263,57 @@ const confirmRemove = async (): Promise<void> => {
             @dev-clear="leaveDev"
             @back="closeExtension"
         />
-        <template v-else>
-            <!-- Written in this workspace and not approved in its current shape: nothing of it runs until the yes, so it leads.
-                 Why it waits is how the section works, so it is the (i)'s; what a yes allows is on each card, to be read
-                 before the press. -->
-            <Section v-if="waiting.length > 0" :label="t(`sandbox.extensionsInstalled.waitingForApproval`)" tone="warning">
-                <template #info><WaitingApprovalExplainer /></template>
-                <div class="flex flex-col gap-2">
-                    <ExtensionCard
-                        v-for="extension in waiting"
-                        :key="extension.id"
-                        :name="extension.manifest.name"
-                        :prefix="extension.manifest.publisher"
-                        :line="`.intentic/config/workspace-extensions/${extension.dir}`"
-                        :art="extension.manifest.art"
-                        :logo="extension.manifest.logo"
-                        :icon="extension.manifest.icon"
-                    >
-                        <template v-if="manage" #control>
-                            <Button
-                                tier="accent"
-                                size="small"
-                                :label="t(`sandbox.extensionsInstalled.approve`)"
-                                :loading="extensionBusy(extension.id)"
-                                @click="approveExtension(extension)"
-                            />
-                        </template>
-                        <!-- What a yes allows, drawn as the update on offer draws it (AccessDiff). Starting agent runs spends the
-                             owner's subscriptions, so its jobs and the setup each runs on are under that line, to be moved
-                             before the yes. -->
-                        <AccessDiff
-                            :added="extension.powers.added"
-                            :removed="extension.powers.removed"
-                            :extension="extensionIdOf(extension.manifest)"
-                            :jobs="extension.manifest.contributes?.modelRoles"
-                            :editable="manage"
-                        />
-                    </ExtensionCard>
-                </div>
-            </Section>
+        <!-- Nothing is drawn while the read is out, so the wait takes the list's own shape instead of a sentence: the list as
+             it last looked in this sandbox, or until then its outline. A failed read says so in the section's notice
+             region (`notice`), so nothing is drawn here for it. -->
+        <Await v-else :of="loaded" imprint="sandbox.extensions.installed" :label="t(`sandbox.extensionsInstalled.readingSandboxsExtensions`)">
+            <template #fallback><ExtensionsInstalledOutline /></template>
+            <template #failed />
+            <div class="flex flex-col gap-6">
+                <ExtensionsOwed
+                    v-if="owed > 0"
+                    :waiting="unapproved"
+                    :invalid="unreadable"
+                    :unlisted="strays"
+                    :troubled="troubled"
+                    :tone="owedTone"
+                    :manage="manage"
+                    @approve="approveExtension"
+                    @toggle="flip"
+                    @open="openExtension"
+                />
 
-            <!-- Sections render nothing while the read is out, so the wait takes the list's own shape instead of a sentence: the
-                 list as it last looked in this sandbox, or until then a section of placeholder tiles. A failed read says so in
-                 the section's notice region (`notice`), so nothing is drawn here for it. -->
-            <Await :of="loaded" imprint="sandbox.extensions.installed" :label="t(`sandbox.extensionsInstalled.readingSandboxsExtensions`)">
-                <template #fallback><ExtensionsInstalledOutline /></template>
-                <template #failed />
-                <!-- The sections and the empty note as one box (never empty once read: no healthy tile means a note), spaced as
-                     the column it sits in. -->
-                <div class="flex flex-col gap-6">
-                    <!-- The pinned group heads itself in the worst ink it holds, as a group that IS a state does. -->
-                    <Section
-                        v-for="section in sections"
-                        :key="section.id"
-                        :label="section.label"
-                        :tone="section.id === `attention` ? attentionTone : undefined"
-                    >
-                        <CatalogGrid>
-                            <ExtensionTile
-                                v-for="entry in section.entries"
-                                :key="entry.extension.id"
-                                :data-extension="entry.extension.id"
-                                :entry="entry"
-                                :pending="extensionBusy(entry.extension.id, extensionIdOf(entry.extension.manifest))"
-                                :manage="manage"
-                                @toggle="(enabled) => toggle(entry.extension, enabled)"
-                                @open="openExtension(entry.extension.id)"
-                            />
-                        </CatalogGrid>
+                <template v-if="searching">
+                    <Section v-if="healthy.length > 0" :label="t(`sandbox.words.installed`)">
+                        <ExtensionGrid :entries="healthy" :manage="manage" @toggle="flip" @open="openExtension" />
                     </Section>
-
-                    <div v-if="emptyNote !== undefined" :class="ui.emptyState(`flex flex-col items-center gap-2 py-6`)">
-                        <span>{{ emptyNote }}</span>
-                        <!-- An empty list is the moment to answer 'where do extensions come from', not just point at another surface. -->
-                        <button v-if="browsable && entries.length === 0" type="button" :class="ui.textButton()" @click="emit(`browse`)">
-                            {{ t(`sandbox.extensionsInstalled.discoverWhatPeoplePublished`) }}
-                        </button>
-                        <!-- The empty state answers the active filter before offering reset. -->
-                        <button
-                            v-if="browsable && matches.length === 0 && publishedMatches > 0"
-                            type="button"
-                            :class="ui.textButton()"
-                            @click="emit(`browse`)"
-                        >
-                            {{
-                                t(`sandbox.extensionsInstalled.publishedMatches`, { count: publishedMatches, query: query.trim() }, publishedMatches)
-                            }}
-                        </button>
-                        <Button
-                            tier="boring"
-                            v-if="matches.length === 0 && entries.length > 0"
-                            size="small"
-                            :label="t(`ui.action.clearFilter`)"
-                            @click="emit(`clear`)"
-                        />
-                    </div>
-                </div>
-            </Await>
-
-            <!-- A type of extension with no switch (ClaudePlugins.vue): never among what is switched off. -->
-            <ClaudePlugins v-if="mode !== `off`" :query="query" :capabilities="capabilities" />
-
-            <!-- Unenumerated workspace extensions are listed with their reason, read whole. -->
-            <Section v-if="invalid.length > 0" :label="t(`sandbox.extensionsInstalled.notLoadable`)" tone="danger">
-                <div class="flex flex-col gap-2">
-                    <ExtensionCard
-                        v-for="entry in invalid"
-                        :key="entry.dir"
-                        :name="entry.dir"
-                        :line="`.intentic/config/workspace-extensions/${entry.dir}`"
-                    >
-                        <p class="text-danger">{{ entry.error }}</p>
-                    </ExtensionCard>
-                </div>
-            </Section>
-
-            <!-- Running in this app build, absent from the daemon's list: no page to open, no switch to offer. -->
-            <Section v-if="unlisted.length > 0" :label="t(`sandbox.extensionsInstalled.runningNotListed`)" tone="warning">
-                <div class="flex flex-col gap-2">
-                    <ExtensionCard v-for="status in unlisted" :key="status.id" :name="status.extensionId">
-                        <template #line>
-                            <span class="first-letter:uppercase" :class="status.state === `error` ? `text-danger` : `text-warning`">{{
-                                hostStateWord(status.state)
-                            }}</span>
-                        </template>
-                        <p v-if="status.detail" class="text-warning">{{ status.detail }}</p>
-                    </ExtensionCard>
-                </div>
-            </Section>
-        </template>
+                    <ClaudePlugins :query="query" :capabilities="capabilities" />
+                </template>
+                <template v-else>
+                    <Section v-if="added.length > 0 || bare" :label="t(`sandbox.extensionsInstalled.addedByYou`)">
+                        <template v-if="fromRegistry" #actions><ExtensionUpdatesLine :manage="manage" /></template>
+                        <ExtensionGrid v-if="added.length > 0" :entries="added" :manage="manage" @toggle="flip" @open="openExtension" />
+                        <!-- An empty list is the moment to answer 'where do extensions come from'. -->
+                        <div v-else :class="ui.emptyState(`flex flex-col items-center gap-2 py-6`)">
+                            <span>{{ t(`sandbox.extensionsInstalled.nothingInstalled`) }}</span>
+                            <Button v-if="browsable" tier="boring" size="small" :label="t(`ui.action.browse`)" @click="emit(`browse`)" />
+                        </div>
+                    </Section>
+                    <!-- A type of extension with no switch (ClaudePlugins.vue). -->
+                    <ClaudePlugins :query="query" :capabilities="capabilities" />
+                    <BuiltInExtensions :entries="builtIn" :manage="manage" :alone="bare" @toggle="flip" @open="openExtension" />
+                </template>
+            </div>
+        </Await>
 
         <!-- Removal takes state the owner configured themselves, so it is never one click: the dialog reads the plan
              first and names every connection, credential and file that goes with it. -->
-        <ExtensionRemoveDialog :extension="removing" :busy="removingNow" @close="removing = undefined" @confirm="void confirmRemove()" />
+        <ExtensionRemoveDialog
+            :extension="removing"
+            :name="removing === undefined ? undefined : nameOf(removing)"
+            :busy="removingNow"
+            @close="removing = undefined"
+            @confirm="void confirmRemove()"
+        />
     </div>
 </template>

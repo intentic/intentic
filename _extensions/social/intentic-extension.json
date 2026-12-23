@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "social",
+    "title": "Social accounts",
+    "description": "Agents act as you on Reddit, X, YouTube, Instagram and more",
     "version": "1.0.0",
     "category": "connections",
     "icon": "users",

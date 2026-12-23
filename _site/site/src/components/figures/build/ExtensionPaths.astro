@@ -2,7 +2,7 @@
 /* ONE EXTENSION, TWO WAYS IN (/docs/build/extension/): the same directory (a manifest and one prebuilt bundle) runs either
    from the workspace, for your own sandbox, or from a pinned commit of a git repository, for any sandbox. Both meet the
    same host, which checks the manifest and applies each contribution when it can. Across on a wide column, down on a
-   narrow one. Facts: daemon extensions/landed-extensions.ts (a pressed Land is the yes), the From git install (staging
+   narrow one. Facts: daemon extensions/landed-extensions.ts (a pressed Land is the yes), the install from git (staging
    clone), the manifest reference's "When each contribution takes effect". */
 import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
 import DiagramGlyph from "../DiagramGlyph.astro";
@@ -33,7 +33,7 @@ const paths: { title: string; glyph: DiagramGlyphName; lit: boolean; lines: Line
         lit: false,
         lines: [
             { glyph: "github", words: "A git repository, the bundle committed" },
-            { glyph: "download", words: "From git pins one commit" },
+            { glyph: "download", words: "Add from git pins one commit" },
             { glyph: "shield", words: "Checked in a staging clone before it goes live" },
         ],
     },
@@ -48,7 +48,7 @@ const host: Line[] = [
 ];
 
 const text =
-    "One extension is a directory holding intentic-extension.json and one prebuilt bundle. It runs one of two ways. For your own sandbox only, it sits under .intentic/config/workspace-extensions/, turns on when you press Land on the work that carried it or Approve, and an edit runs after Reload extensions. For any sandbox, it lives in a git repository with the bundle committed, From git pins one commit, and the install is checked in a staging clone before it goes live. " +
+    "One extension is a directory holding intentic-extension.json and one prebuilt bundle. It runs one of two ways. For your own sandbox only, it sits under .intentic/config/workspace-extensions/, turns on when you press Land on the work that carried it or Approve, and an edit runs after Reload extensions. For any sandbox, it lives in a git repository with the bundle committed, Add from git pins one commit, and the install is checked in a staging clone before it goes live. " +
     "Either way the host loads it: engines.intentic must fit, anything the manifest does not declare is refused, views, commands and settings apply at once, agent and bin from the next turn, and an environment fragment at the next rebuild.";
 ---
 

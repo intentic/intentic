@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "whatsapp-agent",
+    "title": "WhatsApp Agent",
+    "description": "Chat with your own agent on WhatsApp",
     "version": "1.0.0",
     "category": "connections",
     "logo": "whatsapp",

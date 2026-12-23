@@ -9,7 +9,7 @@ import { cardLine } from "./card-line";
 /** Still installable from the app, not shown in the gallery: the reference build for authors, and the sandbox's debug log. */
 export const HIDDEN: ReadonlySet<string> = new Set(["intentic.example", "intentic.logs"]);
 
-/** Names the id cannot spell. */
+/** Names an id cannot spell, for a listing that gives itself no `title`. */
 const TITLES = {
     "intentic.e-urzad": "e-Urząd",
 } as const satisfies Record<string, string>;
@@ -39,9 +39,9 @@ const entryOf = (table: Readonly<Record<string, string>>, name: string): string 
 
 export const isShown = (entry: RegistryEntry): boolean => !HIDDEN.has(entry.name);
 
-/** "intentic.everyday-viewers" reads "Everyday viewers": the id after its publisher, in words, sentence case. */
-export const galleryTitle = (name: string): string => {
-    const own = entryOf(TITLES, name);
+/** What the listing calls itself, else its id after the publisher in words: "intentic.everyday-viewers" reads "Everyday viewers". */
+export const galleryTitle = ({ name, title: given }: Pick<RegistryEntry, "name" | "title">): string => {
+    const own = given ?? entryOf(TITLES, name);
     if (own !== undefined) {
         return own;
     }

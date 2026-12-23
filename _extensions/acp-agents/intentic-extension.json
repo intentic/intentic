@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "acp-agents",
+    "title": "Chat providers",
+    "description": "Run chats on OpenCode, Gemini CLI, Pi or any ACP agent",
     "version": "1.0.0",
     "category": "connections",
     "icon": "terminal",

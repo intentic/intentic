@@ -95,6 +95,7 @@ export const documentsPoint = m["documentsPoint"];
 export const environmentPoint = m["environmentPoint"];
 export const extensionIdOf = m["extensionIdOf"];
 export const extensionRouteReach = m["extensionRouteReach"];
+export const extensionTitleOf = m["extensionTitleOf"];
 export const fieldApplies = m["fieldApplies"];
 export const fieldMeanings = m["fieldMeanings"];
 export const filesPoint = m["filesPoint"];

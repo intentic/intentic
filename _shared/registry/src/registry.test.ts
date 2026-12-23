@@ -65,6 +65,12 @@ describe(`resolveRegistry`, () => {
         expect(entries.find((entry) => entry.name === `incidents`)?.stars).toBeUndefined();
     });
 
+    it(`carries what a listing calls itself, and nothing where it says nothing`, () => {
+        const [first, second] = file.plugins;
+        const named = resolveRegistry({ ...file, plugins: [{ ...first!, title: `Incidents` }, second!] }, undefined, REGISTRY);
+        expect(named.map((entry) => entry.title).toSorted()).toEqual([`Incidents`, undefined]);
+    });
+
     // Most registries are six internal extensions in a private repo and run no scanner at all.
     it(`resolves with no generated file at all`, () => {
         expect(resolveRegistry(file, undefined, REGISTRY)).toHaveLength(3);

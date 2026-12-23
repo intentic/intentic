@@ -1,12 +1,13 @@
 {
-    "version": "2.92.0",
-    "manifestSchema": "e6458c82c6352d0bab93fe17c3e07d45476b6cc589b870599aa004a80f5f5764",
+    "version": "2.93.0",
+    "manifestSchema": "c22bfd332a323a610b89273a419f00ebdaa152daccebef1b5041232eaca7eecc",
     "since": {
         "manifest": {
             "$schema": "2.4.0",
             "art": "2.5.0",
             "category": "1.0.0",
             "contributes": "1.0.0",
+            "description": "2.93.0",
             "engines": "1.0.0",
             "entry": "1.0.0",
             "icon": "1.0.0",
@@ -15,6 +16,7 @@
             "permissions": "1.0.0",
             "publisher": "1.0.0",
             "server": "2.1.0",
+            "title": "2.93.0",
             "version": "1.0.0"
         },
         "contributes": {

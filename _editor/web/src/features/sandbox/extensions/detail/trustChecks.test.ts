@@ -29,6 +29,7 @@ const REVIEW = {
 
 const listing = (over: Partial<RegistryEntry> = {}): DiscoverListing => ({
     entry: { name: `intentic.saldeo`, kind: `extension`, trust: `listed`, admitted: true, install: { url: URL, ref: SHA }, ...over },
+    title: `Saldeo`,
     state: { kind: `installable`, action: `Install` },
     search: ``,
 });
@@ -68,5 +69,7 @@ describe(`what installing a listing would trust`, () => {
 
     test(`a listing with no pinned commit claims no pin`, () => {
         expect(trustChecksOf(listing({ install: { url: URL } })).some((check) => check.id === `pinned`)).toBe(false);
+        // A branch moves: naming one is not a pin.
+        expect(trustChecksOf(listing({ install: { url: URL, ref: `main` } })).some((check) => check.id === `pinned`)).toBe(false);
     });
 });

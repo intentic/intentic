@@ -15,7 +15,7 @@ interface Props {
 }
 
 const { entry } = Astro.props;
-const title = galleryTitle(entry.name);
+const title = galleryTitle(entry);
 const line = galleryLine(entry);
 const mark = galleryMarkUrl(entry);
 const logo = mark === undefined ? markLogoUrl(entry) : undefined;

@@ -366,4 +366,8 @@
 // save `jobOnLadder` (`state/fixes/job-on-ladder`), for a job an extension starts by its own policy: nothing outside this
 // repository had imported it. `fakeExtensionApi` keeps every attempt asked for (`attempts`) and asks what is owed under a
 // job (`owed`, `openOwed`).
-export const extensionApiVersion = "2.92.0";
+// 2.93.0 (2026-12-23) lets a manifest say what people call the extension and what it does for them: optional `title` (60
+// characters) and `description` (200), which Sandbox ▸ Extensions lists and searches it by, installed or not, and which the
+// registry's nightly scan copies into a new listing. Additive: a manifest without them reads as its `name` in words, and an
+// older host ignores both, so neither needs a higher `engines.intentic` floor. The recorded surface grows the manifest.
+export const extensionApiVersion = "2.93.0";

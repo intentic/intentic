@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "preview",
+    "title": "Ports & sharing",
+    "description": "See a dev server live, and share it by link",
     "version": "1.0.0",
     "category": "workspace",
     "icon": "globe",

@@ -34,6 +34,10 @@ export const ROUTE_POWER_SENTENCES = {
     daemon: "its backend calls the daemon route ${value}",
 } as const;
 
+// Room for a name and for a line; a list cuts both to its width long before these.
+const TITLE_MAX = 60;
+const DESCRIPTION_MAX = 200;
+
 const ManifestShape = z.object({
     // Declared so it survives the parse instead of being silently stripped; nothing at runtime reads it.
     $schema: z.string().optional().describe("The authoring schema, for editor completion and validation. Nothing at runtime reads it."),
@@ -41,6 +45,24 @@ const ManifestShape = z.object({
     name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
     // Own semver, display/identity only; the installed code's identity is the pinned commit sha.
     version: z.string().min(1).describe("Your own semver, display and identity only. The installed code's identity is the pinned commit sha."),
+    // (2026-12-23) What a person calls it and what it is for, the two lines every list draws it by. Neither can be
+    // derived: the name is a slug, and what an extension contributes says where it shows up, not what it does.
+    title: z
+        .string()
+        .min(1)
+        .max(TITLE_MAX)
+        .optional()
+        .describe(
+            "The name a person knows it by, wherever it is listed: 'Issues & PRs', not 'forge-inbox'. Without one the name is spelled out in words ('forge-inbox' reads 'Forge inbox').",
+        ),
+    description: z
+        .string()
+        .min(1)
+        .max(DESCRIPTION_MAX)
+        .optional()
+        .describe(
+            "What it does for the reader, in one line under its name: 'Open issues and pull requests from your repositories'. Lists cut it to a tile's width, so lead with what matters and leave out the name.",
+        ),
     // Extensions-tab section; not derivable from `contributes`. An unrecognized value falls back to "Other".
     category: z
         .string()
@@ -333,3 +355,14 @@ export const declaredOfBackend = (manifest: Pick<ExtensionManifest, "permissions
 // The extension's identity everywhere (capability entries, /ext routes, settings namespaces); derived, never declared,
 // so it can't contradict the manifest's publisher/name.
 export const extensionIdOf = (manifest: Pick<ExtensionManifest, "publisher" | "name">): string => `${manifest.publisher}.${manifest.name}`;
+
+// A slug in words, sentence case: `everyday-viewers` reads "Everyday viewers".
+const inWords = (slug: string): string => {
+    const words = slug.split(/[-_]+/u).filter((word) => word !== "").join(" ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+// What a list calls an extension: the title it gives itself, else its name in words. Takes a manifest or a registry
+// entry, whose `name` is the whole `publisher.name`, so an extension is called the same before and after it is installed.
+export const extensionTitleOf = ({ title, name }: { readonly title?: string | undefined; readonly name: string }): string =>
+    title ?? inWords(name.slice(name.indexOf(".") + 1));

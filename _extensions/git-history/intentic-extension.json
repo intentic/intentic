@@ -2,8 +2,10 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "git-history",
+    "title": "Git history",
+    "description": "A repository's commits and branches as a graph",
     "version": "1.0.0",
-    "category": "code",
+    "category": "workspace",
     "icon": "history",
     "engines": {
         "intentic": "^2.76.0"

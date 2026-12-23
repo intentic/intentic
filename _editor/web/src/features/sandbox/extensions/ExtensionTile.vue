@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import type { IconName, Tip } from "@intentic/ui";
+import { Button, type IconName, type Tip } from "@intentic/ui";
 import { computed } from "vue";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
+import { publisherShown } from "../../../models/sandbox/discoverListing";
+import { inTrouble } from "../../extensions/extensionsOwed";
 import type { ExtensionEntry } from "../../extensions/useExtensionList";
 import { devLineOf } from "./extensionDev";
 import ExtensionSwitch from "./ExtensionSwitch.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // One installed extension, drawn as Browse draws a published one (<CatalogTile>, in the same grid), so the section's two
-// halves read as one catalog: its mark, the publisher before the name, and one line under it. That line says the most
-// urgent thing true of it: what is wrong, then where it runs from when that is not its pinned copy, then where it shows
-// up in the editor (nothing in a manifest says what it does). A coloured state and an update on offer are glyphs beside
-// the name, each with its words in a tooltip, as Browse marks its listings. Pressing the tile opens the extension's page
-// in the list's place (ExtensionDetail); the switch is the one control a tile keeps, because on and off is what people
-// come to this list to do, and it sits outside the press so switching never also opens.
+// halves read as one catalog: its mark, its name, who published it when that is somebody else, and one line under it.
+// That line is what it does, unless something about it is more urgent: what is wrong, or where it runs from when that is
+// not its pinned copy. A coloured state is a glyph beside the name with its words in a tooltip, as Browse marks its
+// listings. Pressing the tile opens the extension's page in the list's place (ExtensionDetail). The one control it keeps
+// sits outside the press: its switch, because on and off is what people come to this list to do, or Update while a
+// release waits for them, which opens that page too, where the release is read before it is taken.
 
 const t = useT();
 
@@ -47,7 +49,8 @@ interface TileLine {
 }
 
 const line = computed((): TileLine => {
-    if (entry.detail) {
+    const ranked = entry.state.variant === `danger` || entry.state.variant === `warning`;
+    if (entry.detail && ranked) {
         return { text: entry.detail, ink: ink.value };
     }
     const dev = devLineOf(entry.extension);
@@ -55,16 +58,23 @@ const line = computed((): TileLine => {
         return { text: dev, ink: entry.extension.dev?.held === undefined ? `text-muted` : `text-warning` };
     }
     // A coloured state with no sentence behind it is said in its own word, so a glyph is never the only place it is.
-    if (entry.state.label !== undefined && entry.state.variant !== `neutral`) {
+    if (entry.state.label !== undefined && ranked) {
         return { text: entry.state.label, ink: ink.value };
     }
-    // Where it shows up, ordered by facetsOf's visibility ranking, so what a reader can point at comes first and the cut
-    // falls on plumbing. A fact merely worth knowing ("agent-only", "reload to load") follows them: it is what a reader
-    // scans for least, and its page says it too.
+    // Off, it goes quiet with its name and mark: still true, just not doing anything.
+    const quiet = entry.extension.enabled ? `text-muted` : `text-subtle`;
+    if (entry.description !== undefined) {
+        return { text: entry.description, ink: quiet };
+    }
+    if (entry.detail) {
+        return { text: entry.detail, ink: quiet };
+    }
+    // Nobody said what it does (a manifest from before it could): where it shows up, ordered by facetsOf's visibility
+    // ranking, so what a reader can point at comes first and the cut falls on plumbing. A fact merely worth knowing
+    // ("agent-only", "reload to load") follows them: it is what a reader scans for least, and its page says it too.
     const places = entry.facets.filter((facet) => facet.surface).map((facet) => facet.label);
     const said = [...places, ...(entry.state.label === undefined ? [] : [entry.state.label])];
-    // Off, it goes quiet with its name and mark: still true, just not doing anything.
-    return { text: said.length === 0 ? sourceWords.value : said.join(` · `), ink: entry.extension.enabled ? `text-muted` : `text-subtle` };
+    return { text: said.length === 0 ? sourceWords.value : said.join(` · `), ink: quiet };
 });
 
 // The state's glyph: a registry block is the ban Browse draws for one, anything else its severity's sign.
@@ -82,29 +92,16 @@ const stateMark = computed((): { icon: IconName; ink: string; tip: Tip } | undef
 });
 
 // An update on offer, unless something worse already pins the tile: its page says both, and the trouble comes first.
-// A security fix wears danger, as the update card it opens on does.
-const updateMark = computed((): { ink: string; tip: Tip } | undefined => {
-    const offer = entry.extension.update;
-    if (offer === undefined || entry.state.attention) {
-        return undefined;
-    }
-    return offer.securityFix
-        ? {
-              ink: `text-danger`,
-              tip: { title: t(`sandbox.extensionUpdateOffer.securityUpdateAvailable`), tone: `danger` },
-          }
-        : {
-              ink: `text-info`,
-              tip: { title: t(`sandbox.extensionUpdateOffer.updateAvailable`), tone: `info` },
-          };
-});
+const offer = computed(() => (inTrouble(entry) ? undefined : entry.extension.update));
+
+// Whoever published it, on an install from a repository: what comes with the sandbox or was written in it is ours or yours.
+const by = computed(() => (entry.extension.source === `installed` ? publisherShown(manifest.value.publisher) : undefined));
 </script>
 
 <template>
-    <!-- Built-ins are named bare, as the sandbox names them; anything installed or written here carries its publisher, the trust fact. -->
     <CatalogTile
-        :name="manifest.name"
-        :prefix="extension.source === `builtin` ? undefined : manifest.publisher"
+        :name="entry.title"
+        :by="by"
         :art="manifest.art"
         :logo="manifest.logo"
         :icon="manifest.icon"
@@ -120,21 +117,23 @@ const updateMark = computed((): { ink: string; tip: Tip } | undefined => {
                 :class="stateMark.ink"
                 :aria-label="stateMark.tip.title"
             />
-            <Icon
-                v-if="updateMark"
-                v-tooltip.top="updateMark.tip"
-                name="arrow-circle-up"
-                class="shrink-0 text-2xs"
-                :class="updateMark.ink"
-                :aria-label="updateMark.tip.title"
-            />
         </template>
         <!-- Cut to the tile's width like every tile's line; the whole of it shows on hover only when it was cut. -->
         <template #description>
             <span v-tooltip.overflow="line.text" class="block truncate first-letter:uppercase" :class="line.ink">{{ line.text }}</span>
         </template>
         <template v-if="manage" #control>
-            <ExtensionSwitch :extension="extension" :pending="pending" @toggle="(enabled) => emit(`toggle`, enabled)" />
+            <Button
+                v-if="offer"
+                v-tooltip.top="offer.securityFix ? { title: t(`sandbox.extensionUpdateOffer.securityUpdateAvailable`), tone: `danger` } : undefined"
+                tier="boring"
+                size="small"
+                :tone="offer.securityFix ? `danger` : undefined"
+                :label="t(`sandbox.extensionUpdateOffer.update`)"
+                :loading="pending"
+                @click="emit(`open`)"
+            />
+            <ExtensionSwitch v-else :extension="extension" :name="entry.title" :pending="pending" @toggle="(enabled) => emit(`toggle`, enabled)" />
         </template>
     </CatalogTile>
 </template>

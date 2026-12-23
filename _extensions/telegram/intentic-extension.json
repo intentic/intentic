@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "telegram",
+    "title": "Telegram",
+    "description": "Agents read and answer through your Telegram bot",
     "version": "1.0.0",
     "category": "connections",
     "logo": "telegram",

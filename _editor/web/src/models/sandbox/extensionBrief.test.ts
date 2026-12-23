@@ -31,7 +31,7 @@ describe(`the brief handed to an authoring agent`, () => {
 
     test(`ends on something the agent can check rather than claim`, () => {
         // Readable off the Extensions tab, which names any directory that stopped parsing.
-        expect(brief).toContain(`Not loadable`);
+        expect(brief).toContain(`Needs you`);
         expect(brief).toContain(`workspace.release-notes`);
     });
 });

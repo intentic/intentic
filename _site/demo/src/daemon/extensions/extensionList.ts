@@ -20,7 +20,6 @@ const SHIPPED_MANIFESTS = import.meta.glob<ExtensionSummary["manifest"]>(
         "../../../../../_extensions/imap/intentic-extension.json",
         "../../../../../_extensions/telegram/intentic-extension.json",
         "../../../../../_extensions/whatsapp-agent/intentic-extension.json",
-        "../../../../../_extensions/onlyoffice/intentic-extension.json",
         "../../../../../_extensions/devices/intentic-extension.json",
     ],
     { eager: true, import: "default" },
@@ -58,7 +57,11 @@ const CONNECTOR_EXTENSIONS: Omit<ExtensionSummary, "enabled">[] = [
         manifest: {
             publisher: `intentic`,
             name: `phones`,
+            title: `Your phones`,
+            description: `Let agents use your Android phone or Wear OS watch`,
             version: `1.0.0`,
+            category: `connections`,
+            logo: `android`,
             engines: { intentic: `^2.0.0` },
             contributes: {
                 capabilities: [
@@ -87,8 +90,6 @@ const CONNECTOR_EXTENSIONS: Omit<ExtensionSummary, "enabled">[] = [
     ...shipped(`imap`, `0a6f3d8`),
     ...shipped(`telegram`, `b94e215`),
     ...shipped(`whatsapp-agent`, `d83a6c2`),
-    // A settings form with a choice that explains each option and a switch, as the Installed page draws them.
-    ...shipped(`onlyoffice`, `2e8d5f1`),
     // The Windows and Linux computer cards, so the owner's PC and the build server (fixture/sandbox.ts) open as the card
     // a person edits, with its switches and the guardrails' answers set for that one computer.
     ...shipped(`devices`, `a41c7e3`),
@@ -104,8 +105,9 @@ const STOREFRONT: Omit<ExtensionSummary, "enabled"> = {
     manifest: {
         publisher: `shopkit`,
         name: `storefront`,
+        description: `Product copy written and kept in your shop's voice`,
         version: `1.3.0`,
-        category: `Commerce`,
+        category: `work`,
         icon: `shopping-cart`,
         engines: { intentic: `^2.0.0` },
         permissions: { sandbox: [`GET /workspace/file`], daemon: [`POST /agent`] },

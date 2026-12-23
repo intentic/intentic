@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BrandMark } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
 import { useAttrs } from "vue";
 
 // One thing in a catalog: a capability to connect (Capabilities), an extension to install or one already installed
@@ -13,11 +14,12 @@ import { useAttrs } from "vue";
 // the caller binds (its `@click`, an aria label) lands on the button either way; its class and style on the surface.
 
 defineOptions({ inheritAttrs: false });
+const t = useT();
 
 const { idle = false } = defineProps<{
     name: string;
-    /** Drawn before the name in a quieter tone: an extension's publisher, which is a trust fact rather than decoration. */
-    prefix?: string | undefined;
+    /** Who published it, said after the name in a quieter tone: a trust fact, so only for somebody other than us. */
+    by?: string | undefined;
     description?: string | undefined;
     logo?: string | undefined;
     favicon?: string | undefined;
@@ -66,8 +68,9 @@ const pressAttrs = () => {
             <span class="min-w-0 flex-1 px-2.5 py-2">
                 <span class="flex items-center gap-x-1.5">
                     <span v-tooltip.top.overflow="name" class="truncate text-xs font-semibold" :class="idle ? `text-muted` : `text-content`"
-                        ><span v-if="prefix" class="font-normal text-subtle">{{ prefix }}.</span>{{ name }}</span
+                        >{{ name }}</span
                     >
+                    <span v-if="by" class="max-w-1/2 shrink-0 truncate text-2xs text-subtle">{{ t(`extensions.catalogTile.byPublisher`, { publisher: by }) }}</span>
                     <!-- State as glyphs, each carrying its sentence in a tooltip: connected, recommended, verified, an update. -->
                     <slot name="marks" />
                 </span>

@@ -77,8 +77,12 @@ const seededWaiting = (): Waiting[] => {
     if (demoQuiet() || deskEdition || freshEdition) {
         return [];
     }
-    const manifest = manifestOf(`acme`, DIGEST_NAME, { permissions: { sandbox: [`GET /workspace/file`] } });
+    const manifest = manifestOf(`acme`, DIGEST_NAME, {
+        description: `Yesterday's orders, refunds and flagged parcels`,
+        permissions: { sandbox: [`GET /workspace/file`] },
+    });
     const refunds = manifestOf(`acme`, REFUNDS_NAME, {
+        description: `Drafts a reply to every refund request`,
         server: `server.js`,
         permissions: { daemon: [`POST /agent`] },
         contributes: {

@@ -14,7 +14,7 @@ import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 
 // The lifecycle, one node a stage (the figure).
 const stages: { glyph: DiagramGlyphName; title: string; note: string }[] = [
-    { glyph: "search", title: "Find", note: "Browse, From git or your workspace" },
+    { glyph: "search", title: "Find", note: "Browse, a git repository or your workspace" },
     { glyph: "eye", title: "Read", note: "one line per power it asks for" },
     { glyph: "download", title: "Install", note: "pinned to one commit" },
     { glyph: "update", title: "Update", note: "by itself, unless it asks for more" },
@@ -36,12 +36,12 @@ const powers = [
 const sources = [
     { from: "Built into the sandbox image", how: "Already there: Activity, Automations, the file viewers, the Discord, Slack, Telegram and WhatsApp gateways and more. They update with the sandbox and cannot be removed." },
     { from: "The registry", how: '<strong>Sandbox ▸ Extensions ▸ Browse</strong>, or the <a href="/extensions/">extensions gallery</a>. Install in a click.' },
-    { from: "A git repository", how: "<strong>From git</strong> on the Installed tab: an intentic extension or a Claude plugin, including one published nowhere." },
+    { from: "A git repository", how: "<strong>Add ▸ Extension from git</strong> or <strong>Claude plugin from git</strong>, including one published nowhere." },
     { from: "Your workspace", how: "A folder under <code>.intentic/config/workspace-extensions/</code>, run from where it sits. Nothing to install." },
 ];
 
 const figureText =
-    "An extension's life in five steps. Find it: Browse the registry, paste a git repository into From git, or write one in your workspace. " +
+    "An extension's life in five steps. Find it: browse the registry, add one from a git repository, or write one in your workspace. " +
     "Read what it asks for: the install dialog shows one line per power. Install it: it is pinned to one exact commit. " +
     "Update: a release with the same powers installs by itself, and one that asks for more waits for you. " +
     "Switch it off, which unwires everything it added, or remove it, which also deletes its settings and secrets.";
@@ -53,7 +53,7 @@ const figureText =
     lead="An extension adds views, connections, agent tools, skills and background jobs to a sandbox, as one package with one switch. Much of intentic itself ships as extensions."
 >
     <Fragment slot="gist">
-        <li><strong>One page.</strong> <strong>Sandbox ▸ Extensions</strong>: <strong>Installed</strong> with a switch on each, <strong>Browse</strong> for the registry, <strong>From git</strong> for a repository.</li>
+        <li><strong>One page.</strong> <strong>Sandbox ▸ Extensions</strong>: <strong>Installed</strong> is what you have, <strong>Browse</strong> is what you could add, and one search looks in both.</li>
         <li><strong>Read before you approve.</strong> The install dialog lists every power the extension asks for. The sandbox refuses what it did not declare.</li>
         <li><strong>Pinned to a commit.</strong> An install from the registry or git runs one exact commit, never a moving branch.</li>
         <li><strong>Updates install themselves by default.</strong> A release with no new powers installs, is watched for a minute and is put back if it breaks. One that asks for more waits for you.</li>
@@ -93,7 +93,13 @@ const figureText =
             }
         </tbody>
     </table>
-    <p>All of them land in one list on the <strong>Installed</strong> tab, so what runs in a sandbox is one screen however it arrived.</p>
+    <p>However it arrived, it is on the <strong>Installed</strong> tab, in this order:</p>
+    <ul>
+        <li><strong>Needs you</strong>: waiting for your approval, not working, or a folder that doesn't load. It is there only when something is.</li>
+        <li><strong>Added by you</strong>: from the registry, from git or written in this workspace. Claude plugins have a list of their own under it.</li>
+        <li><strong>Built in</strong>: what the sandbox comes with, folded to one line until you open it.</li>
+    </ul>
+    <p>The number on <strong>Extensions</strong> in the sidebar counts what waits for you: approvals, extensions that stopped working and updates.</p>
 
     <h3>Read a listing</h3>
     <ul>
@@ -125,7 +131,7 @@ const figureText =
         <li>An extension that declared no routes cannot call the sandbox through the extension API.</li>
         <li>A view its manifest never declared is refused when it loads.</li>
         <li>A secret setting reads back as set, never as its value.</li>
-        <li>Its row keeps counting the calls it makes to each route, so <strong>Sandbox access</strong> shows what it uses as well as what it may.</li>
+        <li>Its page keeps counting the calls it makes to each route, so <strong>Sandbox access</strong> shows what it uses as well as what it may.</li>
     </ul>
     <p>
         Those controls describe its reach. They do not confine its code: a browser bundle shares the editor's JavaScript, and a process runs on the sandbox
@@ -134,7 +140,7 @@ const figureText =
 
     <h2>Install</h2>
     <ol>
-        <li>Open <strong>Sandbox ▸ Extensions ▸ Browse</strong> and pick one, or paste a repository URL into <strong>From git</strong> on the Installed tab.</li>
+        <li>Open <strong>Sandbox ▸ Extensions ▸ Browse</strong> and pick one, or press <strong>Add ▸ Extension from git</strong> and paste a repository URL.</li>
         <li>Pick a release or a branch. It resolves to the commit it points at now, and the install pins that commit.</li>
         <li>Read the dialog, then approve. Its connection cards appear on Connections, and its agent tools and skills from the next turn.</li>
     </ol>
@@ -146,7 +152,7 @@ const figureText =
     </p>
     <ul>
         <li>Work that lands by itself under a landing rule, a member landing their own conversation, or a land asked for by a token turns nothing on. Those wait for <strong>Approve</strong>.</li>
-        <li>So does one written straight into the workspace, or edited there to ask for more. They are listed under <strong>Waiting for your approval</strong>.</li>
+        <li>So does one written straight into the workspace, or edited there to ask for more. They are listed under <strong>Needs you</strong>, where <strong>Review</strong> shows what a yes allows before <strong>Approve</strong>.</li>
         <li>One that declares a route on the sandbox's API waits for <strong>Approve</strong> even under Comfort.</li>
         <li>Importing a sandbox definition leaves its workspace extensions off.</li>
     </ul>
@@ -154,16 +160,16 @@ const figureText =
     <h2>Updates</h2>
     <p>
         The sandbox checks its registry every six hours, and when you open Extensions after that (<strong>Check now</strong> does it at once). What happens
-        to a newer commit is <strong>Update automatically</strong>, over the lists, which starts on:
+        to a newer commit is <strong>Update automatically</strong>, beside <strong>Added by you</strong>, which starts on:
     </p>
     <table>
         <thead>
             <tr><th>The new release</th><th>Update automatically on</th><th>Off</th></tr>
         </thead>
         <tbody>
-            <tr><td>Same powers, fits this sandbox's version</td><td>Installs by itself, watched for a minute, put back if it breaks</td><td>Badges the row and waits</td></tr>
-            <tr><td>Asks for more powers, or a newer app</td><td>Waits for you, with the reason on its row</td><td>Waits for you</td></tr>
-            <tr><td>A security fix</td><td>As above, with a loud badge</td><td>A loud badge: the version you have is the risky one</td></tr>
+            <tr><td>Same powers, fits this sandbox's version</td><td>Installs by itself, watched for a minute, put back if it breaks</td><td>Shows <strong>Update</strong> on its tile and waits</td></tr>
+            <tr><td>Asks for more powers, or a newer app</td><td>Waits for you, with the reason on its page</td><td>Waits for you</td></tr>
+            <tr><td>A security fix</td><td>As above, marked as a security fix</td><td>Waits, marked as a security fix: the version you have is the risky one</td></tr>
         </tbody>
     </table>
     <ul>
@@ -178,13 +184,13 @@ const figureText =
 
     <h3>When a listing is blocked</h3>
     <p>
-        A blocked listing raises an advisory on your row with the registry's reason, and <strong>Switch off if flagged</strong>, on by default, switches the
+        A blocked listing raises an advisory on your copy with the registry's reason, and <strong>Switch off if flagged</strong>, on by default, switches the
         extension off. That is the one change made without asking, since switching off runs no new code and one press undoes it.
     </p>
 
     <h2>Switch off or remove</h2>
     <ul>
-        <li>The switch on its row unwires everything at once: views, commands, PATH entries, connection cards, variables, processes. Its connections keep their config but leave Connections.</li>
+        <li>Its switch unwires everything at once: views, commands, PATH entries, connection cards, variables, processes. Its connections keep their config but leave Connections.</li>
         <li>Its settings and secrets are stored under the extension's name, outside its code, so they survive an update and a revert.</li>
         <li>
             <strong>Remove…</strong> lists what goes before you confirm: its settings and stored credentials (deleted for good), its connections, background

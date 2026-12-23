@@ -23,7 +23,11 @@ describe("the gallery's listing", () => {
         ["intentic.e-urzad", "e-Urząd"],
         ["someone.tiny_clock", "Tiny clock"],
     ])("%s is called %s", (name, title) => {
-        expect(galleryTitle(name)).toBe(title);
+        expect(galleryTitle(entry(name))).toBe(title);
+    });
+
+    it("calls a listing what it calls itself", () => {
+        expect(galleryTitle(entry("intentic.e-urzad", { title: "Urząd online" }))).toBe("Urząd online");
     });
 
     it("leaves out the reference build and the debug log", () => {

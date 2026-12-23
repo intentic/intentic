@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -9,7 +8,12 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-defineProps<{ extension: ExtensionSummary; pending: boolean }>();
+defineProps<{
+    extension: ExtensionSummary;
+    /** What the list calls it. */
+    name: string;
+    pending: boolean;
+}>();
 const emit = defineEmits<{ toggle: [enabled: boolean] }>();
 </script>
 
@@ -23,7 +27,7 @@ const emit = defineEmits<{ toggle: [enabled: boolean] }>();
             class="ui-switch-sm pointer-events-none"
             :model-value="true"
             disabled
-            :aria-label="t(`sandbox.extensionRow.alwaysOn`, { manifest: extensionIdOf(extension.manifest) })"
+            :aria-label="t(`sandbox.extensionRow.alwaysOn`, { manifest: name })"
         />
     </span>
     <ToggleSwitch
@@ -31,7 +35,7 @@ const emit = defineEmits<{ toggle: [enabled: boolean] }>();
         class="ui-switch-sm"
         :model-value="extension.enabled"
         :disabled="pending"
-        :aria-label="t(`sandbox.extensionRow.enable`, { manifest: extensionIdOf(extension.manifest) })"
+        :aria-label="t(`sandbox.extensionRow.enable`, { manifest: name })"
         @update:model-value="(value: boolean) => emit(`toggle`, value)"
     />
 </template>

@@ -13,6 +13,7 @@ import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { here, page } from "../../../lib/routes/links";
 import { kindIcon } from "../../../models/capabilities/kinds/kindIcons";
+import { pluginTiles } from "./installed/claudePlugins";
 
 const t = useT();
 const router = useRouter();
@@ -24,17 +25,7 @@ const { query, capabilities } = defineProps<{
     capabilities: readonly CapabilitySummary[];
 }>();
 
-// Where it comes from, the one line under its name: the repository, and its folder when it is one of several there.
-const sourceOf = (config: CapabilitySummary[`config`]): string =>
-    [config[`url`], config[`path`]].filter((part): part is string => typeof part === `string` && part !== ``).join(` · `);
-
-const plugins = computed(() => {
-    const needle = query.trim().toLowerCase();
-    return capabilities
-        .filter((capability) => capability.kind === `plugin`)
-        .map((capability) => ({ id: capability.id, source: sourceOf(capability.config) }))
-        .filter((plugin) => needle === `` || `${plugin.id} ${plugin.source}`.toLowerCase().includes(needle));
-});
+const plugins = computed(() => pluginTiles(capabilities, query));
 
 const open = (id: string): void => {
     void router.push(here(page.capabilities(`plugin`, { query: { edit: id } })));
@@ -43,7 +34,7 @@ const open = (id: string): void => {
 
 <template>
     <Section v-if="plugins.length > 0" :label="t(`sandbox.claudePlugins.title`)" data-claude-plugins>
-        <CatalogGrid>
+        <CatalogGrid roomy>
             <CatalogTile
                 v-for="plugin in plugins"
                 :key="plugin.id"

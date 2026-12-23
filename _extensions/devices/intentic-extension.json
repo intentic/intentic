@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "devices",
+    "title": "Your computers",
+    "description": "Let agents work on your Windows or Linux computer",
     "version": "1.0.0",
     "category": "connections",
     "icon": "desktop",

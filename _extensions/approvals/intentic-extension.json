@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "approvals",
+    "title": "Posts & actions",
+    "description": "What the agent prepared and holds for your yes",
     "version": "1.0.0",
     "category": "work",
     "icon": "check-square",

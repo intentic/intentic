@@ -97,7 +97,7 @@ skill, present in every sandbox: one JSON file per item in `.intentic/config/app
 ## Extensions
 
 **Extensions** add connectors, channels (Slack, Discord, Telegram, WhatsApp…), viewers, tools and skills, found and
-installed on Sandbox ▸ Extensions (**Browse**, or **From git** for an Intentic extension or a Claude plugin). WhatsApp
+installed on Sandbox ▸ Extensions (**Browse**, or **Add** for a new one, an extension from git or a Claude plugin from git). WhatsApp
 comes as two cards: **WhatsApp Agent** (`whatsapp-agent`), WhatsApp's official Agents feature, is the owner's own chat
 with the agent. **WhatsApp number** (`whatsapp`), an unofficial linked device that risks a ban, reads and answers a
 number's chats and groups and is installed on purpose. Someone who only wants to talk to the agent from WhatsApp wants

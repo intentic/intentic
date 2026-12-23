@@ -36,6 +36,8 @@ const manifest = `{
     "publisher": "acme",
     "name": "incidents",
     "version": "1.0.0",
+    "title": "Incidents",
+    "description": "Triage incidents from the rail.",
     "category": "work",
     "icon": "exclamation-triangle",
     "engines": { "intentic": "^2.0.0" },
@@ -138,7 +140,7 @@ const workspace = `.intentic/config/workspace-extensions/
         <li><strong>One committed bundle for a UI.</strong> <code>entry</code> points at a single-file ESM bundle you build and commit. An extension with no UI leaves it out. Nothing is built at install, so the approved commit is the code that runs.</li>
         <li><strong>The API is an argument.</strong> <code>activate(api, context)</code> receives it. Push every registration onto <code>context.subscriptions</code> so switching off unwinds it.</li>
         <li><strong>Style with the host's classes.</strong> Name colour roles such as <code>text-muted</code> and size against the container. One-off values such as <code>w-[37px]</code> render as nothing.</li>
-        <li><strong>Two ways to run it.</strong> Install a pushed commit with <strong>From git</strong>, or put the directory under <code>.intentic/config/workspace-extensions/</code> and it runs where it sits.</li>
+        <li><strong>Two ways to run it.</strong> Install a pushed commit with <strong>Add ▸ Extension from git</strong>, or put the directory under <code>.intentic/config/workspace-extensions/</code> and it runs where it sits.</li>
     </Fragment>
 
     <ExtensionPaths />
@@ -233,7 +235,7 @@ const workspace = `.intentic/config/workspace-extensions/
     <h2>7. Install it</h2>
     <DocsCodeBlock code={ship} lang="bash" title="Your machine" />
     <ol>
-        <li>On <strong>Sandbox ▸ Extensions ▸ Installed</strong>, press <strong>From git ▸ Intentic extension</strong>.</li>
+        <li>On <strong>Sandbox ▸ Extensions</strong>, press <strong>Add ▸ Extension from git</strong>.</li>
         <li>Give the repository URL, and a token for a private one.</li>
         <li>Pick a branch or release. The form pins it to the commit it points at.</li>
     </ol>
@@ -258,7 +260,7 @@ const workspace = `.intentic/config/workspace-extensions/
     <h2 id="workspace">Run it from the workspace</h2>
     <p>
         For an extension only your sandbox needs, skip the repository: put the directory under <code>.intentic/config/workspace-extensions/</code>{" "}
-        and it runs from there. No commit, no sha, no install dialog. The manifest, <code>activate()</code> and the row on{" "}
+        and it runs from there. No commit, no sha, no install dialog. The manifest, <code>activate()</code> and its place on{" "}
         <strong>Sandbox ▸ Extensions</strong> are the same.
     </p>
     <DocsCodeBlock code={workspace} lang="bash" title="Inside your sandbox" />
@@ -278,7 +280,7 @@ const workspace = `.intentic/config/workspace-extensions/
             <tr><td>Create or delete the directory</td><td>The extension appears or goes. The tab follows the filesystem.</td></tr>
             <tr>
                 <td>Break the manifest</td>
-                <td>It shows under <strong>Not loadable</strong> with the reason, including a <code>publisher.name</code> something else already owns. It never shadows a baked or installed one.</td>
+                <td>It shows under <strong>Needs you</strong> with the reason, including a <code>publisher.name</code> something else already owns. It never shadows a baked or installed one.</td>
             </tr>
             <tr><td>Change <code>agent</code> or <code>bin</code></td><td>Applies from the agent's next turn.</td></tr>
             <tr><td>Change <code>environment</code></td><td>Applies at the next image rebuild.</td></tr>

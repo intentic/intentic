@@ -14,7 +14,6 @@ const NewExtensionDialog = defineAsyncComponent(() => import("./NewExtensionDial
 </script>
 
 <script setup lang="ts">
-import { extensionIdOf } from "@intentic/extension-manifest";
 import { Button, ContextMenu, ui, FilterBar, type NoticeModel, NoticeStack, SegmentedControl, vAction } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
@@ -25,11 +24,11 @@ import { useExtensions } from "../../../models/extensions/useExtensions";
 import { useRegistry } from "../../extensions/useRegistry";
 import { reloadExtensions } from "../../../extension-host/useExtensionHost";
 import { dismissOperation, useOperations } from "../../../workbench/operations/operations";
-import { toListing, updateCount } from "../../../models/sandbox/discoverListing";
+import { listingsToAdd, toListing } from "../../../models/sandbox/discoverListing";
+import { extensionsOwed } from "../../extensions/extensionsOwed";
 import { openEntryOf } from "./extensionRoute";
 import { endedNotice, ROWS, SECTION } from "./extensionWork";
-import ExtensionUpdatesLine from "./ExtensionUpdatesLine.vue";
-import { INSTALLS, type InstallVerb, installNotice, installsInFlight, listingOf } from "./installsInFlight";
+import { INSTALLS, installNotice, installsInFlight, listingOf } from "./installsInFlight";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -38,16 +37,23 @@ import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // The sandbox hub's Extensions section, laid out as the Connections page is, less the rail the hub already provides:
-// the two lists as tabs with the section's verbs at the strip's end, one filter spanning whichever list is open, and an
-// entry picked from either list opened as its own page in the list's place, with the way back named after the list
-// (`?ext=`). Both lists are drawn as Capabilities draws its catalog, tiles in one grid, so the section reads as one
-// catalog in two halves: Installed what is here, each tile keeping its switch; Browse what the registry publishes. The
-// tab rides the URL (`?view=browse|installed`) rather than component state, so a reload or pasted link lands on the same
-// view; a bare URL opens the view last picked here, Browse until one has been.
+// what is here and what could be added as tabs, with the section's one Add at the strip's end, and an entry picked from
+// either list opened as its own page in the list's place, with the way back named after the list (`?ext=`). Both lists
+// are tiles in one grid under the same purposes, and an extension wears one name and one description in both, so the
+// section reads as one catalog in two halves: Installed what is here, each tile keeping its switch; Browse what is not.
+//
+// One search over both, whichever tab is open: whoever types a name wants the extension, and "nothing matches" on the
+// tab that happened not to hold it sent them away from one they had. While it holds words, both answer under each
+// other, and a press on either tab puts the search away.
+//
+// The tab rides the URL (`?view=browse|installed`) rather than component state, so a reload or pasted link lands on the
+// same view; a bare URL opens the view last picked here, Installed until one has been, since that is where whatever
+// waits for a person is.
 //
 // One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is the lists, each extension's switch
-// and its own settings, and whether installs update by themselves; Advanced adds reloading the extension host by hand
-// and, on an extension's page, its own answer for the next release and its publishing checks (ExtensionDetail.vue).
+// and its own settings, and whether installs update by themselves; Advanced adds reloading the extension host by hand,
+// which registry Browse reads and, on an extension's page, its own answer for the next release and its publishing
+// checks (ExtensionDetail.vue).
 
 const t = useT();
 const detail = usePageDetail(`extensions`, () => t(`sandbox.sandboxNav.extensions`));
@@ -57,7 +63,7 @@ const VIEWS = [`installed`, `browse`] as const;
 type View = (typeof VIEWS)[number];
 const isView = (value: unknown): value is View => VIEWS.some((known) => known === value);
 
-// Per browser, not per sandbox: which pill a person reaches for is a habit of theirs, not a fact about the box.
+// Per browser, not per sandbox: which tab a person reaches for is a habit of theirs, not a fact about the box.
 const VIEW_KEY = `intentic.extensionsView`;
 
 const route = useRoute();
@@ -72,7 +78,7 @@ const manageRefusal = computed(() => access.refusal(`extensions.setEnabled`));
 
 const lastPicked = (): View => {
     const stored = storedValue(VIEW_KEY);
-    return isView(stored) ? stored : `browse`;
+    return isView(stored) ? stored : `installed`;
 };
 const view = computed<View>(() => {
     if (!browsable.value) {
@@ -81,68 +87,76 @@ const view = computed<View>(() => {
     const asked = route.query[`view`];
     return isView(asked) ? asked : lastPicked();
 });
-// Switching views drops `ext`: the open entry belongs to the list it was picked from.
+// Switching views drops `ext`, since the open entry belongs to the list it was picked from, and the search, which was over
+// both.
 const show = (next: View): void => {
     storeValue(VIEW_KEY, next);
+    query.value = ``;
     void router.replace({ query: { ...route.query, view: next, ext: undefined } });
 };
 
-const { entries, create, checkUpdates, updatesCheckedAt, updatedSinceLoaded, installedSinceLoaded } = useExtensionList();
+const { entries, pending, invalid, unlisted, create, updatedSinceLoaded, installedSinceLoaded } = useExtensionList();
 const { extensions } = useExtensions();
-// Reads the registry only while Browse is shown; the update count then costs nothing on the installed view.
-const { entries: listed, isFetching, refetch } = useRegistry({ read: computed(() => view.value === `browse`) });
+// Read as the page opens, on either tab: the search is over both.
+const { entries: listed, isFetching, refetch } = useRegistry({ read: browsable });
 const listings = computed(() => listed.value.map((entry) => toListing(entry, extensions.value)));
-const updatable = computed(() => updateCount(listings.value));
-// Only an install from a registry has updates to take; without one the line would answer a question nobody has.
-const fromRegistry = computed(() => extensions.value.some((extension) => extension.source === `installed`));
-
-// Below this many rows a filter box would be more chrome than the list itself; the threshold differs per view.
-const FILTERABLE_FROM: Record<View, number> = { installed: 8, browse: 6 };
+const toAdd = computed(() => listingsToAdd(listings.value));
+const verifiedCount = computed(() => toAdd.value.filter((listing) => listing.entry.trust === `verified`).length);
 
 const query = ref(``);
-const mode = ref<`all` | `on` | `off`>(`all`);
 const trust = ref<`all` | `verified`>(`all`);
-// How many rows the current view's filter left, drawn on the field that did the narrowing.
-const matched = ref(0);
-// Whichever view is mounted raises its read's failure here, keeping one notice region for the section.
-const viewNotice = ref<NoticeModel | undefined>(undefined);
+// The entry whose page is asked for, handed to the list it belongs to.
+const asked = computed(() => openEntryOf(route.query));
+// Whether the open list has that page up in its place; the list says so itself, since only it knows whether `ext` names
+// something it holds yet. The other list, drawn under a search, has none to open.
+const detailOpen = ref(false);
+const searching = computed(() => query.value.trim() !== `` && !detailOpen.value);
+const drawn = (list: View): boolean => (searching.value ? list === `installed` || browsable.value : view.value === list);
+const onDetail = (list: View, standing: boolean): void => {
+    if (view.value === list) {
+        detailOpen.value = standing;
+    }
+};
+// How many each list found, as each counts itself; undefined until its code has landed and it has.
+const found = ref<Partial<Record<View, number>>>({});
+const nothingIn = (list: View): boolean => searching.value && found.value[list] === 0;
+const nothingFound = computed(() => nothingIn(`installed`) && (!browsable.value || nothingIn(`browse`)));
+// Each list raises its read's failure here, keeping one notice region for the section, which says those of the lists on
+// screen: a registry that can't be read is nobody's concern on Installed until they search.
+const failed = ref<Partial<Record<View, NoticeModel | undefined>>>({});
+const readNotices = computed(() => VIEWS.map((list) => (drawn(list) ? failed.value[list] : undefined)));
 
-// How many published listings match the query, ignoring the trust pills; zero while the registry cache is cold.
-const publishedMatches = computed(() => {
-    const needle = query.value.trim().toLowerCase();
-    return needle === `` ? 0 : listings.value.filter((listing) => listing.search.includes(needle)).length;
-});
+// Below this many altogether a search box would be more chrome than the lists themselves.
+const FILTERABLE_FROM = 8;
+const filterable = computed(() => entries.value.length + toAdd.value.length >= FILTERABLE_FROM);
 
-const total = computed(() => (view.value === `installed` ? entries.value.length : listings.value.length));
-const filterable = computed(() => total.value >= FILTERABLE_FROM[view.value]);
-const enabledCount = computed(() => entries.value.filter((entry) => entry.extension.enabled).length);
-const verifiedCount = computed(() => listings.value.filter((listing) => listing.entry.trust === `verified`).length);
-
-const clearFilters = (): void => {
+const clearSearch = (): void => {
     query.value = ``;
-    mode.value = `all`;
     trust.value = `all`;
 };
 
-// Both counts are inventories; the update count is a mark instead, since it isn't the size of either list. Browse is
-// offered only to a reader who may read the registry.
-const browseOption = computed(() => ({
-    label: t(`ui.action.browse`),
-    value: `browse` as View,
-    badge: listings.value.length,
-    ...(updatable.value > 0
-        ? {
-              mark: `arrow-circle-up` as const,
-              markTitle: {
-                  title: t(`sandbox.sandboxExtensions.newerCommits`),
-                  rows: [{ label: t(`sandbox.sandboxExtensions.updatable`), value: updatable.value }],
-              },
-          }
-        : {}),
-}));
+// Both counts are inventories. What waits for a person is a mark instead of a number, in the same words the hub's row
+// carries (extensionsOwed.ts), so a reader on Browse is told too; whoever can't act on it is not.
+const owed = computed(() => extensionsOwed({ entries: entries.value, pending: pending.value, invalid: invalid.value, unlisted: unlisted.value }));
+const installedOption = computed(() => {
+    const { approvals, broken, updates, total, tone } = owed.value;
+    const rows = [
+        { label: t(`sandbox.sandboxExtensions.owedApprovals`), value: approvals },
+        { label: t(`sandbox.sandboxExtensions.owedBroken`), value: broken },
+        { label: t(`sandbox.sandboxExtensions.owedUpdates`), value: updates },
+    ].filter((row) => row.value > 0);
+    return {
+        label: t(`sandbox.words.installed`),
+        value: `installed` as View,
+        badge: entries.value.length,
+        ...(manage.value && total > 0
+            ? { mark: approvals + broken > 0 ? (`exclamation-circle` as const) : (`arrow-circle-up` as const), markTitle: { title: t(`shared.needs`), tone, rows } }
+            : {}),
+    };
+});
 const viewOptions = computed(() => [
-    { label: t(`sandbox.words.installed`), value: `installed` as View, badge: entries.value.length },
-    ...(browsable.value ? [browseOption.value] : []),
+    installedOption.value,
+    ...(browsable.value ? [{ label: t(`ui.action.browse`), value: `browse` as View, badge: toAdd.value.length }] : []),
 ]);
 
 // The other list, warmed at idle once the open one has drawn, so switching tabs draws at once.
@@ -150,11 +164,11 @@ useSectionWarmup(() => viewOptions.value.map((option) => (option.value === `inst
 
 // Work started from this section, kept in the operations ledger rather than here (extensionWork.ts): the section's own
 // verbs, the installed tiles' and Browse's installs. Whatever ended is said in the notice region until put away, which
-// is also how an outcome that ended while the reader was elsewhere waits for them; an install whose dialog is open is
-// that dialog's to say.
+// is also how an outcome that ended while the reader was elsewhere waits for them; an install whose page is open is that
+// page's to say.
 const section = useOperations<unknown>(SECTION);
 const rows = useOperations<NoticeModel | undefined>(ROWS);
-const installs = useOperations<InstallVerb>(INSTALLS);
+const installs = useOperations<void>(INSTALLS);
 
 // Re-runs the extension host so a newly installed extension gets picked up, cheaper than a full page reload. Shows
 // itself on the button and in the list, so it raises no receipt.
@@ -168,6 +182,10 @@ const reload = async (): Promise<void> => {
     });
 };
 
+// What the list calls these, for a sentence naming them.
+const namesOf = (named: readonly { readonly id: string }[]): string =>
+    named.map(({ id }) => entries.value.find((entry) => entry.extension.id === id)?.title ?? id).join(`, `);
+
 // An update landed elsewhere while this tab still runs the old bundle; the button here is the same host reload,
 // shown as a notice rather than auto-reloading since replacing the view mid-use is unwanted. Silent while an install
 // from this page is under way: the list hears of it before the host does, and that install reloads the host itself.
@@ -175,7 +193,7 @@ const staleNotice = computed<NoticeModel | undefined>(() => {
     if (updatedSinceLoaded.value.length === 0 || installsInFlight.value.size > 0) {
         return undefined;
     }
-    const names = updatedSinceLoaded.value.map((extension) => extensionIdOf(extension.manifest)).join(`, `);
+    const names = namesOf(updatedSinceLoaded.value);
     const count = updatedSinceLoaded.value.length;
     const plural = t(`sandbox.sandboxExtensions.wasWere`, count);
     return {
@@ -193,7 +211,7 @@ const newNotice = computed<NoticeModel | undefined>(() => {
     if (added.length === 0 || installsInFlight.value.size > 0) {
         return undefined;
     }
-    const names = added.map((extension) => extensionIdOf(extension.manifest)).join(`, `);
+    const names = namesOf(added);
     return {
         tone: `info`,
         title: t(`sandbox.sandboxExtensions.loadNewlyInstalled`, added.length),
@@ -202,43 +220,28 @@ const newNotice = computed<NoticeModel | undefined>(() => {
     };
 });
 
-// States when updates were last checked, re-rendered on every refetch so it stays as fresh as the check: the registry
-// round for every installed extension, which the line's own time says once it lands.
-const checking = computed(() => section.at(`check`)?.state === `running`);
-const checkNow = async (): Promise<void> => {
-    await section.run(`check`, {
-        what: t(`sandbox.sandboxExtensions.checkingUpdates`),
-        quiet: true,
-        failed: t(`sandbox.sandboxExtensions.couldNotCheckUpdates`),
-        task: () => checkUpdates(),
-    });
-};
-
 const creating = ref(false);
-// The two types an install from git can be, each opening its own form at its install's address, where the agent's ask
-// for one also lands; that page leads back here.
-const gitMenu = ref<{ show: (event: Event) => void } | undefined>();
-const gitItems = computed<MenuItem[]>(() =>
-    (
-        [
-            [`extension`, t(`sandbox.sandboxExtensions.gitExtension`)],
-            [`plugin`, t(`sandbox.sandboxExtensions.gitPlugin`)],
-        ] as const
-    ).map(([entry, label]) => ({ label, command: () => void router.push(here(page.capabilities(entry, { query: { new: `1` } }))) })),
-);
+// The one way to add something that isn't listed, on both tabs: written here by an agent, or installed from a git
+// repository as either type that can be, each on its own form at its install's address, where the agent's ask for one
+// also lands; that page leads back here.
+const addMenu = ref<{ show: (event: Event) => void } | undefined>();
+const fromGit = (entry: `extension` | `plugin`): void => void router.push(here(page.capabilities(entry, { query: { new: `1` } })));
+const addItems = computed<MenuItem[]>(() => [
+    { label: t(`sandbox.words.newExtension`), command: () => (creating.value = true) },
+    { label: t(`sandbox.sandboxExtensions.gitExtension`), command: () => fromGit(`extension`) },
+    { label: t(`sandbox.sandboxExtensions.gitPlugin`), command: () => fromGit(`plugin`) },
+]);
 // Browse's way to an extension it just installed, and a new extension's way to itself: its page on the Installed tab.
 // The list opens it once its row arrives, which for a just-made one can be after the creation's host reload.
 const reveal = (id: string | undefined): void => {
     storeValue(VIEW_KEY, `installed`);
+    query.value = ``;
     void router.push({ query: { ...route.query, view: `installed`, ext: id } });
 };
 // Opens on the new extension's page. The creation itself (NewExtensionDialog) handed the wish to an agent and reloaded
 // the host, so both happen whether or not this section is still open when it lands.
 const created = (extension: { id: string }): void => reveal(extension.id);
 
-// Whether the open list has an entry's page up in its place; each list says so itself, since only it knows whether
-// the `ext` it was handed names something it holds yet.
-const detailOpen = ref(false);
 // The hub scrolls as one page, so a page opened from a row far down would open at that row's depth, and closing it
 // would drop the reader at the top of a long list. Opening goes to the section's top; the way back returns to where
 // the list was left.
@@ -279,8 +282,8 @@ const revealInstalled = (key: string, id: string | undefined): void => {
     dismissOperation(key);
     reveal(id);
 };
-// The open listing's install is said in its dialog, not here.
-const openListing = computed(() => (view.value === `browse` ? openEntryOf(route.query) : undefined));
+// The open listing's install is said on its page, not here.
+const openListing = computed(() => (view.value === `browse` ? asked.value : undefined));
 const workNotices = computed<(NoticeModel | undefined)[]>(() => [
     // The dialog says a creation's failure while it is open; closed over one, the section does.
     ...section.all.value.filter((operation) => !(creating.value && operation.key === `${SECTION}/create`)).map((operation) => endedNotice(operation)),
@@ -307,6 +310,7 @@ const dismissWork = (notice: NoticeModel): void => {
         <!-- Read-only: the one line saying so takes the strip's place, since a single tab switches to nothing. -->
         <AccessNote v-if="!browsable && manageRefusal !== undefined" :reason="manageRefusal" :place="t(`sandbox.sandboxNav.extensions`)" />
         <div v-else :class="ui.tabStrip(`flex items-end gap-3`)">
+            <!-- The click as well as the change: under a search, the tab already open is a press back to its list. -->
             <SegmentedControl
                 class="min-w-0 flex-1"
                 :model-value="view"
@@ -314,36 +318,15 @@ const dismissWork = (notice: NoticeModel): void => {
                 variant="underline"
                 :aria-label="t(`sandbox.sandboxNav.extensions`)"
                 @update:model-value="show"
+                @click="query = ``"
             />
             <!-- One cluster, so the verbs stay together; put away while an entry's page is open, which has verbs of its own.
-                 Its 32px buttons stand taller than a tab, so the negative top margin lets them overhang the strip rather
+                 As tall as its 32px buttons on either tab, so Add never moves; that is taller than a tab, so the negative top margin lets them overhang the strip rather
                  than grow it: the strip stays a tab's height whether the cluster is up or not, and the tabs sit where
                  every other page's do instead of dropping when the list (rather than an entry's page) is open. -->
-            <div v-if="!detailOpen" class="-mt-1.5 flex shrink-0 items-center gap-1.5 pb-1">
-                <!-- A labelled button, not an icon: it creates something, unlike the refresh, which only reads again. -->
-                <template v-if="view === `installed`">
-                    <Button v-if="manage" :label="t(`sandbox.words.newExtension`)" size="small" tier="boring" @click="creating = true">
-                        <template #icon><Icon name="plus" /></template>
-                    </Button>
-                    <!-- From a git repository, either type: an intentic extension or a Claude plugin, each on its install's form. -->
-                    <Button v-if="manage" :label="t(`sandbox.sandboxExtensions.fromGit`)" size="small" tier="boring" aria-haspopup="menu" @click="gitMenu?.show($event)">
-                        <template #icon><Icon name="plus" /></template>
-                    </Button>
-                    <ContextMenu v-if="manage" ref="gitMenu" :model="gitItems" :min-width="12" />
-                    <button
-                        v-if="advanced"
-                        type="button"
-                        :class="ui.iconButton({ size: `lg` })"
-                        :disabled="reloading"
-                        v-tooltip.top="t(`sandbox.sandboxExtensions.reloadExtensions`)"
-                        :aria-label="t(`sandbox.sandboxExtensions.reloadExtensions`)"
-                        v-action="reload"
-                    >
-                        <Icon name="refresh" :spin="reloading" />
-                    </button>
-                </template>
+            <div v-if="!detailOpen" class="-mt-1.5 flex min-h-9 shrink-0 items-center gap-1.5 pb-1">
                 <button
-                    v-else
+                    v-if="view === `browse`"
                     type="button"
                     :class="ui.iconButton({ size: `lg` })"
                     :disabled="isFetching"
@@ -353,85 +336,81 @@ const dismissWork = (notice: NoticeModel): void => {
                 >
                     <Icon name="refresh" :spin="isFetching" />
                 </button>
+                <button
+                    v-else-if="advanced"
+                    type="button"
+                    :class="ui.iconButton({ size: `lg` })"
+                    :disabled="reloading"
+                    v-tooltip.top="t(`sandbox.sandboxExtensions.reloadExtensions`)"
+                    :aria-label="t(`sandbox.sandboxExtensions.reloadExtensions`)"
+                    v-action="reload"
+                >
+                    <Icon name="refresh" :spin="reloading" />
+                </button>
+                <!-- A labelled button, not an icon: it creates something, unlike the refresh, which only reads again. -->
+                <template v-if="manage">
+                    <Button :label="t(`ui.action.add`)" size="small" tier="boring" aria-haspopup="menu" @click="addMenu?.show($event)">
+                        <template #icon><Icon name="plus" /></template>
+                    </Button>
+                    <ContextMenu ref="addMenu" :model="addItems" :min-width="13" />
+                </template>
             </div>
         </div>
 
-        <div v-if="viewNotice || staleNotice || newNotice || workNotices.some(Boolean)" class="flex flex-col gap-2">
-            <NoticeStack :of="[viewNotice, staleNotice, newNotice]" />
+        <div v-if="readNotices.some(Boolean) || staleNotice || newNotice || workNotices.some(Boolean)" class="flex flex-col gap-2">
+            <NoticeStack :of="[...readNotices, staleNotice, newNotice]" />
             <NoticeStack :of="workNotices" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="dismissWork" />
         </div>
 
-        <!-- The open tab's instrument, spanning the list it narrows as Capabilities' does: the search takes the row, the
-             tab's own pills ride #controls. -->
+        <!-- One search spanning both lists, as Capabilities' spans its catalog. -->
         <FilterBar
             v-if="filterable && !detailOpen"
             v-model="query"
-            :placeholder="
-                view === `installed` ? t(`sandbox.sandboxExtensions.nameContribution`) : t(`sandbox.sandboxExtensions.namePublisherWhatDoes`)
-            "
-            :aria-label="
-                view === `installed`
-                    ? t(`sandbox.sandboxExtensions.filterInstalledExtensions`)
-                    : t(`sandbox.sandboxExtensions.searchPublishedExtensions`)
-            "
+            :placeholder="t(`sandbox.sandboxExtensions.search`)"
+            :aria-label="t(`sandbox.sandboxExtensions.search`)"
         >
-            <template v-if="view === `installed`" #controls>
-                <SegmentedControl
-                    v-model="mode"
-                    :options="[
-                        { label: t(`sandbox.words.all`), value: `all`, badge: entries.length },
-                        { label: t(`sandbox.sandboxExtensions.on`), value: `on`, badge: enabledCount },
-                        { label: t(`sandbox.sandboxExtensions.off`), value: `off`, badge: entries.length - enabledCount },
-                    ]"
-                />
-            </template>
             <!-- Hidden while nothing is verified: a filter that could only empty the page misrepresents the catalogue. -->
-            <template v-else-if="verifiedCount > 0" #controls>
+            <template v-if="view === `browse` && !searching && verifiedCount > 0" #controls>
                 <SegmentedControl
                     v-model="trust"
                     :options="[
-                        { label: t(`sandbox.words.all`), value: `all`, badge: listings.length },
+                        { label: t(`sandbox.words.all`), value: `all`, badge: toAdd.length },
                         { label: t(`sandbox.words.verified`), value: `verified`, badge: verifiedCount },
                     ]"
                 />
             </template>
         </FilterBar>
 
-        <!-- Whether installs from a registry update by themselves, over whichever list is open: it is about both. -->
-        <ExtensionUpdatesLine
-            v-if="fromRegistry && !detailOpen"
-            :manage="manage"
-            :checked-at="updatesCheckedAt"
-            :checking="checking"
-            @check="checkNow"
-            @open="reveal"
-            @browse="show(`browse`)"
-        />
-
         <NewExtensionDialog v-model="creating" :create="create" @created="created" />
 
-        <ExtensionsInstalled
-            v-if="view === `installed`"
-            :query="query"
-            :mode="mode"
-            :published-matches="publishedMatches"
-            :manage="manage"
-            :browsable="browsable"
-            @notice="viewNotice = $event"
-            @matched="matched = $event"
-            @browse="show(`browse`)"
-            @clear="clearFilters"
-            @detail="detailOpen = $event"
-        />
-        <ExtensionsBrowse
-            v-else
-            :query="query"
-            :trust="trust"
-            @notice="viewNotice = $event"
-            @matched="matched = $event"
-            @clear="clearFilters"
-            @reveal="reveal"
-            @detail="detailOpen = $event"
-        />
+        <!-- A list the search found nothing in keeps counting, and takes no room. -->
+        <div v-if="drawn(`installed`)" :class="nothingIn(`installed`) ? `hidden` : ``">
+            <ExtensionsInstalled
+                :query="query"
+                :open="view === `installed` ? asked : undefined"
+                :manage="manage"
+                :browsable="browsable"
+                @notice="failed.installed = $event"
+                @matched="found.installed = $event"
+                @browse="show(`browse`)"
+                @detail="onDetail(`installed`, $event)"
+            />
+        </div>
+        <div v-if="drawn(`browse`)" :class="nothingIn(`browse`) ? `hidden` : ``">
+            <ExtensionsBrowse
+                :query="query"
+                :trust="searching ? `all` : trust"
+                :open="view === `browse` ? asked : undefined"
+                @notice="failed.browse = $event"
+                @matched="found.browse = $event"
+                @clear="clearSearch"
+                @reveal="reveal"
+                @detail="onDetail(`browse`, $event)"
+            />
+        </div>
+        <div v-if="nothingFound" :class="ui.emptyState(`flex flex-col items-center gap-2 py-6`)">
+            <span>{{ t(`sandbox.sandboxExtensions.nothingFound`) }}</span>
+            <Button tier="boring" size="small" :label="t(`ui.action.clearFilter`)" @click="clearSearch" />
+        </div>
     </div>
 </template>

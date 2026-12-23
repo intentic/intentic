@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "viewers",
+    "title": "File viewers",
+    "description": "Open PDF, images, audio, video and Office files",
     "version": "1.0.0",
     "category": "workspace",
     "icon": "image",

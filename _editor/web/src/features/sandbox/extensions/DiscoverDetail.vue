@@ -2,7 +2,7 @@
 import { githubRepoOf } from "@intentic/registry";
 import { Button, formatCount, type IconName, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { computed, ref } from "vue";
-import { type DiscoverListing, type InstallOutcome, splitListingName } from "../../../models/sandbox/discoverListing";
+import type { DiscoverListing, InstallOutcome } from "../../../models/sandbox/discoverListing";
 import DiscoverTrust from "./detail/DiscoverTrust.vue";
 import ProfileLayout, { type ProfileStat } from "./detail/ProfileLayout.vue";
 import { trustChecksOf, trustScoreOf } from "./detail/trustChecks";
@@ -29,13 +29,12 @@ const { listing, canInstall, installing, outcome } = defineProps<{
     canInstall: boolean;
     installing: boolean;
     failure?: NoticeModel | undefined;
-    /** What the install or update just made from this panel came to. */
+    /** What the install just made from this page came to. */
     outcome?: InstallOutcome | undefined;
 }>();
 
 const emit = defineEmits<{ install: []; audit: []; reveal: []; back: [] }>();
 
-const name = computed(() => splitListingName(listing.entry.name));
 const verified = computed(() => listing.entry.trust === `verified`);
 const ref40 = computed(() => listing.entry.install?.ref);
 const shortRef = computed(() => ref40.value?.slice(0, 7));
@@ -51,59 +50,39 @@ const readable = computed(() => auditable.value && outcome === undefined);
 const unaudited = computed(() => listing.state.unaudited === true);
 const acknowledged = ref(false);
 
-// The receipt's sentence: started, started switched off, or installed without starting in this browser.
-const receipt = computed<string | undefined>(() => {
-    if (outcome === undefined || outcome.problem !== undefined) {
-        return undefined;
-    }
-    if (outcome.verb === `install`) {
-        return t(`sandbox.discoverDetail.installedRunning`);
-    }
-    return outcome.off ? t(`sandbox.discoverDetail.updatedSwitchedOff`) : t(`sandbox.discoverDetail.updatedRunning`);
-});
+// The receipt: started, or installed without starting in this browser.
+const receipt = computed(() => (outcome === undefined || outcome.problem !== undefined ? undefined : t(`sandbox.discoverDetail.installedRunning`)));
 const notStarted = computed<NoticeModel | undefined>(() =>
     outcome?.problem === undefined
         ? undefined
         : {
               tone: `warning`,
-              title: outcome.verb === `install` ? t(`sandbox.discoverDetail.installedNotStarted`) : t(`sandbox.discoverDetail.updatedNotStarted`),
+              title: t(`sandbox.discoverDetail.installedNotStarted`),
               detail: outcome.problem,
           },
 );
-// Where a listing that is here can be managed; the Installed pill is one click away, so it is offered as one.
+// Where a listing that is here can be managed; the Installed tab is one click away, so it is offered as one.
 const revealable = computed(() => outcome !== undefined || listing.state.kind === `installed`);
 // The way on only where there is nothing to install; beside an install, it steps back.
 const revealLeads = computed(() => !actionable.value);
 // Where it stands here, as the heading's tag: the one state that describes the whole page. Installed is a fact, not a
-// verdict, so it wears its own glyph rather than a tone; an update is news.
+// verdict, so it wears its own glyph rather than a tone.
 const badge = computed<{ variant: StatusVariant; label: string; icon?: IconName } | undefined>(() => {
     switch (listing.state.kind) {
         case `installed`:
             return { variant: `neutral`, label: t(`sandbox.discoverCard.installed`), icon: `download` };
-        case `update`:
-            return listing.state.unaudited
-                ? { variant: `warning`, label: t(`sandbox.discoverCard.unauditedUpdate`) }
-                : { variant: `primary`, label: t(`sandbox.discoverCard.update`), icon: `arrow-up` };
         case `blocked`:
             return { variant: `danger`, label: t(`shared.blocked`) };
         default:
             return undefined;
     }
 });
-// The install or update running for this listing, read off the ledger (installsInFlight.ts): a clone and an install
+// The install running for this listing, read off the ledger (installsInFlight.ts): a clone and an install
 // out in the sandbox, which on a big extension takes minutes. Said beneath the held button with how long it has run.
 const run = computed(() => (installing ? operationAt(`${INSTALLS}/${listing.entry.name}`) : undefined));
 const installWait = useOperationProgress(run);
-const installWhat = computed(() =>
-    listing.state.kind === `update` ? t(`sandbox.discoverDetail.updatingWhat`) : t(`sandbox.discoverDetail.installingWhat`),
-);
 
-const actionLabel = computed(() => {
-    if (!unaudited.value) {
-        return listing.state.action;
-    }
-    return listing.state.kind === `update` ? t(`sandbox.discoverDetail.updateAnyway`) : t(`sandbox.discoverDetail.installAnyway`);
-});
+const actionLabel = computed(() => (unaudited.value ? t(`sandbox.discoverDetail.installAnyway`) : listing.state.action));
 
 // Where the code lives, linked at the exact commit: a branch link could show code that isn't what would be installed.
 const repo = computed(() => githubRepoOf(listing.entry.install));
@@ -162,8 +141,8 @@ const stats = computed<ProfileStat[]>(() => [
 <template>
     <ProfileLayout
         :back="t(`ui.action.browse`)"
-        :name="name.title"
-        :prefix="name.publisher || undefined"
+        :id="listing.entry.name"
+        :name="listing.title"
         :description="listing.entry.description"
         :art="listing.entry.art"
         :logo="listing.entry.logo"
@@ -210,7 +189,7 @@ const stats = computed<ProfileStat[]>(() => [
                     <input v-model="acknowledged" type="checkbox" class="mt-0.5 shrink-0 accent-primary-600" />
                     <span>{{ t(`sandbox.discoverDetail.understandNobodyAudited`) }}</span>
                 </label>
-                <ProgressMeter v-if="installWait" :progress="installWait" :what="installWhat" :details="run?.lines ?? []" />
+                <ProgressMeter v-if="installWait" :progress="installWait" :what="t(`sandbox.discoverDetail.installingWhat`)" :details="run?.lines ?? []" />
                 <AccessNote
                     v-if="listing.state.action !== undefined && !canInstall"
                     :reason="MAINTAINERS"
@@ -223,7 +202,7 @@ const stats = computed<ProfileStat[]>(() => [
             <!-- The receipt replaces the state line: right after an install, "already installed" would read as a refusal. -->
             <Notice v-if="receipt" tone="success" role="status">
                 {{ receipt }}
-                <template v-if="outcome?.settings && !outcome.off">{{ t(`sandbox.discoverDetail.hasSettings`) }}</template>
+                <template v-if="outcome?.settings">{{ t(`sandbox.discoverDetail.hasSettings`) }}</template>
             </Notice>
             <Notice v-else-if="notStarted" :of="notStarted" />
             <!-- A non-default state is said before anything else, so a reader never has to reach the button to learn it. -->
@@ -234,9 +213,6 @@ const stats = computed<ProfileStat[]>(() => [
             <Notice v-else-if="unaudited" tone="warning">
                 <b>{{ t(`sandbox.discoverDetail.notSecurityAudited`) }}</b> {{ t(`sandbox.discoverDetail.exactCommitNotPassed`) }}
                 {{ t(`sandbox.discoverDetail.canStillInstall`) }}
-            </Notice>
-            <Notice v-if="outcome === undefined && listing.state.kind === `update`" tone="info">
-                {{ t(`sandbox.discoverDetail.updateFromTo`, { installed: listing.state.installedRef?.slice(0, 7) ?? ``, listed: shortRef ?? `` }) }}
             </Notice>
             <Notice v-if="failure" :of="failure" />
         </template>

@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "microsoft-365",
+    "title": "Microsoft 365",
+    "description": "Outlook mail, calendar and files for agents",
     "version": "1.0.0",
     "category": "connections",
     "icon": "envelope",

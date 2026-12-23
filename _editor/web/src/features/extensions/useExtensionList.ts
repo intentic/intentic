@@ -1,4 +1,5 @@
-import { contributedEntryOf } from "@intentic/extension-manifest";
+import { contributedEntryOf, extensionIdOf, extensionTitleOf } from "@intentic/extension-manifest";
+import type { RegistryEntry } from "@intentic/registry";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -6,11 +7,12 @@ import { computed } from "vue";
 import { ENVIRONMENT, rpcKey } from "../../lib/queryKeys";
 import { codeRevisionOf } from "./codeRevision";
 import { extensionsLoaded, extensionsReconciling, loadedCommits, loadedListAt } from "../../extension-host/loader";
-import { extensionStatuses } from "../../workbench/views/extensionStatuses";
+import { type ExtensionHostStatus, extensionStatuses } from "../../workbench/views/extensionStatuses";
 import { type ExtensionFacet, facetsOf, searchTextOf } from "./extensionFacets";
 import { backendState, type ExtensionState, extensionState } from "./extensionState";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { useExtensions } from "../../models/extensions/useExtensions";
+import { useRegistry } from "./useRegistry";
 import { t } from "@intentic/ui/i18n";
 
 // Extensions tab's row model: joins the daemon's list, the extension host's per-browser statuses, and configured
@@ -18,6 +20,10 @@ import { t } from "@intentic/ui/i18n";
 
 export interface ExtensionEntry {
     readonly extension: ExtensionSummary;
+    /** What it is called, everywhere it is listed. */
+    readonly title: string;
+    /** What it does, in a line; absent when neither its manifest nor its registry listing says. */
+    readonly description: string | undefined;
     /** Where it shows up, in reader-facing words. */
     readonly facets: readonly ExtensionFacet[];
     readonly state: ExtensionState;
@@ -63,11 +69,57 @@ const refusedStateOf = (problems: readonly string[], uiState: ExtensionState, ba
         ? { label: t(`extensions.extensionState.declarationRefused`), variant: `warning`, badge: true, attention: true }
         : undefined;
 
+// How it runs and why it doesn't, each in words: the registry's verdict first, then a refused declaration, then whichever
+// half is worse, the UI's state escalated to the backend's when the backend failed while the UI still reads fine.
+const standingOf = (extension: ExtensionSummary, status: ExtensionHostStatus | undefined): Pick<ExtensionEntry, "state" | "detail"> => {
+    const uiState = extensionState(status);
+    const backend = backendState(extension.backend);
+    const problems = extension.problems ?? [];
+    const refused = refusedStateOf(problems, uiState, backend);
+    const escalated = uiState.attention ? undefined : backend;
+    return {
+        state: registryStateOf(extension) ?? refused ?? escalated ?? uiState,
+        detail:
+            registryDetailOf(extension) ??
+            (refused === undefined ? undefined : problems.join(` `)) ??
+            (escalated === undefined ? undefined : extension.backend?.detail) ??
+            status?.detail ??
+            extension.backend?.detail,
+    };
+};
+
+const entryOf = (
+    extension: ExtensionSummary,
+    status: ExtensionHostStatus | undefined,
+    listing: RegistryEntry | undefined,
+    capabilities: readonly CapabilitySummary[],
+): ExtensionEntry => {
+    const { manifest } = extension;
+    const title = extensionTitleOf({ title: manifest.title ?? listing?.title, name: manifest.name });
+    const description = manifest.description ?? listing?.description;
+    const facets = facetsOf(manifest);
+    const contributions = manifest.contributes?.capabilities ?? [];
+    return {
+        extension,
+        title,
+        description,
+        facets,
+        ...standingOf(extension, status),
+        // Every contributed kind, not just cli: a browser account or an enrolled machine added from one of this
+        // extension's cards depends on it exactly as much, and loses more when it goes.
+        dependents: capabilities.filter((capability) => contributedEntryOf(contributions, capability) !== undefined),
+        search: searchTextOf(manifest, facets, [title, description]),
+    };
+};
+
 export function useExtensionList() {
     const queryClient = useQueryClient();
     const { extensions, invalid, pending, setEnabled, approve, create, remove, clearDev, checkUpdates, updatesCheckedAt, listedAt, loaded, error } =
         useExtensions();
     const { capabilities } = useCapabilities();
+    // What the registry says of an extension whose own manifest predates saying it (`title`, `description`): observed, so
+    // this list never waits on the registry or clones it.
+    const { entries: listings } = useRegistry({ read: false });
 
     // Removal empties three caches beyond the extension list: the capability grid loses the entries added from its
     // cards, the secrets inventory loses the credentials those held, and the image overlay loses whatever layer it
@@ -107,35 +159,12 @@ export function useExtensionList() {
 
     const entries = computed<ExtensionEntry[]>(() => {
         const statuses = new Map(extensionStatuses.value.map((status) => [status.id, status]));
+        const listed = new Map(listings.value.map((listing) => [listing.name, listing]));
         return extensions.value
-            .map((extension) => {
-                const status = statuses.get(extension.id);
-                const facets = facetsOf(extension.manifest);
-                const contributions = extension.manifest.contributes?.capabilities ?? [];
-                // UI state, escalated to the backend's if the backend failed while the UI still reads fine.
-                const uiState = extensionState(status);
-                const backend = backendState(extension.backend);
-                const escalated = backend !== undefined && !uiState.attention;
-                const registryState = registryStateOf(extension);
-                const problems = extension.problems ?? [];
-                const refused = refusedStateOf(problems, uiState, backend);
-                return {
-                    extension,
-                    facets,
-                    state: registryState ?? refused ?? (escalated ? backend : uiState),
-                    detail:
-                        registryDetailOf(extension) ??
-                        (refused === undefined ? undefined : problems.join(` `)) ??
-                        (escalated ? extension.backend?.detail : undefined) ??
-                        status?.detail ??
-                        extension.backend?.detail,
-                    // Every contributed kind, not just cli: a browser account or an enrolled machine added from one of
-                    // this extension's cards depends on it exactly as much, and loses more when it goes.
-                    dependents: capabilities.value.filter((capability) => contributedEntryOf(contributions, capability) !== undefined),
-                    search: searchTextOf(extension.manifest, facets),
-                };
-            })
-            .toSorted((left, right) => left.extension.id.localeCompare(right.extension.id));
+            .map((extension) =>
+                entryOf(extension, statuses.get(extension.id), listed.get(extensionIdOf(extension.manifest)), capabilities.value),
+            )
+            .toSorted((left, right) => left.title.localeCompare(right.title));
     });
 
     // Extensions running but absent from the daemon's list (loader's unlisted path); shown in a group of their own.

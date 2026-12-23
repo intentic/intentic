@@ -30,9 +30,12 @@ const {
     /** The list this came from ("Installed", "Browse"). */
     back: string;
     name: string;
-    /** Drawn before the name in a quieter tone, as the list drew it. */
-    prefix?: string | undefined;
+    /** What it does, as the list said it. */
     description?: string | undefined;
+    /** Its full id (`publisher.name`), which its files, its commands and the registry know it by. */
+    id: string;
+    /** Where its code comes from, beside the id. */
+    origin?: string | undefined;
     logo?: string | undefined;
     icon?: string | undefined;
     art?: string | undefined;
@@ -64,12 +67,16 @@ const reveal = (target: string | undefined): void => {
                     <div class="min-w-0 flex-1 basis-56">
                         <div class="flex flex-wrap items-center gap-2">
                             <h2 class="min-w-0 break-words text-base font-medium" :class="idle ? `text-muted` : `text-content`">
-                                <span v-if="prefix" class="font-normal text-subtle">{{ prefix }}.</span>{{ name }}
+                                {{ name }}
                             </h2>
                             <!-- The entry's state, which describes the whole page rather than one part of it. -->
                             <slot name="badge" />
                         </div>
                         <p v-if="description" class="mt-0.5 max-w-prose text-sm leading-relaxed text-muted">{{ description }}</p>
+                        <p class="mt-1 flex flex-wrap gap-x-3 text-2xs text-subtle">
+                            <span class="font-mono">{{ id }}</span>
+                            <span v-if="origin">{{ origin }}</span>
+                        </p>
                     </div>
                     <!-- The verb for the whole entry: its switch, or the install. -->
                     <div v-if="$slots[`actions`]" class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -97,7 +104,7 @@ const reveal = (target: string | undefined): void => {
                             :class="stat.tone === undefined ? `text-content` : toneInk(stat.tone)"
                         >
                             <Icon v-if="stat.icon" :name="stat.icon" class="shrink-0" />
-                            <span class="truncate">{{ stat.value }}</span>
+                            <span :class="stat.meter === undefined ? `truncate` : `shrink-0`">{{ stat.value }}</span>
                             <span v-if="stat.meter" class="ml-0.5 flex gap-0.5" aria-hidden="true">
                                 <span
                                     v-for="segment in stat.meter.total"

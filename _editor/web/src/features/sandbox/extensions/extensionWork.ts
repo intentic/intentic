@@ -3,7 +3,7 @@ import { type Operation, operationRunning } from "../../../workbench/operations/
 import { installsInFlight } from "./installsInFlight";
 
 // Work on one installed extension, kept in the operations ledger under the extension's id rather than in the row or
-// drawer that started it: a drawer collapses, the Browse pill replaces the list, and the daemon's swap and this
+// drawer that started it: a drawer collapses, the Browse tab replaces the list, and the daemon's swap and this
 // browser's host reload run on regardless.
 //   extensions/row/<id>                 the list's own verbs (the switch, back to pinned, approve, remove), said in the
 //                                       section's notice region
@@ -11,7 +11,8 @@ import { installsInFlight } from "./installsInFlight";
 //   extensions/preview/<id>             the offer's staged read of what Update would approve, made as the page opens:
 //                                       a read that holds nothing, so it is apart from the drawer's and blocks no verb
 //   extensions/drawer/<id>/policy/<act> the drawer's Updates section
-//   extensions/section/<act>            the section's own: reloading the host, checking for updates, creating one
+//   extensions/section/<act>            the section's own: reloading the host, checking for updates, whether they are
+//                                       taken by themselves, creating one
 // Browse's installs are filed by listing name (installsInFlight.ts).
 
 export const ROWS = `extensions/row`;
@@ -21,7 +22,7 @@ export const SECTION = `extensions/section`;
 
 /**
  * Whether anything is under way on this extension, from any surface: one at a time, as the daemon takes them. `name`
- * is what Browse files an update of it under, its manifest's identity.
+ * is what Browse files its install under, its manifest's identity.
  */
 export const extensionBusy = (id: string, name?: string): boolean =>
     operationRunning(`${ROWS}/${id}`) || operationRunning(drawerScope(id)) || (name !== undefined && installsInFlight.value.has(name));

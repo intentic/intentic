@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "repo-apps",
+    "title": "Tests & dependencies",
+    "description": "A repository's tests, and a monorepo's package graph",
     "version": "1.2.0",
     "category": "workspace",
     "icon": "th-large",

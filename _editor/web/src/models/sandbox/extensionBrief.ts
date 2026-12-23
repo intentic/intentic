@@ -14,8 +14,9 @@ const AUTHORING_INVARIANTS =
     `something builds it. Build components with \`h()\`: the shell's Vue has no template compiler, and a single-file ` +
     `component's styles would be emitted as an asset nothing fetches. Declare every contribution in ` +
     `intentic-extension.json as well as registering it in code: the host refuses a registration the manifest never ` +
-    `named, which reads like broken code rather than a missing line. Style with the design system's \`ui-\` classes ` +
-    `and role tokens (\`--color-content\`, \`--color-muted\`); the app's utility classes were never compiled for this ` +
+    `named, which reads like broken code rather than a missing line. In the same file set \`title\` to what a person ` +
+    `would call it and \`description\` to one plain sentence on what it does: the Extensions list shows both. Style with the ` +
+    `design system's \`ui-\` classes and role tokens (\`--color-content\`, \`--color-muted\`); the app's utility classes were never compiled for this ` +
     `file. And leave \`permissions.sandbox\` alone unless something genuinely needs the daemon: add only the exact ` +
     `route it needs, and say in your summary what reads it, because that list is what an owner weighs before ` +
     `trusting this anywhere.`;
@@ -41,7 +42,7 @@ export const extensionBrief = ({ id, dir, wish }: ExtensionBrief): string =>
         goal: `Make it do that, editing ${dir}/extension.js and ${dir}/intentic-extension.json together. Where the ask is bigger than one view, do the smallest version of it that genuinely works and say what you left.`,
         invariants: AUTHORING_INVARIANTS,
         // Falsifiable without the author: a directory that stopped parsing is named on the Extensions tab.
-        done: `Done when the Extensions tab still lists ${id} outside its "Not loadable" group after reloading the extensions, and its view draws what was asked for.`,
+        done: `Done when the Extensions tab still lists it (${id}) outside its "Needs you" group after reloading the extensions, and its view draws what was asked for.`,
     });
 
 // "Never called" only means unobserved since counting started, not provably dead code.

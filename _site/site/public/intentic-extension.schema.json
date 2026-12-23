@@ -19,6 +19,18 @@
             "minLength": 1,
             "description": "Your own semver, display and identity only. The installed code's identity is the pinned commit sha."
         },
+        "title": {
+            "description": "The name a person knows it by, wherever it is listed: 'Issues & PRs', not 'forge-inbox'. Without one the name is spelled out in words ('forge-inbox' reads 'Forge inbox').",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+        },
+        "description": {
+            "description": "What it does for the reader, in one line under its name: 'Open issues and pull requests from your repositories'. Lists cut it to a tile's width, so lead with what matters and leave out the name.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+        },
         "category": {
             "description": "Which section of the Extensions tab this sits under: a grouping by what it is FOR, which cannot be derived from what it contributes. A section this app has never heard of lands in 'Other' rather than failing to install.",
             "type": "string",

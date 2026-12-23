@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "chatgpt",
+    "title": "ChatGPT",
+    "description": "Agents ask ChatGPT and make images in a signed-in browser",
     "version": "1.0.0",
     "category": "connections",
     "logo": "openai",

@@ -2,23 +2,23 @@
 import type { Tip } from "@intentic/ui";
 import { computed } from "vue";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
-import { checksProblem, checksTip, type DiscoverListing, splitListingName } from "../../../models/sandbox/discoverListing";
+import { checksProblem, checksTip, type DiscoverListing, publisherOf, publisherShown } from "../../../models/sandbox/discoverListing";
 import { useT } from "@intentic/ui/i18n";
 
-// One published extension, drawn as the tile the Connections catalog draws, at the same density: the publisher before
-// the name (a trust fact, as the Installed list names it), what it does on the second line, and its state as glyphs on
-// the first, each carrying its sentence in a tooltip. Version, stars and the trust record are the listing's page.
-// Installing happens on that page as well, because the trust argument is made there.
+// One published extension this sandbox does not have, drawn as the tile the Connections catalog draws, at the same
+// density: its name, who published it when that is somebody else, what it does on the second line, and its state as
+// glyphs on the first, each carrying its sentence in a tooltip. Version, stars and the trust record are the listing's
+// page. Installing happens on that page as well, because the trust argument is made there.
 
 const t = useT();
 
 const { listing, installing = false } = defineProps<{
     listing: DiscoverListing;
-    /** Its install or update is running: the tile says so, since the page it was started from may be closed. */
+    /** Its install is running: the tile says so, since the page it was started from may be closed. */
     installing?: boolean;
 }>();
 
-const name = computed(() => splitListingName(listing.entry.name));
+const by = computed(() => publisherShown(publisherOf(listing.entry.name)));
 const problem = computed(() => checksProblem(listing.entry));
 const dim = computed(() => listing.state.kind === `blocked` || listing.state.kind === `unavailable`);
 
@@ -40,8 +40,8 @@ const unavailableTip = computed(() =>
 <template>
     <!-- The whole tile opens the listing, even when blocked: that's the listing a reader most needs to read. -->
     <CatalogTile
-        :name="name.title"
-        :prefix="name.publisher || undefined"
+        :name="listing.title"
+        :by="by"
         :description="listing.entry.description"
         :art="listing.entry.art"
         :logo="listing.entry.logo"
@@ -69,23 +69,8 @@ const unavailableTip = computed(() =>
                  install also says so in words, since a bare spinner on a tile reads as the tile loading. -->
             <span v-if="installing" class="flex shrink-0 items-center gap-1 text-2xs text-muted" role="status">
                 <Icon name="spinner" spin aria-hidden="true" />
-                {{ listing.state.kind === `update` ? t(`sandbox.discoverCard.updating`) : t(`sandbox.discoverCard.installing`) }}
+                {{ t(`sandbox.discoverCard.installing`) }}
             </span>
-            <Icon
-                v-else-if="listing.state.kind === `installed`"
-                v-tooltip.top="t(`sandbox.discoverCard.installed`)"
-                name="check-circle"
-                class="shrink-0 text-2xs text-success"
-                :aria-label="t(`sandbox.discoverCard.installed`)"
-            />
-            <Icon
-                v-else-if="listing.state.kind === `update`"
-                v-tooltip.top="listing.state.unaudited ? unauditedTip : t(`sandbox.discoverCard.update`)"
-                name="arrow-circle-up"
-                class="shrink-0 text-2xs"
-                :class="listing.state.unaudited ? `text-warning` : `text-info`"
-                :aria-label="listing.state.unaudited ? t(`sandbox.discoverCard.unauditedUpdate`) : t(`sandbox.discoverCard.update`)"
-            />
             <Icon
                 v-else-if="listing.state.kind === `blocked`"
                 v-tooltip.top="t(`shared.blocked`)"

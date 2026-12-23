@@ -8,7 +8,7 @@ import { browseMarketplace } from "../../models/capabilities/useCapabilities";
 
 // Registry browsing as a cached query keyed on the URL, not an imperative action, so Discover opens with a list already
 // showing. A browse is a daemon-side clone, so it's cached hard (5-minute stale, no refetch on mount); the URL is
-// module state, not per-caller, since Discover and the hub's newer-commit badge must share one registry.
+// module state, not per-caller, since Browse, the section's search and Connections must share one registry.
 
 // Held in memory, not the URL: a token in the address bar ends up in browser history. Per sandbox, since the active
 // daemon is what clones the registry, so the token goes to it: a switch into somebody else's box must not carry it.
@@ -18,7 +18,7 @@ const registryToken = sandboxRef(() => ``);
 /** True while the surface is reading the registry it ships with rather than one somebody typed. */
 const isOfficialRegistry = computed(() => registryUrl.value.trim() === OFFICIAL_REGISTRY_URL);
 
-// `read: false` lets a caller (the hub's newer-commit badge) observe the cached registry without triggering its clone.
+// `read: false` lets a caller (the installed list, Connections) observe the cached registry without triggering its clone.
 // Takes a getter, not a boolean, since the Extensions section switches between reading and not.
 export function useRegistry({ read = true }: { read?: MaybeRefOrGetter<boolean> } = {}) {
     const url = computed(() => registryUrl.value.trim());
@@ -36,7 +36,7 @@ export function useRegistry({ read = true }: { read?: MaybeRefOrGetter<boolean> 
         retry: 1,
     });
 
-    // Extensions only; a Claude plugin is installed from git (Sandbox ▸ Extensions ▸ From git), on its own form.
+    // Extensions only; a Claude plugin is installed from git (Sandbox ▸ Extensions ▸ Add), on its own form.
     const entries = computed<readonly RegistryEntry[]>(() => (query.data.value?.plugins ?? []).filter((entry) => entry.kind === `extension`));
 
     return {

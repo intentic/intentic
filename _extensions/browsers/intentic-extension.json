@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "browsers",
+    "title": "Your browsers",
+    "description": "Let agents use your own Chrome or Edge",
     "version": "1.0.0",
     "category": "connections",
     "logo": "googlechrome",

@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "forge-inbox",
+    "title": "Issues & PRs",
+    "description": "Open issues and pull requests from your repositories",
     "version": "1.0.0",
     "category": "work",
     "icon": "pull-request",

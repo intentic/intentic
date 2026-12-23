@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "visitor-chat",
+    "title": "Visitor chat",
+    "description": "A chat widget for your website, answered by an agent",
     "version": "1.0.0",
     "category": "work",
     "icon": "globe",

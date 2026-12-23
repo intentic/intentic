@@ -21,6 +21,9 @@ const GLYPHS = new Map<string, IconName>([
     [`environment`, `box`],
     [`tools`, `wrench`],
     [`files`, `file`],
+    [`modelRoles`, `sparkles`],
+    [`watchKinds`, `eye`],
+    [`publicRoutes`, `globe`],
 ]);
 
 const screen = computed(() => SCREENS.has(place));

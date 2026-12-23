@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "whatsapp",
+    "title": "WhatsApp",
+    "description": "Agents read and answer from your WhatsApp number",
     "version": "1.0.0",
     "category": "connections",
     "logo": "whatsapp",

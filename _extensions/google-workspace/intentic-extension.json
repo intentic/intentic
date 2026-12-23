@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "google-workspace",
+    "title": "Google Workspace",
+    "description": "Gmail, Calendar, Drive, Docs and Sheets for agents",
     "version": "1.0.0",
     "category": "connections",
     "logo": "google",

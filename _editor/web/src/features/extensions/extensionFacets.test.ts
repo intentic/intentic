@@ -70,6 +70,24 @@ describe(`facetsOf`, () => {
         expect(facets.map((facet) => facet.names)).toEqual([[`CI run`], [`Nightly sweep`], []]);
     });
 
+    it(`words the jobs it runs, what it watches and what it answers from outside, and never as a tile's line for the last two`, () => {
+        const facets = facetsOf(
+            manifest({
+                modelRoles: [{ id: `triage`, label: `Triage`, description: `Sorts the inbox.` }],
+                publicRoutes: [{ method: `POST`, path: `hooks/new`, description: `A new case.` }],
+            } as unknown as ExtensionManifest[`contributes`]),
+        );
+        expect(facets.map(({ label, names, surface }) => ({ label, names, surface }))).toEqual([
+            { label: `agent job`, names: [`Triage`], surface: false },
+            { label: `public address`, names: [`hooks/new`], surface: false },
+        ]);
+    });
+
+    it(`counts a kind it was never taught by its key, for the page alone: a schema key is no line for a tile`, () => {
+        const facets = facetsOf(manifest({ gadgets: [{}, {}] } as unknown as ExtensionManifest[`contributes`]));
+        expect(facets).toEqual([{ kind: `gadgets`, label: `2 gadgets`, names: [], surface: false }]);
+    });
+
     it(`says where on screen a view lands, so it can be drawn there`, () => {
         const facets = facetsOf(manifest({ views: [{ id: `docs`, label: `Documentation`, surface: `rail` as const }] }));
         expect(facets[0]?.place).toBe(`rail`);
@@ -97,5 +115,10 @@ describe(`searchTextOf`, () => {
             ],
         });
         expect(searchTextOf(connectors, facetsOf(connectors))).toContain(`github`);
+    });
+
+    it(`matches on what it is called and does`, () => {
+        const inbox = manifest(undefined);
+        expect(searchTextOf(inbox, [], [`Issues & PRs`, undefined, `Open pull requests across your repositories`])).toContain(`pull requests`);
     });
 });

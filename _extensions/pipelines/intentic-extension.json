@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "pipelines",
+    "title": "Pipelines",
+    "description": "CI runs of your GitHub and GitLab repositories",
     "version": "1.1.0",
     "category": "work",
     "icon": "bolt",

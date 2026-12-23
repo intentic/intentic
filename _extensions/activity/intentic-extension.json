@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "activity",
+    "title": "Activity",
+    "description": "What woke the agent, and how each run went",
     "version": "1.0.0",
     "category": "work",
     "icon": "wave-pulse",
