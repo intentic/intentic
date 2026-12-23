@@ -37,6 +37,7 @@ const PLATFORM_UNSERVED = {
     "admin.versions": OPERATORS,
     "googleConnect.begin": NO_GOOGLE_CLIENT,
     "googleConnect.finish": NO_GOOGLE_CLIENT,
+    "me.reportMessage": NOT_THE_BROWSER,
     "push.send": NOT_THE_EDITORS,
     "push.unregister": NOT_THE_BROWSER,
 } as const satisfies Readonly<Record<Unserved, string>>;
