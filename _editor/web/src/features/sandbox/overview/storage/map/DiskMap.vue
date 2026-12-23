@@ -4,20 +4,23 @@ import type { Tip } from "@intentic/ui";
 import { formatBytes, formatPercent } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { type DiskSegment, type DiskTile, diskSegments, FREEABLE, groupBytes, groupsBySize, groupSwatch, groupTile, layRegions, mapRegions } from "./diskMap";
+import { fluidBand } from "./diskFluid";
+import DiskFluid from "./DiskFluid.vue";
+import { type DiskSegment, type DiskTile, diskSegments, groupBytes, groupsBySize, groupSwatch, groupTile, layRegions, mapRegions } from "./diskMap";
 import DiskTileFace from "./DiskTileFace.vue";
 import { tileText } from "./diskTileText";
-import { diskGroupLabel, STORAGE_GLYPH, storageCategoryLabel } from "./storageCategories";
-import { diskSpace, shareOfCounted } from "./storageView";
+import { diskGroupLabel, storageCategoryLabel } from "../storageCategories";
+import { diskSpace, shareOfCounted } from "../storageView";
 
 // The disk drawn to scale (2026-11-24, redrawn 2026-12-23). What is left leads, since that is the question a disk card is
 // opened with. The bar is the whole volume: what the sandbox holds in its three colours, then everything else on the disk
 // in grey, then the free space as empty track. Under it a treemap of the sandbox's own share, each kind of space one
 // region (diskMap.ts layRegions), every tile as big as what it holds; a press on one opens its page (StoragePage.vue).
 //
-// Colour says what kind of space it is, and only the accent at full strength says what can go: each tile is filled from
-// its foot by the part cleaning would give back now. Until 2026-12-23 a whole category wore the accent as "can be
-// cleaned", so the map promised 87 GB over a clean-up row that offered 13.
+// Colour says what kind of space it is, and only the accent at full strength says what can go: the part of a tile that
+// cleaning would give back now stands in it as a liquid (DiskFluid.vue), as high as its share of the tile. Until
+// 2026-12-23 a whole category wore the accent as "can be cleaned", so the map promised 87 GB over a clean-up row that
+// offered 13.
 
 const t = useT();
 const { scan } = defineProps<{ scan: StorageScan }>();
@@ -64,8 +67,8 @@ onBeforeUnmount(() => observer?.disconnect());
 // Each tile in from its neighbours, so two of one colour still read as two: a 3px seam, wide enough that the rounded
 // corners of two tiles do not pinch it into notches.
 const GAP = 1.5;
-// Text's drawn width, measured on a hidden copy of the line it goes in: the size line, and the name line, whose longest
-// word decides whether a name may wrap (a word wider than the tile cannot, and line-clamp cuts it with no ellipsis).
+// Text's drawn width, measured on a hidden copy of the line it goes in: the size line, and the name line, whose words
+// decide whether a name may wrap (a word wider than the tile cannot, and line-clamp cuts it with no ellipsis).
 const sizeProbe = ref<HTMLElement>();
 const nameProbe = ref<HTMLElement>();
 const widths = new Map<string, number>();
@@ -83,34 +86,40 @@ const textWidth = (probe: HTMLElement | undefined, text: string): number => {
     widths.set(key, width);
     return width;
 };
-const longestWord = (label: string): number => Math.max(0, ...label.split(/\s+/).map((word) => textWidth(nameProbe.value, word)));
 
 const tileLabel = (tile: DiskTile): string =>
     tile.kind === `category` ? storageCategoryLabel(tile.id) : t(`sandbox.diskMap.smaller`, { count: tile.ids.length }, tile.ids.length);
 
 const tiles = computed(() =>
-    layRegions(mapRegions(scan.categories), size.value.width, size.value.height).map((tile) => {
+    layRegions(mapRegions(scan.categories), size.value.width, size.value.height).map((tile, index) => {
         const label = tileLabel(tile);
         const bytes = formatBytes(tile.bytes);
         const width = Math.max(0, tile.w - 2 * GAP);
         const height = Math.max(0, tile.h - 2 * GAP);
+        const holds = tile.freeable > 0 && width > 0 && height > 0;
+        const share = tile.freeable / tile.bytes;
+        const band = fluidBand({ height, share, rem: rem.value });
+        const text = tileText({
+            width: width / rem.value,
+            height: height / rem.value,
+            name: textWidth(nameProbe.value, label) / rem.value,
+            words: label.split(/\s+/).map((word) => textWidth(nameProbe.value, word) / rem.value),
+            size: textWidth(sizeProbe.value, bytes) / rem.value,
+            surface: holds ? { from: band.from / rem.value, to: band.to / rem.value } : undefined,
+        });
         return {
             tile,
             key: tile.kind === `category` ? tile.id : `smaller-${tile.group}`,
             face: {
                 label,
                 bytes,
-                glyph: tile.kind === `category` ? STORAGE_GLYPH[tile.id] : (`ellipsis` as const),
-                text: tileText({
-                    width: width / rem.value,
-                    height: height / rem.value,
-                    name: textWidth(nameProbe.value, label) / rem.value,
-                    longestWord: longestWord(label) / rem.value,
-                    size: textWidth(sizeProbe.value, bytes) / rem.value,
-                }),
+                ids: tile.kind === `category` ? [tile.id] : tile.ids,
+                group: tile.group,
+                text,
             },
-            // The part of the tile that can go now, risen from its foot: never thinner than a line, however little it is.
-            freeable: tile.freeable <= 0 ? undefined : { clipPath: `inset(min(100% - 2px, ${(1 - tile.freeable / tile.bytes) * 100}%) 0 0 0)` },
+            // The part of the tile that can go now. Each starts at its own place along the swell (the golden ratio's
+            // step), so neighbours do not wave in step.
+            fluid: holds ? { width, height, share, rem: rem.value, phase: (index * 0.618) % 1, words: text.reach * rem.value } : undefined,
             style: { ...groupTile(tile.group), left: `${tile.x + GAP}px`, top: `${tile.y + GAP}px`, width: `${width}px`, height: `${height}px` },
             tip: {
                 title: label,
@@ -135,7 +144,7 @@ const tiles = computed(() =>
                 <span class="text-xs text-muted">{{ t(`sandbox.diskMap.ofTotal`, { total: formatBytes(disk.totalBytes) }) }}</span>
             </p>
             <div
-                class="mt-2 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full"
+                class="disk-bar relative mt-2 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full"
                 role="img"
                 :aria-label="t(`sandbox.sandboxStorageCard.diskUsed`, { used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) })"
             >
@@ -171,17 +180,15 @@ const tiles = computed(() =>
                 v-for="entry in tiles"
                 :key="entry.key"
                 type="button"
-                class="absolute cursor-pointer overflow-hidden rounded-md text-left text-content outline-none hover:ring-2 hover:ring-content/30 focus-visible:ring-2 focus-visible:ring-primary-500/60"
+                class="disk-tile absolute cursor-pointer overflow-hidden rounded-md text-left text-content outline-none"
                 :style="entry.style"
                 :data-disk-tile="entry.key"
                 :aria-label="`${entry.face.label}, ${entry.face.bytes}`"
                 v-tooltip.top="entry.tip"
                 @click="emit(`open`, entry.tile)"
             >
-                <DiskTileFace v-bind="entry.face" />
-                <span v-if="entry.freeable" class="absolute inset-0 text-fill-content" :class="FREEABLE" :style="entry.freeable" data-disk-freeable>
-                    <DiskTileFace v-bind="entry.face" />
-                </span>
+                <DiskTileFace v-bind="entry.face" on="tile" />
+                <DiskFluid v-if="entry.fluid" v-bind="entry.fluid"><DiskTileFace v-bind="entry.face" on="liquid" /></DiskFluid>
             </button>
             <span ref="sizeProbe" class="invisible absolute top-0 left-0 whitespace-nowrap text-2xs tabular-nums" aria-hidden="true" />
             <span ref="nameProbe" class="invisible absolute top-0 left-0 whitespace-nowrap text-xs font-medium" aria-hidden="true" />
@@ -196,3 +203,46 @@ const tiles = computed(() =>
         </ul>
     </div>
 </template>
+
+<style scoped>
+/* The bar lit from above like the tiles under it. */
+.disk-bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(to bottom, rgb(255 255 255 / 0.22), transparent 45%, rgb(0 0 0 / 0.1));
+    pointer-events: none;
+}
+
+/* A lip of light along the top edge and round the rest a breath of it, over whatever the tile holds: a liquid full to the
+   brim lies under the rim. The ring says which tile the pointer or the focus is on. */
+.disk-tile::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.2),
+        inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    transition: box-shadow var(--motion-hover);
+    pointer-events: none;
+}
+
+.disk-tile:hover::after {
+    box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.5);
+}
+
+.disk-tile:focus-visible::after {
+    box-shadow: inset 0 0 0 2px var(--color-primary-500);
+}
+
+/* The glyph lifts toward the pointer, both its drawings together. */
+.disk-tile :deep(.disk-glyph) {
+    transition: transform var(--motion-base) var(--ease-smooth);
+}
+
+.disk-tile:hover :deep(.disk-glyph) {
+    transform: translateY(-0.125rem) scale(1.05);
+}
+</style>

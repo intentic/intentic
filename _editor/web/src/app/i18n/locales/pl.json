@@ -10109,7 +10109,7 @@
             "outsideNote": "Na tym samym dysku, poza tym sandboxem",
             "size": "Rozmiar",
             "ofSandbox": "Część sandboxa",
-            "smaller": "{count} mniejsza pozycja | {count} mniejsze pozycje | {count} mniejszych pozycji",
+            "smaller": "{count} inna | {count} inne | {count} innych",
             "label": "Co zajmuje sandbox",
             "sandbox": "Ten sandbox",
             "freeable": "Można zwolnić teraz",

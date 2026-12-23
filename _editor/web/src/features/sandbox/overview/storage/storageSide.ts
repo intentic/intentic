@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SideInput } from "../../../../workbench/side/sideTabs";
 import { t } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
-import { DISK_GROUPS, type DiskGroup, type DiskTile } from "./diskMap";
+import { DISK_GROUPS, type DiskGroup, type DiskTile } from "./map/diskMap";
 import { STORAGE_GLYPH, storageCategoryLabel } from "./storageCategories";
 
 // The core's disk side view: one category of the Disk card's map as a page beside the Overview, so pressing a tile never

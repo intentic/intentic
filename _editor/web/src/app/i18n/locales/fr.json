@@ -11231,7 +11231,7 @@
             "outsideNote": "Sur le même disque, hors de cette sandbox",
             "size": "Taille",
             "ofSandbox": "Part de la sandbox",
-            "smaller": "{count} élément plus petit | {count} éléments plus petits",
+            "smaller": "{count} autre | {count} autres",
             "label": "Ce qu'occupe la sandbox",
             "sandbox": "Cette sandbox",
             "freeable": "Libérable maintenant",

@@ -1,5 +1,5 @@
 import type { StorageCategoryId, StorageCategoryUsage, StorageScan } from "@intentic/sandbox-contract/schemas/metrics";
-import { cleanOffer, uncountedBytes } from "./storageView";
+import { cleanOffer, uncountedBytes } from "../storageView";
 
 // How the Disk card draws a scan as a map (2026-11-24): the whole volume as one bar, the sandbox's own share of it
 // opened into a treemap whose tiles are as big as what they hold, each kind of space a region of its own colour.
@@ -27,9 +27,15 @@ const HUE = {
 const TILE_STRENGTH = { free: 52, yours: 56, own: 46 } as const satisfies Record<DiskGroup, number>;
 
 export const groupSwatch = (group: DiskGroup): { readonly backgroundColor: string } => ({ backgroundColor: HUE[group] });
-export const groupTile = (group: DiskGroup): { readonly backgroundColor: string } => ({
-    backgroundColor: `color-mix(in oklab, ${HUE[group]} ${TILE_STRENGTH[group]}%, var(--color-card))`,
-});
+/** The hue itself, for what mixes its own tones from it (DiskGlyph.vue). */
+export const groupHue = (group: DiskGroup): { readonly "--disk-hue": string } => ({ "--disk-hue": HUE[group] });
+
+// A tile is lit like the app's own surfaces, from above: a shade lighter at its head than at its foot, and a lip of light
+// along its top edge.
+export const groupTile = (group: DiskGroup): { readonly background: string } => {
+    const base = `color-mix(in oklab, ${HUE[group]} ${TILE_STRENGTH[group]}%, var(--color-card))`;
+    return { background: `linear-gradient(to bottom, color-mix(in oklab, ${base} 91%, white), ${base} 50%, color-mix(in oklab, ${base} 92%, black))` };
+};
 export const FREEABLE = `bg-primary-fill`;
 
 export const groupBytes = (categories: readonly StorageCategoryUsage[], group: DiskGroup): number =>

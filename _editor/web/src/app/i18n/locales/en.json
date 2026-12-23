@@ -11231,7 +11231,7 @@
             "outsideNote": "On the same disk, outside this sandbox",
             "size": "Size",
             "ofSandbox": "Of the sandbox",
-            "smaller": "{count} smaller item | {count} smaller items",
+            "smaller": "{count} more | {count} more",
             "label": "What the sandbox holds",
             "sandbox": "This sandbox",
             "freeable": "Can be freed now",

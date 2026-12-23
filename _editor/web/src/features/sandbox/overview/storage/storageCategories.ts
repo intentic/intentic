@@ -1,5 +1,5 @@
 import type { StorageCategoryId, StorageCategoryUsage } from "@intentic/sandbox-contract/schemas/metrics";
-import type { DiskGroup } from "./diskMap";
+import type { DiskGroup } from "./map/diskMap";
 import { t } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
 
@@ -21,9 +21,9 @@ export const storageCategoryText = ({ id, cleanability }: Pick<StorageCategoryUs
     ...(cleanability === `confirm` ? { warning: t(`sandbox.storageCategories.${id}.warning`) } : {}),
 });
 
-// A glyph per category, the one it is drawn with on the map, at the head of its page and in the clean-up list, so a
-// category learned in one of them is found by eye in the others. The app's own where it has one for the thing: a
-// conversation, a branch, an engine, an extension.
+// A line icon per category, for the places that take only an icon of the app: its page's tab in the side panel. The map, the
+// page and the clean-up list draw it as an object (diskGlyphs.ts), each of the same thing as the icon here, so a category
+// learned in one place is found by eye in the others.
 export const STORAGE_GLYPH = {
     workspace: `folder`,
     conversations: `comments`,

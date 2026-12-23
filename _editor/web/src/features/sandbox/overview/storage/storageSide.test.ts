@@ -1,4 +1,4 @@
-import { mapRegions } from "./diskMap";
+import { mapRegions } from "./map/diskMap";
 import { pageKeyOf, smallerGroup, StorageSideInputSchema, storageSideInput } from "./storageSide";
 
 // Which page a tile of the map opens: a category's own, or the list of one group's small ones. Each group folds its own,
