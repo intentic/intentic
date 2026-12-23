@@ -4,6 +4,7 @@ import "@intentic/testing/dom";
 import { STATE_DIR } from "@intentic/constants";
 import type { ManifestProblemReport, ManifestRepair } from "@intentic/sandbox-contract/schemas/system";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 
 const reports = ref<ManifestProblemReport[]>([]);
@@ -52,9 +53,13 @@ afterEach(() => {
 });
 
 // Opens the row via its chevron; the diagnosis and buttons only exist once it's open.
+// Vue skips a bubbling event's handler attached in the millisecond of the press (runtime-dom's `_vts`), so a press in the
+// one the body was drawn in passes the body's `@click.stop` and closes the row: the clock has to move on first.
 const open = async (el: HTMLElement): Promise<void> => {
     el.querySelector<HTMLElement>(`[aria-expanded="false"]`)?.click();
     await nextTick();
+    const drawn = Date.now();
+    await waitFor(() => expect(Date.now()).toBeGreaterThan(drawn), { interval: 1 });
 };
 
 const pressable = (el: HTMLElement, label: string): HTMLButtonElement | undefined =>
