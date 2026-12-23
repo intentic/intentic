@@ -1,0 +1,99 @@
+/// What a machine without a desktop shows on its screen: how to install it, and then how to make it yours.
+namespace base
+
+const TTY: str = "/dev/tty1"
+/// There while the console shows what the owner has to write down.
+pub const KEY_ON_SCREEN: str = "/run/os/key-on-screen"
+
+pub fn welcome_service() needs { Kernel, std.sys.Env } {
+    // Until then the console may be asking for a key.
+    while !exists(DATA_KNOWN) { sleep_ms(5) }
+    // An installed desktop goes straight to its own screen.
+    if has_desktop() && exists("/var/lib/os") { return () }
+    let tty = open(TTY, O_RDWR, 0) catch { std.os.Errno { .. } => { while true { sleep_ms(3_600_000) }; return () } }
+    let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
+    let r = release()
+    show(tty, "\x1b[2J\x1b[H\n  Intentic OS ${r.version}\n\n")
+    if !exists("/var/lib/os") { install_talk(tty) }
+    if has_desktop() { return () }
+    let shown = false
+    while !service_up("engine") {
+        if !shown { show(tty, "  Starting.\n"); shown = true }
+        sleep_ms(50)
+    }
+    if exists("/usr/bin/ic") {
+        // From here the machine's own tool talks to the owner, as the owner.
+        for fd in 0..3 { dup_to(tty, fd.to_i32()) catch { std.os.Errno { .. } => {} } }
+        chown(TTY, OWNER, 5) catch { std.os.Errno { .. } => {} }
+        as_owner() catch { std.os.Errno { .. } => return () }
+        exec("/usr/bin/ic", ["ic", "os", "pair"], owner_environment()) catch { std.os.Errno { .. } => {} }
+        exit(1)
+    }
+    let n = std.json.decode<NetworkReply>(read_text("/run/os/network.json") ?? "") catch { std.json.Bad { .. } => NetworkReply { links: [], online: false } }
+    for l in n.links { if l.address != "" { show(tty, "  This machine is at ${l.address}.\n") } }
+}
+
+pub fn show(tty: i32, text: str) needs { Kernel } { write_all(tty, text) catch { std.os.Errno { .. } => {} } }
+
+/// One line typed at the console, without its end.
+pub fn hear_line(tty: i32) -> str needs { Kernel } {
+    let b = zeros(512)
+    let n = read(tty, mut b) catch { std.os.Errno { .. } => { sleep_ms(1000); 0 } }
+    let s = std.text.from_utf8_slice(b[0..n]) catch { std.Malformed { .. } => "" }
+    s.trim()
+}
+
+/// Asks which disk, has the owner spell out what happens to it, and watches the copy. Ends once the data is there, and on a
+/// desktop once the owner has the key.
+priv fn install_talk(tty: i32) needs { Kernel } {
+    while !exists("/var/lib/os") {
+        let list: Vec<Disk> = []
+        for d in move disks() { if !d.system { list.push(d) } }
+        if list.len() == 0 {
+            show(tty, "  No disk to install on was found. Connect one and press Enter.\n")
+            let _ = hear_line(tty)
+            continue
+        }
+        show(tty, "  This system runs from the stick. Which disk should it be installed on?\n\n")
+        for i in 0..list.len() {
+            let d = list[i].path
+            let holds = if list[i].holds.len() == 0 { "empty" } else { "holds ${std.text.join(list[i].holds, ", ")}" }
+            show(tty, "    ${i + 1}  ${list[i].name}, ${size_text(list[i].bytes)}, $d ($holds)\n")
+        }
+        show(tty, "\n  Number: ")
+        let pick = std.num.parse_u64(hear_line(tty)) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        if pick == 0 || pick > list.len() { show(tty, "\n"); continue }
+        let disk = list[pick - 1].path.clone()
+        show(tty, "\n  Everything on ${list[pick - 1].name} will be erased. Type ERASE to go on: ")
+        if hear_line(tty) != "ERASE" { show(tty, "  Nothing was changed.\n\n"); continue }
+        // A desktop's session would take the screen, and the key with it.
+        if has_desktop() { save_file(KEY_ON_SCREEN, "", 0o644) catch { std.os.Errno { .. } => {} } }
+        let said = ask(OWNER_SOCKET, Request.Install { disk, erase: true, passphrase: "" }) catch { std.os.Errno { code } => errno_text(code) }
+        let made = std.json.decode<Said>(said) catch { std.json.Bad { .. } => { let_go(); show(tty, "  That did not work: $said\n\n"); continue } }
+        if made.Installed.recovery != "" {
+            show(tty, "\n  The disk is encrypted, and this machine opens it by itself. If it ever cannot, only this key will.\n  Write it down now:\n\n    ${made.Installed.recovery}\n")
+        }
+        show(tty, if has_desktop() { "\n  Leave the stick in while the system is copied.\n" } else { "\n  The machine can be used now. Leave the stick in while the system is copied.\n" })
+        while exists("/run/os/installing") { sleep_ms(50) }
+        show(tty, if exists("/run/os/install-failed") { "  Copying failed: ${read_text("/run/os/install-failed") ?? ""}. Leave the stick in.\n\n" } else { "  Done. Take the stick out.\n\n" })
+        let until = now_ms() + 5000
+        while !exists("/var/lib/os") && now_ms() < until { sleep_ms(20) }
+        if has_desktop() {
+            show(tty, if made.Installed.recovery != "" { "  Press Enter once the key is written down." } else { "  Press Enter to go on." })
+            let _ = hear_line(tty)
+        }
+        let_go()
+    }
+}
+
+/// The screen may be the session's.
+priv fn let_go() needs { Kernel } { unlink(KEY_ON_SCREEN) catch { std.os.Errno { .. } => {} } }
+
+@derive(std.Json) struct Said { Installed: SaidKey }
+@derive(std.Json) struct SaidKey { recovery: str }
+
+/// 1000204886016 is 1.0 TB, the way a disk's box says it.
+pub fn size_text(bytes: u64) -> str {
+    let tenths = bytes / 100_000_000
+    if tenths >= 10_000 { "${tenths / 10_000}.${tenths / 1000 % 10} TB" } else { "${tenths / 10} GB" }
+}

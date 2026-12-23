@@ -6,6 +6,7 @@ What runs on the machine under a sandbox rather than inside it: the host CLI tha
 | --- | --- |
 | [ic](ic) | Rust host CLI: run, update and repair sandboxes and runners; built for each host platform, never baked into the sandbox image |
 | [os-image](os-image) | The bootc images (`ghcr.io/intentic/os`, `ghcr.io/intentic/os-desktop`, `ghcr.io/intentic/os-desktop-nvidia`), their files, build and boot test |
+| [os](os) | The operating system that is to replace those images: one Linux kernel, one program of ours in Blood, and Docker, with no Fedora under it. Not published yet; everything below is about the images people have |
 
 ## Intentic OS
 
@@ -77,6 +78,7 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os shutdown` | Turns the machine off the same orderly way; only its power button starts it again. Refused from a command an agent started | sudo |
 | `ic os recovery show [--json]` | The disk's recovery key while the machine still keeps it, and the boot menu's password (see Disk encryption and recovery) | root |
 | `ic os recovery acknowledge` | The owner has the key: the machine deletes its copy and stops showing it | root |
+| `ic os trust <slug> [--off]` | Runs this sandbox on the machine's own kernel from when it is made again, whatever the isolation policy says of the rest: it then shares the graphics card and memory at full speed, and could reach the whole machine. Refused from a command an agent started | no |
 | `ic os nvidia [--json]` | The NVIDIA image's driver: `{"image", "version", "cards": [{"address", "driver"}], "key", "secureBoot", "password"}`, the password only while the machine owner key waits for a person at the next restart | no |
 | `ic os record` | Writes which sandboxes run now to `/var/lib/intentic-os/expected-running.json` | docker |
 | `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it). Also keeps the newest kernel crash record for `status` (see Kernel crashes) | docker; root to read crash records |

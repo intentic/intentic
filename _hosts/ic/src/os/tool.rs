@@ -141,11 +141,20 @@ pub fn uid() -> Option<u32> {
 /// The uid of the `intentic` user, fixed by the image (sysusers.d/intentic.conf): whose session root reaches into.
 pub const INTENTIC_UID: u32 = 1990;
 
+/// Whose session that is on this machine: Intentic OS's own system numbers its owner 1000 (`_hosts/os`).
+pub fn intentic_uid() -> u32 {
+    if super::base::here() {
+        1000
+    } else {
+        INTENTIC_UID
+    }
+}
+
 /// The runtime folder of the session the settings verbs act on: the caller's own, or, for root (a person at the console
 /// with sudo), the `intentic` user's, whose screen and sound these are. Pure.
 pub fn session_runtime_dir(uid: Option<u32>) -> String {
     match uid {
-        Some(0) | None => format!("/run/user/{INTENTIC_UID}"),
+        Some(0) | None => format!("/run/user/{}", intentic_uid()),
         Some(uid) => format!("/run/user/{uid}"),
     }
 }

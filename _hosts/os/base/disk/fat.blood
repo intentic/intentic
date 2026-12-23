@@ -1,0 +1,52 @@
+/// An empty FAT32 file system, the one kind of file system every firmware reads. Files are put on it
+/// through the kernel once it is mounted.
+namespace base
+
+/// The blocks to write, as (byte offset, bytes). Everything between them must already be zero.
+pub fn fat32(blocks: u64, block: u64, volume_id: u64) -> Vec<(u64, Vec<u8>)> {
+    // One cluster is 4 KiB, or one block on a disk with larger ones.
+    let per_cluster = if block >= 4096 { 1 } else { 4096 / block }
+    let reserved: u64 = 32
+    // Each FAT entry is four bytes and stands for a cluster; the FATs themselves take room from the rest.
+    let fat = round_up((blocks - reserved) * 4, per_cluster * block + 8) / (per_cluster * block + 8) + 1
+    let clusters = (blocks - reserved - 2 * fat) / per_cluster
+    let b = zeros(block)
+    put_bytes(mut b, 0, [0xeb, 0x58, 0x90])
+    put_bytes(mut b, 3, "INTENTIC")
+    put16(mut b, 11, block)
+    b[13] = per_cluster.to_u8()
+    put16(mut b, 14, reserved)
+    b[16] = 2
+    b[21] = 0xf8
+    put16(mut b, 24, 63)
+    put16(mut b, 26, 255)
+    put32(mut b, 32, blocks)
+    put32(mut b, 36, fat)
+    put32(mut b, 44, 2)
+    put16(mut b, 48, 1)
+    put16(mut b, 50, 6)
+    b[64] = 0x80
+    b[66] = 0x29
+    put32(mut b, 67, volume_id)
+    put_bytes(mut b, 71, "INTENTIC   FAT32   ")
+    b[510] = 0x55
+    b[511] = 0xaa
+    let info = zeros(block)
+    put32(mut info, 0, 0x41615252)
+    put32(mut info, 484, 0x61417272)
+    put32(mut info, 488, clusters - 1)
+    put32(mut info, 492, 3)
+    put32(mut info, 508, 0xaa550000)
+    let table = zeros(block)
+    put32(mut table, 0, 0x0ffffff8)
+    put32(mut table, 4, 0x0fffffff)
+    put32(mut table, 8, 0x0fffffff)
+    let label = zeros(block)
+    put_bytes(mut label, 0, "INTENTIC   ")
+    label[11] = 8
+    [
+        (0u64, b.clone()), (block, info.clone()), (6 * block, b), (7 * block, info)
+        (reserved * block, table.clone()), ((reserved + fat) * block, table)
+        ((reserved + 2 * fat) * block, label)
+    ]
+}

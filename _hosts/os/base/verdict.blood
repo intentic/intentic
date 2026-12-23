@@ -1,0 +1,62 @@
+/// Decides whether this start was a good one. It matters most after an update: the firmware was told to
+/// start the new system once, so a system that never gets here is left behind by the next start on its own,
+/// and one that gets here but does not work is left behind by restarting it now.
+namespace base
+
+/// How long the engine may take to answer on a slow disk after a crash, before a new system counts as bad.
+const PATIENCE_MS: u64 = 120_000
+
+pub fn verdict_service() needs { Kernel } {
+    trust_again()
+    let trial = exists("/run/os/trial")
+    let until = now_ms() + PATIENCE_MS
+    // An engine that keeps ending will not come right by waiting for it.
+    while !service_up("engine") && now_ms() < until && crashes_of("engine") < 6 { sleep_ms(if trial { 50 } else { 500 }) }
+    let problem: Option<str> = if !service_up("engine") {
+        .Some("the container engine did not start")
+    } else {
+        sandboxes_problem()
+    }
+    match problem {
+        .None => {
+            say("verdict", "good after ${now_ms()} ms")
+            if !trial { return () }
+            if keep() is .Some(why) { warn("verdict", why); return () }
+            say("verdict", "the new system stays")
+        }
+        .Some(why) => {
+            warn("verdict", why)
+            if trial {
+                warn("verdict", "going back to the system before it")
+                kill(1, SIGUSR1)
+            }
+        }
+    }
+}
+
+pub fn service_up(name: str) -> bool needs { Kernel } {
+    for s in move service_states() { if s.name == name && s.state == "up" { return true } }
+    false
+}
+
+priv fn crashes_of(name: str) -> u64 needs { Kernel } {
+    for s in move service_states() { if s.name == name { return s.crashes } }
+    0
+}
+
+priv fn service_states() -> Vec<ServiceState> needs { Kernel } {
+    std.json.decode<Vec<ServiceState>>(read_text("/run/os/services.json") ?? "[]") catch { std.json.Bad { .. } => [] }
+}
+
+/// `ic` knows which sandboxes ran before the restart and waits for each to answer.
+priv fn sandboxes_problem() -> Option<str> needs { Kernel } {
+    if !exists("/usr/bin/ic") { return .None }
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => return .Some(errno_text(code)) }
+    if f.pid == 0 {
+        exec("/usr/bin/ic", ["ic", "os", "health", "--wait", "600"], foreign_environment()) catch { std.os.Errno { .. } => {} }
+        exit(127)
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    if code == 0 { .None } else { .Some("a sandbox that ran before the restart does not run now") }
+}

@@ -1,0 +1,96 @@
+/// Every number here was worked out by another program first.
+namespace base
+
+test "a passphrase is stretched the standard way" {
+    assert hex(pbkdf2("passwd", "salt", 1, 64)) == "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783"
+    assert hex(pbkdf2("words", "saltsaltsaltsaltsaltsaltsaltsalt", 1000, 64)) == "783b4f226a44f1db6dad2f70ad15778d3e892e8b79c7202e7ea719d3f14d870c3ddd7fcb3de06f76a34244d27f0b54a408f98ffc6f7c395a59b48c1f1545c093"
+}
+
+test "a key goes over its stripes and comes back, and not without all of them" {
+    let key: Vec<u8> = [i.to_u8() for i in 0..64]
+    let all = spread(key, zeros(255936))
+    assert all.len() == 256000
+    assert hex(all[255936..256000]) == "82576dea2b91297c38d04c88c85c1e30a7c6ceed6c9f6cdc868394e75d5679d7e2d8465da8c379980fc84f23674fdfe4f8569bb866195712a056cbfa59e3a8ca"
+    assert gather(all) == key
+    all[100000] = 1
+    assert gather(all) != key
+}
+
+test "a header is whole only with its own sum" {
+    let h = luks_header("{}", 1, 7, "00112233-4455-6677-8899-aabbccddeeff", zeros(64))
+    assert h.len() == 16384 && h[0] == 'S' && be64(h, 16) == 7 && be64(h, 256) == 16384
+    let sum = copied(h[448..480])
+    for i in 448..480 { h[i] = 0 }
+    assert hex(std.crypto.sha256(h)) == hex(sum)
+}
+
+test "a recovery key survives the way people type" {
+    let key = recovery_text(copied(std.crypto.sha256("a")))
+    assert key.len() == 71
+    assert recovery_typed(key) == .Some(key.clone())
+    assert recovery_typed(key.replace("-", " ")) == .Some(key.clone())
+    assert recovery_typed("CBDEFGHI JKLNRTUV cbdefghi jklnrtuv CBDEFGHI JKLNRTUV cbdefghi jklnrtuv") == .Some("cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv")
+    assert recovery_typed(key.replace("-", "")) == .Some(key.clone())
+    assert recovery_typed("correct horse battery staple") == .None
+    assert recovery_typed(key[0..70].clone()) == .None
+}
+
+test "the chip's rule names register 4 and an empty register 11" {
+    assert hex(rule(std.crypto.sha256("kernel"))) == "65a26564f75e870ee58a0802b14c936ee21d189b8dec363b72f4bc3487995d2c"
+}
+
+test "a register takes things in one after the other" {
+    assert hex(after([copied(std.crypto.sha256("one")), copied(std.crypto.sha256("two"))])) == "b88f3f290fe4ac11da329c5515b418b937de9be1abffb4ff40de976ef83a28ee"
+}
+
+/// One firmware event in the form the log has it, with a SHA-1 and a SHA-256 sum.
+priv fn event(register: u64, kind: u64, sum: [u8]) -> Vec<u8> {
+    let b = zeros(12 + 2 + 20 + 2 + 32 + 4 + 5)
+    put32(mut b, 0, register)
+    put32(mut b, 4, kind)
+    put32(mut b, 8, 2)
+    put16(mut b, 12, 4)
+    put16(mut b, 34, 0xb)
+    put_bytes(mut b, 36, sum)
+    put32(mut b, 68, 5)
+    b
+}
+
+test "the firmware's log gives what went into register 4" {
+    // The first event is a remark that says how long the sums are.
+    let log = zeros(32 + 28 + 8 + 1)
+    put32(mut log, 4, 3)
+    put32(mut log, 28, 37)
+    put32(mut log, 56, 2)
+    put16(mut log, 60, 4); put16(mut log, 62, 20)
+    put16(mut log, 64, 0xb); put16(mut log, 66, 32)
+    let one = std.crypto.sha256("one")
+    let two = std.crypto.sha256("two")
+    for e in [event(4, 5, one), event(0, 1, two), event(4, 3, two), event(4, 0x80000003, two)] { for x in e { log.push(x) } }
+    let got = started_things(log)
+    assert got.len() == 2 && hex(got[0]) == hex(one) && hex(got[1]) == hex(two)
+    // Cut short in the middle of an event it keeps what was whole, and nonsense gives nothing.
+    assert started_things(log[0..log.len() - 3]).len() == 2
+    assert started_things(log[0..log.len() - 10]).len() == 1
+    assert started_things(zeros(40)).len() == 0
+}
+
+test "a program's sum leaves out its check number and its signature" {
+    let p = zeros(1024)
+    p[60] = 128
+    p[128] = 'P'; p[129] = 'E'
+    put16(mut p, 152, 0x20b)
+    let .Some(plain) = program_sum(p) else { assert false; return () }
+    let summed = p.clone()
+    put32(mut summed, 152 + 64, 12345)
+    assert program_sum(summed) == .Some(plain.clone())
+    let changed = p.clone()
+    changed[800] = 1
+    assert program_sum(changed) != .Some(plain.clone())
+    let signed_one = p.clone()
+    put32(mut signed_one, 152 + 144, 1024)
+    put32(mut signed_one, 152 + 148, 8)
+    for _ in 0..8 { signed_one.push(7) }
+    assert program_sum(signed_one) == .Some(plain.clone())
+    assert program_sum("not a program") == .None
+}

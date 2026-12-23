@@ -1,0 +1,238 @@
+/// Who may open the data, and when. A machine with a security chip opens its disk by itself, but only for a system of
+/// ours that the firmware started the usual way. A passphrase asks a person at every start instead. Either way there is
+/// a recovery key for paper, and a machine with neither chip nor passphrase keeps its data in the open.
+namespace base
+
+const SECRET: str = "/var/lib/os/chip-secret"
+const RECOVERY: str = "/var/lib/os/recovery-key"
+/// There while the disk waits for somebody to type what opens it.
+pub const LOCKED: str = "/run/os/locked"
+const BY_HAND: str = "/run/os/opened-by-hand"
+/// The device PID 1 is to mount, or nothing when there is none.
+pub const DATA_DEVICE: str = "/run/os/data-device"
+
+/// What an install has to keep once there is somewhere to keep it. Both are empty when nothing is locked.
+pub struct Keys { recovery: str, secret: Vec<u8> }
+
+/// Finds the data of the disk this system started from, opens it and hands it to PID 1. It is a service because it can
+/// take long: a chip answers when it likes, and a person when they come back.
+pub fn keys_service() needs { Kernel } {
+    let found: Option<Slice> = match root_slice() { .Some(root) => slice_on(root.disk, PART_DATA), .None => .None }
+    let .Some(s) = found else {
+        shut(chip())
+        say("data", "none on this disk: waiting to be installed")
+        hand_over("")
+        return ()
+    }
+    let .Some(l) = luks_read(s.node) else {
+        shut(chip())
+        hand_over("/dev/${s.node}")
+        return ()
+    }
+    let c = chip()
+    let opened: Option<str> = match c { .Some(k) => by_chip(k, s.node, l), .None => .None }
+    // Whatever comes next, a stranger at the keyboard among it, the chip has nothing more to say.
+    shut(c)
+    if opened is .Some(device) { hand_over(device); return () }
+    let t = chip_token(l)
+    if t is .Some(token) {
+        if token.trial != "" && token.trial == root_hash() {
+            // The one before it still opens the disk, so that is where to go instead of asking somebody.
+            warn("keys", "the chip does not know the new system: going back to the one before it")
+            change_token(s.node, |mut t| { t.trial = "" }) catch { std.os.Errno { .. } => {} }
+            kill(1, SIGUSR1)
+            return ()
+        }
+    }
+    by_hand(s.node, l)
+}
+
+/// Leaves a device for PID 1 to mount.
+pub fn hand_over(device: str) needs { Kernel } {
+    save_file(DATA_DEVICE, device, 0o644) catch { std.os.Errno { .. } => {} }
+    kill(1, SIGHUP)
+}
+
+priv fn shut(c: Option<Chip>) needs { Kernel } {
+    if c is .Some(k) { k.shut() catch { std.os.Errno { .. } => warn("chip", "it stays open in this start") } }
+}
+
+pub fn chip_token(l: Luks) -> Option<Token> {
+    for t in l.tokens.values() { if t.kind == BY_CHIP { return .Some(t.clone()) } }
+    .None
+}
+
+priv fn by_chip(c: Chip, node: str, l: Luks) -> Option<str> needs { Kernel } {
+    let t = chip_token(l)?
+    let now = c.register(4) catch { std.os.Errno { .. } => return .None }
+    for s in t.sealed {
+        if s.pcr4 != hex(now) { continue }
+        let secret = c.unseal(s.blob) catch { std.os.Errno { .. } => continue }
+        let opened: Option<str> = luks_open(node, l, Lock { kind: BY_CHIP, words: secret }) catch { std.os.Errno { .. } => continue }
+        if opened.is_some() { return opened }
+    }
+    warn("keys", "the chip was not asked to open the disk for this start")
+    .None
+}
+
+/// Waits at the console, and for the owner's socket, until somebody gives the right words.
+priv fn by_hand(node: str, l: Luks) needs { Kernel } {
+    let secret_words = false
+    for t in l.tokens.values() { if t.kind == BY_PASSPHRASE { secret_words = true } }
+    save_file(LOCKED, if secret_words { "passphrase" } else { "recovery" }, 0o644) catch { std.os.Errno { .. } => {} }
+    let tty = open("/dev/tty1", O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
+    if tty >= 0 {
+        let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
+        if secret_words { hide_typing(tty, true) }
+        show(tty, "\x1b[2J\x1b[H\n  Intentic OS\n\n")
+        show(tty, if secret_words { "  This disk is locked. The recovery key opens it too.\n\n" } else {
+            "  This disk is locked: the machine started in another way than it used to, or its security chip was cleared.\n  Type the recovery key you wrote down when you installed it.\n\n"
+        })
+    }
+    let prompt = if secret_words { "  Passphrase: " } else { "  Recovery key: " }
+    show(tty, prompt)
+    let ep = epoll() catch { std.os.Errno { .. } => -1 }
+    epoll_add(ep, tty, 1) catch { std.os.Errno { .. } => {} }
+    while exists(LOCKED) {
+        if epoll_wait(ep, 200).len() == 0 { continue }
+        let words = hear_line(tty)
+        if words == "" { continue }
+        show(tty, "\n")
+        if open_by_words(words) is .Some(why) { show(tty, "  $why\n\n$prompt") }
+    }
+    if secret_words { hide_typing(tty, false) }
+    show(tty, "  Open.\n")
+}
+
+/// Opens a locked disk with a passphrase or the recovery key. Answers what is wrong, if anything is.
+pub fn open_by_words(words: str) -> Option<str> needs { Kernel } {
+    if !exists(LOCKED) { return .Some("the disk is not locked") }
+    let root = root_slice()?
+    let s = slice_on(root.disk, PART_DATA)?
+    let l = luks_read(s.node)?
+    let lock = match recovery_typed(words) {
+        .Some(r) => Lock { kind: BY_RECOVERY, words: copied(r) }
+        .None => Lock { kind: BY_PASSPHRASE, words: copied(words) }
+    }
+    let opened = luks_open(s.node, l, lock) catch { std.os.Errno { code } => return .Some("that did not work: ${errno_text(code)}") }
+    let .Some(device) = opened else { return .Some("that does not open it") }
+    save_file(BY_HAND, "", 0o600) catch { std.os.Errno { .. } => {} }
+    unlink(LOCKED) catch { std.os.Errno { .. } => {} }
+    hand_over(device)
+    .None
+}
+
+priv fn hide_typing(tty: i32, hide: bool) needs { Kernel } {
+    let b: [u8; 60] = [0; 60]
+    let _ = ioctl_buf(tty, 0x5401, mut b) catch { std.os.Errno { .. } => return () }
+    b[12] = if hide { b[12] & 0xf7 } else { b[12] | 8 }
+    let _ = ioctl_buf(tty, 0x5402, mut b) catch { std.os.Errno { .. } => 0i64 }
+}
+
+// ---- at install
+
+/// Prepares an empty data partition for its file system. Answers the device to make it on, and what to keep.
+pub fn protect(node: str, passphrase: str) -> (str, Keys) needs { Kernel } fails { std.os.Errno } {
+    let has_chip = chip().is_some()
+    if passphrase == "" && !has_chip { return ("/dev/$node", Keys { recovery: "", secret: [] }) }
+    let recovery = recovery_text(random(32))
+    let locks: Vec<Lock> = [Lock { kind: BY_RECOVERY, words: copied(recovery) }]
+    let secret: Vec<u8> = []
+    if passphrase != "" { locks.push(Lock { kind: BY_PASSPHRASE, words: copied(passphrase) }) } else {
+        secret = random(32)
+        locks.push(Lock { kind: BY_CHIP, words: secret.clone() })
+    }
+    (luks_format(node, locks)?, Keys { recovery, secret })
+}
+
+/// Once the data is there: keeps the keys in it, and teaches the chip which starts may have the secret.
+pub fn keep_keys(node: str, keys: Keys, kernel: [u8]) needs { Kernel } fails { std.os.Errno } {
+    if keys.recovery == "" { return () }
+    save_file(RECOVERY, keys.recovery, 0o600)?
+    if keys.secret.len() == 0 { return () }
+    save_file(SECRET, keys.secret, 0o600)?
+    let .Some(c) = chip() else { fail std.os.Errno { code: ENODEV } }
+    let sealed: Vec<Sealed> = []
+    // The disk is started the plain way from now on. The way the stick was started is the next best guess.
+    if plain_start(kernel) is .Some(p) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(p), blob: c.seal(keys.secret, p)? }) }
+    let now = c.register(4)?
+    if sealed.len() == 0 || sealed[0].pcr4 != hex(now) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(now), blob: c.seal(keys.secret, now)? }) }
+    change_token(node, |mut t| { t.sealed = sealed.clone() })?
+}
+
+pub fn recovery_key() -> Option<str> needs { Kernel } { read_text(RECOVERY) }
+
+/// What guards the data, in a word: `chip`, `passphrase`, `recovery` when only the paper key opens it, or `nothing`.
+pub fn guarded_by(disk: str) -> str needs { Kernel } {
+    let .Some(s) = slice_on(disk, PART_DATA) else { return "nothing" }
+    let .Some(l) = luks_read(s.node) else { return "nothing" }
+    for t in l.tokens.values() { if t.kind == BY_PASSPHRASE { return "passphrase" } }
+    match chip_token(l) { .Some(t) => if t.sealed.len() > 0 { "chip" } else { "recovery" }, .None => "recovery" }
+}
+
+// ---- when the system changes
+
+priv fn change_token(node: str, change: |mut Token| -> ()) needs { Kernel } fails { std.os.Errno } {
+    let .Some(l) = luks_read(node) else { return () }
+    let tokens: std.Map<str, Token> = std.Map.new()
+    for name in l.tokens.keys() {
+        let t = l.tokens.get_str(name) catch { std.NotFound { .. } => continue }
+        if t.kind == BY_CHIP { change(mut t) }
+        tokens.insert(name.clone(), t)
+    }
+    luks_change(node, Luks { keyslots: l.keyslots.clone(), tokens, segments: l.segments.clone(), digests: l.digests.clone(), config: l.config.clone() })?
+}
+
+/// The node of a data partition the chip opens, when this machine has one.
+priv fn chip_disk() -> Option<str> needs { Kernel } {
+    let root = root_slice()?
+    let s = slice_on(root.disk, PART_DATA)?
+    let l = luks_read(s.node)?
+    let _ = chip_token(l)?
+    .Some(s.node.clone())
+}
+
+/// Lets the system that goes into `slot` open the disk, before it has ever run.
+pub fn trust_next(slot: str, running: [u8], kernel: [u8], hash: str) needs { Kernel } fails { std.os.Errno } {
+    let .Some(node) = chip_disk() else { return () }
+    let secret = read_file(SECRET)?
+    let .Some(c) = chip() else { fail std.os.Errno { code: ENODEV } }
+    let foretold = c.foretell(running, kernel)
+    if foretold.is_none() { warn("keys", "this start cannot be explained from its log, so the next one is a guess") }
+    let .Some(p) = (if foretold.is_some() { foretold } else { plain_start(kernel) }) else { fail std.os.Errno { code: EINVAL } }
+    let s = Sealed { slot: slot.clone(), pcr4: hex(p), blob: c.seal(secret.view_of(), p)? }
+    change_token(node, |mut t| {
+        let kept: Vec<Sealed> = [s.clone()]
+        for old in t.sealed { if old.slot != slot { kept.push(old.clone()) } }
+        t.sealed = kept
+        t.trial = hash.clone()
+    })?
+}
+
+/// The running system stays, so it is no longer on trial.
+pub fn trust_this() needs { Kernel } {
+    if chip_disk() is .Some(node) { change_token(node, |mut t| { t.trial = "" }) catch { std.os.Errno { .. } => {} } }
+}
+
+/// After the paper key was needed: the way this start went is one the chip may open the disk for from now on.
+pub fn trust_again() needs { Kernel } {
+    if !exists(BY_HAND) { return () }
+    let .Some(node) = chip_disk() else { return () }
+    let done: Result<(), std.os.Errno> = try {
+        let secret = read_file(SECRET)?
+        let .Some(c) = chip() else { fail std.os.Errno { code: ENODEV } }
+        let now = c.register(4)?
+        let slot = match root_slice() { .Some(r) => r.label.clone(), .None => "" }
+        let s = Sealed { slot, pcr4: hex(now), blob: c.seal(secret.view_of(), now)? }
+        change_token(node, |mut t| {
+            let kept: Vec<Sealed> = [s.clone()]
+            for old in t.sealed { if old.pcr4 != s.pcr4 && kept.len() < 4 { kept.push(old.clone()) } }
+            t.sealed = kept
+        })?
+        unlink(BY_HAND)?
+    }
+    match done {
+        .Ok(_) => say("keys", "the chip opens the disk again from the next start on")
+        .Err(e) => warn("keys", "the chip was not taught this start: ${errno_text(e.code)}")
+    }
+}

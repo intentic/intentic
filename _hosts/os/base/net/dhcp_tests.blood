@@ -1,0 +1,40 @@
+namespace base
+
+test "a server's answer gives the address, the way out and the name servers" {
+    let b = dhcp_message(.Discover, 7, [2, 0, 0, 0, 0, 1], [], [])
+    b[0] = 2
+    put_bytes(mut b, 16, [10, 0, 2, 15])
+    let reply: Vec<u8> = [x for x in b[0..240]]
+    for x in [53u8, 1, 5, 1, 4, 255, 255, 255, 0, 3, 4, 10, 0, 2, 2, 6, 8, 10, 0, 2, 3, 1, 1, 1, 1, 51, 4, 0, 1, 81, 128, 54, 4, 10, 0, 2, 2, 255] { reply.push(x) }
+    let .Some((kind, l)) = dhcp_answer(reply, 7) else { assert false; return () }
+    assert kind == DHCP_ACK
+    assert ipv4_text(l.address) == "10.0.2.15"
+    assert ipv4_text(l.gateway) == "10.0.2.2"
+    assert l.prefix == 24
+    assert l.dns.len() == 2
+    assert l.seconds == 86400
+}
+
+test "an answer to somebody else is not ours" {
+    let b = dhcp_message(.Discover, 7, [2, 0, 0, 0, 0, 1], [], [])
+    b[0] = 2
+    assert dhcp_answer(b, 8).is_none()
+}
+
+test "the broadcast address ends in ones" {
+    assert ipv4_text(broadcast_of([192, 168, 1, 7], 24)) == "192.168.1.255"
+    assert ipv4_text(broadcast_of([10, 1, 2, 3], 22)) == "10.1.3.255"
+    assert ipv4_text(broadcast_of([10, 1, 2, 3], 32)) == "10.1.2.3"
+}
+
+test "a message comes out of its packet as it went in, and its checksum holds" {
+    let m = dhcp_message(.Discover, 7, [2, 0, 0, 0, 0, 1], [], [])
+    let p = dhcp_packet([0, 0, 0, 0], m)
+    let sum: u64 = 0
+    for i in 0..10 { sum += be16(p, 2 * i).to_u64() }
+    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
+    assert sum == 0xffff
+    assert dhcp_payload(p).len() == 0
+    put_be16(mut p, 22, 68)
+    assert dhcp_payload(p) == m
+}

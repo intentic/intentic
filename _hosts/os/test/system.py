@@ -1,0 +1,903 @@
+#!/usr/bin/env python3
+"""The whole system, end to end, in virtual machines: system.py <work folder> <images> [test ...]
+
+<images> holds folders assemble.sh made with OS_HARNESS=1: `one`, and for the update tests `two` (newer), `bad` (newer
+still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs a release.sig
+except `one`. See make-images.sh.
+"""
+import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from vm import VM, WRAP, blank, inside
+
+CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
+
+work, images = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
+work.mkdir(parents=True, exist_ok=True)
+numbers = {}
+if "WPA_CLI" in os.environ:
+    (images / "tools").mkdir(exist_ok=True)
+    shutil.copy(os.environ["WPA_CLI"], images / "tools" / "wpa_cli")
+
+
+def note(name, value):
+    numbers[name] = value
+    print(f"    {name}: {value:.3f} s" if isinstance(value, float) else f"    {name}: {value}", flush=True)
+
+
+def say(vm, pattern=""):
+    return vm.run(f"dmesg | grep -E '\\] (init|network|devices|clock|control|install|data|keys|chip|trial|verdict|update|memory|welcome): {pattern}' || true")
+
+
+def install(vm, disk, passphrase=""):
+    """Installs and answers the recovery key, or nothing when the disk is not encrypted."""
+    if passphrase:
+        said = json.loads(vm.run(f"echo '{passphrase}' | os install {disk} --erase --passphrase"))
+    else:
+        said = vm.os("install", disk, "--erase")
+    return said["Installed"]["recovery"]
+
+
+def status(vm):
+    return vm.os("status")["Status"]
+
+
+def test_stick():
+    """Starts from the stick, gets an address and the time, and installs without a restart."""
+    folder = work / "stick"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        note("stick to a shell", vm.ready())
+        assert vm.os("status")["Status"]["installed"] is False
+        assert "verity" in vm.run("cat /proc/mounts /sys/block/dm-0/dm/uuid /sys/block/dm-0/dm/name; ls /sys/block/dm-0/slaves; dmesg | grep -i verity || true")
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        note("address", say(vm, ".* is [0-9.]+/"))
+        refused = vm.os("install", "/dev/sda", "--erase", check=False)
+        assert "Refused" in refused, refused
+        began = time.time()
+        (folder / "recovery").write_text(install(vm, "/dev/nvme0n1"))
+        vm.until("test -d /var/lib/os")
+        note("install to a usable machine", time.time() - began)
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        note("install to a running engine", time.time() - began)
+        vm.until("! test -e /run/os/installing", 60)
+        note("install to a stick that can come out", time.time() - began)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        assert status(vm)["guard"] == "chip", status(vm)
+        assert vm.os("recovery-key")["RecoveryKey"]["key"] == (folder / "recovery").read_text()
+        vm.qmp("device_del", id="dev-stick")
+        time.sleep(1)
+        assert "sda" not in vm.run("ls /sys/block")
+        vm.run("echo 3 > /proc/sys/vm/drop_caches; cat /usr/bin/* /usr/lib/modules/*/modules.* > /dev/null", 60)
+        container(vm)
+        print(say(vm))
+        vm.run("echo kept > /var/home/intentic/note; sync")
+        vm.os("off")
+        vm.ended()
+
+
+def up_ms(vm, name):
+    return next(s["upMs"] for s in vm.os("services")["Services"]["services"] if s["name"] == name)
+
+
+def container(vm):
+    vm.run("mkdir -p /tmp/c/bin && cp /usr/bin/busybox /tmp/c/bin/ && ln -sf busybox /tmp/c/bin/sh && tar -C /tmp/c -c . | docker import - tiny", 60)
+    began = time.time()
+    said = vm.run("docker run --rm tiny /bin/busybox sh -c 'echo from inside; /bin/busybox nslookup -type=a localhost > /dev/null 2>&1; /bin/busybox ip route'", 60)
+    note("a container's whole life", time.time() - began)
+    assert "from inside" in said and "default via" in said, said
+
+
+def test_drives():
+    """A USB stick is listed by its name, opened to read, and let go of."""
+    folder = work / "stick"
+    usb = blank(folder / "usb.img", 1)
+    with VM(folder, [("main", folder / "disk.img", "nvme"), ("other", usb, "usb")]) as vm:
+        started(vm)
+        vm.until("test -b /dev/sda", 10)
+        assert vm.os("drives")["Drives"]["drives"] == []
+        vm.run("/usr/bin/busybox mkfs.vfat -n HOLIDAY /dev/sda; mkdir -p /tmp/u; mount -t vfat /dev/sda /tmp/u; mkdir /tmp/u/Photos; echo sea > /tmp/u/Photos/one.txt; umount /tmp/u")
+        [d] = vm.os("drives")["Drives"]["drives"]
+        assert d["label"] == "HOLIDAY" and d["filesystem"] == "vfat" and d["kind"] == "usb" and d["mountedAt"] == "", d
+        at = vm.os("drives", "open", "/dev/sda")["Opened"]["folder"]
+        assert at == "/run/media/intentic/HOLIDAY" and vm.run(f"cat {at}/Photos/one.txt") == "sea"
+        assert vm.run(f"echo x > {at}/new && echo written || true", check=False) != "written"
+        assert "Refused" in vm.os("drives", "open", "/dev/nvme0n1p4", check=False)
+        s = json.loads(vm.run(owner("ic os drives files /dev/sda --json 2> /dev/null")))
+        assert [e["name"] for e in s["entries"]] == ["Photos"], s
+        vm.run(owner("ic os drives eject /dev/sda"))
+        vm.until("! test -e /sys/block/sda", 5)
+        assert vm.os("drives")["Drives"]["drives"] == [] and not vm.run(f"ls -d {at} 2> /dev/null || true")
+        vm.os("off")
+        vm.ended()
+    usb.unlink()
+
+
+def test_sandbox():
+    """A real sandbox, from the image everybody gets: made by `ic`, back by itself after a restart."""
+    folder = work / "sandbox"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 48)
+    image = os.environ.get("SANDBOX_IMAGE", "ghcr.io/intentic/sandbox:stable")
+    # No account: these name a platform that is not there, and the sandbox runs without one.
+    setup = (f"CONNECT_TOKEN=test-token SANDBOX_GRANT=none INGRESS_URL=https://ingress.e2e.test SANDBOX_HOSTNAME=box.e2e.test "
+             f"SANDBOX_IMAGE={image} PLATFORM_URL=https://platform.e2e.test WEB_ORIGIN=http://localhost:47145")
+    healthy = "docker exec intentic-sandbox-box curl -fsS --max-time 5 localhost:8787/health"
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")], memory=5120) as vm:
+        vm.ready()
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        install(vm, "/dev/nvme0n1")
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"' && ! test -e /run/os/installing", 60)
+        began = time.time()
+        vm.run(f"docker pull -q {image}", 900)
+        note("the sandbox image fetched and unpacked", time.time() - began)
+        # Not trusted, it has a machine and a kernel of its own. Trusted, it runs on this one's.
+        vm.run("mkdir -p /var/lib/intentic-os/etc; echo '{\"isolation\": \"vm\"}' > /var/lib/intentic-os/etc/os.json; chown -R intentic /var/lib/intentic-os/etc")
+        ours = vm.run("uname -r")
+        for kind, runtime in (("microvm", "kata"), ("trusted", "runc")):
+            began = time.time()
+            if kind == "trusted":
+                print("    " + vm.run(owner("ic os trust box") + " 2>&1"))
+                vm.run(owner("ic sandbox remove box --yes") + " || docker rm -f intentic-sandbox-box", 120, check=False)
+            vm.run(f"rm -f /tmp/well; (while ! {healthy} > /dev/null 2>&1; do sleep 0.2; done; echo $(($(date +%s) - $(date -d \"$(docker inspect -f '{{{{.State.StartedAt}}}}' intentic-sandbox-box | tr T ' ' | cut -c1-19)\" +%s))) > /tmp/well) > /dev/null 2>&1 &")
+            said = vm.run(owner(f"{setup} ic sandbox connect -y") + " 2>&1", 600, check=False)
+            print("    " + "\n    ".join(line for line in said.split("\n") if re.search("ok |FAIL|microVM|trusted|started|rror", line)))
+            vm.until(healthy, 240, 0.5)
+            note(f"a sandbox made and healthy, {kind}", time.time() - began)
+            vm.until("test -s /tmp/well")
+            note(f"of it, from its start to its first answer, {kind}", int(vm.run("cat /tmp/well")))
+            assert vm.run("docker inspect -f '{{.HostConfig.Runtime}}' intentic-sandbox-box") == runtime
+            theirs = vm.run("docker exec intentic-sandbox-box uname -r")
+            assert (theirs == ours) == (kind == "trusted"), theirs
+        vm.run("docker exec intentic-sandbox-box sh -c 'echo kept > /work/note'")
+        vm.os("restart")
+        note("restart to a shell", vm.restarted())
+        vm.until("test -d /var/lib/os", 20)
+        vm.until(healthy, 240, 0.2)
+        note("sandbox healthy, on the machine's clock", float(vm.run("cut -d' ' -f1 /proc/uptime")))
+        assert vm.run("docker exec intentic-sandbox-box cat /work/note") == "kept"
+        print(say(vm))
+        vm.os("off")
+        vm.ended(60)
+
+
+def test_settings():
+    """The owner's tool reads and sets the clock and the network through the system."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        def ic(words):
+            return json.loads(vm.run(owner(f"ic os {words} --json 2> /dev/null")))
+        assert ic("network status")["kind"] == "ethernet"
+        assert ic("network wifi list")["adapter"] is False
+        assert "Europe/Warsaw" in json.dumps(ic("clock zones"))
+        vm.run(owner("ic os clock set-timezone Asia/Tokyo"))
+        assert ic("clock status")["timezone"] == "Asia/Tokyo" and vm.run("date +%Z") == "JST"
+        # The key is the machine's to show and not the owner's programs' to read.
+        assert vm.run(owner("os recovery-key")) == '"Done"'
+        assert (folder / "recovery").read_text() in vm.run("cat /dev/vcs1")
+        # The power button stops the machine in order.
+        vm.qmp("system_powerdown")
+        vm.ended()
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        assert vm.run("date +%Z") == "JST"
+        vm.os("off")
+        vm.ended()
+
+
+def test_wifi():
+    """A radio finds a network, joins it with its password and nothing else, and joins it again after a restart."""
+    folder = work / "stick"
+    # The kernel's pretend radios: one is the machine's, the other plays the access point.
+    air = (f"rm -rf /var/tmp/t; modprobe -q -- mac80211_hwsim; mkdir -p /var/tmp/t; cd /var/tmp/t; wget -q {served()}/tools/wpa_cli; chmod +x wpa_cli")
+    point = ("cli() { /var/tmp/t/wpa_cli -s /tmp -p /run/os/wpa -i wlan1 \"$@\"; }; n=$(cli add_network); cli set_network $n ssid '\"Kawiarnia Ł\"'; "
+             "cli set_network $n mode 2; cli set_network $n frequency 2412; cli set_network $n key_mgmt WPA-PSK; cli set_network $n psk '\"correct horse\"'; cli select_network $n; "
+             "nft insert rule inet os input iifname wlan1 accept; ip addr add 192.168.77.1/24 dev wlan1; printf 'start 192.168.77.20\\nend 192.168.77.30\\ninterface wlan1\\noption subnet 255.255.255.0\\noption router 192.168.77.1\\n' > /var/tmp/t/d.conf; touch /var/tmp/t/l; "
+             "printf 'lease_file /var/tmp/t/l\\n' >> /var/tmp/t/d.conf; udhcpd /var/tmp/t/d.conf")
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        vm.run(air, check=False)
+        vm.until("test -S /run/os/wpa/wlan0 && test -S /run/os/wpa/wlan1", 20)
+        assert vm.run(point).split() == ["OK"] * 6
+        vm.os("wifi", "forget", "Kawiarnia Ł")
+        began = time.time()
+        seen = {n["ssid"]: n for n in vm.os("wifi")["Wifi"]["networks"]}
+        note("looking for networks", time.time() - began)
+        assert seen["Kawiarnia Ł"]["asks"] == "password" and seen["Kawiarnia Ł"]["signal"] > 50, seen
+        assert vm.run("echo | os wifi join 'Kawiarnia Ł'", check=False) == '"NeedsPassword"'
+        assert vm.run("echo wrong password | os wifi join 'Kawiarnia Ł'", 60, check=False) == '"NeedsPassword"'
+        began = time.time()
+        assert vm.run("echo correct horse | os wifi join 'Kawiarnia Ł'", 60, check=False) == '"Done"'
+        note("joining one", time.time() - began)
+        vm.until("grep -q 192.168.77.2 /run/os/network.json", 20)
+        note("and its address", time.time() - began)
+        [link] = [l for l in vm.os("network")["Network"]["links"] if l["name"] == "wlan0"]
+        assert link["network"] == "Kawiarnia Ł" and link["kind"] == "wifi", link
+        s = json.loads(vm.run(owner("ic os network wifi list --json 2> /dev/null")))
+        assert [n["active"] for n in s["networks"] if n["ssid"] == "Kawiarnia Ł"] == [True], s
+        assert "correct horse" in vm.run("cat /var/lib/os/wifi.conf") and vm.run("stat -c %a /var/lib/os/wifi.conf") == "600"
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -d /var/lib/os && grep -q '\"online\":true' /run/os/network.json", 15)
+        vm.run(air)
+        vm.until("test -S /run/os/wpa/wlan0 && test -S /run/os/wpa/wlan1", 20)
+        vm.run(point)
+        note("joined again by itself", vm.until("grep -q 192.168.77.2 /run/os/network.json", 60))
+        vm.os("wifi", "forget", "Kawiarnia Ł")
+        assert "network=" not in vm.run("cat /var/lib/os/wifi.conf")
+        vm.os("off")
+        vm.ended()
+
+
+def test_microvm():
+    """An untrusted container runs on a kernel of its own, with its own network and the folders it was given."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        container(vm)
+        ours = vm.run("uname -r")
+        vm.run("mkdir -p /var/lib/shared && echo given > /var/lib/shared/in")
+        inside_it = "uname -r; cat /shared/in; echo back > /shared/out; ip route; ping -c 1 -W 2 1.1.1.1 > /dev/null 2>&1; wget -q -O - http://10.0.2.2:18780/one/release.json | head -c 20"
+        served()
+        for again in ("first", "second"):
+            began = time.time()
+            said = vm.run(f"docker run --rm --runtime kata -v /var/lib/shared:/shared -e PATH=/bin tiny /bin/busybox sh -c 'for a in uname cat ip wget head ping; do /bin/busybox ln -sf busybox /bin/$a; done; {inside_it}'", 60, check=False)
+            note(f"a container's whole life in a microVM, {again}", time.time() - began)
+            assert said.count("\n") >= 3, said + say(vm) + vm.run("tail -40 /run/log/engine* /var/log/engine* 2> /dev/null; dmesg | tail -30", check=False)
+        print("    " + said.replace("\n", "\n    "))
+        assert ours not in said and "given" in said and "default via" in said and "{" in said, said
+        assert vm.run("cat /var/lib/shared/out") == "back"
+        # Privileged, it is root in its own machine and still has no disk of this one's.
+        said = vm.run("docker run --rm --privileged --runtime kata tiny /bin/busybox sh -c '/bin/busybox ls /dev; /bin/busybox mkdir -p /mnt; /bin/busybox mount -t tmpfs none /mnt && echo mounted; /bin/busybox cat /proc/partitions' 2>&1", 60, check=False)
+        assert "mounted" in said and not re.search(r"nvme|dm-|loop0|tpm|mapper", said), said
+        # Its kernel breaks down, and it is started again.
+        vm.run("docker run -d --restart unless-stopped --name broken --privileged --runtime kata tiny /bin/busybox sleep 1000", 60)
+        vm.run("docker exec broken /bin/busybox sh -c 'echo 2 > /proc/sys/vm/panic_on_oom'; (timeout 60 docker exec broken /bin/busybox tail /dev/zero > /dev/null 2>&1 &)")
+        note("a virtual machine that broke down, started again", vm.until("docker inspect -f '{{.RestartCount}} {{.State.Running}}' broken | grep -q '1 true'", 60, 0.2))
+        vm.run("docker rm -f broken", 60)
+        vm.os("off")
+        vm.ended()
+
+
+def screen(vm):
+    """What the first terminal shows."""
+    return re.sub(r" +\n", "\n", vm.run("fold -w $(( $(od -An -tu1 -j1 -N1 /dev/vcsa1) )) /dev/vcs1") + "\n")
+
+
+def shows(vm, pattern, timeout=30):
+    until = time.time() + timeout
+    while not re.search(pattern, screen(vm)):
+        if time.time() > until:
+            raise TimeoutError(f"no {pattern!r} on the screen:\n{screen(vm)}")
+        time.sleep(0.1)
+
+
+def test_welcome():
+    """At the console, with a keyboard: picks the disk, spells out that it is erased, is given the key, and goes on to pairing."""
+    folder = work / "welcome"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        shows(vm, "Number:")
+        vm.type("7\n")
+        shows(vm, "Number:.*Number:|Number: *7")
+        vm.type("1\n")
+        shows(vm, "Type ERASE")
+        vm.type("yes\n")
+        shows(vm, "Nothing was changed")
+        vm.type("1\n")
+        vm.type("ERASE\n")
+        shows(vm, "Take the stick out", 90)
+        seen = screen(vm)
+        print("    " + seen.strip().replace("\n", "\n    "))
+        assert vm.os("recovery-key")["RecoveryKey"]["key"] in seen, seen
+        shows(vm, "(?s)Take the stick out.*(code|pair|connect)", 60)
+        vm.os("off")
+        vm.ended()
+    # Asked nothing any more: the machine is somebody's.
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        started(vm)
+        assert "Which disk" not in screen(vm)
+        vm.os("off")
+        vm.ended()
+
+
+def test_programs():
+    """The machine's agent, as it is released, runs here; and what the owner puts among the programs that start does."""
+    folder = work / "stick"
+    agent = "https://github.com/intentic/intentic/releases/latest/download/intentic-machine-linux-amd64.gz"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        said = vm.run(owner(f"mkdir -p ~/bin && curl -fsSL {agent} | gunzip > ~/bin/agent && chmod 755 ~/bin/agent && ~/bin/agent --version") + " 2>&1", 180)
+        note("the machine's agent", said.split("\n")[-1])
+        entry = "/var/home/intentic/.config/autostart/note.desktop"
+        vm.run(owner(f"printf \"[Desktop Entry]\\nType=Application\\nExec=/usr/bin/sleep 4711\\n\" > {entry}"))
+        vm.until("ps -o user,args | grep -q '^intentic .*[s]leep 4711'", 10)
+        first = vm.run("pgrep -f '[s]leep 4711'")
+        vm.run("pkill -9 -f '[s]leep 4711'")
+        vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {first} ]", 20)
+        vm.run(f"rm {entry}")
+        vm.until("! pgrep -f '[s]leep 4711'", 10)
+        vm.os("off")
+        vm.ended()
+
+
+def test_cut():
+    """The power goes while the system is still being copied: the disk starts nothing, and installing again works."""
+    folder = work / "cut"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    stick, disk = ("~stick", images / "one" / "disk.img", "usb"), blank(folder / "disk.img", 24)
+    with VM(folder, [stick, ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        install(vm, "/dev/nvme0n1")
+        assert vm.run("cat /run/os/installing 2> /dev/null; test -e /run/os/installing && echo copying").endswith("copying")
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        vm.console.wait(rb"No bootable option", 60)
+    with VM(folder, [stick, ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        install(vm, "/dev/nvme0n1")
+        vm.until("! test -e /run/os/installing", 60)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        vm.ready()
+        vm.until("test -d /var/lib/os")
+
+
+def test_signed():
+    """With Secure Boot on, a firmware that trusts one key starts what was signed with it, from the stick and then the disk, and nothing that was changed."""
+    folder = work / "signed"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    stick, disk, locked = images / "one" / "disk.img", blank(folder / "disk.img", 24), images / "tools" / "locked.fd"
+    with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")], vars_from=locked) as vm:
+        vm.ready()
+        on = "od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+        assert vm.run(on).split()[-1] == "1", "the firmware does not check what it starts"
+        install(vm, "/dev/nvme0n1")
+        vm.until("! test -e /run/os/installing", 60)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        note("disk to a shell, with Secure Boot", vm.ready())
+        vm.until("test -d /var/lib/os")
+        vm.os("off")
+        vm.ended()
+    # One byte of the kernel on the stick.
+    piece = (images / "one" / "kernel.efi").read_bytes()[8 << 20:][:4096]
+    whole = bytearray(stick.read_bytes()[: 64 << 20])
+    at = whole.index(piece)
+    changed = folder / "changed.img"
+    shutil.copy(stick, changed)
+    with open(changed, "r+b") as f:
+        f.seek(at)
+        f.write(bytes([piece[0] ^ 1]))
+    (folder / "vars.fd").unlink()
+    with VM(folder, [("~stick", changed, "usb")], vars_from=locked) as vm:
+        said, _ = vm.console.wait(rb"BdsDxe: failed to load[^\r\n]*(Access Denied|Security Violation)[^\r\n]*", 40)
+        print("    " + said[0].decode(errors="replace"))
+        assert b"<<here>>" not in vm.harness.data
+    changed.unlink()
+
+
+def test_attest():
+    """The chip signs what the machine started with, for whoever asked; ../attest/machine.test.mts reads what this leaves."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        nonce = os.urandom(32).hex()
+        vm.until("grep -q . /run/os/data", 20)
+        time.sleep(1)
+        began = time.time()
+        proof = vm.os("attest", nonce)
+        note("a proof", time.time() - began)
+        assert proof["Attested"]["key"] == vm.os("attest", "00" * 16)["Attested"]["key"]
+        assert "Refused" in vm.os("attest", "00", check=False)
+        (work / "proof").mkdir(exist_ok=True)
+        (work / "proof" / "proof.json").write_text(json.dumps(proof))
+        (work / "proof" / "nonce").write_text(nonce)
+        shutil.copy(images / "one" / "kernel.efi", work / "proof" / "kernel.efi")
+        vm.os("off")
+        vm.ended()
+
+
+def picture(vm, name):
+    """The screen as a picture, among this machine's files."""
+    vm.qmp("screendump", filename=inside(vm.folder / f"{name}.png"), format="png")
+
+
+def drawn(vm, timeout=90):
+    """Until the app's own background is on the screen, by its many colours. Asked for seldom and as plain bytes: while QEMU
+    makes a picture, the machine's chip and its screen wait."""
+    until = time.time() + timeout
+    while True:
+        vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
+        seen = (vm.folder / "drawn.ppm").read_bytes()
+        if len({seen[i : i + 3] for i in range(15, len(seen) - 3, 291)}) > 600:
+            return
+        if time.time() > until:
+            raise TimeoutError("the app is not on the screen")
+        time.sleep(0.1)
+
+
+SETTINGS = [
+    ("status --json", r'"edition":"desktop"'),
+    ("network status --json", r'"connected":true'),
+    ("network wifi list --json", r'"networks":\[\]'),
+    ("sound set --volume 40 --json", r'"volume":40'),
+    ("sound status --json", r'"volume":40'),
+    ("sound outputs --json", r'"outputs":\[\{'),
+    ("sound inputs --json", r'"inputs":\['),
+    ("power status --json", r'^\{'),
+    ("display list --json", r'Virtual-1'),
+    ("keyboard set pl", r''),
+    ("keyboard status --json", r'"pl"'),
+    ("keyboard set us", r''),
+    ("pointer set mouse --speed 10 --json", r'"speed":10'),
+    ("pointer status --json", r'"speed":10'),
+    ("clock status --json", r'^\{'),
+    ("drives list --json", r'"drives":\[\]'),
+    ("lock status --json", r'^\{'),
+    ("recovery show --json", r"on this machine's own screen"),
+    ("nvidia --json", r'^\{'),
+    ("health --wait 60", r'(?i)healthy|answers'),
+    ("bar < /dev/null & sleep 4; kill $!; true", r'"version":1'),
+    ("watch --json < /dev/null & sleep 4; kill $!; true", r'"network"'),
+]
+
+
+def test_desktop():
+    """The desktop edition: installs at the screen, then sway, the app, sound and the browser run as who they should be."""
+    folder = work / "desktop"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", images / "desktop" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        note("desktop, stick to a shell", vm.ready())
+        shows(vm, "Number:")
+        vm.until("test -e /run/os/devices", 60)
+        picture(vm, "install")
+        # Whoever is asked for a disk takes a moment to answer, and the session's programs are read meanwhile.
+        time.sleep(4)
+        vm.type("1\n")
+        shows(vm, "Type ERASE")
+        began = time.time()
+        vm.type("ERASE\n")
+        shows(vm, "Write it down now", 60)
+        note("desktop, install to a usable machine", time.time() - began)
+        shows(vm, "Take the stick out", 300)
+        note("desktop, install to a stick that can come out", time.time() - began)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        # The key stays on the screen until its owner says so.
+        time.sleep(2)
+        assert not vm.run("ls /run/user/1000/sway.sock 2> /dev/null || true") and "Press Enter" in screen(vm), screen(vm)
+        began = time.time()
+        vm.type("\n")
+        drawn(vm)
+        note("desktop, the key put away to the app drawn", time.time() - began)
+        # What this session opened is noted for the next start.
+        vm.until("test -e /var/lib/os/ahead", 60)
+        print("    " + vm.run("wc -l < /var/lib/os/ahead; grep -c 'webkit\\|WebKit' /var/lib/os/ahead").replace("\n", " files, WebKit's "))
+        print(say(vm))
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        note("desktop, disk to a shell", vm.ready())
+        vm.until("test -d /var/lib/os", 20, 0.05)
+        drawn(vm)
+        note("desktop, the app drawn, on the machine's clock", int(vm.run("cut -d' ' -f1 /proc/uptime | tr -d .")) / 100)
+        vm.until("test -e /var/lib/os/ahead", 5)
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        note("desktop, disk to a shell", vm.ready())
+        sway = "XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock /usr/lib/os/programs/bin/swaymsg"
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        note("desktop, session up, on the machine's clock", int(vm.run("cut -d' ' -f1 /proc/uptime | tr -d .")) / 100)
+        try:
+            vm.until(f"{sway} -t get_tree | grep -q intentic", 90)
+            note("desktop, the app is there, on the machine's clock", int(vm.run("cut -d' ' -f1 /proc/uptime | tr -d .")) / 100)
+            time.sleep(8)
+            picture(vm, "app")
+            who = vm.run("ps -o user,args | grep -v grep | grep -E 'sway|seatd|pipewire|wireplumber|portal|mako|intentic-desktop|dbus-daemon' | cut -c1-110")
+            print("    " + who.replace("\n", "\n    "))
+            for program in ("sway", "pipewire", "wireplumber", "mako", "intentic-desktop"):
+                assert re.search(rf"^intentic +.*{program}", who, re.M), f"{program} does not run as the owner"
+            print("    " + vm.run(owner("XDG_RUNTIME_DIR=/run/user/1000 /usr/lib/os/programs/bin/wpctl status"), check=False)[:1500].replace("\n", "\n    "))
+            # What the settings of the app stand on: each `ic` command answers in JSON, and a change is there afterwards.
+            session = "export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock"
+            asked = lambda words: vm.run(owner(f"{session}; ic os {words}") + " 2>&1", 40, check=False).strip()
+            wrong = []
+            for words, has in SETTINGS:
+                said = asked(words)
+                if not re.search(has, said):
+                    wrong.append(f"ic os {words}: {said[:400]}")
+            assert not wrong, "\n".join(wrong)
+            # Locked with a PIN, a wrong one keeps it shut.
+            vm.run(owner("echo 4711 | XDG_RUNTIME_DIR=/run/user/1000 ic os lock set-pin"))
+            vm.run(f"{sway} exec /usr/lib/os/desktop/screen-lock")
+            vm.until("pgrep -f '[s]waylock -f'", 20)
+            time.sleep(3)
+            vm.type("9999\n")
+            time.sleep(4)
+            vm.run("pgrep -f '[s]waylock -f'")
+            vm.type("4711\n")
+            vm.until("! pgrep -f '[s]waylock -f'", 20)
+            # The browser is another account's, sees nobody's files, and draws through the one socket it is given.
+            vm.until("test -S /run/intentic-browser/wayland-0", 30)
+            vm.run(owner("os browse https://example.com/"))
+            vm.until(f"{sway} -t get_tree | grep -qi chromium", 60)
+            time.sleep(6)
+            picture(vm, "browser")
+            assert re.search(r"^intentic-browser|^1001|^intentic", vm.run("ps -o user,args | grep '[c]hromium.*ozone' | head -1"), re.M)
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run(f"tail -n 40 /var/log/os/session.log /var/log/os/seat.log; {sway} -t get_tree | grep -E 'name|app_id' | head -20; dmesg | tail -20", check=False))
+            raise
+        vm.os("off")
+        vm.ended()
+
+
+def cryptsetup(disk, words, *command):
+    """Another Linux's own tool, on the data partition of a disk of ours."""
+    part = disk.with_suffix(".data")
+    # The header and the keys; the data behind them is not looked at.
+    with open(disk, "rb") as f, open(part, "wb") as t:
+        f.seek(1024)
+        table = f.read(128 * 128)
+        entry = next(table[i : i + 128] for i in range(0, len(table), 128) if table[i + 56 : i + 128].decode("utf-16").strip("\0") == "intentic-data")
+        first = int.from_bytes(entry[32:40], "little")
+        f.seek(first * 512)
+        t.write(f.read(16 << 20))
+        t.truncate(64 << 20)
+    r = subprocess.run([*WRAP, CRYPTSETUP, *command, inside(part)], input=words, capture_output=True, text=True)
+    part.unlink()
+    return r
+
+
+def test_keys():
+    """The disk opens for this machine and for the paper key, and for nothing else."""
+    folder = work / "stick"
+    recovery = (folder / "recovery").read_text()
+    dump = cryptsetup(folder / "disk.img", "", "luksDump")
+    assert dump.returncode == 0 and "argon2id" not in dump.stdout and "intentic-tpm2" in dump.stdout, dump
+    for words, opens in ((recovery, True), (recovery[:-1] + ("c" if recovery[-1] != "c" else "b"), False)):
+        r = cryptsetup(folder / "disk.img", words, "open", "--test-passphrase", "--key-file", "-")
+        assert (r.returncode == 0) == opens, r
+    # A thief starts the real system from a stick, owns it there, and asks the chip for the disk inside.
+    thief = work / "thief"
+    shutil.rmtree(thief, ignore_errors=True)
+    thief.mkdir()
+    shutil.copytree(folder / "chip", thief / "chip", ignore=shutil.ignore_patterns("sock", ".lock"))
+    with VM(thief, [("~stick", images / "one" / "disk.img", "usb"), ("~main", folder / "disk.img", "nvme")]) as vm:
+        vm.ready()
+        vm.until("test -e /run/os/data")
+        assert "0000000000000000" not in vm.run("cat /sys/class/tpm/tpm0/pcr-sha256/11")
+        assert vm.run("dd if=/dev/nvme0n1p4 bs=4096 count=1 2> /dev/null | head -c 4") == "LUKS"
+        assert "Refused" in vm.run("echo x | os unlock", check=False)
+    # The same disk with another machine's chip asks for the key, takes no wrong one, and learns the new chip.
+    other = work / "other"
+    shutil.rmtree(other, ignore_errors=True)
+    other.mkdir()
+    shutil.copy(folder / "vars.fd", other / "vars.fd")
+    subprocess.run(["cp", "--sparse=always", folder / "disk.img", other / "disk.img"], check=True)
+    with VM(other, [("main", other / "disk.img", "nvme")]) as vm:
+        vm.ready()
+        vm.until("test -e /run/os/locked", 20)
+        s = status(vm)
+        assert s["locked"] and not vm.run("ls /var/lib 2> /dev/null || true"), s
+        assert "Refused" in vm.run("echo cccccccc | os unlock", check=False)
+        assert vm.run(f"echo {recovery} | os unlock") == '"Done"'
+        vm.until("dmesg | grep -q 'the chip opens the disk again'", 20)
+        assert vm.run("cat /var/home/intentic/note") == "kept"
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -d /var/lib/os", 20)
+        assert not vm.run("ls /run/os/locked 2> /dev/null || true")
+        vm.os("off")
+        vm.ended()
+    (other / "disk.img").unlink()
+
+
+def test_open():
+    """A machine without a chip keeps its data in the open, and says so."""
+    folder = work / "open"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")], chip=False) as vm:
+        vm.ready()
+        assert install(vm, "/dev/nvme0n1") == ""
+        vm.until("test -d /var/lib/os && ! test -e /run/os/installing", 60)
+        assert status(vm)["guard"] == "nothing" and "Refused" in vm.os("recovery-key", check=False)
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", disk, "nvme")], chip=False) as vm:
+        note("disk to a shell, no chip", started(vm))
+        note("data there, no chip, on the machine's clock", data_ms(vm))
+        vm.os("off")
+        vm.ended()
+    disk.unlink()
+
+
+def test_passphrase():
+    """With a passphrase the machine asks at every start, chip or not."""
+    folder = work / "passphrase"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        began = time.time()
+        recovery = install(vm, "/dev/nvme0n1", "correct horse battery")
+        note("install with a passphrase", time.time() - began)
+        assert len(recovery) == 71
+        vm.until("test -d /var/lib/os && ! test -e /run/os/installing", 60)
+        vm.os("off")
+        vm.ended()
+    r = cryptsetup(disk, "correct horse battery", "open", "--test-passphrase", "--key-file", "-")
+    assert r.returncode == 0, r
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        vm.ready()
+        vm.until("test -e /run/os/locked", 20)
+        assert "Refused" in vm.run("echo wrong | os unlock", check=False)
+        began = time.time()
+        assert vm.run("echo 'correct horse battery' | os unlock") == '"Done"'
+        note("a passphrase tried", time.time() - began)
+        vm.until("test -d /var/lib/os")
+        assert status(vm)["guard"] == "passphrase"
+        # Typed at the keyboard, as most people will.
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -e /run/os/locked", 20)
+        vm.type("correct horse battery\n")
+        vm.until("test -d /var/lib/os", 20)
+        vm.os("off")
+        vm.ended()
+    disk.unlink()
+
+
+def data_ms(vm):
+    return int(re.search(r"data after (\d+) ms", say(vm))[1]) / 1000
+
+
+def started(vm, *timeout):
+    """Ready, with the data there."""
+    took = vm.ready(*timeout)
+    vm.until("test -d /var/lib/os", 20)
+    return took
+
+
+def test_disk():
+    """The installed disk starts by itself, with what was kept on it."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        note("disk to a shell", started(vm))
+        note("data there, on the machine's clock", data_ms(vm))
+        assert vm.run("cat /var/home/intentic/note") == "kept"
+        s = vm.os("status")["Status"]
+        assert s["installed"] and [x["running"] for x in s["slots"]] == [True, False] and s["slots"][0]["next"], s
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        note("engine up, on the machine's clock", up_ms(vm, "engine") / 1000)
+        container(vm)
+        print(say(vm))
+        vm.os("restart")
+        note("restart to a shell, from the firmware", vm.restarted())
+        vm.os("off")
+        vm.ended()
+
+
+@functools.cache
+def served():
+    """The images over HTTP, at the address a machine reaches its host by, which the images also name for updates."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 18780), functools.partial(Files, directory=str(images)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return "http://10.0.2.2:18780"
+
+
+class Files(http.server.SimpleHTTPRequestHandler):
+    """Files, parts of files, and how many bytes went out. The feed is at the root and the images beside it."""
+
+    protocol_version = "HTTP/1.1"
+    sent = 0
+
+    def log_message(self, *_):
+        pass
+
+    def translate_path(self, path):
+        feed = pathlib.Path(self.directory) / "feed" / path.lstrip("/")
+        return str(feed) if feed.exists() else super().translate_path(path)
+
+    def do_GET(self):
+        path = pathlib.Path(self.translate_path(self.path))
+        if not path.is_file():
+            return self.send_error(404)
+        size = path.stat().st_size
+        start, end = 0, size
+        wanted = self.headers.get("Range")
+        if wanted:
+            a, b = wanted.removeprefix("bytes=").split("-")
+            start, end = int(a), min(int(b) + 1, size) if b else size
+        self.send_response(206 if wanted else 200)
+        if wanted:
+            self.send_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
+        self.send_header("Content-Length", str(end - start))
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start
+            while left:
+                part = f.read(min(left, 1 << 20))
+                self.wfile.write(part)
+                left -= len(part)
+        Files.sent += end - start
+
+
+def fetch(vm, name):
+    vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+    vm.run(f"rm -rf /var/tmp/r; mkdir -p /var/tmp/r; cd /var/tmp/r; for f in release.json release.sig root.img kernel.efi; do wget -q {served()}/{name}/$f; done", 120)
+
+
+def version(vm):
+    return vm.os("status")["Status"]["release"]["version"]
+
+
+def test_update():
+    """A signed newer release takes over at the next start and stays. Anything else is refused."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        old = version(vm)
+        fetch(vm, "two")
+        for what, break_it in {
+            "a changed note": "sed -i 's/server/desktop/' release.json",
+            "a changed kernel": "echo x >> kernel.efi",
+            "a changed system": "printf x | dd of=root.img bs=1 seek=5000000 conv=notrunc",
+            "no signature": "rm release.sig",
+        }.items():
+            vm.run(f"rm -rf /var/tmp/b; cp -r /var/tmp/r /var/tmp/b; cd /var/tmp/b; {break_it}", 60)
+            said = vm.os("stage", "/var/tmp/b", timeout=60, check=False)
+            assert "Refused" in said, (what, said)
+            print(f"    {what}: {said['Refused']['why']}")
+        began = time.time()
+        said = vm.os("stage", "/var/tmp/r", timeout=60, check=False)
+        assert said == "Done", said
+        note("an update put in place", time.time() - began)
+        vm.os("restart")
+        note("restart into the update", vm.restarted())
+        assert version(vm) != old
+        vm.until("dmesg | grep -q 'the new system stays'", 90)
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) != old, "the new system did not stay"
+        said = vm.os("back")
+        assert said == "Done", said
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) == old
+        said = vm.os("back")
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) != old
+        vm.os("off")
+        vm.ended()
+
+
+def failing(name, patience):
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        good = version(vm)
+        fetch(vm, name)
+        said = vm.os("stage", "/var/tmp/r", timeout=60, check=False)
+        assert said == "Done", said
+        began = time.time()
+        vm.os("restart")
+        if name == "bad":
+            vm.restarted()
+            assert version(vm) != good
+        else:
+            time.sleep(1)
+        vm.mark = len(vm.harness.data)
+        started(vm, patience)
+        note(f"back from {name}", time.time() - began)
+        assert version(vm) == good, version(vm)
+        assert vm.os("status")["Status"]["failed"]
+        vm.os("off")
+        vm.ended()
+
+
+def owner(command):
+    """A command as the owner, the way the agent on the machine runs it."""
+    return f"HOME=/var/home/intentic su -s /bin/sh intentic -c '{command}'"
+
+
+def test_fetched():
+    """The owner's tool finds a release on the channel, downloads only what changed, and the machine starts it."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        served()
+        if version(vm) != "2026.12.1.0":
+            assert vm.os("back") == "Done"
+            vm.os("restart")
+            vm.restarted()
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        assert vm.os("status")["Status"]["release"]["version"] == "2026.12.1.0"
+        s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
+        assert s["booted"]["version"] == "2026.12.1.0" and s["staged"] is None and not s["rebootRequired"], s
+        s = json.loads(vm.run(owner("ic os update --check --json 2> /dev/null")))
+        assert s["available"] and s["version"] == "2026.12.2.0", s
+        Files.sent = 0
+        began = time.time()
+        print("    " + vm.run(owner("ic os update"), 120).replace("\n", "\n    "))
+        note("an update fetched and put in place", time.time() - began)
+        note("downloaded", f"{Files.sent / 1e6:.1f} MB")
+        s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
+        assert s["staged"]["version"] == "2026.12.2.0" and s["rebootRequired"], s
+        vm.run(owner("ic os reboot") + " || true", check=False)
+        vm.restarted()
+        assert version(vm) == "2026.12.2.0"
+        vm.until("dmesg | grep -q 'the new system stays'", 90)
+        s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
+        assert s["health"]["verdict"] == "green" and s["rollback"]["version"] == "2026.12.1.0", s
+        vm.run(owner("ic os rollback"))
+        assert json.loads(vm.run(owner("ic os status --json 2> /dev/null")))["rollbackQueued"]
+        vm.os("off")
+        vm.ended()
+
+
+def test_early():
+    """A new system that is restarted before it proved itself is not kept."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        good = version(vm)
+        fetch(vm, "bad")
+        assert vm.os("stage", "/var/tmp/r", timeout=60, check=False) == "Done"
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) != good
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) == good
+        vm.os("off")
+        vm.ended()
+
+
+def test_bad():
+    """A new system whose engine does not start is left again without anybody there."""
+    failing("bad", 200)
+
+
+def test_dead():
+    """So is one that does not start at all."""
+    failing("dead", 120)
+
+
+tests = {k[5:]: v for k, v in list(globals().items()) if k.startswith("test_")}
+failed = []
+for name in sys.argv[3:] or tests:
+    print(name, "-", tests[name].__doc__.strip(), flush=True)
+    try:
+        tests[name]()
+        print("  ok", flush=True)
+    except Exception as e:
+        failed.append(name)
+        print(f"  FAILED {type(e).__name__}: {e}", flush=True)
+(work / "numbers.json").write_text(json.dumps(numbers, indent=2))
+sys.exit(f"failed: {', '.join(failed)}" if failed else 0)

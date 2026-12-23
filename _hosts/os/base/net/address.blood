@@ -1,0 +1,44 @@
+/// Addresses as people write them and as a socket takes them.
+namespace base
+
+pub const AF_INET6: u64 = 10
+
+/// `struct sockaddr_in` or `sockaddr_in6` for an address in text; `None` when it is not one.
+pub fn address_of(text: str, port: u64) -> Option<Vec<u8>> {
+    if !text.contains(":") {
+        let parts = text.split(".")
+        if parts.len() != 4 { return .None }
+        let b = zeros(16)
+        put16(mut b, 0, AF_INET)
+        put_be16(mut b, 2, port)
+        for i in 0..4 {
+            let v = std.num.parse_u64(parts[i]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+            if v > 255 { return .None }
+            b[4 + i] = v.to_u8()
+        }
+        return .Some(b)
+    }
+    let b = zeros(28)
+    put16(mut b, 0, AF_INET6)
+    put_be16(mut b, 2, port)
+    let halves = text.split("::")
+    if halves.len() > 2 { return .None }
+    let front = groups(halves[0])?
+    let back: Vec<u64> = if halves.len() == 2 { groups(halves[1])? } else { [] }
+    if front.len() + back.len() > 8 || (halves.len() == 1 && front.len() != 8) { return .None }
+    for i in 0..front.len() { put_be16(mut b, 8 + 2 * i, front[i]) }
+    for i in 0..back.len() { put_be16(mut b, 24 - 2 * back.len() + 2 * i, back[i]) }
+    .Some(b)
+}
+
+priv fn groups(text: str) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    if text == "" { return .Some(out) }
+    for g in text.split(":") {
+        if g.len() == 0 || g.len() > 4 { return .None }
+        let v: u64 = 0
+        for i in 0..g.len() { v = (v << 4) | nibble(g.byte(i))?.to_u64() }
+        out.push(v)
+    }
+    .Some(out)
+}

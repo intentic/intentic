@@ -1,0 +1,120 @@
+/// What can be asked of a running machine, and by whom.
+///
+/// Authority is which socket a caller holds. `/run/os/owner.sock` takes every request and only root and
+/// the owner's account can open it. `/run/os/status.sock` takes the reading ones and anyone may open it,
+/// so it can be handed into a container without handing over the machine. No request carries a name or a
+/// password, and none is parsed out of a command line: a request is one of the shapes below or refused.
+namespace base
+
+pub const OWNER_SOCKET: str = "/run/os/owner.sock"
+pub const STATUS_SOCKET: str = "/run/os/status.sock"
+
+@derive(std.Json) pub enum Request {
+    Status
+    Services
+    Disks
+    Network
+    Restart
+    PowerOff
+    /// Puts this system on a disk, erasing it, and carries on running from there.
+    Install { disk: str, erase: bool, passphrase: str }
+    /// Opens a disk that waits for its passphrase or its recovery key.
+    Unlock { words: str }
+    /// The recovery key again, for whoever has lost the paper.
+    RecoveryKey
+    /// Writes a release that was already downloaded into the spare slot, to be tried at the next start.
+    Stage { folder: str }
+    /// Goes back to the system in the other slot at the next start.
+    GoBack
+    /// The running system is good: keep starting it.
+    Keep
+    /// Proof of what runs here for whoever sent `nonce` (disk/attest.blood). It names this machine, so only the owner's side gives it.
+    Attest { nonce: str }
+    TimeZone { name: str }
+    /// The USB sticks and memory cards that are plugged in.
+    Drives
+    /// Opens one to read and answers where its files are.
+    OpenDrive { device: str }
+    /// Closes all of it and turns it off, to be pulled out.
+    Eject { device: str }
+    /// Opens a web page, or nothing in particular, in the desktop's own browser.
+    Browse { page: str }
+    /// The Wi-Fi networks in reach; `scan` listens first, which takes a few seconds.
+    Wifi { scan: bool }
+    /// The password may be empty for a network that has none or that this machine knows.
+    JoinWifi { ssid: str, password: str }
+    ForgetWifi { ssid: str }
+    SwitchWifi { on: bool }
+}
+
+@derive(std.Json) pub enum Reply {
+    Done
+    Refused { why: str }
+    /// Installed; the key opens the disk without this machine. Empty when the disk is not encrypted.
+    Installed { recovery: str }
+    RecoveryKey { key: str }
+    Opened { folder: str }
+    Attested(Proof)
+    /// The network wants a password, or another one than it was given.
+    NeedsPassword
+    Status(StatusReply)
+    Services(ServicesReply)
+    Disks(DisksReply)
+    Network(NetworkReply)
+    Wifi(WifiReply)
+    Drives(DrivesReply)
+}
+
+/// An answer as it is sent: `"Done"`, or one name and what it holds, `{"Status":{...}}`.
+pub fn reply_text(r: Reply) -> str {
+    match r {
+        .Done => "\"Done\""
+        .NeedsPassword => "\"NeedsPassword\""
+        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } => std.json.encode(r)
+        .Status(s) => "{\"Status\":${std.json.encode(s)}}"
+        .Services(s) => "{\"Services\":${std.json.encode(s)}}"
+        .Disks(d) => "{\"Disks\":${std.json.encode(d)}}"
+        .Network(n) => "{\"Network\":${std.json.encode(n)}}"
+        .Wifi(w) => "{\"Wifi\":${std.json.encode(w)}}"
+        .Attested(p) => "{\"Attested\":${std.json.encode(p)}}"
+        .Drives(d) => "{\"Drives\":${std.json.encode(d)}}"
+    }
+}
+
+@derive(std.Json) pub struct StatusReply {
+    pub release: Release
+    /// The root hash of the running system, and of what each slot holds.
+    pub booted: str
+    pub slots: Vec<Slot>
+    /// Where the running image is, readable by anyone since the image is public, and its size in 4 KiB blocks without
+    /// the tree. Whoever fetches the next one starts from it.
+    pub image: str
+    pub blocks: u64
+    pub trial: bool
+    pub installed: bool
+    /// What opens the data: `chip`, `passphrase`, `recovery` (only the paper key) or `nothing`.
+    pub guard: str
+    /// The disk waits for somebody to open it.
+    pub locked: bool
+    pub installing: Option<u64>
+    /// The root hash of the last update that was tried and did not work, or empty.
+    pub failed: str
+    /// The root hash of an update that waits for its first start, or empty.
+    pub waiting: str
+    pub secureBoot: bool
+    pub upMs: u64
+}
+@derive(std.Json) pub struct Slot { pub name: str, pub release: Option<Release>, pub hash: str, pub running: bool, pub next: bool }
+@derive(std.Json) pub struct ServicesReply { pub services: Vec<ServiceState> }
+@derive(std.Json) pub struct DisksReply { pub disks: Vec<Disk> }
+@derive(std.Json) pub struct DrivesReply { pub drives: Vec<Drive> }
+@derive(std.Json) pub struct NetworkReply { pub links: Vec<Link>, pub online: bool }
+@derive(std.Json) pub struct Link { pub name: str, pub kind: str, pub up: bool, pub address: str, pub gateway: str, pub dns: Vec<str>, pub network: str, pub signal: u64 }
+@derive(std.Json) pub struct WifiReply { pub adapter: bool, pub enabled: bool, pub networks: Vec<Heard> }
+/// A network in reach. `asks` is what it wants from whoever joins: `nothing`, `password`, `account` or `wep`.
+@derive(std.Json) pub struct Heard { pub ssid: str, pub signal: u64, pub asks: str, pub known: bool, pub active: bool }
+
+/// Whether a request only reads.
+pub fn Request.reads(r: Request) -> bool {
+    match r { .Status | .Services | .Disks | .Network => true, _ => false }
+}

@@ -1,0 +1,78 @@
+/// `os`: the command side of the sockets. It turns a line typed at the machine into one request and prints
+/// the answer, which with `--json` is the answer itself.
+namespace base
+
+pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio } {
+    let words: Vec<str> = []
+    for a in args { if a != "--json" { words.push(a.clone()) } }
+    let verb = if words.len() == 0 { "status" } else { words[0].clone() }
+    let request: Request = match verb {
+        "status" => Request.Status
+        "services" => Request.Services
+        "disks" => Request.Disks
+        "network" => Request.Network
+        "restart" => Request.Restart
+        "off" => Request.PowerOff
+        "keep" => Request.Keep
+        "back" => Request.GoBack
+        "stage" => if words.len() == 2 { Request.Stage { folder: words[1].clone() } } else { return usage() }
+        "timezone" => if words.len() == 2 { Request.TimeZone { name: words[1].clone() } } else { return usage() }
+        "install" => {
+            // The passphrase comes on standard input: everybody can read a command line.
+            let asks = words.len() == 4 && words[3] == "--passphrase"
+            if !(words.len() == 3 || asks) || words[2] != "--erase" { return usage() }
+            Request.Install { disk: words[1].clone(), erase: true, passphrase: if asks { typed() } else { "" } }
+        }
+        "wifi" => if words.len() == 1 { Request.Wifi { scan: true } } else { match words[1] {
+            "join" => if words.len() == 3 { Request.JoinWifi { ssid: words[2].clone(), password: typed() } } else { return usage() }
+            "forget" => if words.len() == 3 { Request.ForgetWifi { ssid: words[2].clone() } } else { return usage() }
+            "on" => Request.SwitchWifi { on: true }
+            "off" => Request.SwitchWifi { on: false }
+            _ => return usage()
+        } }
+        "drives" => if words.len() == 1 { Request.Drives } else {
+            if words.len() != 3 { return usage() }
+            match words[1] { "open" => Request.OpenDrive { device: words[2].clone() }, "eject" => Request.Eject { device: words[2].clone() }, _ => return usage() }
+        }
+        "browse" => Request.Browse { page: if words.len() > 1 { words[1].clone() } else { "" } }
+        "unlock" => Request.Unlock { words: typed() }
+        "recovery-key" => Request.RecoveryKey
+        "attest" => if words.len() == 2 { Request.Attest { nonce: words[1].clone() } } else { return usage() }
+        _ => return usage()
+    }
+    let answer = ask(if request.reads() { STATUS_SOCKET } else { OWNER_SOCKET }, request) catch {
+        std.os.Errno { code } => { std.sys.Stdio.eprintln("os: ${errno_text(code)}"); return 1 }
+    }
+    std.sys.Stdio.write_out("$answer\n") catch { std.sys.IoError { .. } => {} }
+    if answer.starts_with("{\"Refused\"") { 1 } else { 0 }
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery-key]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os drives [open <device>|eject <device>]\n       os browse [<address>]\n       os attest <random bytes in hexadecimal>")
+    2
+}
+
+/// One line of standard input.
+priv fn typed() -> str needs { Kernel } {
+    let b = zeros(4096)
+    let n = read(0, mut b) catch { std.os.Errno { .. } => 0 }
+    let s = std.text.from_utf8_slice(b[0..n]) catch { std.Malformed { .. } => "" }
+    s.trim()
+}
+
+pub fn ask(path: str, r: Request) -> str needs { Kernel } fails { std.os.Errno } {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
+    defer close(fd)
+    connect(fd, unix_address(path))?
+    write_all(fd, "${std.json.encode(r)}\n")?
+    let out = std.bytes.Bytes.new()
+    let chunk: [u8; 4096] = [0; 4096]
+    loop {
+        let n = read(fd, mut chunk)?
+        if n == 0 { break }
+        out.push_bytes(chunk[0..n])
+        continue()
+    }
+    let text = out.to_str() catch { std.Malformed { .. } => "" }
+    text.trim()
+}

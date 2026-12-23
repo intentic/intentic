@@ -1,0 +1,167 @@
+/// The service behind the two sockets. One request, one answer, one connection.
+namespace base
+
+pub fn control_service() needs { Kernel, std.sys.Env } {
+    let owner = door(OWNER_SOCKET, 0o660) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
+    let status = door(STATUS_SOCKET, 0o666) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, owner, 1) catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, status, 2) catch { std.os.Errno { .. } => return () }
+    while true {
+        for tag in epoll_wait(ep, -1) {
+            let c = accept(if tag == 1 { owner } else { status }) catch { std.os.Errno { .. } => continue }
+            // Each caller is answered in a process of its own: a slow one, an install among them, keeps
+            // nobody waiting, and what one request does wrong ends with it.
+            let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { close(c); continue } }
+            if f.pid == 0 {
+                serve_one(c, tag == 1)
+                exit(0)
+            }
+            close(c)
+            close(f.pidfd)
+        }
+        while reap() is .Some(_) {}
+    }
+}
+
+priv fn door(path: str, mode: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    unlink(path) catch { std.os.Errno { .. } => {} }
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
+    bind(fd, unix_address(path))?
+    chown(path, 0, 1000)?
+    chmod(path, mode)?
+    listen(fd)?
+    fd
+}
+
+/// The longest request there is: an install with a passphrase.
+const LONGEST: u64 = 65536
+
+priv fn serve_one(c: i32, owner: bool) needs { Kernel, std.sys.Env } {
+    read_timeout(c, 5000) catch { std.os.Errno { .. } => return () }
+    let text = std.bytes.Bytes.new()
+    let chunk: [u8; 4096] = [0; 4096]
+    loop {
+        let n = read(c, mut chunk) catch { std.os.Errno { .. } => return () }
+        if n == 0 { break }
+        text.push_bytes(chunk[0..n])
+        if chunk[n - 1] == '\n' || text.len() > LONGEST { break }
+        continue()
+    }
+    let line = text.to_str() catch { std.Malformed { .. } => return () }
+    if line == "" { return () }
+    let reply = try { std.json.decode<Request>(line.trim())? } catch {
+        std.json.Bad { .. } => { send(c, Reply.Refused { why: "not a request this system knows" }); return () }
+    }
+    if !owner && !reply.reads() { send(c, Reply.Refused { why: "this socket only answers questions" }); return () }
+    send(c, answer(reply, peer(c).1))
+}
+
+/// Asked for by the owner's account, the key goes to the machine's own screen and not into the answer: a program that
+/// runs as the owner, or somebody far away who drives one, does not get to read it.
+priv fn show_key(key: str) -> Reply needs { Kernel } {
+    let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => return Reply.Refused { why: "this machine has no screen to show it on" } }
+    defer close(tty)
+    show(tty, "\n\n  This disk's recovery key. Write it down and keep it away from the machine:\n\n    $key\n\n")
+    Reply.Done
+}
+
+priv fn send(c: i32, r: Reply) needs { Kernel } { write_all(c, "${reply_text(r)}\n") catch { std.os.Errno { .. } => {} } }
+
+priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
+    let waits = match r { .Status | .Install { .. } | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } => true, _ => false }
+    if waits { wait_for_data() }
+    match r {
+        .Status => Reply.Status(status())
+        .Services => {
+            let list = std.json.decode<Vec<ServiceState>>(read_text("/run/os/services.json") ?? "[]") catch { std.json.Bad { .. } => [] }
+            Reply.Services(ServicesReply { services: list })
+        }
+        .Disks => Reply.Disks(DisksReply { disks: disks() })
+        .Network => {
+            let none = NetworkReply { links: [], online: false }
+            let n = std.json.decode<NetworkReply>(read_text("/run/os/network.json") ?? "") catch { std.json.Bad { .. } => none }
+            for i in 0..n.links.len() {
+                if n.links[i].kind != "wifi" { continue }
+                let (network, signal) = wifi_now(n.links[i].name)
+                n.links[i].network = network
+                n.links[i].signal = signal
+            }
+            Reply.Network(n)
+        }
+        .Restart => { kill(1, SIGUSR1); Reply.Done }
+        .PowerOff => { kill(1, SIGUSR2); Reply.Done }
+        .Install { disk, erase, passphrase } => {
+            let recovery = install(disk, erase, passphrase) catch { No { why } => return Reply.Refused { why } }
+            Reply.Installed { recovery }
+        }
+        .Unlock { words } => done(open_by_words(words))
+        .RecoveryKey => {
+            let .Some(key) = recovery_key() else { return Reply.Refused { why: "this disk has no recovery key" } }
+            if peer == 0 { return Reply.RecoveryKey { key } }
+            show_key(key)
+        }
+        .Stage { folder } => done(stage(folder))
+        .GoBack => done(go_back())
+        .Keep => done(keep())
+        .TimeZone { name } => done(set_time_zone(name))
+        .Drives => Reply.Drives(DrivesReply { drives: drives() })
+        .OpenDrive { device } => {
+            let folder = open_drive(device) catch { No { why } => return Reply.Refused { why } }
+            Reply.Opened { folder }
+        }
+        .Eject { device } => done(eject(device))
+        .Browse { page } => done(browse(page))
+        .Attest { nonce } => match prove(nonce) { .Ok(proof) => Reply.Attested(proof), .Err(why) => Reply.Refused { why } }
+        .Wifi { scan } => Reply.Wifi(wifi(scan))
+        .JoinWifi { ssid, password } => join_wifi(ssid, password)
+        .ForgetWifi { ssid } => done(forget_wifi(ssid))
+        .SwitchWifi { on } => done(switch_wifi(on))
+    }
+}
+
+/// `None` is success; anything else is the reason in words an owner can act on.
+priv fn done(problem: Option<str>) -> Reply {
+    match problem { .None => Reply.Done, .Some(why) => Reply.Refused { why: why.clone() } }
+}
+
+pub fn status() -> StatusReply needs { Kernel } {
+    let root = root_slice()
+    let booted = root_hash()
+    let here = match root { .Some(s) => s.disk.clone(), .None => "" }
+    let installing: Option<u64> = match read_text("/run/os/installing") { .Some(t) => Option.Some(std.num.parse_u64(t) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }), .None => Option.None }
+    StatusReply {
+        release: release()
+        booted: booted.clone()
+        slots: slots(here)
+        image: match root { .Some(s) => "/dev/${s.node}", .None => "" }
+        blocks: dm_blocks("root")
+        trial: exists("/run/os/trial")
+        installed: slice_on(here, PART_DATA).is_some()
+        guard: guarded_by(here)
+        locked: exists(LOCKED)
+        installing
+        failed: failed_update()
+        waiting: waiting_update(booted)
+        secureBoot: secure_boot()
+        upMs: now_ms()
+    }
+}
+
+/// The root hash the kernel was started with and checks every block against.
+pub fn root_hash() -> str needs { Kernel } {
+    let table = dm_table("root") catch { std.os.Errno { .. } => return "" }
+    let w = words(table.1)
+    if w.len() > 8 { w[8].clone() } else { "" }
+}
+
+/// Keeps a time zone the owner picked. `/etc/localtime` in the root points at this file.
+priv fn set_time_zone(name: str) -> Option<str> needs { Kernel } {
+    if name.contains("..") || !exists("/usr/share/zoneinfo/$name") { return .Some("there is no time zone $name") }
+    let zone = read_file("/usr/share/zoneinfo/$name") catch { std.os.Errno { code } => return .Some(errno_text(code)) }
+    try {
+        save_file("/var/lib/os/localtime", zone, 0o644)?
+        save_file("/var/lib/os/timezone", "$name\n", 0o644)?
+    } catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
+    .None
+}

@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use serde_json::{json, Value};
 
 use super::{bootc, Paths};
@@ -17,9 +15,6 @@ health check (health.rs) holds the machine to, and reboots through systemd. The 
 
 `ic os shutdown` (2026-12-22) goes down the same way and stays down: what it cut is picked up when someone presses the
 power button again. That needs a person at the machine, so an agent's command is refused it. */
-
-/// How long systemd may take to accept the reboot or the shutdown.
-const SYSTEMD_LIMIT: Duration = Duration::from_secs(60);
 
 /// `ic os record`: which sandboxes run now, written for the next boot.
 pub fn record() -> Result<()> {
@@ -81,14 +76,6 @@ enum Down {
 }
 
 impl Down {
-    /// Its systemd verb. The image's sudoers lets the `intentic` user run exactly these two.
-    fn verb(self) -> &'static str {
-        match self {
-            Down::Reboot => "reboot",
-            Down::Off => "poweroff",
-        }
-    }
-
     /// Why each sandbox stops, left on its volume.
     fn why(self) -> &'static str {
         match self {
@@ -164,8 +151,7 @@ fn go_down(down: Down) -> Result<()> {
         )),
     }
     crate::ui::note(down.now());
-    bootc::capture("systemctl", &[down.verb()], SYSTEMD_LIMIT)
-        .map(|_| ())
+    bootc::go_down(down == Down::Off)
         .map_err(|err| Fail(format!("the {} was refused: {}", down.noun(), err.0)))
 }
 
@@ -188,10 +174,10 @@ mod tests {
     #[test]
     fn the_image_lets_ic_run_each_way_down() {
         let sudoers = include_str!("../../../os-image/rootfs/etc/sudoers.d/intentic-os");
-        for down in [Down::Reboot, Down::Off] {
+        for verb in ["reboot", "poweroff"] {
             assert!(
-                sudoers.contains(&format!("/usr/bin/systemctl {}", down.verb())),
-                "{down:?}"
+                sudoers.contains(&format!("/usr/bin/systemctl {verb}")),
+                "{verb}"
             );
         }
     }

@@ -1,0 +1,175 @@
+/// Tells desktop programs about devices the way they ask: udev's notes under `/run/udev/data` and its messages.
+///
+/// The compositor and the sound server learn which keyboards, screens and speakers there are from udev, a service with a
+/// language of rules for naming and tagging devices. This machine needs neither the names nor the rules, only the two
+/// things those programs read: a note on each device saying what it is, and a message when one comes or goes. Both are
+/// made here from what the kernel already says.
+namespace base
+
+const NOTES: str = "/run/udev/data"
+/// The kinds of device somebody here asks about.
+const TOLD: [str; 5] = ["input", "drm", "sound", "video4linux", "backlight"]
+
+/// Notes on everything there is, before a program can ask.
+pub fn note_devices() needs { Kernel } {
+    mkdir_all(NOTES, 0o755) catch { std.os.Errno { .. } => {} }
+    for kind in TOLD { for name in move list_dir("/sys/class/$kind") { note_device(kind, name, "/sys/class/$kind/$name") } }
+}
+
+/// A kernel event, passed on with what we know about the device.
+pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
+    let wanted = false
+    for kind in TOLD { if e.subsystem == kind { wanted = true } }
+    if !wanted { return () }
+    let at = "/sys${e.path}"
+    let name = last_part(e.path)
+    let facts: Vec<str> = []
+    if e.action == "remove" {
+        // The kernel's message is all that is left of it.
+        unlink("$NOTES/${note_name(e.subsystem, name, field(raw, "MAJOR="), field(raw, "MINOR="))}") catch { std.os.Errno { .. } => {} }
+    } else {
+        facts = note_device(e.subsystem, name, at)
+    }
+    let body = std.bytes.Bytes.new()
+    // The first string is the kernel's own headline; the fields follow it.
+    let from: u64 = 0
+    while from < raw.len && raw[from] != 0 { from += 1 }
+    body.push_bytes(raw[from + 1..raw.len])
+    for f in facts { body.push_bytes(f); body.push_byte(0) }
+    let message = udev_message(e.subsystem, body.view_of())
+    let to: [u8; 12] = [0; 12]
+    put16(mut to, 0, AF_NETLINK)
+    put32(mut to, 8, 2)
+    send_to(events, message, to) catch { std.os.Errno { .. } => {} }
+}
+
+/// Writes what a device is and answers it, one `KEY=value` each.
+priv fn note_device(kind: str, name: str, at: str) -> Vec<str> needs { Kernel } {
+    let facts: Vec<str> = []
+    if kind == "input" {
+        // An event device is described by the input it belongs to.
+        let from = if exists("$at/capabilities") { at } else { "$at/device" }
+        facts = input_facts(Abilities {
+            events: read_text("$from/capabilities/ev") ?? ""
+            keys: read_text("$from/capabilities/key") ?? ""
+            moves: read_text("$from/capabilities/rel") ?? ""
+            places: read_text("$from/capabilities/abs") ?? ""
+            traits: read_text("$from/properties") ?? ""
+        })
+    }
+    if kind == "sound" { facts.push("SOUND_INITIALIZED=1") }
+    let number = (read_text("$at/dev") ?? "").split(":")
+    let (major, minor) = if number.len() == 2 { (number[0].clone(), number[1].clone()) } else { ("", "") }
+    let text = "I:${now_ms() * 1000 + 1}\n"
+    for f in facts { text = "${text}E:$f\n" }
+    save_file("$NOTES/${note_name(kind, name, major, minor)}", text, 0o644) catch { std.os.Errno { .. } => {} }
+    let node = read_text("$at/uevent") ?? ""
+    for l in node.lines() { if l.starts_with("DEVNAME=") { open_to_owner(kind, "/dev/${l[8..l.len()]}") } }
+    facts
+}
+
+/// Every device file belongs to root when the kernel makes it. The owner's own programs draw, play and record.
+priv fn open_to_owner(kind: str, node: str) needs { Kernel } {
+    let group: u64 = match kind { "sound" => 63, "drm" => if node.contains("render") { 105 } else { 39 }, "video4linux" => 39, _ => return () }
+    chown(node, 0, group) catch { std.os.Errno { .. } => {} }
+    chmod(node, 0o660) catch { std.os.Errno { .. } => {} }
+}
+
+pub fn note_name(kind: str, name: str, major: str, minor: str) -> str {
+    if major == "" { "+$kind:$name" } else { "c$major:$minor" }
+}
+
+pub fn last_part(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+priv fn field(raw: [u8], name: str) -> str {
+    let from: u64 = 0
+    for i in 0..raw.len {
+        if raw[i] != 0 { continue }
+        let line = std.text.from_utf8_slice(raw[from..i]) catch { std.Malformed { .. } => "" }
+        from = i + 1
+        if line.starts_with(name) { return line[name.len()..line.len()].clone() }
+    }
+    ""
+}
+
+/// What an input device says it can do: the kernel's bit lists, as hex.
+pub struct Abilities { events: str, keys: str, moves: str, places: str, traits: str }
+
+/// Keyboard, mouse, touchpad, touchscreen, tablet, joystick or switch, by the same signs udev goes by.
+pub fn input_facts(a: Abilities) -> Vec<str> {
+    let out: Vec<str> = []
+    let key = has_key(a.events, 1)
+    let left = key && has_key(a.keys, 0x110)
+    let touch = has_key(a.keys, 0x14a)
+    let direct = has_key(a.traits, 1)
+    let pen = has_key(a.keys, 0x140) || has_key(a.keys, 0x14b)
+    let stick = false
+    // Triggers, thumbs and a pad's four buttons.
+    for b in 0x120..0x140 { if has_key(a.keys, b) { stick = true } }
+    let kind = ""
+    if has_key(a.events, 3) && has_key(a.places, 0) && has_key(a.places, 1) {
+        kind = if has_key(a.traits, 6) { "ACCELEROMETER" } else { if pen { "TABLET" } else {
+            if has_key(a.keys, 0x145) && !direct { "TOUCHPAD" } else { if left { "MOUSE" } else {
+                if touch || direct { "TOUCHSCREEN" } else { if stick { "JOYSTICK" } else { "" } }
+            } }
+        } }
+    } else {
+        if has_key(a.traits, 6) { kind = "ACCELEROMETER" }
+        if has_key(a.places, 0x35) && has_key(a.places, 0x36) && direct { kind = "TOUCHSCREEN" }
+        if left && has_key(a.moves, 0) && has_key(a.moves, 1) { kind = "MOUSE" }
+        if stick && !left && kind == "" { kind = "JOYSTICK" }
+    }
+    if kind != "" { out.push("ID_INPUT_$kind=1") }
+    if kind == "MOUSE" && has_key(a.traits, 5) { out.push("ID_INPUT_POINTINGSTICK=1") }
+    if key {
+        let any = false
+        for k in 1..0x100 { if has_key(a.keys, k) { any = true } }
+        for k in 0x160..0x220 { if has_key(a.keys, k) { any = true } }
+        // The whole first row and the letters: not a remote control or a lid.
+        let whole = true
+        for k in 1..32 { if !has_key(a.keys, k) { whole = false } }
+        if any { out.push("ID_INPUT_KEY=1") }
+        if whole { out.push("ID_INPUT_KEYBOARD=1") }
+    }
+    if has_key(a.events, 5) { out.push("ID_INPUT_SWITCH=1") }
+    if out.len() > 0 { out.push("ID_INPUT=1") }
+    out
+}
+
+/// A message as udev's listeners expect it: a header the kernel filters by, then the fields.
+pub fn udev_message(kind: str, body: [u8]) -> Vec<u8> {
+    let m = zeros(40 + body.len)
+    put_bytes(mut m, 0, "libudev")
+    put_be32(mut m, 8, 0xfeedcafe)
+    put32(mut m, 12, 40)
+    put32(mut m, 16, 40)
+    put32(mut m, 20, body.len)
+    put_be32(mut m, 24, murmur(kind).to_u64())
+    put_bytes(mut m, 40, body)
+    m
+}
+
+/// The hash those listeners compare the kind of device by: MurmurHash2 from zero.
+pub fn murmur(s: str) -> u32 {
+    let m: u32 = 0x5bd1e995
+    let h: u32 = s.len().to_u32()
+    let i: u64 = 0
+    while s.len() - i >= 4 {
+        let k = s.byte(i).to_u32() | (s.byte(i + 1).to_u32() << 8) | (s.byte(i + 2).to_u32() << 16) | (s.byte(i + 3).to_u32() << 24)
+        k = k.wrapping_mul(m)
+        k = k ^ (k >> 24)
+        h = h.wrapping_mul(m) ^ k.wrapping_mul(m)
+        i += 4
+    }
+    let left = s.len() - i
+    if left >= 3 { h = h ^ (s.byte(i + 2).to_u32() << 16) }
+    if left >= 2 { h = h ^ (s.byte(i + 1).to_u32() << 8) }
+    if left >= 1 { h = (h ^ s.byte(i).to_u32()).wrapping_mul(m) }
+    h = h ^ (h >> 13)
+    h = h.wrapping_mul(m)
+    h ^ (h >> 15)
+}

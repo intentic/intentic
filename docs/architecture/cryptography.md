@@ -35,8 +35,9 @@ flowchart LR
 7. **Outside our control, by name**: WebAuthn passkeys (ES256, RS256, EdDSA), WebPKI and ACME certificates (P-256), Web
    Push and VAPID (P-256), Google's and Apple's JWTs (RS256, ES256), SSH user keys (Ed25519), user-supplied VPNs,
    minisign (below), another network's own signatures verified as it makes them (nostr's Schnorr, Atlas's Falcon), a key
-   an issuer demands (e-Doręczenia's RSA-2048 request), and the phone's presence key (EC P-256, the only kind the
-   Android Keystore keeps behind a biometric gate). A site using one says so with `// allow(crypto-primitives): <why>`.
+   an issuer demands (e-Doręczenia's RSA-2048 request), the phone's presence key (EC P-256, the only kind the
+   Android Keystore keeps behind a biometric gate), and what a PC's own parts sign and check on Intentic OS (the
+   security chip's ECDSA P-256 statements, Secure Boot's RSA-2048). A site using one says so with `// allow(crypto-primitives): <why>`.
    A user's WireGuard config gains quantum resistance from a `PresharedKey` under `[Peer]`, which `wg-quick` applies as
    written; the VPN and exit forms say so in the config field's (i). Windows Hello's KeyCredential (RSA-2048, PKCS#1
    v1.5) is one too: the keyring derives a vault wrap's key from a Hello signature AND a secret kept under DPAPI, which

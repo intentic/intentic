@@ -1,0 +1,132 @@
+/// What stands between the engine and the virtual machine of a container that is not trusted.
+///
+/// The engine lists devices for a container by where they are on this machine, and a privileged one gets every one of them,
+/// the disks too. For a container that shares this kernel that is what the word means. For one that is kept in a virtual
+/// machine because it may not be trusted, its runtime would hand the disks over. So the runtime is started through here,
+/// and the list is cut to the devices that are every Linux kernel's own: the guest's, not this machine's.
+namespace base
+
+const RUNTIME: str = "/usr/lib/os/microvm-runtime"
+
+/// Whether this program was started under the runtime's name.
+pub fn is_microvm_runtime() -> bool needs { Kernel } {
+    let me = program_words("/proc/self/cmdline")
+    me.len() > 0 && last_part(me[0]) == "containerd-shim-kata-v2"
+}
+
+/// Becomes the runtime. The engine starts it in the container's folder, whose `config.json` says what it wants.
+pub fn microvm_runtime() -> u8 needs { Kernel, std.sys.Stdio } {
+    let words = program_words("/proc/self/cmdline")
+    for w in words {
+        if w != "start" { continue }
+        let text = read_text("config.json") ?? ""
+        let Option.Some(cut) = own_devices(text) else {
+            std.sys.Stdio.eprintln("the container's description could not be read, so it was not started")
+            return 1
+        }
+        save_file("config.json", cut, 0o600) catch { std.os.Errno { code } => { std.sys.Stdio.eprintln("the container's description could not be written: ${errno_text(code)}"); return 1 } }
+    }
+    words[0] = RUNTIME
+    exec(RUNTIME, words, program_words("/proc/self/environ")) catch { std.os.Errno { code } => std.sys.Stdio.eprintln("cannot run the runtime: ${errno_text(code)}") }
+    1
+}
+
+/// Strings one after another, each ended by a NUL, as the kernel keeps a program's arguments and environment.
+priv fn program_words(path: str) -> Vec<str> needs { Kernel } {
+    let out: Vec<str> = []
+    let b = read_file(path) catch { std.os.Errno { .. } => return out }
+    let all = copied(b.view_of())
+    let from: u64 = 0
+    for i in 0..all.len() {
+        if all[i] != 0 { continue }
+        out.push(std.text.from_utf8_slice(all[from..i]) catch { std.Malformed { .. } => "" })
+        from = i + 1
+    }
+    out
+}
+
+/// A container's description with no device of this machine's in it. `None` when it is not one.
+pub fn own_devices(config: str) -> Option<str> {
+    if !config.starts_with("{") || !config.ends_with("}") { return .None }
+    let b = copied(config)
+    let (from, to) = devices_in(b)
+    if to == 0 { return .Some(config.clone()) }
+    let kept: Vec<str> = []
+    let depth: u64 = 0
+    let start = from
+    let i = from
+    while i < to {
+        let c = b[i]
+        if c == '"' { i = after_string(b, i); continue }
+        if c == '{' { if depth == 0 { start = i }; depth += 1 }
+        if c == '}' {
+            depth -= 1
+            if depth == 0 && every_kernels(config[start..i + 1].clone()) { kept.push(config[start..i + 1].clone()) }
+        }
+        i += 1
+    }
+    .Some("${config[0..from]}${std.text.join(kept, ",")}${config[to..config.len()]}")
+}
+
+/// Where the list of devices is: `linux`, then `devices`, without its brackets. Nothing found is `(0, 0)`.
+priv fn devices_in(b: [u8]) -> (u64, u64) {
+    let depth: u64 = 0
+    let linux = false
+    let i: u64 = 0
+    while i < b.len {
+        let c = b[i]
+        if c == '"' {
+            let end = after_string(b, i)
+            let next = after_space(b, end)
+            if next < b.len && b[next] == ':' {
+                let name = std.text.from_utf8_slice(b[i + 1..end - 1]) catch { std.Malformed { .. } => "" }
+                if depth == 1 { linux = name == "linux" }
+                let list = after_space(b, next + 1)
+                if depth == 2 && linux && name == "devices" && list < b.len && b[list] == '[' { return (list + 1, end_of(b, list)) }
+            }
+            i = end
+            continue
+        }
+        if c == '{' || c == '[' { depth += 1 }
+        if c == '}' || c == ']' { depth -= 1 }
+        i += 1
+    }
+    (0, 0)
+}
+
+/// The bracket that closes the one at `from`.
+priv fn end_of(b: [u8], from: u64) -> u64 {
+    let depth: u64 = 0
+    let i = from
+    while i < b.len {
+        if b[i] == '"' { i = after_string(b, i); continue }
+        if b[i] == '[' || b[i] == '{' { depth += 1 }
+        if b[i] == ']' || b[i] == '}' { depth -= 1; if depth == 0 { return i } }
+        i += 1
+    }
+    0
+}
+
+priv fn after_string(b: [u8], from: u64) -> u64 {
+    let i = from + 1
+    while i < b.len && b[i] != '"' { i += if b[i] == '\\' { 2 } else { 1 } }
+    i + 1
+}
+priv fn after_space(b: [u8], from: u64) -> u64 {
+    let i = from
+    while i < b.len && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t' || b[i] == '\r') { i += 1 }
+    i
+}
+
+/// The kernel's log, tunnels and FUSE: made of the guest's kernel alone. Those every container has (null, zero, random and
+/// their like) the guest makes by itself, and refuses to be given twice.
+priv fn every_kernels(device: str) -> bool {
+    let plain = device.replace(" ", "")
+    if !plain.contains("\"type\":\"c\"") { return false }
+    for d in ["1:11", "10:200", "10:229"] {
+        let number = d.split(":")
+        let (major, minor) = (number[0].clone(), number[1].clone())
+        if (plain.contains("\"major\":$major,") || plain.contains("\"major\":$major}")) && (plain.contains("\"minor\":$minor,") || plain.contains("\"minor\":$minor}")) { return true }
+    }
+    false
+}

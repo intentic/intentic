@@ -1452,6 +1452,11 @@
     },
     {
       "dev": true,
+      "from": "_hosts/os",
+      "to": "_tools/tsconfig"
+    },
+    {
+      "dev": true,
       "from": "_hosts/os-image",
       "to": "_shared/sandbox-contract"
     },
@@ -8444,6 +8449,45 @@
     {
       "anchors": [
         {
+          "path": "_hosts/os/base/init/init.blood",
+          "what": ": PID 1, and what it does in order."
+        },
+        {
+          "path": "_hosts/os/base/init/services.blood",
+          "what": ": the services and what each waits for."
+        },
+        {
+          "path": "_hosts/os/base/install.blood",
+          "what": ": an install that ends with a machine in use."
+        },
+        {
+          "path": "_hosts/os/base/control/wire.blood",
+          "what": ": everything that can be asked of a machine."
+        },
+        {
+          "path": "_hosts/os/image/assemble.sh",
+          "what": ": the parts put together into a root, a kernel and a disk."
+        },
+        {
+          "path": "_hosts/os/test/system.py",
+          "what": ": what is known to work, as tests."
+        }
+      ],
+      "behind": 0,
+      "component": "hosts",
+      "dir": "_hosts/os",
+      "files": 4,
+      "hasTests": true,
+      "loc": 1234,
+      "name": "@intentic/os",
+      "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program written in Blood above it, and the container engine.",
+      "readmeRev": "09073c28ac920f4b7e6b279047c05882936b2176",
+      "stale": false,
+      "updatedAt": 1798031033000
+    },
+    {
+      "anchors": [
+        {
           "path": "_hosts/os-image/base/rootfs.sh",
           "what": "the base root filesystem: Fedora's minimal bootc manifest and every package Intentic OS adds, with why."
         },
@@ -15137,6 +15181,10 @@
         {
           "dir": "_sandbox/sandbox",
           "mentions": 4
+        },
+        {
+          "dir": "_hosts/os",
+          "mentions": 3
         },
         {
           "dir": "_devices/machine",

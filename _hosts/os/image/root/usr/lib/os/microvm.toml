@@ -1,0 +1,56 @@
+# How a sandbox that may not be trusted with this machine's kernel runs: in a virtual machine of its own, by Kata's runtime
+# with its built-in hypervisor. The base writes this to /run/os/microvm.toml with the memory filled in (memory.blood).
+#
+# The machine it gets is as large as the one it runs on: a page costs nothing before it is used, and what the guest frees
+# comes back.
+[hypervisor.dragonball]
+path = ""
+ctlpath = ""
+kernel = "/usr/share/kata/vmlinux"
+image = "/usr/share/kata/guest.img"
+rootfs_type = "erofs"
+vm_rootfs_driver = "virtio-blk-pci"
+# Nothing a container's labels say changes its virtual machine.
+enable_annotations = []
+valid_hypervisor_paths = []
+valid_ctlpaths = []
+# The agent is what runs there (base/guest.blood), and mounts the older kind of control groups unless told.
+kernel_params = "console=ttyS1 agent.log_vport=1025 systemd.unified_cgroup_hierarchy=1 quiet"
+firmware = ""
+default_vcpus = -1
+default_maxvcpus = 0
+overhead_vcpus = 0
+default_bridges = 0
+default_memory = MEMORY_MIB
+overhead_memory = 0
+default_maxmemory = 0
+reclaim_guest_freed_memory = true
+block_device_driver = "virtio-blk-pci"
+entropy_source = "/dev/urandom"
+valid_entropy_sources = ["/dev/urandom"]
+shared_fs = "inline-virtio-fs"
+virtio_fs_cache_size = 0
+virtio_fs_extra_args = ["-o", "announce_submounts"]
+virtio_fs_cache = "auto"
+queue_size = 256
+num_queues = 1
+network_queues = 1
+disable_seccomp = false
+
+[agent.kata]
+container_pipe_size = 1
+dial_timeout_ms = 10
+reconnect_timeout_ms = 3000
+create_container_timeout = 60
+
+[runtime]
+name = "virt_container"
+hypervisor_name = "dragonball"
+agent_name = "kata"
+internetworking_model = "tcfilter"
+disable_guest_seccomp = false
+sandbox_cgroup_only = true
+static_sandbox_resource_mgmt = true
+emptydir_mode = "shared-fs"
+use_passfd_io = true
+passfd_listener_port = 1027

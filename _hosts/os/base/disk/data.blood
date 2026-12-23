@@ -1,0 +1,76 @@
+/// The data file system: everything the machine keeps. On the installer's stick there is none, and the
+/// services that keep something wait until an install makes one.
+namespace base
+
+pub const DATA: str = "/data"
+
+/// Written once it is known whether this machine has data: `yes` when `/var` is in place, `no` when there is none.
+pub const DATA_KNOWN: str = "/run/os/data"
+
+/// Early in a start nobody can say yet what is on the disk. This waits for that moment instead of guessing.
+pub fn wait_for_data() needs { Kernel } {
+    let until = now_ms() + 20_000
+    while !exists(DATA_KNOWN) && !exists(LOCKED) && now_ms() < until { sleep_ms(2) }
+}
+
+/// Mounts the data `keys` or an install opened. True once `/var` is in place.
+pub fn mount_data() -> bool needs { Kernel } {
+    let device = read_text(DATA_DEVICE) ?? ""
+    if device == "" { return false }
+    mount(device, DATA, "xfs", MS_NOSUID | MS_NODEV | MS_NOATIME, "logbufs=8,logbsize=256k") catch {
+        std.os.Errno { code } => { warn("data", "cannot mount $device: ${errno_text(code)}"); return false }
+    }
+    furnish()
+}
+
+/// The number programs tell this machine from another by, which `/etc/machine-id` points at. It is made once and kept
+/// with the data; a stick is another machine at every start.
+pub fn name_machine(kept: bool) needs { Kernel } {
+    let id = if kept { (read_text("/var/lib/os/machine-id") ?? "").trim() } else { "" }
+    if id.len() != 32 {
+        id = new_uuid().replace("-", "")
+        if kept { save_file("/var/lib/os/machine-id", "$id\n", 0o444) catch { std.os.Errno { .. } => {} } }
+    }
+    save_file("/run/os/machine-id", "$id\n", 0o444) catch { std.os.Errno { .. } => {} }
+}
+
+/// Gives a new data file system its folders and binds `/var` onto it.
+priv fn furnish() -> bool needs { Kernel } {
+    for d in ["var", "var/log", "var/log/os", "var/lib", "var/lib/os", "var/lib/os/home", "var/lib/docker", "var/cache", "var/home"] {
+        mkdir("$DATA/$d", 0o755) catch { std.os.Errno { .. } => {} }
+    }
+    if !exists("$DATA/var/tmp") {
+        mkdir("$DATA/var/tmp", 0o1777) catch { std.os.Errno { .. } => {} }
+        chmod("$DATA/var/tmp", 0o1777) catch { std.os.Errno { .. } => {} }
+    }
+    // The first owner's account. The root holds its name; its home is data.
+    if !exists("$DATA/var/home/intentic") {
+        mkdir("$DATA/var/home/intentic", 0o700) catch { std.os.Errno { .. } => {} }
+        chown("$DATA/var/home/intentic", OWNER, OWNER) catch { std.os.Errno { .. } => {} }
+    }
+    // What `ic` keeps, and the owner's settings: `/etc/intentic` in the root points at the second.
+    for d in ["$DATA/var/lib/intentic-os", "$DATA/var/lib/intentic-os/etc"] {
+        mkdir(d, 0o755) catch { std.os.Errno { .. } => {} }
+        chown(d, OWNER, OWNER) catch { std.os.Errno { .. } => {} }
+    }
+    mount("$DATA/var", "/var", "", MS_BIND | MS_REC, "") catch {
+        std.os.Errno { code } => { warn("data", "cannot place /var: ${errno_text(code)}"); return false }
+    }
+    if !exists("/var/run") { symlink("/run", "/var/run") catch { std.os.Errno { .. } => {} } }
+    true
+}
+
+/// Writes everything out and lets the disk go, so the next start finds it as it was left.
+pub fn close_data() needs { Kernel } {
+    let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    for at in ["/var", DATA] {
+        for _ in 0..20 {
+            let r: Result<(), std.os.Errno> = try { let _ = Kernel.p1(166, z(at), 0, 0, 0)? }
+            if r is .Ok(_) { break }
+            sleep_ms(10)
+        }
+    }
+    // What would not come away is at least made read-only, which writes its log out.
+    mount("", DATA, "", MS_REMOUNT | MS_RDONLY, "") catch { std.os.Errno { .. } => {} }
+    dm_remove("data") catch { std.os.Errno { .. } => {} }
+}

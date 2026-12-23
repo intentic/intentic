@@ -1,0 +1,223 @@
+/// What a start reads, read before it is asked for.
+///
+/// A program asks for one file after another and waits for each. So the machine notes which files its start opened and which
+/// parts of the large ones it used, and at the next start a few processes read those at once, in the same order. The note
+/// is made anew at every start and kept with the data; until there is one, and after an update, the image's own list stands
+/// in (../nix/desktop.nix).
+namespace base
+
+const NOTE: str = "/var/lib/os/ahead"
+const READERS: u64 = 4
+/// What a file is noted in.
+const PART: u64 = 128 << 10
+/// The most `readahead` takes in one call, whatever it is asked for.
+const AT_ONCE: u64 = 512 << 10
+/// Up to here a file is read whole. Of a larger one that no program holds, only the beginning was looked at.
+const LARGE: u64 = 512 << 10
+/// A session has its app on the screen long before this, counted from when it could start.
+const LISTEN_MS: u64 = 20_000
+
+pub fn ahead_service() needs { Kernel } {
+    let opens = listen_for_opens()
+    let readers: Vec<i32> = []
+    for k in 0..READERS {
+        let f = fork_into(-1, 0) catch { std.os.Errno { .. } => continue }
+        if f.pid == 0 { read_ahead(k); exit(0) }
+        close(f.pidfd)
+        readers.push(f.pid)
+    }
+    if opens < 0 { return () }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, opens, 0) catch { std.os.Errno { .. } => return () }
+    let seen: Set<str> = Set.new<str>()
+    let order: Vec<str> = []
+    let data = false
+    let until: u64 = 0
+    while until == 0 || now_ms() < until {
+        if epoll_wait(ep, 20).len() > 0 { take_opens(opens, readers, mut seen, mut order) }
+        if !data && exists("/var/lib/os") { data = true; listen_on(opens, "/var/lib") }
+        if until == 0 && data && !exists(KEY_ON_SCREEN) { until = now_ms() + LISTEN_MS }
+    }
+    close(opens)
+    save_file(NOTE, note_text(release().version, order, parts_in_use(order)), 0o600) catch { std.os.Errno { code } => warn("ahead", errno_text(code)) }
+}
+
+// ---- reading
+
+/// One reader's share. The image's list until the data is there, then the note, and the rest of the list when the note is
+/// another release's.
+priv fn read_ahead(k: u64) needs { Kernel } {
+    let list = (read_text("$PROGRAMS/ahead") ?? "").lines()
+    let turn: u64 = 0
+    let i: u64 = 0
+    while i < list.len() && !exists(NOTE) { fetch_whole(list[i].clone(), k, mut turn); i += 1 }
+    while !exists(DATA_KNOWN) { sleep_ms(2) }
+    let note = (read_text(NOTE) ?? "").lines()
+    if note.len() == 0 { return () }
+    turn = 0
+    for j in 1..note.len() { fetch_parts(note[j].clone(), k, mut turn) }
+    if note[0] == release().version { return () }
+    while i < list.len() { fetch_whole(list[i].clone(), k, mut turn); i += 1 }
+}
+
+priv fn fetch_whole(path: str, k: u64, mut turn: u64) needs { Kernel } {
+    let fd = open(path, O_RDONLY, 0) catch { std.os.Errno { .. } => return () }
+    fetch(fd, 0, file_size(fd), k, mut turn)
+    close(fd)
+}
+
+/// A line of the note. A file is opened only by the readers that have some of it to read.
+priv fn fetch_parts(line: str, k: u64, mut turn: u64) needs { Kernel } {
+    let w = noted(line)
+    let fd: i32 = -1
+    for (from, to) in w.parts {
+        let pieces = round_up((to - from) * PART, AT_ONCE) / AT_ONCE
+        if fd < 0 && (pieces >= READERS || (k + READERS - turn % READERS) % READERS < pieces) {
+            fd = open(w.path, O_RDONLY, 0) catch { std.os.Errno { .. } => return () }
+        }
+        fetch(fd, from * PART, to * PART, k, mut turn)
+    }
+    close(fd)
+}
+
+/// Every reader counts the same pieces and takes each fourth.
+priv fn fetch(fd: i32, from: u64, to: u64, k: u64, mut turn: u64) needs { Kernel } {
+    let at = from
+    while at < to {
+        if turn % READERS == k { let _ = Kernel.w6(187, fd.to_u64(), at, if to - at < AT_ONCE { to - at } else { AT_ONCE }, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 } }
+        turn += 1
+        at += AT_ONCE
+    }
+}
+
+priv fn file_size(fd: i32) -> u64 needs { Kernel } {
+    let end = Kernel.w6(8, fd.to_u64(), 0, 2, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    end.to_u64()
+}
+
+// ---- noting
+
+/// Tells of every file opened on the root, by anybody (fanotify). -1 when the kernel will not.
+priv fn listen_for_opens() -> i32 needs { Kernel } {
+    // Without waiting, with no end to what may pile up, and each file handed over closed to programs and its times left alone.
+    let fd = (Kernel.w6(300, 1 | 2 | 16, O_CLOEXEC | 0o1000000, 0, 0, 0, 0) catch { std.os.Errno { code } => { warn("ahead", errno_text(code)); -1i64 } }).to_i32()
+    if fd >= 0 { listen_on(fd, "/") }
+    fd
+}
+
+/// Adds the file system a path is on.
+priv fn listen_on(opens: i32, path: str) needs { Kernel } {
+    let _ = Kernel.w4p5(301, opens.to_u64(), 1 | 0x100, 0x20, AT_FDCWD, z(path)) catch { std.os.Errno { code } => { warn("ahead", errno_text(code)); 0i64 } }
+}
+
+priv fn take_opens(opens: i32, ours: Vec<i32>, mut seen: Set<str>, mut order: Vec<str>) needs { Kernel } {
+    let buf = zeros(16384)
+    loop {
+        let n = read(opens, mut buf) catch { std.os.Errno { .. } => 0 }
+        if n == 0 { break }
+        let at: u64 = 0
+        while at + 24 <= n {
+            let fd = le32(buf, at + 16).to_i32()
+            if fd >= 0 {
+                if !ours.contains(le32(buf, at + 20).to_i32()) {
+                    let path = read_link("/proc/self/fd/$fd") ?? ""
+                    if path.starts_with("/") && !seen.contains(path) { seen.insert(path.clone()); order.push(path) }
+                }
+                close(fd)
+            }
+            at += le32(buf, at).to_u64()
+        }
+        continue()
+    }
+}
+
+/// Which parts of the large files are in some program's memory: what it has not touched is not there.
+priv fn parts_in_use(order: Vec<str>) -> Map<str, Vec<bool>> needs { Kernel } {
+    let used: Map<str, Vec<bool>> = Map.new<str, Vec<bool>>()
+    for path in order {
+        let size = size_of(path)
+        if size > LARGE { used.insert(path.clone(), [i == 0 for i in 0..round_up(size, PART) / PART]) }
+    }
+    for pid in list_dir("/proc") {
+        if pid.byte(0) < '0' || pid.byte(0) > '9' { continue }
+        let pages = open("/proc/$pid/pagemap", O_RDONLY, 0) catch { std.os.Errno { .. } => continue }
+        for line in (read_text("/proc/$pid/maps") ?? "").lines() {
+            let w = words(line.clone())
+            if w.len() != 6 { continue }
+            if used.remove(w[5].clone()) is .Some(parts) {
+                let dash = w[0].find("-") ?? 0
+                let from = from_hex(w[0][0..dash].clone()) / 4096
+                let count = from_hex(w[0][dash + 1..w[0].len()].clone()) / 4096 - from
+                let first = from_hex(w[2].clone()) / 4096
+                let map = zeros(count * 8)
+                let known: Result<(), std.os.Errno> = try { pread_all(pages, mut map, from * 8)? }
+                if known is .Ok(_) {
+                    for p in 0..count {
+                        let part = (first + p) * 4096 / PART
+                        if map[p * 8 + 7] & 128 != 0 && part < parts.len() { parts[part] = true }
+                    }
+                }
+                used.insert(w[5].clone(), parts)
+            }
+        }
+        close(pages)
+    }
+    used
+}
+
+priv fn size_of(path: str) -> u64 needs { Kernel } {
+    let fd = open(path, O_RDONLY | 0o1000000, 0) catch { std.os.Errno { .. } => return 0 }
+    let size = file_size(fd)
+    close(fd)
+    size
+}
+
+priv fn note_text(version: str, order: Vec<str>, used: Map<str, Vec<bool>>) -> str needs { Kernel } {
+    let out: Vec<str> = [version.clone()]
+    for path in order {
+        let size = size_of(path)
+        if size == 0 || path.contains("\n") { continue }
+        if size <= LARGE { out.push(noted_line(path.clone(), [(0, round_up(size, PART) / PART)])) }
+        else if used.get_view(path) is .Some(parts) { out.push(noted_line(path.clone(), runs_of(parts))) }
+    }
+    std.text.join(out, "\n")
+}
+
+/// The stretches of `true`: where each begins, and where it has ended.
+pub fn runs_of(parts: Vec<bool>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 0..parts.len() + 1 {
+        if i < parts.len() && parts[i] { continue }
+        if i > from { out.push((from, i)) }
+        from = i + 1
+    }
+    out
+}
+
+pub struct Noted { path: str, parts: Vec<(u64, u64)> }
+
+/// `0-3 7-9 /path`: the parts, each stretch up to the one it ends before, and then the file.
+pub fn noted_line(path: str, parts: Vec<(u64, u64)>) -> str {
+    let out = ""
+    for (from, to) in parts { out = "${out}$from-$to " }
+    "$out$path"
+}
+
+pub fn noted(line: str) -> Noted {
+    let slash = line.find("/") ?? line.len()
+    let parts: Vec<(u64, u64)> = []
+    for w in words(line[0..slash].clone()) {
+        let dash = w.find("-") ?? 0
+        let from = std.num.parse_u64(w[0..dash]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        let to = std.num.parse_u64(w[dash + 1..w.len()]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        if to > from { parts.push((from, to)) }
+    }
+    Noted { path: line[slash..line.len()].clone(), parts }
+}
+
+pub fn from_hex(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { n = n << 4 | (nibble(s.byte(i)) ?? 0).to_u64() }
+    n
+}

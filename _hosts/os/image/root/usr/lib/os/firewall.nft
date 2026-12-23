@@ -1,0 +1,18 @@
+#!/usr/bin/nft -f
+# The machine's own doors. Containers' traffic is forwarded, never delivered here, and Docker keeps its own
+# table for it.
+table inet os
+delete table inet os
+table inet os {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iifname "lo" accept
+        # Containers reach the host only for name resolution and time.
+        iifname { "docker0", "br-*" } udp dport 53 accept
+        iifname { "docker0", "br-*" } tcp dport 53 accept
+        meta l4proto ipv6-icmp accept
+        icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 20/second accept
+    }
+}

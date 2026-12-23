@@ -1,0 +1,125 @@
+/// Asking a network for an address.
+///
+/// The machine remembers its last lease on each device and asks for that one by name, which is one
+/// question and one answer. Only a network that does not know it goes through the full four messages, and
+/// a server that offers it may shorten those to two as well (RFC 4039).
+namespace base
+
+pub struct Lease {
+    address: Vec<u8>
+    server: Vec<u8>
+    prefix: u64
+    gateway: Vec<u8>
+    dns: Vec<Vec<u8>>
+    seconds: u64
+}
+
+@derive(Copy, std.Eq) pub enum Say { Discover, RequestOffer, Reclaim, Renew }
+
+pub const DHCP_OFFER: u8 = 2
+pub const DHCP_ACK: u8 = 5
+pub const DHCP_NAK: u8 = 6
+
+/// One message to a server. `address` is what is asked for and `server` who offered it.
+pub fn dhcp_message(say: Say, id: u64, mac: [u8], address: [u8], server: [u8]) -> Vec<u8> {
+    let b = zeros(240)
+    b[0] = 1
+    b[1] = 1
+    b[2] = 6
+    put32(mut b, 4, id)
+    // Until it has the address this machine cannot be sent a packet at it, so answers go to everybody.
+    if say != .Renew { b[10] = 0x80 }
+    if say == .Renew { put_bytes(mut b, 12, address) }
+    put_bytes(mut b, 28, mac)
+    put_bytes(mut b, 236, [99, 130, 83, 99])
+    let kind: u8 = if say == .Discover { 1 } else { 3 }
+    option(mut b, 53, [kind])
+    let client: Vec<u8> = [1]
+    for x in mac { client.push(x) }
+    option(mut b, 61, client)
+    if say == .RequestOffer || say == .Reclaim || (say == .Discover && address.len == 4) { option(mut b, 50, address) }
+    if say == .RequestOffer { option(mut b, 54, server) }
+    if say == .Discover { option(mut b, 80, []) }
+    option(mut b, 12, "intentic")
+    option(mut b, 55, [1, 3, 6, 28, 51, 54, 58])
+    b.push(255)
+    while b.len() < 300 { b.push(0) }
+    b
+}
+
+priv fn option(mut b: Vec<u8>, code: u8, value: [u8]) {
+    b.push(code)
+    b.push(value.len.to_u8())
+    for x in value { b.push(x) }
+}
+
+/// The message as it goes on the wire: IPv4 and UDP around it, from port 68 to everybody's port 67.
+pub fn dhcp_packet(from: [u8], m: [u8]) -> Vec<u8> {
+    let b = zeros(28)
+    b[0] = 0x45
+    put_be16(mut b, 2, 28 + m.len)
+    b[8] = 64
+    b[9] = 17
+    put_bytes(mut b, 12, from)
+    for i in 16..20 { b[i] = 255 }
+    let sum: u64 = 0
+    for i in 0..10 { sum += be16(b, 2 * i).to_u64() }
+    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
+    put_be16(mut b, 10, 0xffff - sum)
+    put_be16(mut b, 20, 68)
+    put_be16(mut b, 22, 67)
+    put_be16(mut b, 24, 8 + m.len)
+    for x in m { b.push(x) }
+    b
+}
+
+/// The message in a packet to a client's port, and nothing for any other packet.
+pub fn dhcp_payload(b: [u8]) -> Vec<u8> {
+    if b.len < 28 || b[0] >> 4 != 4 || b[9] != 17 { return [] }
+    let at = (b[0] & 15).to_u64() * 4
+    if b.len < at + 8 || be16(b, at + 2) != 68 { return [] }
+    [x for x in b[at + 8..b.len]]
+}
+
+/// What a server said to us: the kind of message and the lease in it. `None` for anything not an answer
+/// to message `id`.
+pub fn dhcp_answer(b: [u8], id: u64) -> Option<(u8, Lease)> {
+    if b.len < 241 || b[0] != 2 || le32(b, 4).to_u64() != id || be32(b, 236) != 0x63825363 { return .None }
+    let l = Lease { address: [x for x in b[16..20]], server: [], prefix: 24, gateway: [], dns: [], seconds: 3600 }
+    let kind: u8 = 0
+    let at: u64 = 240
+    while at + 1 < b.len && b[at] != 255 {
+        if b[at] == 0 { at += 1; continue }
+        let size = b[at + 1].to_u64()
+        let from = at + 2
+        if from + size > b.len { break }
+        let v = b[from..from + size]
+        match b[at] {
+            1 => if size == 4 { l.prefix = prefix_of(v) }
+            3 => if size >= 4 { l.gateway = [x for x in v[0..4]] }
+            6 => for i in 0..size / 4 { l.dns.push([x for x in v[4 * i..4 * i + 4]]) }
+            51 => if size == 4 { l.seconds = be32(v, 0).to_u64() }
+            53 => if size == 1 { kind = v[0] }
+            54 => if size == 4 { l.server = [x for x in v] }
+            _ => {}
+        }
+        at = from + size
+    }
+    if kind == 0 { Option.None } else { Option.Some((kind, l)) }
+}
+
+/// 255.255.255.0 is 24.
+pub fn prefix_of(mask: [u8]) -> u64 {
+    let n: u64 = 0
+    for x in mask { for i in 0..8 { if (x.to_u64() >> (7 - i)) & 1 == 1 { n += 1 } } }
+    n
+}
+
+pub fn broadcast_of(address: [u8], prefix: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..4 {
+        let kept = if prefix >= 8 * i + 8 { 8 } else { if prefix <= 8 * i { 0 } else { prefix - 8 * i } }
+        out.push(address[i] | (255 >> kept).to_u8())
+    }
+    out
+}

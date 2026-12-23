@@ -107,7 +107,10 @@ const DOCKER_EVENTS: [&str; 15] = [
 /// sandbox: a listener replaced after a sway restart then reaches containers already running. Only security-context
 /// listeners ever go here, never sway's own socket.
 fn session_folder(paths: &Paths) -> PathBuf {
-    paths.at(&format!("/run/user/{}/intentic", super::tool::INTENTIC_UID))
+    paths.at(&format!(
+        "/run/user/{}/intentic",
+        super::tool::intentic_uid()
+    ))
 }
 
 fn root(paths: &Paths) -> PathBuf {
@@ -217,7 +220,7 @@ fn private_directory(path: &Path) -> Result<()> {
         bail!("{} must be a directory, not a link.", path.display());
     }
     // connect/recreate can run as root; Docker must never get to create a root-owned mount source for us.
-    let uid = super::tool::INTENTIC_UID;
+    let uid = super::tool::intentic_uid();
     std::os::unix::fs::chown(path, Some(uid), Some(uid))
         .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o700)))
         .map_err(|err| {

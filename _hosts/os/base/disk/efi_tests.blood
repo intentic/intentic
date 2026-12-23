@@ -1,0 +1,13 @@
+namespace base
+
+test "a boot entry reads back as it was written" {
+    let part = "00112233-4455-6677-8899-aabbccddeeff"
+    let b = write_entry("Intentic OS", 1, 2048, 524288, part, "\\EFI\\intentic\\a.efi")
+    let .Some(e) = read_entry(7, b) else { assert false; return () }
+    assert e.id == 7
+    assert e.title == "Intentic OS"
+    assert e.partition == part
+    assert e.file == "\\EFI\\intentic\\a.efi"
+}
+
+test "firmware entries are numbered in capital hex" { assert entry_name(0x00af) == "Boot00AF" }

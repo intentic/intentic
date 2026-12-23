@@ -1,0 +1,116 @@
+/// The partition table of a disk Intentic OS lives on.
+///
+/// The root slots are named after what is in them: a slot's partition UUID is the first half of the root
+/// hash of the image it holds. The kernel's built-in command line looks its root up by that UUID, so the
+/// same signed kernel finds its root in either slot, on the installer's stick or on the disk.
+namespace base
+
+pub struct Part { name: str, kind: str, uuid: str, first: u64, last: u64 }
+
+pub const KIND_BOOT: str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+pub const KIND_ROOT: str = "8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a01"
+pub const KIND_DATA: str = "8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a02"
+
+pub const PART_BOOT: str = "intentic-boot"
+pub const PART_ROOT_A: str = "intentic-root-a"
+pub const PART_ROOT_B: str = "intentic-root-b"
+pub const PART_DATA: str = "intentic-data"
+
+const ENTRIES: u64 = 128
+const ENTRY: u64 = 128
+
+/// The two copies of the table, ready to write: `head` starts at the disk's first block and `tail` ends
+/// at its last. `disk_id` is the disk's own UUID.
+pub struct Table { head: Vec<u8>, tail: Vec<u8> }
+
+pub fn gpt(parts: Vec<Part>, disk_id: str, blocks: u64, block: u64) -> Table {
+    let list_blocks = round_up(ENTRIES * ENTRY, block) / block
+    let list = zeros(ENTRIES * ENTRY)
+    for i in 0..parts.len() {
+        let at = i * ENTRY
+        put_bytes(mut list, at, guid(parts[i].kind))
+        put_bytes(mut list, at + 16, guid(parts[i].uuid))
+        put64(mut list, at + 32, parts[i].first)
+        put64(mut list, at + 40, parts[i].last)
+        for c in 0..parts[i].name.len() { list[at + 56 + 2 * c] = parts[i].name.byte(c) }
+    }
+    let list_sum = crc32(list).to_u64()
+    let head = zeros((2 + list_blocks) * block)
+    // The protective MBR: one partition over the whole disk, so an old tool sees it as taken.
+    put_bytes(mut head, 446, [0, 0, 2, 0, 0xee, 0xff, 0xff, 0xff])
+    put32(mut head, 454, 1)
+    put32(mut head, 458, if blocks - 1 > 0xffffffff { 0xffffffff } else { blocks - 1 })
+    head[510] = 0x55
+    head[511] = 0xaa
+    put_bytes(mut head, block, header(disk_id, blocks, list_blocks, 1, blocks - 1, 2, list_sum))
+    put_bytes(mut head, 2 * block, list)
+    let tail = zeros((1 + list_blocks) * block)
+    put_bytes(mut tail, 0, list)
+    put_bytes(mut tail, list_blocks * block, header(disk_id, blocks, list_blocks, blocks - 1, 1, blocks - 1 - list_blocks, list_sum))
+    Table { head, tail }
+}
+
+priv fn header(disk_id: str, blocks: u64, list_blocks: u64, here: u64, other: u64, list_at: u64, list_sum: u64) -> Vec<u8> {
+    let h = zeros(92)
+    put_bytes(mut h, 0, "EFI PART")
+    put32(mut h, 8, 0x10000)
+    put32(mut h, 12, 92)
+    put64(mut h, 24, here)
+    put64(mut h, 32, other)
+    put64(mut h, 40, 2 + list_blocks)
+    put64(mut h, 48, blocks - 2 - list_blocks)
+    put_bytes(mut h, 56, guid(disk_id))
+    put64(mut h, 72, list_at)
+    put32(mut h, 80, ENTRIES)
+    put32(mut h, 84, ENTRY)
+    put32(mut h, 88, list_sum)
+    let sum = crc32(h).to_u64()
+    put32(mut h, 16, sum)
+    h
+}
+
+/// A UUID in the order GPT stores it: the first three groups backwards, the rest as written.
+pub fn guid(text: str) -> Vec<u8> {
+    let b = unhex(text.replace("-", "")) ?? zeros(16)
+    [b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]
+}
+
+/// Sixteen bytes in the usual 8-4-4-4-12 spelling.
+pub fn uuid_text(b: [u8]) -> str {
+    let h = hex(b[0..16])
+    "${h[0..8]}-${h[8..12]}-${h[12..16]}-${h[16..20]}-${h[20..32]}"
+}
+
+/// The partition UUID of the slot that holds the image with this root hash.
+pub fn slot_uuid(root_hash: str) -> str { uuid_text(unhex(root_hash) ?? zeros(16)) }
+
+/// The checksum GPT and gzip use.
+pub fn crc32(b: [u8]) -> u32 {
+    let c: u32 = 0xffffffff
+    for x in b {
+        c = c ^ x.to_u32()
+        for _ in 0..8 { c = if c & 1 == 1 { (c >> 1) ^ 0xedb88320 } else { c >> 1 } }
+    }
+    c ^ 0xffffffff
+}
+
+/// Where the partitions go on a disk of this size. The boot partition is half a gigabyte, each
+/// root slot four, and the data takes what is left. Every start is on a megabyte, which is a multiple of
+/// any flash page. `None` when the disk is too small to be useful.
+pub fn layout(blocks: u64, block: u64, root_uuid: str, spare: str, boot_id: str, data_id: str) -> Option<Vec<Part>> {
+    let mib = 1048576 / block
+    // FAT32 has at least 65525 clusters of 4 KiB; firmware takes anything smaller for FAT16 and finds nothing.
+    let boot = 512 * mib
+    let slot = 4096 * mib
+    if blocks < boot + 2 * slot + 4096 * mib { return .None }
+    let a = mib + boot
+    let b = a + slot
+    let data = b + slot
+    let end = (blocks - 34 - 32) / mib * mib - 1
+    .Some([
+        Part { name: PART_BOOT, kind: KIND_BOOT, uuid: boot_id.clone(), first: mib, last: a - 1 }
+        Part { name: PART_ROOT_A, kind: KIND_ROOT, uuid: root_uuid.clone(), first: a, last: b - 1 }
+        Part { name: PART_ROOT_B, kind: KIND_ROOT, uuid: spare.clone(), first: b, last: data - 1 }
+        Part { name: PART_DATA, kind: KIND_DATA, uuid: data_id.clone(), first: data, last: end }
+    ])
+}

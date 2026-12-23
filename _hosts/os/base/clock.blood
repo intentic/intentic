@@ -1,0 +1,124 @@
+/// Keeps the machine's clock right by asking four time servers and believing the middle of their answers.
+///
+/// They are asked by address, so the clock does not wait for a name server, and certificates, which need a
+/// right clock, are not needed to get one.
+namespace base
+
+const SERVERS: [str; 6] = ["162.159.200.1", "162.159.200.123", "216.239.35.0", "216.239.35.8", "2606:4700:f1::1", "2001:4860:4806::"]
+
+@derive(std.Json) pub struct ClockState { pub synced: bool, pub offsetMs: i64, pub atMs: u64 }
+
+const NS: i64 = 1_000_000_000
+/// Further off than this and the clock is set. Closer, and the kernel eases it there.
+const STEP: i64 = 128_000_000
+
+pub fn clock_service() needs { Kernel } {
+    let routes = route_events() catch { std.os.Errno { code } => { warn("clock", errno_text(code)); return () } }
+    let good: u64 = 0
+    let missed: u64 = 0
+    while true {
+        let (asked, answers) = ask_servers()
+        if answers.len() > 0 {
+            let offset = middle(answers)
+            let first = good == 0
+            if set_right(offset) {
+                good += 1
+                missed = 0
+                if first { say("clock", "right after ${now_ms()} ms, it was ${offset / 1_000_000} ms off") }
+                let s = ClockState { synced: true, offsetMs: offset / 1_000_000, atMs: now_ms() }
+                save_file("/run/os/clock.json", std.json.encode(s), 0o644) catch { std.os.Errno { .. } => {} }
+            }
+            sleep_ms(if good < 3 { 64_000 } else { 2_048_000 })
+            continue
+        }
+        // Not one question got out: there is no network. The kernel says when that changes.
+        if asked == 0 { let b = zeros(8192); let _ = read(routes, mut b) catch { std.os.Errno { .. } => 0 }; continue }
+        missed += 1
+        sleep_ms(if missed < 6 { 1000 << missed } else { 64_000 })
+    }
+}
+
+/// How many servers could be asked, and how far off each of those that answered says this clock is, in
+/// nanoseconds.
+priv fn ask_servers() -> (u64, Vec<i64>) needs { Kernel } {
+    let out: Vec<i64> = []
+    let sent: u64 = 0
+    let asked: Vec<(i32, Vec<u8>, i64)> = []
+    for s in SERVERS {
+        let to = address_of(s, 123) ?? []
+        let fd = socket(if to.len() == 16 { AF_INET } else { AF_INET6 }, SOCK_DGRAM, 0) catch { std.os.Errno { .. } => continue }
+        // The number a server has to send back is random, so nobody who cannot see the question can answer it.
+        let id = zeros(8)
+        let _ = Kernel.m1(318, mut id, 8, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+        let q = zeros(48)
+        q[0] = 0x23
+        put_bytes(mut q, 40, id)
+        let went: Result<(), std.os.Errno> = try { connect(fd, to)?; write_all(fd, q)? }
+        if went is .Err(_) { close(fd); continue }
+        sent += 1
+        asked.push((fd, id, clock_ns(0).to_i64()))
+    }
+    let until = now_ms() + 1500
+    for a in asked {
+        let left = if until > now_ms() { until - now_ms() } else { 1 }
+        read_timeout(a.0, left) catch { std.os.Errno { .. } => {} }
+        let b = zeros(128)
+        let n = read(a.0, mut b) catch { std.os.Errno { .. } => 0 }
+        let now = clock_ns(0).to_i64()
+        close(a.0)
+        if n >= 48 { if time_answer(b, a.1, a.2, now) is .Some(offset) { out.push(offset) } }
+    }
+    (sent, out)
+}
+
+/// How far off this clock is by one answer, or `None` for one that is not to our question or comes from a
+/// server that does not know the time itself.
+pub fn time_answer(b: [u8], id: [u8], left: i64, back: i64) -> Option<i64> {
+    let level = b[1]
+    if b[0] & 7 != 4 || b[0] >> 6 == 3 || level == 0 || level > 15 { return .None }
+    for i in 0..8 { if b[24 + i] != id[i] { return .None } }
+    let there = unix_ns(b, 32)
+    let sent = unix_ns(b, 40)
+    // 2026-01-01: no server that is right says anything earlier.
+    if sent < 1_767_225_600 * NS { return .None }
+    .Some(((there - left) + (sent - back)) / 2)
+}
+
+/// Seconds since 1900 with a binary fraction, as nanoseconds since 1970. The seconds start over in 2036.
+pub fn unix_ns(b: [u8], at: u64) -> i64 {
+    let s = be32(b, at).to_u64()
+    let seconds = if s < 0x80000000 { s + 0x100000000 } else { s }
+    let part = (be32(b, at + 4).to_u64() * 1_000_000_000) >> 32
+    (seconds - 2_208_988_800).to_i64() * NS + part.to_i64()
+}
+
+pub fn middle(of: Vec<i64>) -> i64 {
+    let v: Vec<i64> = [x for x in of]
+    for i in 1..v.len() {
+        let j = i
+        while j > 0 && v[j - 1] > v[j] { let t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; j -= 1 }
+    }
+    if v.len() % 2 == 1 { v[v.len() / 2] } else { (v[v.len() / 2 - 1] + v[v.len() / 2]) / 2 }
+}
+
+/// `struct timex` for the kernel. Saying the clock is right also has the kernel keep the hardware clock.
+pub fn set_right(offset: i64) -> bool needs { Kernel } {
+    let far = offset > STEP || offset < 0 - STEP
+    if far {
+        let t = zeros(208)
+        put32(mut t, 0, 0x2100)
+        let whole = if offset >= 0 { offset / NS } else { (offset - NS + 1) / NS }
+        put64(mut t, 72, whole.to_u64())
+        put64(mut t, 80, (offset - whole * NS).to_u64())
+        let _ = Kernel.m1(159, mut t, 0, 0, 0) catch { std.os.Errno { code } => { warn("clock", "cannot be set: ${errno_text(code)}"); return false } }
+    }
+    let t = zeros(208)
+    put32(mut t, 0, 0x203d)
+    put64(mut t, 8, (if far { 0i64 } else { offset }).to_u64())
+    put64(mut t, 24, 100_000)
+    put64(mut t, 32, 10_000)
+    put32(mut t, 40, 0x2001)
+    put64(mut t, 48, 4)
+    let _ = Kernel.m1(159, mut t, 0, 0, 0) catch { std.os.Errno { code } => { warn("clock", "cannot be kept: ${errno_text(code)}"); return false } }
+    true
+}

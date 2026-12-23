@@ -1,0 +1,35 @@
+namespace base
+
+test "the partition table's checksum is the standard one" {
+    assert crc32("123456789") == 0xcbf43926
+}
+
+test "a slot is named after the image in it, and GPT stores that name its own way round" {
+    let hash = "00112233445566778899aabbccddeeff00000000000000000000000000000000"
+    assert slot_uuid(hash) == "00112233-4455-6677-8899-aabbccddeeff"
+    assert hex(guid(slot_uuid(hash))) == "33221100554477668899aabbccddeeff"
+}
+
+test "the partitions fit the disk, in order and without touching" {
+    let blocks: u64 = 64 * 1024 * 1024 * 2
+    let .Some(parts) = layout(blocks, 512, "a", "b", "c", "d") else { assert false; return () }
+    assert parts.len() == 4
+    for i in 1..4 { assert parts[i].first == parts[i - 1].last + 1 }
+    for p in parts { assert p.first % 2048 == 0 }
+    assert parts[3].last < blocks - 33
+}
+
+test "a disk too small for two systems and some data is refused" {
+    assert layout(10 * 1024 * 1024 * 2, 512, "a", "b", "c", "d").is_none()
+}
+
+test "firmware takes the boot partition for FAT32, whatever the disk's block size" {
+    for block in [512u64, 4096] {
+        let .Some(parts) = layout(64 * 1024 * 1024 * 1024 / block, block, "a", "b", "c", "d") else { assert false; return () }
+        let blocks = parts[0].last - parts[0].first + 1
+        let b = fat32(blocks, block, 1)[0].1
+        let clusters = (blocks - le16(b, 14).to_u64() - 2 * le32(b, 36).to_u64()) / b[13].to_u64()
+        assert clusters >= 65525
+        assert le32(b, 36).to_u64() * block / 4 >= clusters + 2
+    }
+}

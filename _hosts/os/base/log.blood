@@ -1,0 +1,31 @@
+/// What the base says about itself. Lines go to the kernel's log, which is there before any disk is and
+/// keeps them in the order the kernel's own came, and which survives a crash in the firmware's store.
+namespace base
+
+pub fn say(who: str, text: str) needs { Kernel } { kmsg("<6>$who: $text\n") }
+pub fn warn(who: str, text: str) needs { Kernel } { kmsg("<4>$who: $text\n") }
+
+priv fn kmsg(line: str) needs { Kernel } { let _ = try_put("/dev/kmsg", line) }
+
+/// An error number in the words the kernel's headers use for the ones that turn up here.
+pub fn errno_text(code: i32) -> str {
+    match code {
+        1 => "not permitted"
+        2 => "not there"
+        5 => "input/output error"
+        6 => "no such device"
+        11 => "nothing yet"
+        12 => "out of memory"
+        13 => "refused"
+        16 => "in use"
+        17 => "already there"
+        19 => "no such device"
+        22 => "invalid"
+        28 => "no space left"
+        30 => "read-only"
+        110 => "timed out"
+        111 => "nobody is listening"
+        129 => "key was rejected"
+        _ => "error $code"
+    }
+}

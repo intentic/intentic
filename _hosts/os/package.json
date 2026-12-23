@@ -1,0 +1,23 @@
+{
+    "name": "@intentic/os",
+    "version": "0.0.0",
+    "private": true,
+    "scripts": {
+        "typecheck": "bun check",
+        "test:attest": "bun test ./attest/machine.test.mts"
+    },
+    "files": [
+        "attest",
+        "base",
+        "image",
+        "kernel",
+        "nix",
+        "test",
+        "build.sh"
+    ],
+    "devDependencies": {
+        "@intentic/tsconfig": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:"
+    }
+}

@@ -1,0 +1,66 @@
+/// Numbers in the byte orders the kernel, the disk and the network use, and hex.
+namespace base
+
+pub fn le16(b: [u8], at: u64) -> u16 { b[at].to_u16() | (b[at + 1].to_u16() << 8) }
+pub fn le32(b: [u8], at: u64) -> u32 { le16(b, at).to_u32() | (le16(b, at + 2).to_u32() << 16) }
+pub fn le64(b: [u8], at: u64) -> u64 { le32(b, at).to_u64() | (le32(b, at + 4).to_u64() << 32) }
+pub fn be16(b: [u8], at: u64) -> u16 { (b[at].to_u16() << 8) | b[at + 1].to_u16() }
+pub fn be32(b: [u8], at: u64) -> u32 { (be16(b, at).to_u32() << 16) | be16(b, at + 2).to_u32() }
+pub fn be64(b: [u8], at: u64) -> u64 { (be32(b, at).to_u64() << 32) | be32(b, at + 4).to_u64() }
+
+pub fn put16(mut b: [u8], at: u64, v: u64) { for i in 0..2 { b[at + i] = ((v >> (8 * i)) & 255).to_u8() } }
+pub fn put_be16(mut b: [u8], at: u64, v: u64) { b[at] = ((v >> 8) & 255).to_u8(); b[at + 1] = (v & 255).to_u8() }
+pub fn put_be32(mut b: [u8], at: u64, v: u64) { for i in 0..4 { b[at + i] = ((v >> (24 - 8 * i)) & 255).to_u8() } }
+pub fn put_be64(mut b: [u8], at: u64, v: u64) { put_be32(mut b, at, v >> 32); put_be32(mut b, at + 4, v & 0xffffffff) }
+pub fn put32(mut b: [u8], at: u64, v: u64) { for i in 0..4 { b[at + i] = ((v >> (8 * i)) & 255).to_u8() } }
+pub fn put64(mut b: [u8], at: u64, v: u64) { for i in 0..8 { b[at + i] = ((v >> (8 * i)) & 255).to_u8() } }
+pub fn put_bytes(mut b: [u8], at: u64, v: [u8]) { for i in 0..v.len { b[at + i] = v[i] } }
+
+const HEX: str = "0123456789abcdef"
+
+pub fn hex(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(b.len * 2)
+    for x in b {
+        out.push_byte(HEX.byte((x >> 4).to_u64()))
+        out.push_byte(HEX.byte((x & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// The bytes a string of hex digits spells; `None` when it is anything else.
+pub fn unhex(s: str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 { return .None }
+    let out: Vec<u8> = []
+    for i in 0..s.len() / 2 {
+        let hi = nibble(s.byte(2 * i))?
+        let lo = nibble(s.byte(2 * i + 1))?
+        out.push((hi << 4) | lo)
+    }
+    .Some(out)
+}
+
+pub fn nibble(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+pub fn round_up(n: u64, to: u64) -> u64 { (n + to - 1) / to * to }
+
+/// A word of a command line or a table row, split on spaces and tabs.
+pub fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..s.len() + 1 {
+        if i == s.len() || s.byte(i) == ' ' || s.byte(i) == '\t' {
+            if i > from { out.push(s[from..i].clone()) }
+            from = i + 1
+        }
+    }
+    out
+}
+
+pub fn zeros(n: u64) -> Vec<u8> { [0u8 for _ in 0..n] }
+
+pub fn copied(b: [u8]) -> Vec<u8> { [x for x in b] }

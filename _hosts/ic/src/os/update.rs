@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use serde_json::{json, Value};
 
 use super::policy::{self, Updates};
@@ -18,13 +16,6 @@ the desktop app.
 An image that failed here is never staged again (update_trial.rs): `ic os update` asks the registry first and stops
 before downloading when the channel's newest image is a digest whose boots greenboot went back from, and it records each
 digest it stages so the next boot can say whether it stuck. */
-
-/// How long asking the registry whether a newer image is out may take.
-const CHECK_LIMIT: Duration = Duration::from_secs(5 * 60);
-/// How long a download and stage may take: an OS image is gigabytes, on whatever link the machine has.
-const STAGE_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
-/// How long queueing the rollback deployment may take (nothing is downloaded).
-const ROLLBACK_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 /// What `ic os update` was asked to do.
 pub struct Args {
@@ -48,7 +39,7 @@ pub fn run(args: Args) -> Result<()> {
     let paths = Paths::here();
     // What the boots since the last run say (a staged image that did not stick is failed from now on), and whether the
     // channel's newest image is one of those: then nothing is downloaded, and the owner is not asked again.
-    bootc::capture("bootc", &["upgrade", "--check"], CHECK_LIMIT)?;
+    bootc::look()?;
     let before = bootc::status()?;
     let trials = update_trial::settled(&paths, &before, None, now_ms());
     let offered = check_value(&before, &trials);
@@ -57,7 +48,7 @@ pub fn run(args: Args) -> Result<()> {
         return Ok(());
     }
     crate::ui::note("downloading the newest OS image of this machine's channel and staging it for the next boot…");
-    bootc::stream("bootc", &["upgrade"], STAGE_LIMIT)?;
+    bootc::stage()?;
     let staged = super::status::deployment(&bootc::status()?["status"]["staged"]);
     if staged.is_null() {
         crate::ui::done("This machine already runs the newest OS image; nothing was staged.");
@@ -86,7 +77,7 @@ fn check(json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
     }
-    bootc::capture("bootc", &["upgrade", "--check"], CHECK_LIMIT)?;
+    bootc::look()?;
     let status = bootc::status()?;
     let mut trials = update_trial::read(&Paths::here());
     trials.settle(&status, None, now_ms());
@@ -165,7 +156,7 @@ fn record_staged(paths: &Paths, staged: &Value) -> bool {
 /// `ic os rollback [--apply]`.
 pub fn rollback(apply: bool) -> Result<()> {
     crate::ui::note("queueing the previous OS deployment for the next boot…");
-    bootc::capture("bootc", &["rollback"], ROLLBACK_LIMIT)?;
+    bootc::go_back()?;
     if !apply {
         crate::ui::done("The previous OS deployment runs from the next boot (ic os reboot).");
         return Ok(());
@@ -199,7 +190,7 @@ pub fn channel(name: &str) -> Result<()> {
     crate::ui::note(&format!(
         "switching to {target} and staging it for the next boot…"
     ));
-    bootc::stream("bootc", &["switch", &target], STAGE_LIMIT)?;
+    bootc::follow(repository, name)?;
     match bootc::status() {
         Ok(status) => {
             let staged = super::status::deployment(&status["status"]["staged"]);

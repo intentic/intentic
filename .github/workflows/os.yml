@@ -31,6 +31,8 @@ on:
     branches: [main]
     paths:
       - "_hosts/**"
+      # The system that is to take over from this one has a workflow of its own (os-next.yml).
+      - "!_hosts/os/**"
       - ".github/workflows/os.yml"
   workflow_dispatch:
     inputs:

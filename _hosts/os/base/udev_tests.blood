@@ -1,0 +1,25 @@
+namespace base
+
+priv fn told(move ev: str, move key: str, move rel: str, move abs: str, move prop: str) -> str {
+    std.text.join(input_facts(Abilities { events: ev, keys: key, moves: rel, places: abs, traits: prop }), " ")
+}
+
+test "devices are what udev would call them" {
+    // As these stood in /sys on real machines: a keyboard, a USB mouse, a touchpad, a power button, a lid.
+    assert told("120013", "402000000 3803078f800d001 feffffdfffefffff fffffffffffffffe", "", "", "0") == "ID_INPUT_KEY=1 ID_INPUT_KEYBOARD=1 ID_INPUT=1"
+    assert told("17", "ff0000 0 0 0 0", "1943", "", "0") == "ID_INPUT_MOUSE=1 ID_INPUT=1"
+    assert told("b", "e520 10000 0 0 0 0", "", "2e0800000000003", "5") == "ID_INPUT_TOUCHPAD=1 ID_INPUT=1"
+    assert told("3", "10000000000000 0", "", "", "0") == "ID_INPUT_KEY=1 ID_INPUT=1"
+    assert told("21", "", "", "", "0") == "ID_INPUT_SWITCH=1 ID_INPUT=1"
+    // QEMU's tablet is a mouse that knows where it is.
+    assert told("1f", "70000 0 0 0 0", "900", "3", "0") == "ID_INPUT_MOUSE=1 ID_INPUT=1"
+}
+
+test "a message for udev's listeners" {
+    // MurmurHash2 with seed 0, as other programs compute it.
+    assert murmur("input") == 3248653424 && murmur("drm") == 375800185 && murmur("sound") == 3516312430
+    let m = udev_message("drm", "ACTION=add\0")
+    assert hex(m[0..16]) == "6c69627564657600feedcafe28000000"
+    assert m.len() == 51
+    assert note_name("input", "event3", "13", "67") == "c13:67" && note_name("backlight", "x", "", "") == "+backlight:x"
+}

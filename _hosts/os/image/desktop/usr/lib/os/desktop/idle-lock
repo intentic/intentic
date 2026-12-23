@@ -1,0 +1,13 @@
+#!/bin/sh
+# swayidle for the screen PIN. The session starts it (sway.conf), and `ic os lock` starts it again when the PIN or the
+# delay changes. With no PIN stored it has nothing to do.
+# The idle delay is `ic os lock idle`'s, kept beside the PIN; 5 minutes when none was chosen.
+set -eu
+dir=/var/lib/intentic-os/screen-lock
+[ -s "$dir/pin" ] || exit 0
+minutes=$(head -n 1 "$dir/idle-minutes" 2>/dev/null || true)
+[ -n "$minutes" ] || minutes=5
+case "$minutes" in *[!0-9]*) exit 1 ;; esac
+[ "$minutes" -ge 1 ] && [ "$minutes" -le 240 ] || exit 1
+exec swayidle -w timeout "$((minutes * 60))" /usr/lib/os/desktop/screen-lock \
+    before-sleep /usr/lib/os/desktop/screen-lock

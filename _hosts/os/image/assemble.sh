@@ -1,0 +1,125 @@
+#!/bin/bash
+# Make a bootable Intentic OS image out of parts that are already built.
+#
+#   assemble.sh <out dir>
+#
+# KERNEL_SRC, KERNEL_OUT   the kernel tree and its build (../kernel/build-kernel.sh ran `config` and `modules`)
+# BASE                     the `base` program
+# PARTS                    a folder laid over the root: Docker, nft, mkfs.xfs, certificates (../nix)
+# OS_FIRMWARE              every firmware file there is; those this kernel's drivers name are taken (left out: none)
+# IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
+# OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
+# DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
+# OS_SIGN_KEY, OS_SIGN_CERT  sign the kernel for Secure Boot; left out, it is unsigned
+# OS_RELEASE_CERT          the certificate (DER) a newer release has to be signed for; left out, none is accepted
+# OS_HARNESS=1             put the test harness's root shell in it (../test/vm.py)
+# OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
+#
+# Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
+# and disk.img, a whole disk to write to a stick or start in a virtual machine.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=$1
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+root=$out/root
+rm -rf "$root" && mkdir -p "$root"
+
+# ---- the tree
+mkdir -p "$root"/{usr/bin,usr/lib/modules,usr/lib/firmware,usr/lib/intentic-os,usr/share,etc,proc,sys,dev,run,tmp,data,var,root,mnt}
+ln -s usr/bin "$root/bin"; ln -s usr/bin "$root/sbin"; ln -s usr/lib "$root/lib"; ln -s usr/lib "$root/lib64"
+ln -s bin "$root/usr/sbin"; ln -s var/home "$root/home"
+cp -a "$PARTS/." "$root/"
+chmod -R u+w "$root"
+cp -a "$here/root/." "$root/"
+if [ "${OS_EDITION:-server}" = desktop ]; then
+  mkdir -p "$root/nix/store"
+  xargs cp -a -t "$root/nix/store" < "$DESKTOP_PATHS"
+  chmod -R u+w "$root/nix/store"
+  # What only building against a library needs, its manual, and its messages in other languages: a quarter of it all.
+  find "$root/nix/store" -type f \( -name '*.a' -o -name '*.la' -o -name '*.h' -o -name '*.hpp' -o -name '*.gir' -o -name '*.mo' -o -name '*.pc' \) -delete
+  rm -rf "$root"/nix/store/*/share/{man,doc,info,gtk-doc,devhelp}
+  cp -a "$here/desktop/." "$root/"
+  ln -s "$DESKTOP" "$root/usr/lib/os/programs"
+fi
+[ -z "${OS_RELEASE_CERT:-}" ] || install -m 0644 "$OS_RELEASE_CERT" "$root/usr/lib/os/release.x509"
+install -m 0755 "$BASE" "$root/usr/bin/os"
+ln -s os "$root/usr/bin/modprobe"
+ln -s os "$root/usr/bin/init"
+[ -z "${IC:-}" ] || install -m 0755 "$IC" "$root/usr/bin/ic"
+# A shell and the usual small tools, for the owner's console and the agent that works here.
+"$root/usr/bin/busybox" --list | while read -r tool; do
+  [ -e "$root/usr/bin/$tool" ] || [ -L "$root/usr/bin/$tool" ] || ln -s busybox "$root/usr/bin/$tool"
+done
+[ -z "${OS_HARNESS:-}" ] || install -m 0644 "$here/../test/guest.sh" "$root/usr/lib/os/test.sh"
+version=$(ls "$KERNEL_OUT/mods/lib/modules")
+cp -a "$KERNEL_OUT/mods/lib/modules/$version" "$root/usr/lib/modules/"
+# The base reads modules.dep and modules.alias; the rest is for programs that are not here.
+(cd "$root/usr/lib/modules/$version" && rm -rf build source ./*.bin modules.symbols modules.devname modules.builtin.modinfo modules.order)
+[ -z "${OS_FIRMWARE:-}" ] || python3 "$here/firmware.py" "$root/usr/lib/modules/$version" "$OS_FIRMWARE" "$root/usr/lib/firmware"
+ln -s /run/os/resolv.conf "$root/etc/resolv.conf"
+ln -s /run/os/machine-id "$root/etc/machine-id"
+ln -s /var/lib/os/localtime "$root/etc/localtime"
+ln -s /var/lib/intentic-os/etc "$root/etc/intentic"
+release=$(printf '{"name":"Intentic OS","edition":"%s","version":"%s","channel":"%s","repository":"%s"}' \
+  "${OS_EDITION:-server}" "${OS_VERSION:-0.0.0}" "${OS_CHANNEL:-stable}" "${OS_REPOSITORY:-https://intentic.dev/os/system}")
+echo "$release" > "$root/usr/lib/intentic-os/release.json"
+printf 'NAME="Intentic OS"\nID=intentic\nPRETTY_NAME="Intentic OS %s"\nVERSION_ID=%s\nHOME_URL="https://intentic.dev"\n' \
+  "${OS_VERSION:-0.0.0}" "${OS_VERSION:-0.0.0}" > "$root/etc/os-release"
+
+# ---- the root of a sandbox's own virtual machine: the base, which is its PID 1, and Kata's agent
+guest=$root/usr/share/kata/guest
+mkdir -p "$guest"/{proc,sys,dev,run,tmp,var,etc,usr/lib}
+ln -s usr/bin "$guest/sbin"; ln -s usr/bin "$guest/bin"; ln -s usr/lib "$guest/lib"; ln -s usr/lib "$guest/lib64"
+install -m 0755 "$BASE" "$guest/usr/bin/init"
+touch "$guest/etc/resolv.conf" "$guest/etc/hostname" "$guest/etc/hosts"
+mkfs.erofs --quiet -b4096 -T0 --all-root -U 00000000-0000-0000-0000-000000000001 "$out/guest.erofs" "$guest"
+# The runtime starts the first partition of a disk. This one is not compressed: the root it lies in is.
+truncate -s $((1048576 + ($(stat -c %s "$out/guest.erofs") + 1048575) / 1048576 * 1048576)) "$out/guest.img"
+printf 'label: dos\nlabel-id: 0x1e7e4710\nstart=2048, type=83\n' | sfdisk --quiet "$out/guest.img"
+dd if="$out/guest.erofs" of="$out/guest.img" bs=1M seek=1 conv=notrunc status=none
+rm -rf "$guest" "$out/guest.erofs"; mv "$out/guest.img" "$root/usr/share/kata/guest.img"
+
+# ---- the file system and its hash tree, in one file
+# Every id and time is fixed: the same tree makes the same image, so an update sends only the blocks that changed.
+rm -f "$out/root.img"
+mkfs.erofs --quiet -zzstd,level=${OS_ZSTD_LEVEL:-12} -C65536 -Efragments,ztailpacking -T0 --all-root \
+  -U 00000000-0000-0000-0000-000000000000 "$out/root.img" "$root"
+size=$(stat -c %s "$out/root.img")
+blocks=$(( (size + 4095) / 4096 ))
+truncate -s $((blocks * 4096)) "$out/root.img"
+hash=$(veritysetup format --no-superblock --salt=- --data-block-size=4096 --hash-block-size=4096 \
+  --data-blocks=$blocks --hash-offset=$((blocks * 4096)) "$out/root.img" "$out/root.img" | sed -n 's/^Root hash:[[:space:]]*//p')
+[ ${#hash} -eq 64 ]
+uuid=${hash:0:8}-${hash:8:4}-${hash:12:4}-${hash:16:4}-${hash:20:12}
+
+# ---- the kernel, which will start this root and no other
+table="0 $((blocks * 8)) verity 1 PARTUUID=$uuid PARTUUID=$uuid 4096 4096 $blocks $blocks sha256 $hash -"
+OS_CMDLINE="root=/dev/dm-0 rootfstype=erofs ro dm-mod.create=\"root,,0,ro,$table\" dm-mod.waitfor=PARTUUID=$uuid"
+# A USB stick is looked at when it shows up: the second its driver waits by default is for sticks of twenty years ago.
+OS_CMDLINE="$OS_CMDLINE panic=5 usb_storage.delay_use=0 printk.devkmsg=on ${OS_EXTRA_CMDLINE-quiet loglevel=3}" \
+  "$here/../kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" image > "$out/kernel.log" 2>&1
+if [ -n "${OS_SIGN_KEY:-}" ]; then
+  sbsign --key "$OS_SIGN_KEY" --cert "$OS_SIGN_CERT" --output "$out/kernel.efi" "$KERNEL_OUT/kernel.efi" 2> /dev/null
+else
+  cp "$KERNEL_OUT/kernel.efi" "$out/kernel.efi"
+fi
+printf '{"release":%s,"rootHash":"%s","rootBytes":%s,"kernelSha256":"%s"}\n' "$release" "$hash" \
+  "$(stat -c %s "$out/root.img")" "$(sha256sum "$out/kernel.efi" | cut -d' ' -f1)" > "$out/release.json"
+
+# ---- a disk that starts it: a boot partition with the kernel, and the root
+root_mib=$(( ($(stat -c %s "$out/root.img") + 1048575) / 1048576 ))
+rm -f "$out/disk.img" "$out/esp.img"
+truncate -s 64M "$out/esp.img"
+mkfs.vfat -F 32 -s 1 -n INTENTIC -i 1e7e4710 --invariant "$out/esp.img" > /dev/null
+export MTOOLS_SKIP_CHECK=1
+mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT
+mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/BOOT/BOOTX64.EFI
+truncate -s $((1 + 64 + root_mib + 1))M "$out/disk.img"
+sgdisk -Z "$out/disk.img" > /dev/null 2>&1 || true
+sgdisk -a 2048 -n 1:2048:+64M -t 1:c12a7328-f81f-11d2-ba4b-00a0c93ec93b -c 1:intentic-boot \
+  -n 2:0:+${root_mib}M -t 2:8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a01 -c 2:intentic-root-a -u 2:$uuid "$out/disk.img" > /dev/null
+dd if="$out/esp.img" of="$out/disk.img" bs=1M seek=1 conv=notrunc status=none
+dd if="$out/root.img" of="$out/disk.img" bs=1M seek=65 conv=notrunc status=none
+rm -rf "$out/esp.img" "$out/root"
+echo "root $((blocks * 4096 / 1048576)) MiB, kernel $(($(stat -c %s "$out/kernel.efi") / 1048576)) MiB, hash $hash"

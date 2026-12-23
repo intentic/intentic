@@ -1,0 +1,20 @@
+/// The services that are ours, by name.
+namespace base
+
+pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
+    match t {
+        .Devices => devices_service()
+        .Memory => memory_service()
+        .Network => network_service()
+        .Clock => clock_service()
+        .Control => control_service()
+        .Welcome => welcome_service()
+        .Verdict => verdict_service()
+        .Programs => programs_service()
+        .Updates => updates_service()
+        .Buttons => buttons_service()
+        .Keys => keys_service()
+        .Session => session_service()
+        .Ahead => ahead_service()
+    }
+}

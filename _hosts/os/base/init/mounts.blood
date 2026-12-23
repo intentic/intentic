@@ -1,0 +1,61 @@
+/// The file systems a machine needs before anything runs, and the kernel settings that go with them.
+namespace base
+
+struct Mount { kind: str, at: str, flags: u64, options: str }
+
+/// Everything mounted here is a view the kernel makes. The disk comes later (`disk.data`), so a machine
+/// whose disk is gone still boots far enough to say so.
+pub fn mount_kernel_views() needs { Kernel } {
+    let quiet = MS_NOSUID | MS_NOEXEC | MS_NODEV
+    for m in [
+        Mount { kind: "proc", at: "/proc", flags: quiet, options: "" }
+        Mount { kind: "sysfs", at: "/sys", flags: quiet, options: "" }
+        Mount { kind: "tmpfs", at: "/run", flags: MS_NOSUID | MS_NODEV, options: "mode=755,size=20%" }
+        Mount { kind: "tmpfs", at: "/tmp", flags: MS_NOSUID | MS_NODEV, options: "mode=1777,size=50%" }
+        Mount { kind: "tmpfs", at: "/dev/shm", flags: MS_NOSUID | MS_NODEV, options: "mode=1777" }
+        Mount { kind: "devpts", at: "/dev/pts", flags: MS_NOSUID | MS_NOEXEC, options: "gid=5,mode=620,ptmxmode=666" }
+        Mount { kind: "cgroup2", at: "/sys/fs/cgroup", flags: quiet, options: "nsdelegate,memory_recursiveprot,memory_hugetlb_accounting" }
+        Mount { kind: "securityfs", at: "/sys/kernel/security", flags: quiet, options: "" }
+        Mount { kind: "bpf", at: "/sys/fs/bpf", flags: quiet, options: "mode=700" }
+        Mount { kind: "efivarfs", at: "/sys/firmware/efi/efivars", flags: quiet, options: "" }
+    ] {
+        if m.at == "/dev/shm" || m.at == "/dev/pts" { mkdir(m.at, 0o755) catch { std.os.Errno { .. } => {} } }
+        mount(m.kind, m.at, m.kind, m.flags, m.options) catch {
+            std.os.Errno { code } => {
+                // A machine with no UEFI variables has no efivarfs, and that is not a fault.
+                if m.kind != "efivarfs" { warn("init", "cannot mount ${m.at}: ${errno_text(code)}") }
+            }
+        }
+    }
+    // systemd's programs, Docker among them, expect mounts to spread into new namespaces.
+    mount("none", "/", "", MS_REC | MS_SHARED, "") catch { std.os.Errno { .. } => {} }
+    for link in [("/proc/self/fd", "/dev/fd"), ("/proc/self/fd/0", "/dev/stdin"), ("/proc/self/fd/1", "/dev/stdout"), ("/proc/self/fd/2", "/dev/stderr")] {
+        symlink(link.0, link.1) catch { std.os.Errno { .. } => {} }
+    }
+}
+
+/// Reads `/usr/lib/os/kernel.settings`: one `path value` per line, `#` for a comment. A setting this
+/// kernel or machine does not have is skipped.
+pub fn apply_kernel_settings(path: str) needs { Kernel } {
+    let Option.Some(text) = read_text(path) else { return () }
+    for line in text.lines() {
+        let l = line.trim()
+        if l == "" || l.starts_with("#") { continue }
+        let at = l.find(" ") catch { NotFound { .. } => continue }
+        let _ = try_put(l[0..at].clone(), "${l[at + 1..l.len()].trim()}\n")
+    }
+}
+
+/// The cgroups the machine is divided into. `os` is the base and `work` holds every container, so the
+/// kernel can always take memory and processor back from the work before it takes any from the base.
+pub fn make_cgroups() needs { Kernel } {
+    let root = "/sys/fs/cgroup"
+    for c in ["cpu", "memory", "io", "pids", "cpuset", "dmem", "hugetlb", "misc"] {
+        let _ = try_put("$root/cgroup.subtree_control", "+$c")
+    }
+    for g in ["os", "work"] { mkdir("$root/$g", 0o755) catch { std.os.Errno { .. } => {} } }
+    for c in ["cpu", "memory", "io", "pids"] { let _ = try_put("$root/os/cgroup.subtree_control", "+$c") }
+    let _ = try_put("$root/os/memory.low", "268435456")
+    let _ = try_put("$root/os/cpu.weight", "1000")
+    let _ = try_put("$root/os/io.weight", "1000")
+}

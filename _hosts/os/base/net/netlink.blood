@@ -1,0 +1,190 @@
+/// The kernel's network configuration, over its own socket. One request, one answer.
+namespace base
+
+pub struct NetLink { index: u64, name: str, mac: Vec<u8>, up: bool, carrier: bool, ethernet: bool }
+
+const NLM_REQUEST: u64 = 1
+const NLM_ACK: u64 = 4
+const NLM_DUMP: u64 = 0x300
+const NLM_CREATE: u64 = 0x400
+const NLM_REPLACE: u64 = 0x100
+
+/// A request being built: a header, a fixed part, then attributes.
+priv fn message(kind: u64, flags: u64, fixed: [u8]) -> Vec<u8> {
+    let b = zeros(16)
+    put16(mut b, 4, kind)
+    put16(mut b, 6, flags | NLM_REQUEST)
+    put32(mut b, 8, 1)
+    for x in fixed { b.push(x) }
+    b
+}
+
+priv fn attribute(mut b: Vec<u8>, kind: u64, value: [u8]) {
+    let head = zeros(4)
+    put16(mut head, 0, 4 + value.len)
+    put16(mut head, 2, kind)
+    for x in head { b.push(x) }
+    for x in value { b.push(x) }
+    while b.len() % 4 != 0 { b.push(0) }
+}
+
+/// Sends a request and hands every answer's body to `each`; fails with what the kernel refused it for.
+priv fn talk(b: Vec<u8>) -> Vec<Vec<u8>> needs { Kernel } fails { std.os.Errno } {
+    let m = b.clone()
+    let whole = m.len()
+    put32(mut m, 0, whole)
+    let fd = socket(AF_NETLINK, SOCK_RAW, 0)?
+    defer close(fd)
+    write_all(fd, m)?
+    let out: Vec<Vec<u8>> = []
+    let buf = zeros(65536)
+    let dump = le16(m, 6).to_u64() & NLM_DUMP == NLM_DUMP
+    loop {
+        let n = read(fd, mut buf)?
+        let at: u64 = 0
+        let over = false
+        while at + 16 <= n {
+            let size = le32(buf, at).to_u64()
+            let kind = le16(buf, at + 4).to_u64()
+            if size < 16 || at + size > n { break }
+            if kind == 3 { over = true; break }
+            if kind == 2 {
+                let code = le32(buf, at + 16).to_i32()
+                if code != 0 { fail std.os.Errno { code: 0 - code } }
+                over = true
+                break
+            }
+            out.push([x for x in buf[at..at + size]])
+            at += round_up(size, 4)
+        }
+        if over || (!dump && out.len() > 0) { break }
+        continue()
+    }
+    out
+}
+
+/// An attribute's value inside an answer, from the byte its attributes start at.
+priv fn find_attribute(m: [u8], from: u64, kind: u64) -> Option<Vec<u8>> {
+    let at = from
+    while at + 4 <= m.len {
+        let size = le16(m, at).to_u64()
+        if size < 4 || at + size > m.len { break }
+        if (le16(m, at + 2) & 0x3fff).to_u64() == kind { return .Some([x for x in m[at + 4..at + size]]) }
+        at += round_up(size, 4)
+    }
+    .None
+}
+
+/// Every network device, with what the cable or the radio says.
+pub fn net_links() -> Vec<NetLink> needs { Kernel } fails { std.os.Errno } {
+    let out: Vec<NetLink> = []
+    for m in talk(message(18, NLM_DUMP, zeros(16)))? {
+        let flags = le32(m, 24)
+        let raw = find_attribute(m, 32, 3) ?? []
+        let name = std.text.from_utf8_slice(raw[0..if raw.len() > 0 { raw.len() - 1 } else { 0 }]) catch { std.Malformed { .. } => "" }
+        out.push(NetLink {
+            index: le32(m, 20).to_u64()
+            name
+            mac: find_attribute(m, 32, 1) ?? []
+            up: flags & 1 == 1
+            carrier: flags & 0x10000 != 0
+            ethernet: le16(m, 18) == 1
+        })
+    }
+    out
+}
+
+pub fn link_up(index: u64) needs { Kernel } fails { std.os.Errno } {
+    let i = zeros(16)
+    put32(mut i, 4, index)
+    put32(mut i, 8, 1)
+    put32(mut i, 12, 1)
+    let _ = talk(message(16, NLM_ACK, i))?
+}
+
+/// Gives a device an address with its prefix length, for `seconds`, or for good with 0.
+pub fn add_address(index: u64, address: [u8], prefix: u64, broadcast: [u8], seconds: u64) needs { Kernel } fails { std.os.Errno } {
+    let a = zeros(8)
+    a[0] = 2
+    a[1] = prefix.to_u8()
+    put32(mut a, 4, index)
+    let m = message(20, NLM_ACK | NLM_CREATE | NLM_REPLACE, a)
+    attribute(mut m, 2, address)
+    attribute(mut m, 1, address)
+    attribute(mut m, 4, broadcast)
+    if seconds > 0 {
+        let life = zeros(16)
+        put32(mut life, 0, seconds)
+        put32(mut life, 4, seconds)
+        attribute(mut m, 6, life)
+    }
+    let _ = talk(m)?
+}
+
+pub fn drop_address(index: u64, address: [u8], prefix: u64) needs { Kernel } {
+    let a = zeros(8)
+    a[0] = 2
+    a[1] = prefix.to_u8()
+    put32(mut a, 4, index)
+    let m = message(21, NLM_ACK, a)
+    attribute(mut m, 2, address)
+    let _ = (try talk(m)).ok()
+}
+
+/// The way out: everything not on the local network goes to `gateway`. A lower metric wins, so a cable is
+/// used before a radio.
+pub fn add_default_route(index: u64, gateway: [u8], source: [u8], metric: u64) needs { Kernel } fails { std.os.Errno } {
+    let r = zeros(12)
+    r[0] = 2
+    r[4] = 254
+    r[5] = 16
+    r[7] = 1
+    let m = message(24, NLM_ACK | NLM_CREATE | NLM_REPLACE, r)
+    attribute(mut m, 5, gateway)
+    attribute(mut m, 7, source)
+    let v = zeros(4)
+    put32(mut v, 0, index)
+    attribute(mut m, 4, v)
+    put32(mut v, 0, metric)
+    attribute(mut m, 6, v)
+    let _ = talk(m)?
+}
+
+/// A socket that hears about devices coming, going, and gaining or losing their carrier, and about the
+/// name servers an IPv6 router announces.
+pub fn net_events() -> i32 needs { Kernel } fails { std.os.Errno } { events_of(1 | (1 << 19))? }
+
+/// A socket that hears about routes: the machine gaining or losing a way out.
+pub fn route_events() -> i32 needs { Kernel } fails { std.os.Errno } { events_of(0x440)? }
+
+priv fn events_of(groups: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let fd = socket(AF_NETLINK, SOCK_RAW, 0)?
+    let a: [u8; 12] = [0; 12]
+    put16(mut a, 0, AF_NETLINK)
+    put32(mut a, 8, groups)
+    bind(fd, a)?
+    fd
+}
+
+/// The IPv6 name servers in an event from `net_events`, or none.
+pub fn announced_servers(m: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    if m.len < 40 || le16(m, 4) != 68 { return out }
+    // After the header and the 16-byte user option: type 25, its length in eights, then a lifetime.
+    let at: u64 = 32
+    if m[at] != 25 { return out }
+    let count = (m[at + 1].to_u64() - 1) / 2
+    for i in 0..count {
+        let from = at + 8 + 16 * i
+        if from + 16 <= m.len { out.push(ipv6_text(m[from..from + 16])) }
+    }
+    out
+}
+
+pub fn ipv4_text(a: [u8]) -> str { "${a[0]}.${a[1]}.${a[2]}.${a[3]}" }
+
+pub fn ipv6_text(a: [u8]) -> str {
+    let groups: Vec<str> = []
+    for i in 0..8 { groups.push(hex(a[2 * i..2 * i + 2])) }
+    std.text.join(groups, ":")
+}

@@ -1,0 +1,100 @@
+/// The kernel's device mapper: the verified root and the encrypted data are both made of it.
+namespace base
+
+const DM: u64 = 0xc138fd00
+const DM_CREATE: u64 = 3
+const DM_REMOVE: u64 = 4
+const DM_RESUME: u64 = 6
+const DM_LOAD: u64 = 9
+const DM_STATUS: u64 = 12
+
+pub const DM_READONLY: u64 = 1
+const DM_TABLE: u64 = 16
+const DM_SECURE: u64 = 1 << 15
+
+const HEAD: u64 = 312
+const SPEC: u64 = 40
+
+/// One request: the header every device mapper call starts with, and `room` bytes after it.
+priv fn request(name: str, flags: u64, room: u64) -> Vec<u8> {
+    let b = zeros(HEAD + room)
+    put32(mut b, 0, 4)
+    put32(mut b, 12, HEAD + room)
+    put32(mut b, 16, HEAD)
+    put32(mut b, 28, flags)
+    put_bytes(mut b, 48, name)
+    b
+}
+
+priv fn dm(command: u64, mut b: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let fd = open("/dev/mapper/control", O_RDWR, 0)?
+    defer close(fd)
+    let _ = ioctl_buf(fd, DM | command, mut b)?
+}
+
+/// Makes `/dev/dm-<n>` out of one target and answers its number.
+pub fn dm_make(name: str, sectors: u64, target: str, params: str, flags: u64) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let made = request(name, 0, 0)
+    dm(DM_CREATE, mut made)?
+    let minor = le64(made, 40) & 0xff | ((le64(made, 40) >> 12) & 0xfff00)
+    let up: Result<(), std.os.Errno> = try { dm_swap(name, sectors, target, params, flags)? }
+    if up is .Err(e) {
+        let gone = request(name, 0, 0)
+        dm(DM_REMOVE, mut gone) catch { std.os.Errno { .. } => {} }
+        fail e
+    }
+    minor
+}
+
+pub fn dm_remove(name: str) needs { Kernel } fails { std.os.Errno } {
+    let b = request(name, 0, 0)
+    dm(DM_REMOVE, mut b)?
+}
+
+/// Gives a device a new table and switches to it in one step, under whatever is using the device.
+pub fn dm_swap(name: str, sectors: u64, target: str, params: str, flags: u64) needs { Kernel } fails { std.os.Errno } {
+    let room = SPEC + round_up(params.len() + 1, 8)
+    let b = request(name, flags | DM_SECURE, room)
+    put32(mut b, 20, 1)
+    put64(mut b, HEAD + 8, sectors)
+    put32(mut b, HEAD + 20, room)
+    put_bytes(mut b, HEAD + 24, target)
+    put_bytes(mut b, HEAD + SPEC, params)
+    dm(DM_LOAD, mut b)?
+    let go = request(name, flags, 0)
+    dm(DM_RESUME, mut go)?
+}
+
+/// A device's own table: its length in sectors and the parameters of its one target.
+pub fn dm_table(name: str) -> (u64, str) needs { Kernel } fails { std.os.Errno } {
+    let b = request(name, DM_TABLE, 4096)
+    dm(DM_STATUS, mut b)?
+    let end = HEAD + SPEC
+    while b[end] != 0 { end += 1 }
+    let text = std.text.from_utf8_slice(b[HEAD + SPEC..end]) catch { std.Malformed { .. } => "" }
+    (le64(b, HEAD + 8), text)
+}
+
+/// A device's length in 4 KiB blocks, or 0.
+pub fn dm_blocks(name: str) -> u64 needs { Kernel } {
+    let t = dm_table(name) catch { std.os.Errno { .. } => return 0 }
+    t.0 / 8
+}
+
+/// Lets anyone read the partition the running image is in. It is what everyone can download, and it is how the next one
+/// is fetched without fetching again what is here.
+pub fn open_image() needs { Kernel } {
+    if root_slice() is .Some(s) { chmod("/dev/${s.node}", 0o444) catch { std.os.Errno { .. } => {} } }
+}
+
+/// Moves the running, verified root from the partition it was started from to another that holds the same
+/// image. The table keeps its root hash, so the kernel checks every block it reads from the new place
+/// against the same hash as before: a bad copy cannot be moved to, it can only fail to be read.
+pub fn move_root(to: str) needs { Kernel } fails { std.os.Errno } {
+    let (sectors, params) = dm_table("root")?
+    let w = words(params)
+    let moved: Vec<str> = []
+    for i in 0..w.len() { moved.push(if i == 1 || i == 2 { to.clone() } else { w[i].clone() }) }
+    dm_swap("root", sectors, "verity", std.text.join(moved, " "), DM_READONLY)?
+    open_image()
+}

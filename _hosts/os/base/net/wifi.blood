@@ -1,0 +1,306 @@
+/// Wi-Fi. `wpa_supplicant` speaks with the radio and does the key exchange; this keeps it running for each radio, asks it
+/// what is in reach, and has it join. The addresses come the same way as on a cable (service.blood).
+namespace base
+
+const CONF: str = "/run/os/wifi.conf"
+const KEPT: str = "/var/lib/os/wifi.conf"
+const OFF: str = "/var/lib/os/wifi-off"
+const DOORS: str = "/run/os/wpa"
+
+pub fn is_wireless(name: str) -> bool needs { Kernel } { exists("/sys/class/net/$name/phy80211") }
+
+/// Runs the key exchange for one radio for as long as the radio is there.
+pub fn tend_radio(name: str) needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
+    if f.pid != 0 { close(f.pidfd); return () }
+    close_from(3)
+    // The networks this machine knows are with its data.
+    wait_for_data()
+    if exists(OFF) { let _ = radios(false) }
+    if !exists(CONF) {
+        let known = read_file(KEPT) catch { std.os.Errno { .. } => std.bytes.Bytes.new() }
+        // The settings are ours and the networks its own: an older file keeps nothing back from a newer system.
+        let text = std.bytes.Bytes.new()
+        text.push_str("ctrl_interface=$DOORS\nupdate_config=1\nsae_pwe=2\npmf=1\nap_scan=1\n")
+        text.push_str(networks_of(known.to_str() ?? ""))
+        save_file(CONF, text.view_of(), 0o600) catch { std.os.Errno { .. } => {} }
+    }
+    while is_wireless(name) {
+        let w = fork_into(-1, 0) catch { std.os.Errno { .. } => break }
+        if w.pid == 0 {
+            exec("/usr/bin/wpa_supplicant", ["wpa_supplicant", "-q", "-D", "nl80211", "-i", name.clone(), "-c", CONF], ["PATH=/usr/bin"]) catch { std.os.Errno { .. } => {} }
+            exit(127)
+        }
+        let code = exit_code(wait_for(w.pid))
+        close(w.pidfd)
+        warn("network", "$name: the key exchange ended with $code")
+        sleep_ms(2000)
+    }
+    exit(0)
+}
+
+/// The `network={...}` parts of a settings file.
+pub fn networks_of(conf: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let inside = false
+    for l in conf.lines() {
+        if l.starts_with("network=") { inside = true }
+        if inside { out.push_str(l); out.push_byte('\n') }
+        if l.starts_with("}") { inside = false }
+    }
+    out.to_str() ?? ""
+}
+
+// ---- talking to it
+
+struct Door { fd: i32, own: str }
+
+priv fn radio() -> Option<str> needs { Kernel } {
+    for n in move list_dir("/sys/class/net") { if is_wireless(n) { return .Some(n) } }
+    .None
+}
+
+priv fn door_of(name: str) -> Door needs { Kernel } fails { std.os.Errno } {
+    let fd = socket(AF_UNIX, SOCK_DGRAM, 0)?
+    let own = "/run/os/wpa-${hex(random(6))}"
+    bind(fd, unix_address(own))?
+    let d = Door { fd, own }
+    let r: Result<(), std.os.Errno> = try { connect(fd, unix_address("$DOORS/$name"))?; read_timeout(fd, 5000)? }
+    if r is .Err(e) { d.shut(); fail e }
+    d
+}
+
+priv fn Door.shut(d: Door) needs { Kernel } { close(d.fd); unlink(d.own) catch { std.os.Errno { .. } => {} } }
+
+priv fn Door.hear(d: Door) -> str needs { Kernel } fails { std.os.Errno } {
+    let b = zeros(65536)
+    let n = read(d.fd, mut b)?
+    std.text.from_utf8_slice(b[0..n]) catch { std.Malformed { .. } => "" }
+}
+
+/// One question, one answer. What it says unasked starts with `<` and is passed over.
+priv fn Door.ask(d: Door, words: str) -> str needs { Kernel } fails { std.os.Errno } {
+    write_all(d.fd, words)?
+    loop {
+        let said = d.hear()?
+        if !said.starts_with("<") { return said }
+        continue()
+    }
+}
+
+priv fn Door.does(d: Door, words: str) needs { Kernel } fails { std.os.Errno } {
+    if !d.ask(words)?.starts_with("OK") { fail std.os.Errno { code: EINVAL } }
+}
+
+/// Waits for one of these to be said unasked. Answers which, or `None` when the time is up.
+priv fn Door.event(d: Door, signs: Vec<str>, ms: u64) -> Option<str> needs { Kernel } {
+    let until = now_ms() + ms
+    while now_ms() < until {
+        let said = d.hear() catch { std.os.Errno { .. } => continue }
+        for s in signs { if said.contains(s) { return .Some(s.clone()) } }
+    }
+    .None
+}
+
+/// The value of one `name=value` line.
+priv fn named(text: str, name: str) -> str {
+    for l in text.lines() { if l.starts_with("$name=") { return l[name.len() + 1..l.len()].clone() } }
+    ""
+}
+
+/// -50 dBm and better is a full signal and -100 is none, which is how the bars on a phone are drawn too.
+pub fn percent(dbm: i64) -> u64 { if dbm >= -50 { 100 } else { if dbm <= -100 { 0 } else { ((dbm + 100) * 2).to_u64() } } }
+
+priv fn dbm_of(s: str) -> i64 { std.num.parse_i64(s) catch { std.Malformed { .. } => -100, std.Overflow { .. } => -100 } }
+
+/// A network's name as it is written in the scan list, back to its bytes: `Caf\xc3\xa9` is Café.
+pub fn plain_name(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c != '\\' || i + 1 >= s.len() { out.push_byte(c); i += 1; continue }
+        let e = s.byte(i + 1)
+        if e == 'x' && i + 3 < s.len() {
+            if unhex(s[i + 2..i + 4].clone()) is .Some(b) { out.push_byte(b[0]); i += 4; continue }
+        }
+        out.push_byte(if e == 'n' { 10 } else { if e == 't' { 9 } else { if e == 'e' { 27 } else { e } } })
+        i += 2
+    }
+    out.to_str() ?? ""
+}
+
+/// What a network asks of whoever joins, from its flags in the scan list.
+pub fn asks_for(flags: str) -> str {
+    if flags.contains("PSK") || flags.contains("SAE") { return "password" }
+    if flags.contains("EAP") { return "account" }
+    if flags.contains("WEP") { return "wep" }
+    "nothing"
+}
+
+/// The scan list, each network once with its best signal, the strongest first.
+pub fn heard(list: str, known: Vec<str>, current: str) -> Vec<Heard> {
+    let out: Vec<Heard> = []
+    for l in list.lines() {
+        let f = l.split("\t")
+        if f.len() < 5 || f[0].len() != 17 { continue }
+        let ssid = plain_name(f[4])
+        if ssid == "" || ssid.byte(0) == 0 { continue }
+        let signal = percent(dbm_of(f[2]))
+        let seen = false
+        for i in 0..out.len() {
+            if out[i].ssid != ssid { continue }
+            seen = true
+            if signal > out[i].signal { out[i].signal = signal }
+        }
+        if seen { continue }
+        let mine = false
+        for k in known { if k == ssid { mine = true } }
+        out.push(Heard { ssid: ssid.clone(), signal, asks: asks_for(f[3]), known: mine, active: ssid == current })
+    }
+    out.sort_by_key(|h| 100 - h.signal)
+    out
+}
+
+/// The networks this machine has joined: their numbers and names.
+priv fn known_networks(list: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for l in list.lines() {
+        let f = l.split("\t")
+        if f.len() < 2 || f[0].starts_with("network") { continue }
+        out.push((f[0].clone(), plain_name(f[1])))
+    }
+    out
+}
+
+pub fn wifi(scan: bool) -> WifiReply needs { Kernel } {
+    let none = WifiReply { adapter: false, enabled: false, networks: [] }
+    let .Some(name) = radio() else { return none }
+    if exists(OFF) { return WifiReply { adapter: true, enabled: false, networks: [] } }
+    let d = door_of(name) catch { std.os.Errno { .. } => return WifiReply { adapter: true, enabled: true, networks: [] } }
+    let r: Result<Vec<Heard>, std.os.Errno> = try {
+        if scan {
+            d.does("ATTACH")?
+            // A scan that is under way already answers this one too.
+            let _ = d.ask("SCAN")?
+            let _ = d.event(["CTRL-EVENT-SCAN-RESULTS"], 10_000)
+        }
+        let known = [k.1.clone() for k in known_networks(d.ask("LIST_NETWORKS")?)]
+        let now = d.ask("STATUS")?
+        let current = if named(now, "wpa_state") == "COMPLETED" { plain_name(named(now, "ssid")) } else { "" }
+        heard(d.ask("SCAN_RESULTS")?, known, current)
+    }
+    d.shut()
+    WifiReply { adapter: true, enabled: true, networks: match r { .Ok(list) => list.clone(), .Err(_) => [] } }
+}
+
+/// The network a radio is on and how well it hears it; empty when it is on none.
+pub fn wifi_now(name: str) -> (str, u64) needs { Kernel } {
+    let d = door_of(name) catch { std.os.Errno { .. } => return ("", 0) }
+    let r: Result<(str, u64), std.os.Errno> = try {
+        let s = d.ask("STATUS")?
+        if named(s, "wpa_state") != "COMPLETED" { ("", 0u64) } else {
+            (plain_name(named(s, "ssid")), percent(dbm_of(named(d.ask("SIGNAL_POLL")?, "RSSI"))))
+        }
+    }
+    d.shut()
+    match r { .Ok(x) => x.clone(), .Err(_) => ("", 0) }
+}
+
+/// Joins a network, and rejoins it by itself from then on. A password that was not taken is not kept.
+pub fn join_wifi(ssid: str, password: str) -> Reply needs { Kernel } {
+    if ssid == "" || ssid.len() > 32 { return Reply.Refused { why: "that is not a network's name" } }
+    for i in 0..password.len() { if password.byte(i) < 32 { return Reply.Refused { why: "a password has no such letters" } } }
+    let .Some(name) = radio() else { return Reply.Refused { why: "this machine has no Wi-Fi" } }
+    if exists(OFF) { return Reply.Refused { why: "Wi-Fi is turned off" } }
+    let d = door_of(name) catch { std.os.Errno { code } => return Reply.Refused { why: "the radio does not answer: ${errno_text(code)}" } }
+    let r: Result<Reply, std.os.Errno> = try { join_by(d, ssid, password)? }
+    // Joining one turns the others off; they count again now, for when this one is out of reach.
+    let _ = (try d.ask("ENABLE_NETWORK all")).ok()
+    d.shut()
+    match r { .Ok(x) => x.clone(), .Err(e) => Reply.Refused { why: "the radio did not do it: ${errno_text(e.code)}" } }
+}
+
+priv fn join_by(d: Door, ssid: str, password: str) -> Reply needs { Kernel } fails { std.os.Errno } {
+    d.does("ATTACH")?
+    let id = ""
+    for k in known_networks(d.ask("LIST_NETWORKS")?) { if k.1 == ssid { id = k.0.clone() } }
+    let made = id == ""
+    if made {
+        let asks = ""
+        let flags = ""
+        for again in 0..3 {
+            for h in heard(d.ask("SCAN_RESULTS")?, [], "") { if h.ssid == ssid { asks = h.asks.clone() } }
+            for l in d.ask("SCAN_RESULTS")?.lines() { let f = l.split("\t"); if f.len() >= 5 && plain_name(f[4]) == ssid { flags = f[3].clone() } }
+            if asks != "" { break }
+            let _ = d.ask("SCAN")?
+            let _ = d.event(["CTRL-EVENT-SCAN-RESULTS"], 10_000)
+        }
+        if asks == "" { return Reply.Refused { why: "no network called $ssid is in reach" } }
+        if asks == "account" { return Reply.Refused { why: "$ssid asks for a user name as well, and this machine cannot join that kind yet" } }
+        if asks == "wep" { return Reply.Refused { why: "$ssid is locked in a way that has protected nothing for twenty years" } }
+        if asks == "password" && password == "" { return Reply.NeedsPassword }
+        id = d.ask("ADD_NETWORK")?.trim()
+        d.does("SET_NETWORK $id ssid ${hex(ssid)}")?
+        if asks == "nothing" { d.does("SET_NETWORK $id key_mgmt ${if flags.contains("OWE") { "OWE" } else { "NONE" }}")? }
+    }
+    if password != "" {
+        let set: Result<(), std.os.Errno> = try {
+            d.does("SET_NETWORK $id key_mgmt WPA-PSK WPA-PSK-SHA256 SAE")?
+            d.does("SET_NETWORK $id ieee80211w 1")?
+            d.does("SET_NETWORK $id sae_password \"$password\"")?
+            // The older way takes 8 to 63 letters, and a shorter password cannot be one for it.
+            if password.len() >= 8 && password.len() < 64 { d.does("SET_NETWORK $id psk \"$password\"")? }
+        }
+        if set is .Err(_) { if made { let _ = d.ask("REMOVE_NETWORK $id")? }; return Reply.NeedsPassword }
+    }
+    d.does("SELECT_NETWORK $id")?
+    let wrong = "WRONG_KEY"
+    let out = d.event(["CTRL-EVENT-CONNECTED", wrong, "pre-shared key may be incorrect", "reason=AUTH_FAILED", "CTRL-EVENT-AUTH-REJECT"], 30_000)
+    if out == .Some("CTRL-EVENT-CONNECTED") {
+        d.does("SAVE_CONFIG")?
+        keep_networks()
+        return Reply.Done
+    }
+    if made { let _ = d.ask("REMOVE_NETWORK $id")? }
+    if out.is_some() { Reply.NeedsPassword } else { Reply.Refused { why: "$ssid did not answer" } }
+}
+
+priv fn keep_networks() needs { Kernel } {
+    if !exists("/var/lib/os") { return () }
+    let all = read_file(CONF) catch { std.os.Errno { .. } => return () }
+    save_file(KEPT, networks_of(all.to_str() ?? ""), 0o600) catch { std.os.Errno { .. } => warn("network", "the network could not be kept") }
+}
+
+pub fn forget_wifi(ssid: str) -> Option<str> needs { Kernel } {
+    let .Some(name) = radio() else { return .Some("this machine has no Wi-Fi") }
+    let d = door_of(name) catch { std.os.Errno { code } => return .Some("the radio does not answer: ${errno_text(code)}") }
+    let r: Result<(), std.os.Errno> = try {
+        for k in known_networks(d.ask("LIST_NETWORKS")?) { if k.1 == ssid { d.does("REMOVE_NETWORK ${k.0}")? } }
+        d.does("SAVE_CONFIG")?
+    }
+    d.shut()
+    keep_networks()
+    match r { .Ok(_) => .None, .Err(e) => .Some("the radio did not do it: ${errno_text(e.code)}") }
+}
+
+pub fn switch_wifi(on: bool) -> Option<str> needs { Kernel } {
+    if on { unlink(OFF) catch { std.os.Errno { .. } => {} } } else {
+        save_file(OFF, "", 0o644) catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
+    }
+    if radios(on) { .None } else { .Some("the radio did not take it") }
+}
+
+/// Turns every Wi-Fi radio on or off, the way the key on a laptop does.
+priv fn radios(on: bool) -> bool needs { Kernel } {
+    let e: [u8; 8] = [0; 8]
+    e[4] = 1
+    e[5] = 3
+    e[6] = if on { 0 } else { 1 }
+    let r: Result<(), std.os.Errno> = try {
+        let fd = open("/dev/rfkill", O_WRONLY, 0)?
+        defer close(fd)
+        write_all(fd, e)?
+    }
+    r.is_ok()
+}

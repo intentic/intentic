@@ -1,0 +1,15 @@
+/// One program, five uses. As PID 1 it is the init, and inside a sandbox's virtual machine what starts its agent (guest.blood). The kernel starts it as `modprobe` when something asks for
+/// a file system, a socket family or a cipher that is a module. The container engine starts it as the runtime of virtual
+/// machines (microvm.blood). Started any other way it is `os`, the command
+/// that asks a running machine for something.
+namespace base
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Kernel } {
+        if getpid() == 1 { if is_guest() { guest_init() } else { init() }; return 1 }
+        if is_microvm_runtime() { return microvm_runtime() }
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "-q" && args[1] == "--" { load_by_name(args[2]); return 0 }
+        client(args)
+    }
+}

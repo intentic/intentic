@@ -1,0 +1,73 @@
+#!/bin/bash
+# Build Intentic OS from this folder and pinned downloads: build.sh <out dir>
+#
+# Needs Nix, which brings every other tool (nix/default.nix), and about 30 GB in $OS_WORK. The first run compiles the
+# kernel; later ones take a minute.
+#
+# OS_WORK        where the kernel is unpacked and built, kept between runs (default: ~/.cache/intentic-os)
+# IC             the static `ic` program (_tools/scripts/build/build-ic.sh linux-x64); without it the image is a machine
+#                that runs containers and knows nothing of sandboxes
+# OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
+# and what image/assemble.sh takes: OS_EDITION (server or desktop), OS_VERSION, OS_CHANNEL, OS_REPOSITORY, OS_SIGN_KEY, OS_SIGN_CERT,
+# OS_RELEASE_CERT, OS_HARNESS, OS_EXTRA_CMDLINE
+#
+# OS_ONLY=inputs stops when the kernel and the base are built and leaves their places in $OS_WORK/inputs, a file to
+# source, for test/make-images.sh.
+set -euo pipefail
+# Read whole before any of it runs: it takes minutes, and an edit meanwhile would otherwise be run from the middle.
+{
+here=$(cd "$(dirname "$0")" && pwd)
+work=${OS_WORK:-$HOME/.cache/intentic-os}
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+linux=7.3.10
+linux_sha256=42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+
+# Both before either is read: the first brings a PATH of its own, without Nix on it.
+nix-build "$here/nix" -A env -o "$work/env" > /dev/null
+[ "${OS_EDITION:-}" != desktop ] || nix-build "$here/nix" -A desktopEnv -o "$work/desktop-env" > /dev/null
+# shellcheck source=/dev/null
+. "$work/env"
+# shellcheck source=/dev/null
+[ "${OS_EDITION:-}" != desktop ] || . "$work/desktop-env"
+
+# ---- the kernel: unpacked once for each version, patch and compiler, and built again when an option changes
+sum() { cat "$@" | sha256sum | cut -c1-32; }
+source=$linux-$(sum "$here"/kernel/patches/* <(grep -o 'nixpkgs/archive/[0-9a-f]*' "$here/nix/default.nix"))
+want=$source-$(sum "$here/kernel/base.config" "$here/kernel/build-kernel.sh" "$here/image/microcode.py")
+export KERNEL_SRC=$work/linux-$linux KERNEL_OUT=$work/kernel
+if [ "$(cat "$work/kernel.source" 2> /dev/null)" != "$source" ]; then
+  tar=$work/linux-$linux.tar.xz
+  [ -f "$tar" ] || curl -fL --retry 3 -o "$tar" "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$linux.tar.xz"
+  echo "$linux_sha256  $tar" | sha256sum -c - > /dev/null
+  rm -rf "$KERNEL_SRC" "$KERNEL_OUT" "$work/kernel.source" "$work/kernel.built"
+  tar -xf "$tar" -C "$work"
+  for p in "$here"/kernel/patches/*.patch; do patch -s -p1 -d "$KERNEL_SRC" < "$p"; done
+  echo "$source" > "$work/kernel.source"
+fi
+if [ "$(cat "$work/kernel.built" 2> /dev/null)" != "$want" ]; then
+  python3 "$here/image/microcode.py" "$OS_MICROCODE_FROM/GenuineIntel.bin" "$OS_MICROCODE_FROM/amd-ucode" "$work/microcode"
+  export OS_MICROCODE=$work/microcode
+  "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" config
+  # An option the kernel did not take is one we think we have.
+  [ ! -s "$KERNEL_OUT/config.missed" ] || exit 1
+  "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel.log" 2>&1 || { tail -30 "$work/kernel.log"; exit 1; }
+  echo "$want" > "$work/kernel.built"
+fi
+
+# ---- the base
+export BASE=$work/base
+# Blood keeps what it built beside the package it builds; that belongs in the work folder.
+rm -rf "$work/base-src" && cp -r "$here/base" "$work/base-src" && rm -rf "$work/base-src/.blood"
+[ ! -d "$work/base-store" ] || mv "$work/base-store" "$work/base-src/.blood"
+(cd "$work/base-src" && blood test && blood build base.main --target x86_64-unknown-linux-musl -o "$BASE")
+mv "$work/base-src/.blood" "$work/base-store"
+
+[ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
+if [ "${OS_ONLY:-}" = inputs ]; then
+  { cat "$work/env"; [ "${OS_EDITION:-}" != desktop ] || cat "$work/desktop-env"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
+  exit 0
+fi
+"$here/image/assemble.sh" "$1"
+exit
+}

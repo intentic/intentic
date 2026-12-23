@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::{events, lock, network, power, sound, tool, Paths};
+use super::{base, events, lock, network, power, sound, tool, Paths};
 use crate::util::Result;
 
 /* `ic os watch [--json]`: THE SYSTEM BAR'S STATE AS IT CHANGES (2026-12-07). One long-lived process that prints the whole
@@ -26,6 +26,8 @@ Each part is read again only when its source says it changed (os/events.rs), nev
   default sink moving, a card's port (headphones plugged in);
 - the battery on the kernel's power_supply uevents (a charger plugged in or out), and, while there is a battery, a read
   of its level every 30 s: sysfs has no event for a level that drifts down, and that read opens files, it starts nothing;
+- on Intentic OS's own base (os/base.rs) the network and the update are read again when the base writes its files anew,
+  and a Wi-Fi signal with the battery's level;
 - the update on `/run/ostree/staged-deployment` appearing or going (inotify), the file bootc's staging writes;
 - the lock on its folder (inotify), where `ic os lock` keeps the PIN and the idle time.
 
@@ -203,6 +205,17 @@ impl Reading {
         self.power
             .as_ref()
             .is_some_and(|power| power["battery"] == true)
+    }
+
+    /// Whether something shown here changes without anybody saying so.
+    fn drifts(&self, on_base: bool) -> bool {
+        self.has_battery() || (on_base && self.on_wifi())
+    }
+
+    fn on_wifi(&self) -> bool {
+        self.network
+            .as_ref()
+            .is_some_and(|network| network["kind"] == "wifi")
     }
 
     /// Take a strength NetworkManager reported for the access point in use. Pure.
@@ -427,7 +440,11 @@ impl Watcher {
             self.reading.power = Some(power::read_status(&self.paths));
         }
         if stale.has(Part::Update) {
-            self.reading.update_staged = self.paths.ostree_run().join("staged-deployment").exists();
+            self.reading.update_staged = if base::here() {
+                base::question("Status").is_ok_and(|status| status["waiting"] != "")
+            } else {
+                self.paths.ostree_run().join("staged-deployment").exists()
+            };
         }
         if stale.has(Part::Lock) {
             self.reading.lock = serde_json::to_value(lock::current(&self.paths)).ok();
@@ -461,15 +478,22 @@ pub fn follow(mut each: impl FnMut(&Value) -> bool) -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let source = std::sync::Arc::new(std::sync::Mutex::new(None));
     // The sources first, so nothing that changes during the first read goes unheard.
-    start_network(tx.clone(), source.clone());
+    // On Intentic OS's own base each of the two is a file in a folder, written anew when it changes.
+    let on_base = base::here();
+    if !on_base {
+        start_network(tx.clone(), source.clone());
+    }
     start_sound(tx.clone());
     if !events::on_uevents("power_supply", Event::Stale(Part::Power), tx.clone()) {
         crate::ui::warn("the kernel's device events cannot be read, so a charger is noticed only with the battery's level");
     }
-    let folders = vec![
-        (paths.ostree_run(), Part::Update),
-        (lock::folder(&paths), Part::Lock),
-    ];
+    let mut folders = vec![(lock::folder(&paths), Part::Lock)];
+    if on_base {
+        folders.push((paths.at("/run/os"), Part::Network));
+        folders.push((paths.at("/var/lib/os"), Part::Update));
+    } else {
+        folders.push((paths.ostree_run(), Part::Update));
+    }
     let (file_tx, file_rx) = mpsc::channel();
     if events::watch_dirs(folders, file_tx).is_some() {
         let tx = tx.clone();
@@ -496,7 +520,7 @@ pub fn follow(mut each: impl FnMut(&Value) -> bool) -> Result<()> {
     }
     let mut battery_due = watcher
         .reading
-        .has_battery()
+        .drifts(on_base)
         .then(|| Instant::now() + BATTERY_EVERY);
     // allow(product-polling): blocks on the sources' events; the one clock is the battery's level, which sysfs gives no
     // event for as it drifts, read (files, no process) every 30 s and only while there is a battery.
@@ -505,7 +529,13 @@ pub fn follow(mut each: impl FnMut(&Value) -> bool) -> Result<()> {
             None => rx.recv().ok(),
             Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Ok(event) => Some(event),
-                Err(mpsc::RecvTimeoutError::Timeout) => Some(Event::Stale(Part::Power)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // The base does not say when a Wi-Fi signal wavers, so it is read with the battery.
+                    if on_base && watcher.reading.on_wifi() {
+                        let _ = tx.send(Event::Stale(Part::Network));
+                    }
+                    Some(Event::Stale(Part::Power))
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => None,
             },
         };
@@ -525,7 +555,7 @@ pub fn follow(mut each: impl FnMut(&Value) -> bool) -> Result<()> {
         if stale.has(Part::Power) {
             battery_due = watcher
                 .reading
-                .has_battery()
+                .drifts(on_base)
                 .then(|| Instant::now() + BATTERY_EVERY);
         }
         if (changed || watcher.reading != before) && !each(&watcher.reading.value()) {

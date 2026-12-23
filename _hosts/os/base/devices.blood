@@ -1,0 +1,231 @@
+/// Loads the kernel module for every piece of hardware, at boot and as things are plugged in.
+///
+/// The kernel names each device with a "modalias" and each module says in `modules.alias` which of those
+/// it drives. Matching the two is all udev does for loading. The table is read once and split by bus, so
+/// a device is held against its own bus's few hundred patterns and not against all of them.
+namespace base
+
+struct Alias { pattern: str, module: str }
+
+struct Modules {
+    dir: str
+    by_bus: Map<str, Vec<Alias>>
+    /// A module's file, and the files it needs loaded first.
+    files: Map<str, Vec<str>>
+    loaded: Set<str>
+}
+
+/// Wanted on every machine, and named by no device.
+const ALWAYS: [str; 8] = ["vhost_net", "vhost_vsock", "ntsync", "tcp_bbr", "wireguard", "tls", "loop", "uinput"]
+const LOADERS: u64 = 4
+
+/// Devices this machine must have to boot are built into the kernel, so nothing waits for this service.
+pub fn devices_service() needs { Kernel } {
+    let events = uevent_socket() catch { std.os.Errno { code } => { warn("devices", errno_text(code)); return () } }
+    let m = read_modules()
+    // The security chip, the network and the screen first: those are waited for. The rest is shared out among a few
+    // processes, and a module two of them ask for is loaded once, by the kernel's own care.
+    let first: Vec<str> = []
+    let rest: Vec<str> = []
+    for a in move present_devices() { if a.contains("MSFT0101") || a.contains("bc02") || a.contains("bc03") { first.push(a) } else { rest.push(a) } }
+    let all: Vec<str> = []
+    for a in first { all.push(a.clone()) }
+    for a in rest { all.push(a.clone()) }
+    let helpers: Vec<Forked> = []
+    for w in 0..LOADERS {
+        let f = fork_into(-1, 0) catch { std.os.Errno { .. } => continue }
+        if f.pid == 0 {
+            let i = w
+            while i < all.len() { load_for(mut m, all[i]); i += LOADERS }
+            i = w
+            while i < ALWAYS.len { load(mut m, ALWAYS[i].clone()); i += LOADERS }
+            // Virtual machines, the way this processor does them: tried on the other maker's, the driver complains on the screen.
+            let processor = read_text("/sys/devices/system/cpu/modalias") ?? ""
+            if w == 0 && processor.contains(",0085,") { load(mut m, "kvm_intel") }
+            if w == 0 && processor.contains(",00C2,") { load(mut m, "kvm_amd") }
+            exit(0)
+        }
+        helpers.push(f)
+    }
+    for f in helpers { let _ = wait_for(f.pid); close(f.pidfd) }
+    say("devices", "every device has its driver after ${now_ms()} ms")
+    note_devices()
+    save_file("/run/os/devices", "", 0o644) catch { std.os.Errno { .. } => {} }
+    let buf = zeros(16384)
+    while true {
+        let n = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
+        if n == 0 { continue }
+        let e = uevent(buf[0..n])
+        if e.action == "add" || e.action == "change" { if e.modalias != "" { load_for(mut m, e.modalias) } }
+        pass_on(events, buf[0..n], e)
+    }
+}
+
+/// What the kernel asks for by name: a module, or an alias such as `fs-ntfs3` or `net-pf-40`.
+pub fn load_by_name(name: str) needs { Kernel } {
+    let m = read_modules()
+    load(mut m, name)
+    load_for(mut m, name)
+}
+
+pub struct Uevent { action: str, subsystem: str, path: str, modalias: str }
+
+/// A kernel event: `KEY=value` strings, each ended by a NUL.
+priv fn uevent(b: [u8]) -> Uevent {
+    let e = Uevent { action: "", subsystem: "", path: "", modalias: "" }
+    let from: u64 = 0
+    for i in 0..b.len {
+        if b[i] != 0 { continue }
+        let line = std.text.from_utf8_slice(b[from..i]) catch { std.Malformed { .. } => "" }
+        from = i + 1
+        if line.starts_with("ACTION=") { e.action = line[7..line.len()].clone() }
+        if line.starts_with("SUBSYSTEM=") { e.subsystem = line[10..line.len()].clone() }
+        if line.starts_with("DEVPATH=") { e.path = line[8..line.len()].clone() }
+        if line.starts_with("MODALIAS=") { e.modalias = line[9..line.len()].clone() }
+    }
+    e
+}
+
+pub fn uevent_socket() -> i32 needs { Kernel } fails { std.os.Errno } {
+    let fd = socket(AF_NETLINK, SOCK_DGRAM, 15)?
+    let big: [u8; 4] = [0; 4]
+    put32(mut big, 0, 8_388_608)
+    set_option(fd, 1, 33, big) catch { std.os.Errno { .. } => {} }
+    let a: [u8; 12] = [0; 12]
+    put16(mut a, 0, AF_NETLINK)
+    put32(mut a, 8, 1)
+    bind(fd, a)?
+    fd
+}
+
+/// Every modalias under /sys/devices. Each bus lists its devices flat, so no tree has to be walked.
+priv fn present_devices() -> Vec<str> needs { Kernel } {
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new<str>()
+    for bus in list_dir("/sys/bus") {
+        for d in list_dir("/sys/bus/$bus/devices") {
+            if read_text("/sys/bus/$bus/devices/$d/modalias") is .Some(a) {
+                if a != "" && seen.insert(a.clone()) { out.push(a) }
+            }
+        }
+    }
+    out
+}
+
+priv fn read_modules() -> Modules needs { Kernel } {
+    let version = read_text("/proc/sys/kernel/osrelease") ?? ""
+    let m = Modules { dir: "/usr/lib/modules/$version", by_bus: Map.new<str, Vec<Alias>>(), files: Map.new<str, Vec<str>>(), loaded: Set.new<str>() }
+    for line in (read_text("${m.dir}/modules.dep") ?? "").lines() {
+        let at = line.find(":") catch { NotFound { .. } => continue }
+        let chain: Vec<str> = [line[0..at].clone()]
+        for w in words(line[at + 1..line.len()].clone()) { chain.push(w.clone()) }
+        m.files.insert(module_name(line[0..at].clone()), chain)
+    }
+    for line in (read_text("${m.dir}/modules.alias") ?? "").lines() {
+        if !line.starts_with("alias ") { continue }
+        let w = words(line.clone())
+        if w.len() != 3 { continue }
+        let bus = bus_of(w[1])
+        let one = Alias { pattern: w[1].clone(), module: w[2].clone() }
+        let list = m.by_bus.remove(bus) ?? []
+        list.push(one)
+        m.by_bus.insert(bus, list)
+    }
+    m
+}
+
+/// `kernel/drivers/net/foo-bar.ko` is the module `foo_bar`.
+fn module_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    let name = path[from..path.len()].clone()
+    let end = name.find(".ko") catch { NotFound { .. } => name.len() }
+    let bare = name[0..end].clone()
+    bare.replace("-", "_")
+}
+
+/// `pci` of `pci:v00008086…`. The patterns of ACPI's own devices are written `acpi*:MSFT0101:*`.
+pub fn bus_of(alias: str) -> str {
+    let at = alias.find(":") catch { NotFound { .. } => return "" }
+    let bus = alias[0..at].clone()
+    bus.replace("*", "")
+}
+
+priv fn load_for(mut m: Modules, alias: str) needs { Kernel } {
+    let wanted: Vec<str> = []
+    if m.by_bus.get_view(bus_of(alias)) is .Some(list) {
+        for i in 0..list.len() { if matches(list[i].pattern, alias) { wanted.push(list[i].module.clone()) } }
+    }
+    for w in wanted { load(mut m, w) }
+}
+
+/// Loads a module after everything it needs. One that is there already, or whose hardware is not, is fine.
+priv fn load(mut m: Modules, name: str) needs { Kernel } {
+    let key = name.replace("-", "_")
+    if !m.loaded.insert(key.clone()) { return () }
+    let chain = m.files.get(key) catch { NotFound { .. } => return () }
+    for i in 0..chain.len() {
+        let file = chain[chain.len() - 1 - i].clone()
+        if i + 1 < chain.len() && !m.loaded.insert(module_name(file)) { continue }
+        let fd = open("${m.dir}/$file", O_RDONLY, 0) catch { std.os.Errno { .. } => continue }
+        let _ = Kernel.w2p3(313, fd.to_u64(), "\0", 0) catch {
+            std.os.Errno { code } => {
+                if code != EEXIST && code != ENODEV && code != EOPNOTSUPP { warn("devices", "${module_name(file)}: ${errno_text(code)}") }
+                0i64
+            }
+        }
+        close(fd)
+    }
+}
+
+/// Loads one module whose place is known, without reading the tables. It says nothing: the full search comes later.
+pub fn load_file(file: str) needs { Kernel } {
+    let version = read_text("/proc/sys/kernel/osrelease") ?? ""
+    let fd = open("/usr/lib/modules/$version/$file", O_RDONLY, 0) catch { std.os.Errno { .. } => return () }
+    let _ = Kernel.w2p3(313, fd.to_u64(), "\0", 0) catch { std.os.Errno { .. } => 0i64 }
+    close(fd)
+}
+
+/// Shell-style matching as `modules.alias` uses it: `*` is any run of characters, `?` one, `[a-z]` a set.
+pub fn matches(pattern: str, text: str) -> bool {
+    let p: u64 = 0
+    let t: u64 = 0
+    let star: Option<u64> = .None
+    let from: u64 = 0
+    while t < text.len() {
+        if p < pattern.len() && pattern.byte(p) == '*' {
+            star = .Some(p)
+            from = t
+            p += 1
+            continue
+        }
+        let step = if p < pattern.len() { one(pattern, p, text.byte(t)) } else { 0 }
+        if step > 0 { p += step; t += 1; continue }
+        // Back to the last star, which takes one character more.
+        let .Some(s) = star else { return false }
+        p = s + 1
+        from += 1
+        t = from
+    }
+    while p < pattern.len() && pattern.byte(p) == '*' { p += 1 }
+    p == pattern.len()
+}
+
+/// How many characters of the pattern at `p` stand for `c`, or 0 when they do not.
+priv fn one(pattern: str, p: u64, c: u8) -> u64 {
+    let k = pattern.byte(p)
+    if k == '?' { return 1 }
+    if k != '[' { return if k == c { 1 } else { 0 } }
+    let hit = false
+    let i = p + 1
+    while i < pattern.len() && pattern.byte(i) != ']' {
+        if i + 2 < pattern.len() && pattern.byte(i + 1) == '-' {
+            if c >= pattern.byte(i) && c <= pattern.byte(i + 2) { hit = true }
+            i += 3
+        } else {
+            if c == pattern.byte(i) { hit = true }
+            i += 1
+        }
+    }
+    if hit { i + 1 - p } else { 0 }
+}

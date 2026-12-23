@@ -1,0 +1,109 @@
+Wait for the root and for nothing else.
+
+With dm-mod.waitfor naming the root partition, dm-init and the root mount no longer wait for every other device
+to finish probing, and SATA ports are probed in a domain a boot does not synchronise with. On a machine that starts
+from NVMe or USB this takes away the 200-300 ms that empty SATA ports take to be found empty. A root that never appears
+is waited for half a minute instead of for ever, so a machine told to try a new system comes back from it by itself.
+
+diff -ruN a/drivers/ata/libata-core.c b/drivers/ata/libata-core.c
+--- a/drivers/ata/libata-core.c
++++ b/drivers/ata/libata-core.c
+@@ -6228,6 +6228,13 @@
+ }
+ EXPORT_SYMBOL_GPL(ata_port_probe);
+ 
++/*
++ * A domain of its own, which async_synchronize_full() leaves alone: a boot whose
++ * root is elsewhere does not wait for every empty SATA port to be found empty.
++ * Nothing probed here is __init code.
++ */
++static ASYNC_DOMAIN_EXCLUSIVE(ata_probe_domain);
++
+ static void async_port_probe(void *data, async_cookie_t cookie)
+ {
+ 	struct ata_port *ap = data;
+@@ -6240,13 +6247,13 @@
+ 	 * don't need to wait for port 0, only for later ports.
+ 	 */
+ 	if (!(ap->host->flags & ATA_HOST_PARALLEL_SCAN) && ap->port_no != 0)
+-		async_synchronize_cookie(cookie);
++		async_synchronize_cookie_domain(cookie, &ata_probe_domain);
+ 
+ 	ata_port_probe(ap);
+ 	ata_port_wait_eh(ap);
+ 
+ 	/* in order to keep device order, we need to synchronize at this point */
+-	async_synchronize_cookie(cookie);
++	async_synchronize_cookie_domain(cookie, &ata_probe_domain);
+ 
+ 	ata_scsi_scan_host(ap, 1);
+ }
+@@ -6329,7 +6336,8 @@
+ 	/* perform each probe asynchronously */
+ 	for (i = 0; i < host->n_ports; i++) {
+ 		struct ata_port *ap = host->ports[i];
+-		ap->cookie = async_schedule(async_port_probe, ap);
++		ap->cookie = async_schedule_domain(async_port_probe, ap,
++						   &ata_probe_domain);
+ 	}
+ 
+ 	return 0;
+@@ -6458,7 +6466,7 @@
+ 	struct ata_device *dev;
+ 
+ 	/* Ensure ata_port probe has completed */
+-	async_synchronize_cookie(ap->cookie + 1);
++	async_synchronize_cookie_domain(ap->cookie + 1, &ata_probe_domain);
+ 
+ 	/* Wait for any ongoing EH */
+ 	ata_port_wait_eh(ap);
+diff -ruN a/drivers/md/dm-init.c b/drivers/md/dm-init.c
+--- a/drivers/md/dm-init.c
++++ b/drivers/md/dm-init.c
+@@ -290,24 +290,24 @@
+ 	if (r)
+ 		goto out;
+ 
+-	DMINFO("waiting for all devices to be available before creating mapped devices");
+-	wait_for_device_probe();
++	/* With a device named, that one is all there is to wait for. */
++	if (!waitfor[0]) {
++		DMINFO("waiting for all devices to be available before creating mapped devices");
++		wait_for_device_probe();
++	}
+ 
+ 	for (i = 0; i < ARRAY_SIZE(waitfor); i++) {
+ 		if (waitfor[i]) {
+ 			dev_t dev;
++			int tries;
+ 
+ 			DMINFO("waiting for device %s ...", waitfor[i]);
+-			while (early_lookup_bdev(waitfor[i], &dev))
+-				fsleep(5000);
++			/* Half a minute, then the root mount fails and says so. */
++			for (tries = 0; tries < 60000 && early_lookup_bdev(waitfor[i], &dev); tries++)
++				fsleep(500);
+ 		}
+ 	}
+ 
+-	if (waitfor[0]) {
+-		wait_for_device_probe();
+-		DMINFO("all devices available");
+-	}
+-
+ 	list_for_each_entry(dev, &devices, list) {
+ 		if (dm_early_create(&dev->dmi, dev->table,
+ 				    dev->target_args_array))
+diff -ruN a/init/do_mounts.c b/init/do_mounts.c
+--- a/init/do_mounts.c
++++ b/init/do_mounts.c
+@@ -469,7 +469,8 @@
+ 	 * For example, it is not atypical to wait 5 seconds here
+ 	 * for the touchpad of a laptop to initialize.
+ 	 */
+-	wait_for_device_probe();
++	if (early_lookup_bdev(saved_root_name, &ROOT_DEV))
++		wait_for_device_probe();
+ 
+ 	md_run_setup();
+ 

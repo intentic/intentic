@@ -1,0 +1,25 @@
+Kata's agent starts a command in a container whose cgroup is divided (cgroup.subtree_control), as runc does.
+
+--- a/src/agent/rustjail/src/container.rs
++++ b/src/agent/rustjail/src/container.rs
+@@ -1651,7 +1651,19 @@
+     // For SystemdManger, apply must be precede set because we can only create a systemd unit with specific processes(pids).
+     if res.is_some() {
+         info!(logger, "apply processes to cgroups!");
+-        cm.apply(p.pid)?;
++        if let Err(refused) = cm.apply(p.pid) {
++            // A container that gave its own cgroup children with controllers may hold no process in it any more, so
++            // the kernel refuses one from outside. It goes where the container's first process is, as with runc.
++            if p.init || st.pid <= 0 {
++                return Err(refused);
++            }
++            let own = fs::read_to_string(format!("/proc/{}/cgroup", st.pid))?;
++            let Some(path) = own.lines().find_map(|l| l.strip_prefix("0::")) else {
++                return Err(refused);
++            };
++            fs::write(format!("/sys/fs/cgroup{path}/cgroup.procs"), p.pid.to_string())
++                .with_context(|| format!("add task {} to cgroup {}", p.pid, path))?;
++        }
+     }
+ 
+     if p.init {

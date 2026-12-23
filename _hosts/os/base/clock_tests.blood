@@ -1,0 +1,30 @@
+namespace base
+
+test "an answer half a second ahead says so, whatever the way there took" {
+    let b = zeros(48)
+    b[0] = 0x24
+    b[1] = 2
+    for i in 0..8 { b[24 + i] = (i + 1).to_u8() }
+    // 2026-12-23 00:00:00 is 1798329600, and 2208988800 is 1970 counted from 1900.
+    let t: u64 = 1_798_329_600 + 2_208_988_800
+    put_be32(mut b, 32, t & 0xffffffff)
+    put_be32(mut b, 36, 0x80000000)
+    put_be32(mut b, 40, t & 0xffffffff)
+    put_be32(mut b, 44, 0x80000000)
+    let here: i64 = 1_798_329_600 * 1_000_000_000
+    let got = time_answer(b, [1, 2, 3, 4, 5, 6, 7, 8], here - 20_000_000, here + 20_000_000)
+    assert got == .Some(500_000_000i64)
+    assert time_answer(b, [9, 2, 3, 4, 5, 6, 7, 8], here, here).is_none()
+}
+
+test "one wrong server does not move the middle" {
+    assert middle([5, -900000, 7]) == 5
+    assert middle([4, 6]) == 5
+}
+
+test "an address in text is a socket's address" {
+    let a = address_of("162.159.200.1", 123) ?? []
+    assert a.len() == 16 && a[3] == 123 && a[4] == 162 && a[7] == 1
+    let b = address_of("2606:4700:f1::1", 123) ?? []
+    assert b.len() == 28 && b[8] == 0x26 && b[9] == 0x06 && b[12] == 0 && b[13] == 0xf1 && b[23] == 1
+}

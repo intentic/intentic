@@ -1,0 +1,305 @@
+/// USB sticks and memory cards: what is on them, opening one to read, and letting go of it.
+///
+/// A drive is opened read-only and its programs are never run. Nothing opens by itself: a stick that is
+/// plugged in is only looked at, and the kernel reads its file system when the owner asks for a file.
+namespace base
+
+@derive(std.Json) pub struct Drive {
+    pub device: str
+    /// The whole drive it is on, which is what gets pulled out.
+    pub disk: str
+    pub label: str
+    pub size: u64
+    pub filesystem: str
+    /// Where its files are, or empty while it is closed.
+    pub mountedAt: str
+    pub readOnly: bool
+    pub model: str
+    /// `usb`, `card` or `other`.
+    pub kind: str
+}
+
+const DRIVES_AT: str = "/run/media/intentic"
+
+/// What a file system calls itself.
+pub struct Mark { kind: str, label: str }
+
+pub fn drives() -> Vec<Drive> needs { Kernel } {
+    let out: Vec<Drive> = []
+    let ours = match root_slice() { .Some(s) => s.disk.clone(), .None => "" }
+    let mounts = read_text("/proc/self/mounts") ?? ""
+    let all = slices()
+    for d in list_dir("/sys/block") {
+        if d == ours || sysfs_number("/sys/block/$d/size") == 0 { continue }
+        let kind = kind_of(d)
+        if kind == "" { continue }
+        let nodes: Vec<str> = []
+        for s in all { if s.disk == d { nodes.push(s.node.clone()) } }
+        if nodes.len() == 0 { nodes.push(d.clone()) }
+        let found: Vec<Drive> = []
+        let machine = false
+        for node in nodes {
+            let at = place_of(mounts, "/dev/$node")
+            if at != "" && !at.starts_with("/run/media/") { machine = true }
+            let mark = mark_of("/dev/$node") catch { std.os.Errno { .. } => continue }
+            if mark.kind == "" { continue }
+            found.push(Drive {
+                device: "/dev/$node"
+                disk: "/dev/$d"
+                label: mark.label.clone()
+                size: sysfs_number("/sys/class/block/$node/size") * 512
+                filesystem: mark.kind.clone()
+                mountedAt: at
+                readOnly: sysfs_number("/sys/class/block/$node/ro") == 1
+                model: (read_text("/sys/block/$d/device/model") ?? read_text("/sys/block/$d/device/name") ?? "").trim()
+                kind: kind.clone()
+            })
+        }
+        if machine { continue }
+        for f in move found { out.push(f) }
+    }
+    out
+}
+
+/// What kind of drive that can be pulled out this is, or nothing when it belongs to the machine.
+priv fn kind_of(disk: str) -> str needs { Kernel } {
+    if disk.starts_with("dm-") || disk.starts_with("loop") || disk.starts_with("zram") || disk.starts_with("ram") || disk.starts_with("sr") { return "" }
+    let at = read_link("/sys/block/$disk") ?? ""
+    if at.contains("/usb") { return "usb" }
+    if disk.starts_with("mmcblk") { return if (read_text("/sys/block/$disk/device/type") ?? "") == "SD" { "card" } else { "" } }
+    if sysfs_number("/sys/block/$disk/removable") == 1 { "other" } else { "" }
+}
+
+/// Where a device is mounted, out of the kernel's list, or nothing.
+pub fn place_of(mounts: str, device: str) -> str {
+    for l in mounts.lines() {
+        let w = words(l.clone())
+        if w.len() > 1 && w[0] == device { return w[1].replace("\\040", " ") }
+    }
+    ""
+}
+
+priv fn mark_of(path: str) -> Mark needs { Kernel } fails { std.os.Errno } {
+    let fd = open(path, O_RDONLY, 0)?
+    defer close(fd)
+    let head = zeros(69632)
+    pread_all(fd, mut head, 0)?
+    let m = mark(head)
+    // These two keep their label among their files.
+    if m.kind == "vfat" || m.kind == "exfat" {
+        let (at, size) = root_folder(head)
+        let folder = zeros(size)
+        if size > 0 { pread_all(fd, mut folder, at) catch { std.os.Errno { .. } => {} } }
+        let named = folder_label(folder, m.kind == "exfat")
+        if named != "" { m.label = named }
+    }
+    if m.kind == "ntfs3" {
+        let record = zeros(4096)
+        pread_all(fd, mut record, volume_record(head)) catch { std.os.Errno { .. } => {} }
+        m.label = ntfs_label(record)
+    }
+    m
+}
+
+/// The file system whose first 68 KiB these are. An empty kind is one that holds no files, or none at all.
+pub fn mark(b: [u8]) -> Mark {
+    if has(b, 3, "EXFAT   ") { return Mark { kind: "exfat", label: "" } }
+    if has(b, 3, "NTFS    ") { return Mark { kind: "ntfs3", label: "" } }
+    if has(b, 0, "XFSB") { return Mark { kind: "xfs", label: name_at(b, 108, 12) } }
+    if le16(b, 1080) == 0xef53u16 { return Mark { kind: "ext4", label: name_at(b, 1144, 16) } }
+    if has(b, 65600, "_BHRfS_M") { return Mark { kind: "btrfs", label: name_at(b, 65835, 256) } }
+    if has(b, 32769, "CD001") { return Mark { kind: "iso9660", label: name_at(b, 32808, 32) } }
+    if has(b, 32769, "BEA01") { return Mark { kind: "udf", label: "" } }
+    if b[510] == 0x55u8 && b[511] == 0xaau8 {
+        if has(b, 82, "FAT32") { return Mark { kind: "vfat", label: fat_name(b, 71) } }
+        if has(b, 54, "FAT") { return Mark { kind: "vfat", label: fat_name(b, 43) } }
+    }
+    Mark { kind: "", label: "" }
+}
+
+priv fn has(b: [u8], at: u64, text: str) -> bool {
+    for i in 0..text.len() { if b[at + i] != text.byte(i) { return false } }
+    true
+}
+
+/// A name of at most `most` bytes, ended by a NUL or by spaces. Control characters are left out: it is shown to people.
+priv fn name_at(b: [u8], at: u64, most: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..most {
+        if b[at + i] == 0 { break }
+        if b[at + i] >= ' ' && b[at + i] != 127 { out.push_byte(b[at + i]) }
+    }
+    let s = out.to_str() catch { std.Malformed { .. } => "" }
+    s.trim()
+}
+
+priv fn fat_name(b: [u8], at: u64) -> str {
+    let s = name_at(b, at, 11)
+    if s == "NO NAME" { "" } else { s }
+}
+
+/// Where the root folder of a FAT or exFAT file system starts, and how much of it is worth reading.
+pub fn root_folder(b: [u8]) -> (u64, u64) {
+    if has(b, 3, "EXFAT   ") {
+        let (sector, cluster) = (b[108].to_u64(), b[109].to_u64())
+        let root = le32(b, 96).to_u64()
+        if sector > 12 || cluster > 25 - sector || root < 2 { return (0, 0) }
+        return ((le32(b, 88).to_u64() + ((root - 2) << cluster)) << sector, 4096)
+    }
+    let sector = le16(b, 11).to_u64()
+    let tables = le16(b, 14).to_u64() + b[16].to_u64() * (if le16(b, 22) != 0 { le16(b, 22).to_u64() } else { le32(b, 36).to_u64() })
+    let root = le32(b, 44).to_u64()
+    if le16(b, 17) != 0 || root < 2 { return (tables * sector, 512) }
+    ((tables + (root - 2) * b[13].to_u64()) * sector, 512)
+}
+
+/// The label among the entries of a root folder.
+pub fn folder_label(b: [u8], ex: bool) -> str {
+    for i in 0..b.len / 32 {
+        let at = i * 32
+        if b[at] == 0 { break }
+        if ex {
+            if b[at] == 0x83u8 && b[at + 1] <= 11 { return wide_name(b, at + 2, b[at + 1].to_u64()) }
+        } else {
+            if b[at] != 0xe5u8 && b[at + 11] & 0x3f == 0x08 { return fat_name(b, at) }
+        }
+    }
+    ""
+}
+
+/// Where NTFS keeps its record about the volume: the fourth of its table of files.
+priv fn volume_record(b: [u8]) -> u64 {
+    let per = b[13].to_u64()
+    let cluster = le16(b, 11).to_u64() * (if per > 128 { 1 << (256 - per) } else { per })
+    // A size as a power of two is written as its negative.
+    let size = if b[64] > 240 { 1u64 << (256 - b[64].to_u64()) } else { b[64].to_u64() * cluster }
+    le64(b, 48) * cluster + 3 * size
+}
+
+/// The label out of that record: its attribute of kind 0x60.
+pub fn ntfs_label(b: [u8]) -> str {
+    if !has(b, 0, "FILE") { return "" }
+    let at = le16(b, 20).to_u64()
+    while at + 24 < b.len {
+        let kind = le32(b, at)
+        let size = le32(b, at + 4).to_u64()
+        if kind == 0xffffffffu32 || size < 24 { break }
+        if kind == 0x60u32 {
+            let bytes = le32(b, at + 16).to_u64()
+            let from = at + le16(b, at + 20).to_u64()
+            if from + bytes > b.len { return "" }
+            return wide_name(b, from, bytes / 2)
+        }
+        at += size
+    }
+    ""
+}
+
+/// UTF-16 as the text it is.
+priv fn wide_name(b: [u8], at: u64, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < count {
+        let c = le16(b, at + 2 * i).to_u32()
+        i += 1
+        if c >= 0xd800 && c < 0xdc00 && i < count {
+            c = 0x10000 + ((c - 0xd800) << 10) + (le16(b, at + 2 * i).to_u32() - 0xdc00)
+            i += 1
+        }
+        if c < 32 || c == 127 { continue }
+        if c < 0x80 { out.push_byte(c.to_u8()); continue }
+        if c < 0x800 { out.push_byte((0xc0 | (c >> 6)).to_u8()) } else {
+            if c < 0x10000 { out.push_byte((0xe0 | (c >> 12)).to_u8()) } else {
+                out.push_byte((0xf0 | ((c >> 18) & 7)).to_u8())
+                out.push_byte((0x80 | ((c >> 12) & 63)).to_u8())
+            }
+            out.push_byte((0x80 | ((c >> 6) & 63)).to_u8())
+        }
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    }
+    let s = out.to_str() catch { std.Malformed { .. } => "" }
+    s.trim()
+}
+
+/// Files of these belong to nobody, so they are the owner's; the others say themselves whose a file is. None of them
+/// is written to, not even to finish what another machine left half done.
+priv fn read_options(kind: str) -> str {
+    match kind {
+        "vfat" | "exfat" | "ntfs3" => "uid=$OWNER,gid=$OWNER,umask=077"
+        "ext4" => "noload"
+        "xfs" => "norecovery,nouuid"
+        "btrfs" => "rescue=nologreplay"
+        _ => ""
+    }
+}
+
+/// Takes away the folders of drives that were pulled out while open. Nothing is lost: they were only read.
+priv fn forget_gone() needs { Kernel } {
+    for l in (read_text("/proc/self/mounts") ?? "").lines() {
+        let w = words(l.clone())
+        if w.len() < 2 || !w[1].starts_with(DRIVES_AT) || !w[0].starts_with("/dev/") { continue }
+        if exists("/sys/class/block/${w[0][5..w[0].len()]}") { continue }
+        let at = w[1].replace("\\040", " ")
+        unmount(at) catch { std.os.Errno { .. } => {} }
+        rmdir(at) catch { std.os.Errno { .. } => {} }
+    }
+}
+
+/// Opens a drive to read, and answers where its files are.
+pub fn open_drive(device: str) -> str needs { Kernel } fails { No } {
+    forget_gone()
+    for d in move drives() {
+        if d.device != device { continue }
+        if d.mountedAt != "" { return d.mountedAt.clone() }
+        let name = folder_for(d.label, device[5..device.len()].clone())
+        let at = "$DRIVES_AT/$name"
+        if exists(at) { at = "$at-${device[5..device.len()]}" }
+        try {
+            mkdir_all(at, 0o755)?
+            mount(device, at, d.filesystem, MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, read_options(d.filesystem))?
+        } catch {
+            std.os.Errno { code } => {
+                rmdir(at) catch { std.os.Errno { .. } => {} }
+                fail No { why: "the ${d.filesystem} file system on $device does not open: ${errno_text(code)}" }
+            }
+        }
+        say("drives", "$device is open at $at")
+        return at
+    }
+    fail No { why: "$device is not a USB drive or memory card plugged into this machine" }
+}
+
+/// A folder's name for a drive: its label without what a path cannot hold, or its device's name.
+pub fn folder_for(label: str, node: str) -> str {
+    let name = label.replace("/", "-").trim()
+    if name == "" || name.starts_with(".") { node.clone() } else { name }
+}
+
+/// Closes every part of a drive and turns it off, so it can be pulled out. In use, it stays as it is.
+pub fn eject(device: str) -> Option<str> needs { Kernel } {
+    let all = drives()
+    let disk = ""
+    for d in all { if d.device == device || d.disk == device { disk = d.disk.clone() } }
+    if disk == "" { return .Some("$device is not a USB drive or memory card plugged into this machine") }
+    for d in all {
+        if d.disk != disk || d.mountedAt == "" { continue }
+        unmount_idle(d.mountedAt) catch {
+            std.os.Errno { code } => return .Some(if code == EBUSY { "${d.device} is in use: close what reads it and try again" } else { "${d.device} does not close: ${errno_text(code)}" })
+        }
+        rmdir(d.mountedAt) catch { std.os.Errno { .. } => {} }
+    }
+    let node = disk[5..disk.len()].clone()
+    let at = read_link("/sys/block/$node") ?? ""
+    let _ = try_put("/sys/block/$node/device/delete", "1")
+    // The USB port's device is the folder above the first one with a colon in its name behind the hub.
+    let path = "/sys"
+    let usb = false
+    for part in at.split("/") {
+        if part == ".." || part == "" { continue }
+        if part.starts_with("usb") { usb = true }
+        if usb && part.contains(":") { let _ = try_put("$path/remove", "1"); break }
+        path = "$path/$part"
+    }
+    say("drives", "$disk can be pulled out")
+    .None
+}

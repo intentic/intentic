@@ -1,0 +1,4 @@
+#%PAM-1.0
+# The lock screen opens with the screen PIN, which `ic` holds against its own salted hash and refuses for a while after
+# repeated misses. It is never an account's password: there is none on this machine.
+auth required pam_exec.so quiet expose_authtok /usr/bin/ic os lock check

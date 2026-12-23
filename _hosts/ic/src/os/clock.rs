@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::tool;
+use super::{base, tool};
 use crate::util::{bail, Result};
 
 /* `ic os clock`: THE TIME ZONE (2026-12-22). The clock itself is set from the network and nobody sets it by hand; the zone
@@ -69,6 +69,13 @@ fn timedatectl(args: &[&str]) -> Result<String> {
 }
 
 fn read_zones() -> Result<String> {
+    if base::here() {
+        let file = super::Paths::here().at("/usr/share/zoneinfo/tzdata.zi");
+        let database = std::fs::read_to_string(&file).map_err(|err| {
+            crate::util::Fail(format!("{} cannot be read: {err}", file.display()))
+        })?;
+        return Ok(base::zone_names(&database).join("\n"));
+    }
     timedatectl(&["list-timezones", "--no-pager"])
 }
 
@@ -77,11 +84,15 @@ pub fn status(json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
     }
-    let status = status_value(&timedatectl(&[
-        "show",
-        "--property=Timezone",
-        "--property=NTPSynchronized",
-    ])?);
+    let status = if base::here() {
+        base::clock()
+    } else {
+        status_value(&timedatectl(&[
+            "show",
+            "--property=Timezone",
+            "--property=NTPSynchronized",
+        ])?)
+    };
     if json {
         super::emit_json(&status);
         return Ok(());
@@ -128,7 +139,11 @@ pub fn set_timezone(zone: &str) -> Result<()> {
             )
         );
     }
-    timedatectl(&["--no-ask-password", "set-timezone", zone])?;
+    if base::here() {
+        base::tell(&json!({ "TimeZone": { "name": zone } }), TIMEDATECTL_LIMIT)?;
+    } else {
+        timedatectl(&["--no-ask-password", "set-timezone", zone])?;
+    }
     crate::ui::done(&format!("The time is shown in {zone} now."));
     Ok(())
 }

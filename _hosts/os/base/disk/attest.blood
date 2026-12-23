@@ -1,0 +1,74 @@
+/// Proof of what this machine runs, for somebody who is not at it.
+///
+/// The kernel is one file with the root's hash inside, and the firmware writes that file's sum into register 4 of the
+/// security chip before it starts it. So one number says every program of the system, and whoever has the release can work
+/// it out (../../attest/machine.mts). The chip signs its registers together with the asker's own words, with a key that
+/// never leaves it and that it makes the same every time, so an answer is neither old nor from another machine.
+namespace base
+
+/// What the chip signed and what it said. Everything is Base64, but the registers, which are in hexadecimal.
+@derive(std.Json) pub struct Proof {
+    /// The chip's key for this: the X and the Y of a point on P-256.
+    pub key: str
+    /// The chip's own statement (`TPMS_ATTEST`), and its signature over it: R and S.
+    pub statement: str
+    pub signature: str
+    pub registers: Vec<Register>
+}
+@derive(std.Json) pub struct Register { pub number: u64, pub holds: str }
+
+/// The firmware and its settings; what was started; whether Secure Boot was on; whether the data had its chance.
+const ASKED: [u64; 5] = [0, 2, 4, 7, 11]
+
+/// Answers for `nonce`, up to 64 bytes of the asker's in hexadecimal.
+pub fn prove(nonce: str) -> Result<Proof, str> needs { Kernel } {
+    let words = unhex(nonce) ?? []
+    if words.len() < 16 || words.len() > 64 { return .Err("the asker has to send 16 to 64 random bytes, in hexadecimal") }
+    let Option.Some(c) = chip() else { return .Err("this machine has no security chip") }
+    defer { close(c.fd) }
+    let made: Result<Proof, std.os.Errno> = try { c.quote(words)? }
+    match made { .Ok(p) => .Ok(p), .Err(std.os.Errno { code }) => .Err("the chip did not answer: ${errno_text(code)}") }
+}
+
+priv fn Chip.quote(c: Chip, words: [u8]) -> Proof needs { Kernel } fails { std.os.Errno } {
+    let m = Words.new()
+    m.n32(MAKERS_SEAT)
+    m.nobody(BY_WORD)
+    m.n16(4); m.n16(0); m.n16(0)
+    let p = Words.new()
+    // P-256, signs with ECDSA over SHA-256, and only what the chip says itself: that is what `restricted` means.
+    p.n16(0x23); p.n16(SHA256); p.n32(0x50472); p.n16(0)
+    p.n16(NONE); p.n16(0x18); p.n16(SHA256); p.n16(3); p.n16(NONE)
+    p.n16(0); p.n16(0)
+    m.sized(p.b)
+    m.n16(0); m.n32(0)
+    let made = c.ask(0x131, true, m)?
+    let key = be32(made, 0).to_u64()
+    let public = sized_at(made, 8)?
+    // The point is the last thing in it, each half with its length.
+    let x = sized_at(public, 20)?
+    let y = sized_at(public, 22 + x.len())?
+    let which: u64 = 0
+    let registers: Vec<Register> = []
+    for r in ASKED { which = which | (1 << r); registers.push(Register { number: r, holds: hex(c.register(r)?) }) }
+    let q = Words.new()
+    q.n32(key)
+    q.nobody(BY_WORD)
+    q.sized(words)
+    q.n16(NONE)
+    q.registers(which)
+    let said = c.ask(0x158, true, q)?
+    let statement = sized_at(said, 4)?
+    let at = 6 + statement.len() + 4
+    let r = sized_at(said, at)?
+    let s = sized_at(said, at + 2 + r.len())?
+    Proof { key: b64(wide(x, y)), statement: b64(statement), signature: b64(wide(r, s)), registers }
+}
+
+/// Two numbers side by side, each on 32 bytes: the chip leaves out zeros in front.
+pub fn wide(a: [u8], b: [u8]) -> Vec<u8> {
+    let out = zeros(64)
+    if a.len <= 32 { put_bytes(mut out, 32 - a.len, a) }
+    if b.len <= 32 { put_bytes(mut out, 64 - b.len, b) }
+    out
+}

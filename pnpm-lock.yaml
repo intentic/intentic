@@ -2731,6 +2731,18 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  _hosts/os:
+    devDependencies:
+      '@intentic/tsconfig':
+        specifier: workspace:*
+        version: link:../../_tools/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   _hosts/os-image:
     devDependencies:
       '@intentic/sandbox-contract':

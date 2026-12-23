@@ -1,0 +1,22 @@
+/// Asks once a day whether a newer system is out, and puts it in place for the next start. Whether it may, and from
+/// which channel, is `ic`'s to know; nothing restarts because of it.
+namespace base
+
+const DAY_MS: u64 = 86_400_000
+
+pub fn updates_service() needs { Kernel } {
+    // Not while the machine is busy starting.
+    sleep_ms(600_000)
+    while true {
+        let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
+        if f.pid == 0 {
+            as_owner() catch { std.os.Errno { .. } => exit(1) }
+            exec("/usr/bin/ic", ["ic", "os", "update", "--scheduled"], owner_environment()) catch { std.os.Errno { .. } => {} }
+            exit(127)
+        }
+        let code = exit_code(wait_for(f.pid))
+        close(f.pidfd)
+        // No network at that hour: again soon, rather than tomorrow.
+        sleep_ms(if code == 0 { DAY_MS } else { 3_600_000 })
+    }
+}

@@ -1,0 +1,56 @@
+/// The power button of a machine without a desktop: pressed, the machine stops in order.
+namespace base
+
+const KEY_POWER: u64 = 116
+
+pub fn buttons_service() needs { Kernel } {
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    let events = uevent_socket() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, events, 0) catch { std.os.Errno { .. } => return () }
+    let heard: Vec<str> = []
+    let buf = zeros(16384)
+    find_buttons(ep, mut heard)
+    while true {
+        for tag in epoll_wait(ep, -1) {
+            if tag == 0 {
+                let n = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
+                if n == 0 { continue }
+                let e = uevent(buf[0..n])
+                if e.action == "add" && e.path.contains("/input/") { sleep_ms(50); find_buttons(ep, mut heard) }
+                continue
+            }
+            // `struct input_event`: two times of eight bytes, then type, code and value.
+            let n = read(tag.to_i32(), mut buf) catch { std.os.Errno { .. } => 0 }
+            let at: u64 = 0
+            while at + 24 <= n {
+                if le16(buf, at + 16) == 1 && le16(buf, at + 18).to_u64() == KEY_POWER && le32(buf, at + 20) == 1 {
+                    say("buttons", "the power button was pressed")
+                    kill(1, SIGUSR2)
+                }
+                at += 24
+            }
+        }
+    }
+}
+
+priv fn find_buttons(ep: i32, mut heard: Vec<str>) needs { Kernel } {
+    for name in move list_dir("/sys/class/input") {
+        if !name.starts_with("event") { continue }
+        let known = false
+        for h in heard { if h == name { known = true } }
+        if known || !has_key(read_text("/sys/class/input/$name/device/capabilities/key") ?? "", KEY_POWER) { continue }
+        let fd = open("/dev/input/$name", O_RDONLY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => continue }
+        epoll_add(ep, fd, fd.to_u64()) catch { std.os.Errno { .. } => continue }
+        heard.push(name.clone())
+    }
+}
+
+/// Whether a device has a key, by the kernel's list: words of 64 keys in hex, the last word first.
+pub fn has_key(list: str, key: u64) -> bool {
+    let w = words(list.trim())
+    if w.len() <= key / 64 { return false }
+    let word = w[w.len() - 1 - key / 64]
+    let v: u64 = 0
+    for i in 0..word.len() { v = (v << 4) | (nibble(word.byte(i)) ?? 0).to_u64() }
+    (v >> (key % 64)) & 1 == 1
+}

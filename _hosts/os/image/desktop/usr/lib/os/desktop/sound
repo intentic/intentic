@@ -1,0 +1,10 @@
+#!/bin/sh
+# sound: the sound server, and then what gives up when it is not there yet. Each is started again if it ends.
+keep=/usr/lib/os/desktop/keep
+"$keep" pipewire &
+tries=0
+until [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || [ $((tries += 1)) -gt 500 ]; do sleep 0.02; done
+"$keep" wireplumber &
+"$keep" pipewire-pulse &
+# Shows a window or the screen to a program that was allowed to see it, as a stream of the same server.
+exec "$keep" xdg-desktop-portal-wlr

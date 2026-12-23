@@ -1,0 +1,3 @@
+#!/bin/sh
+# Where the app and the session look for the owner's browser. `os` starts it, as an account of its own.
+exec os browse "$1"

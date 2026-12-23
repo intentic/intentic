@@ -1,0 +1,89 @@
+/// Which disks this machine has and which one it was started from.
+namespace base
+
+@derive(std.Json) pub struct Disk {
+    pub path: str
+    pub name: str
+    pub bytes: u64
+    pub block: u64
+    pub removable: bool
+    /// The running system's root is on it.
+    pub system: bool
+    /// The names of what is on it, so nobody erases the wrong one.
+    pub holds: Vec<str>
+}
+
+/// A partition as the kernel lists it: `vda2`, its label, its UUID and its disk.
+pub struct Slice { node: str, label: str, uuid: str, disk: str, sectors: u64 }
+
+/// Every partition with a name, over all disks.
+pub fn slices() -> Vec<Slice> needs { Kernel } {
+    let out: Vec<Slice> = []
+    for disk in list_dir("/sys/block") {
+        for node in list_dir("/sys/block/$disk") {
+            if !node.starts_with(disk) { continue }
+            let facts = read_text("/sys/block/$disk/$node/uevent") ?? ""
+            let s = Slice { node: node.clone(), label: "", uuid: "", disk: disk.clone(), sectors: sysfs_number("/sys/block/$disk/$node/size") }
+            for l in facts.lines() {
+                if l.starts_with("PARTNAME=") { s.label = l[9..l.len()].clone() }
+                if l.starts_with("PARTUUID=") { s.uuid = l[9..l.len()].clone() }
+            }
+            out.push(s)
+        }
+    }
+    out
+}
+
+pub fn sysfs_number(path: str) -> u64 needs { Kernel } {
+    let t = read_text(path) ?? "0"
+    std.num.parse_u64(t) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
+/// The partition under the verified root; `None` when the root is not a verified one.
+pub fn root_slice() -> Option<Slice> needs { Kernel } {
+    let under = list_dir("/sys/block/dm-0/slaves")
+    if under.len() == 0 { return .None }
+    for s in move slices() { if s.node == under[0] { return .Some(s) } }
+    .None
+}
+
+/// The slice with this label on this disk.
+pub fn slice_on(disk: str, label: str) -> Option<Slice> needs { Kernel } {
+    for s in move slices() { if s.disk == disk && s.label == label { return .Some(s) } }
+    .None
+}
+
+/// `major:minor`, which is how device mapper names a device.
+pub fn device_number(node: str) -> str needs { Kernel } { read_text("/sys/class/block/$node/dev") ?? "" }
+
+/// Every disk an owner could install to or is running from.
+pub fn disks() -> Vec<Disk> needs { Kernel } {
+    let running = match root_slice() { .Some(s) => s.disk.clone(), .None => "" }
+    let all = slices()
+    let out: Vec<Disk> = []
+    for d in list_dir("/sys/block") {
+        if d.starts_with("dm-") || d.starts_with("loop") || d.starts_with("zram") || d.starts_with("sr") || d.starts_with("ram") { continue }
+        let sectors = sysfs_number("/sys/block/$d/size")
+        if sectors == 0 || sysfs_number("/sys/block/$d/ro") == 1 { continue }
+        let holds: Vec<str> = []
+        for s in all { if s.disk == d { holds.push(if s.label == "" { s.node.clone() } else { s.label.clone() }) } }
+        let vendor = read_text("/sys/block/$d/device/vendor") ?? ""
+        let model = read_text("/sys/block/$d/device/model") ?? ""
+        let name = "${if vendor.starts_with("0x") { "" } else { vendor }} $model".trim()
+        out.push(Disk {
+            path: "/dev/$d"
+            name: if name == "" { "disk $d" } else { name }
+            bytes: sectors * 512
+            block: sysfs_number("/sys/block/$d/queue/logical_block_size")
+            removable: sysfs_number("/sys/block/$d/removable") == 1
+            system: d == running
+            holds
+        })
+    }
+    out
+}
+
+pub fn partition_node(disk: str, number: u64) -> str {
+    let last = disk.byte(disk.len() - 1)
+    if last >= '0' && last <= '9' { "${disk}p$number" } else { "$disk$number" }
+}

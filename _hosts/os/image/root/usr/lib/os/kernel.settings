@@ -1,0 +1,69 @@
+# Kernel settings the base writes at boot: a path under /proc/sys or /sys, a space, the value.
+
+# ---- what a program may learn about the kernel and other programs
+/proc/sys/kernel/kptr_restrict 2
+/proc/sys/kernel/dmesg_restrict 1
+/proc/sys/kernel/perf_event_paranoid 3
+/proc/sys/kernel/unprivileged_bpf_disabled 1
+/proc/sys/net/core/bpf_jit_harden 2
+/proc/sys/kernel/yama/ptrace_scope 2
+/proc/sys/kernel/sysrq 0
+/proc/sys/dev/tty/ldisc_autoload 0
+/proc/sys/fs/protected_symlinks 1
+/proc/sys/fs/protected_hardlinks 1
+/proc/sys/fs/protected_fifos 2
+/proc/sys/fs/protected_regular 2
+/proc/sys/fs/suid_dumpable 0
+/proc/sys/vm/unprivileged_userfaultfd 0
+
+# ---- memory: compressed swap in RAM is far faster than reading a file again, so use it early
+/proc/sys/vm/swappiness 150
+/proc/sys/vm/page-cluster 0
+/proc/sys/vm/watermark_boost_factor 0
+/proc/sys/vm/watermark_scale_factor 125
+/proc/sys/vm/max_map_count 1048576
+/proc/sys/vm/overcommit_memory 1
+/proc/sys/vm/dirty_background_bytes 134217728
+/proc/sys/vm/dirty_bytes 536870912
+# The last second's working set is never paged out, so the screen stays quick when the work fills the machine.
+/sys/kernel/mm/lru_gen/enabled 7
+/sys/kernel/mm/lru_gen/min_ttl_ms 1000
+# Large pages where a program asks, handed out without stopping it to tidy memory first.
+/sys/kernel/mm/transparent_hugepage/enabled madvise
+/sys/kernel/mm/transparent_hugepage/shmem_enabled advise
+/sys/kernel/mm/transparent_hugepage/defrag defer+madvise
+
+# ---- files: an editor and a file sync watch every folder of a big repository
+/proc/sys/fs/inotify/max_user_watches 1048576
+/proc/sys/fs/inotify/max_user_instances 8192
+/proc/sys/fs/file-max 9223372036854775807
+/proc/sys/fs/nr_open 1073741816
+/proc/sys/fs/aio-max-nr 1048576
+/proc/sys/kernel/pid_max 4194304
+/proc/sys/kernel/keys/maxkeys 20000
+/proc/sys/kernel/keys/maxbytes 2000000
+
+# ---- the network
+/proc/sys/net/ipv4/ip_forward 1
+/proc/sys/net/ipv6/conf/all/forwarding 1
+/proc/sys/net/ipv6/conf/default/accept_ra 2
+/proc/sys/net/ipv4/conf/all/rp_filter 2
+/proc/sys/net/ipv4/conf/default/rp_filter 2
+/proc/sys/net/ipv4/conf/all/accept_redirects 0
+/proc/sys/net/ipv4/conf/all/send_redirects 0
+/proc/sys/net/ipv6/conf/all/accept_redirects 0
+/proc/sys/net/core/default_qdisc fq
+/proc/sys/net/ipv4/tcp_congestion_control bbr
+/proc/sys/net/ipv4/tcp_fastopen 3
+/proc/sys/net/ipv4/tcp_mtu_probing 1
+/proc/sys/net/ipv4/tcp_slow_start_after_idle 0
+/proc/sys/net/ipv4/tcp_notsent_lowat 131072
+/proc/sys/net/core/somaxconn 4096
+/proc/sys/net/core/rmem_max 16777216
+/proc/sys/net/core/wmem_max 16777216
+/proc/sys/net/ipv4/ip_unprivileged_port_start 0
+
+# ---- a machine that hangs starts again by itself
+/proc/sys/kernel/panic 10
+/proc/sys/kernel/panic_on_oops 1
+/proc/sys/kernel/hung_task_timeout_secs 0

@@ -1,0 +1,283 @@
+/// The security chip (TPM 2.0). It keeps a secret and gives it out only to the kernel it was sealed for, and only until
+/// that kernel has asked once in this start.
+///
+/// Two of the chip's registers decide. The firmware writes what it starts into register 4, so another kernel, another
+/// stick or a changed one leaves another number there. Register 11 is empty when the machine starts, and this system
+/// writes into it as soon as the data had its chance (`tpm_shut`). Without the second, a thief could start the real
+/// system from a stick, be its owner there, and ask the chip for the secret of the disk inside.
+namespace base
+
+const CHIP: str = "/dev/tpmrm0"
+const SHA256: u64 = 0x000b
+const NONE: u64 = 0x0010
+const OWNER_SEAT: u64 = 0x40000001
+/// Keys made here come from a secret the chip's maker put in, and stay the same when the owner clears the chip's own.
+const MAKERS_SEAT: u64 = 0x4000000b
+const NOBODY: u64 = 0x40000007
+const BY_WORD: u64 = 0x40000009
+const STORAGE_KEY: u64 = 0x81000001
+const READ_PUBLIC: u64 = 0x173
+
+/// A conversation with the chip. The kernel forgets everything loaded in it when it ends.
+pub struct Chip { fd: i32 }
+
+/// The chip, waited for as long as the firmware says there is one.
+pub fn chip() -> Option<Chip> needs { Kernel } {
+    if !exists("/sys/firmware/acpi/tables/TPM2") { return .None }
+    // Its driver comes with all the others, but the data waits for this one.
+    if !exists(CHIP) { for m in ["tpm", "tpm_crb", "tpm_tis_core", "tpm_tis"] { load_file("kernel/drivers/char/tpm/$m.ko") } }
+    let until = now_ms() + 5000
+    while !exists(CHIP) {
+        if now_ms() > until { warn("chip", "the firmware names a security chip that does not answer"); return .None }
+        sleep_ms(1)
+    }
+    let fd = open(CHIP, O_RDWR, 0) catch { std.os.Errno { .. } => return .None }
+    .Some(Chip { fd })
+}
+
+/// Numbers the way the chip reads them, largest part first.
+pub struct Words { b: Vec<u8> }
+pub fn Words.new() -> Words { Words { b: [] } }
+pub fn Words.n8(mut w: Words, v: u64) { w.b.push((v & 255).to_u8()) }
+pub fn Words.n16(mut w: Words, v: u64) { w.n8(v >> 8); w.n8(v) }
+pub fn Words.n32(mut w: Words, v: u64) { w.n16(v >> 16); w.n16(v & 0xffff) }
+pub fn Words.raw(mut w: Words, v: [u8]) { for x in v { w.b.push(x) } }
+/// Bytes with their length in front.
+pub fn Words.sized(mut w: Words, v: [u8]) { w.n16(v.len); w.raw(v) }
+/// The chip's own list of registers: these ones, as SHA-256.
+pub fn Words.registers(mut w: Words, which: u64) { w.n32(1); w.n16(SHA256); w.n8(3); w.n8(which); w.n8(which >> 8); w.n8(which >> 16) }
+/// No password: what is protected here is protected by the registers.
+pub fn Words.nobody(mut w: Words, session: u64) { w.n32(9); w.n32(session); w.n16(0); w.n8(0); w.n16(0) }
+
+/// Sends one command and answers what follows the reply's header.
+pub fn Chip.ask(c: Chip, command: u64, signed: bool, body: Words) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let w = Words.new()
+    w.n16(if signed { 0x8002 } else { 0x8001 })
+    w.n32(10 + body.b.len())
+    w.n32(command)
+    w.raw(body.b)
+    write_all(c.fd, w.b)?
+    let r = zeros(4096)
+    let n = read(c.fd, mut r)?
+    if n < 10 { fail std.os.Errno { code: EIO } }
+    let said = be32(r, 6)
+    if said != 0 {
+        // To ask after a key and hear that there is none (0x18b) is how one finds out.
+        if command != READ_PUBLIC || said != 0x18b { warn("chip", "command ${hex_number(command)} was answered with ${hex_number(said.to_u64())}") }
+        fail std.os.Errno { code: EPERM }
+    }
+    [x for x in r[10..n]]
+}
+
+priv fn hex_number(v: u64) -> str { let b = zeros(4); put_be32(mut b, 0, v); hex(b) }
+
+/// Bytes that carry their own length, and where they end.
+pub fn sized_at(b: [u8], at: u64) -> Vec<u8> fails { std.os.Errno } {
+    if at + 2 > b.len || at + 2 + be16(b, at).to_u64() > b.len { fail std.os.Errno { code: EIO } }
+    [x for x in b[at + 2..at + 2 + be16(b, at).to_u64()]]
+}
+
+/// What a register holds.
+pub fn Chip.register(c: Chip, which: u64) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let w = Words.new()
+    w.registers(1 << which)
+    let r = c.ask(0x17e, false, w)?
+    // A counter, the list back, one value: 4 + 4 + 6 + 4.
+    if r.len() < 18 { fail std.os.Errno { code: EIO } }
+    let v = sized_at(r, 18)?
+    if v.len() != 32 { fail std.os.Errno { code: EIO } }
+    v
+}
+
+/// The key everything is sealed under. Windows and other systems keep theirs in the same place, and it serves as well.
+priv fn Chip.storage_key(c: Chip) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let w = Words.new()
+    w.n32(STORAGE_KEY)
+    let there: Result<(), std.os.Errno> = try { let _ = c.ask(READ_PUBLIC, false, w)? }
+    if there is .Ok(_) { return STORAGE_KEY }
+    let m = Words.new()
+    m.n32(OWNER_SEAT)
+    m.nobody(BY_WORD)
+    m.n16(4); m.n16(0); m.n16(0)
+    let p = Words.new()
+    // An elliptic key that only wraps others: P-256, AES-128 in CFB around what it wraps.
+    p.n16(0x23); p.n16(SHA256); p.n32(0x30472); p.n16(0)
+    p.n16(6); p.n16(128); p.n16(0x43); p.n16(NONE); p.n16(3); p.n16(NONE)
+    p.n16(0); p.n16(0)
+    m.sized(p.b)
+    m.n16(0); m.n32(0)
+    let key = be32(c.ask(0x131, true, m)?, 0).to_u64()
+    let k = Words.new()
+    k.n32(OWNER_SEAT); k.n32(key)
+    k.nobody(BY_WORD)
+    k.n32(STORAGE_KEY)
+    // Kept, it does not have to be worked out again at every start.
+    let kept: Result<(), std.os.Errno> = try { let _ = c.ask(0x120, true, k)? }
+    if kept is .Ok(_) { STORAGE_KEY } else { key }
+}
+
+const LOCKED_BY: u64 = (1 << 4) | (1 << 11)
+
+/// The rule a secret is sealed with: register 4 holds `pcr4` and register 11 is still empty.
+pub fn rule(pcr4: [u8]) -> [u8; 32] {
+    let held = Words.new()
+    held.raw(pcr4)
+    held.raw(zeros(32))
+    let w = Words.new()
+    w.raw(zeros(32))
+    w.n32(0x17f)
+    w.registers(LOCKED_BY)
+    w.raw(std.crypto.sha256(held.b))
+    std.crypto.sha256(w.b)
+}
+
+/// Seals a secret for the kernel that leaves `pcr4` behind. What comes back can lie on the disk in the open.
+pub fn Chip.seal(c: Chip, secret: [u8], pcr4: [u8]) -> str needs { Kernel } fails { std.os.Errno } {
+    let key = c.storage_key()?
+    let w = Words.new()
+    w.n32(key)
+    w.nobody(BY_WORD)
+    w.n16(4 + secret.len); w.n16(0); w.sized(secret)
+    let p = Words.new()
+    p.n16(8); p.n16(SHA256); p.n32(0x412); p.sized(rule(pcr4)); p.n16(NONE); p.n16(0)
+    w.sized(p.b)
+    w.n16(0); w.n32(0)
+    let r = c.ask(0x153, true, w)?
+    let inner = sized_at(r, 4)?
+    let outer = sized_at(r, 6 + inner.len())?
+    let out = Words.new()
+    out.sized(inner)
+    out.sized(outer)
+    b64(out.b)
+}
+
+/// Asks for a sealed secret. The chip refuses in any other start than the one it was sealed for.
+pub fn Chip.unseal(c: Chip, sealed: str) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let l = Words.new()
+    l.n32(c.storage_key()?)
+    l.nobody(BY_WORD)
+    l.raw(unb64(sealed))
+    let item = be32(c.ask(0x157, true, l)?, 0).to_u64()
+    let s = Words.new()
+    s.n32(NOBODY); s.n32(NOBODY)
+    s.sized(random(16))
+    s.n16(0); s.n8(1); s.n16(NONE); s.n16(SHA256)
+    let session = be32(c.ask(0x176, false, s)?, 0).to_u64()
+    let p = Words.new()
+    p.n32(session)
+    p.n16(0)
+    p.registers(LOCKED_BY)
+    let _ = c.ask(0x17f, false, p)?
+    let u = Words.new()
+    u.n32(item)
+    u.nobody(session)
+    sized_at(c.ask(0x15e, true, u)?, 4)?
+}
+
+/// From here to the next start the chip gives out nothing that `seal` sealed.
+pub fn Chip.shut(c: Chip) needs { Kernel } fails { std.os.Errno } {
+    let w = Words.new()
+    w.n32(11)
+    w.nobody(BY_WORD)
+    w.n32(1); w.n16(SHA256); w.raw(std.crypto.sha256(b"intentic: the data had its chance"))
+    let _ = c.ask(0x182, true, w)?
+}
+
+// ---- what register 4 will hold
+
+const LOG: str = "/sys/kernel/security/tpm0/binary_bios_measurements"
+
+/// What the firmware wrote into register 4 in this start, in order.
+pub fn started_things(log: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    // The first event is in the old form and says how long each kind of sum is.
+    if log.len < 32 { return out }
+    let first = 32 + le32(log, 28).to_u64()
+    if first > log.len || first < 32 + 28 { return out }
+    let kinds: Vec<(u64, u64)> = []
+    for i in 0..le32(log, 32 + 24).to_u64() {
+        let a = 32 + 28 + 4 * i
+        if a + 4 > first { return [] }
+        kinds.push((le16(log, a).to_u64(), le16(log, a + 2).to_u64()))
+    }
+    let at = first
+    while at + 12 <= log.len {
+        let register = le32(log, at)
+        let event = le32(log, at + 4)
+        let sums = le32(log, at + 8).to_u64()
+        at += 12
+        let sum: Vec<u8> = []
+        for _ in 0..sums {
+            if at + 2 > log.len { return out }
+            let kind = le16(log, at).to_u64()
+            let size: u64 = 0
+            for k in kinds { if k.0 == kind { size = k.1 } }
+            if size == 0 || at + 2 + size > log.len { return out }
+            if kind == SHA256 { sum = [x for x in log[at + 2..at + 2 + size]] }
+            at += 2 + size
+        }
+        if at + 4 > log.len { return out }
+        at += 4 + le32(log, at).to_u64()
+        // Type 3 is a remark, which no register takes in.
+        if register == 4 && event != 3 && sum.len() == 32 { out.push(sum) }
+    }
+    out
+}
+
+/// A register after these things were written into it one by one.
+pub fn after(things: Vec<Vec<u8>>) -> Vec<u8> {
+    let r = zeros(32)
+    for t in things {
+        let b = [x for x in r]
+        for x in t { b.push(x) }
+        let sum = std.crypto.sha256(b)
+        put_bytes(mut r, 0, sum)
+    }
+    r
+}
+
+/// What register 4 holds when the firmware starts `kernel` the way it started the running one.
+/// `None` when this start's own number cannot be explained, because then the next one cannot be foretold.
+pub fn Chip.foretell(c: Chip, running: [u8], kernel: [u8]) -> Option<Vec<u8>> needs { Kernel } {
+    let log = read_file(LOG) catch { std.os.Errno { .. } => return .None }
+    let things = started_things(log.view_of())
+    let now = c.register(4) catch { std.os.Errno { .. } => return .None }
+    if after(things) != now { return .None }
+    let was = program_sum(running)?
+    let will = program_sum(kernel)?
+    let last: Option<u64> = .None
+    for i in 0..things.len() { if things[i] == was { last = .Some(i) } }
+    let i = last?
+    things[i] = will
+    .Some(after(things))
+}
+
+/// The usual course of a start: the firmware says that it starts something, draws a line, and names the program.
+/// A stick picked from a menu can leave more behind than that, and the disk afterwards does not.
+pub fn plain_start(kernel: [u8]) -> Option<Vec<u8>> {
+    let will = program_sum(kernel)?
+    let things: Vec<Vec<u8>> = [
+        [x for x in std.crypto.sha256(b"Calling EFI Application from Boot Option")]
+        [x for x in std.crypto.sha256(zeros(4))]
+        will
+    ]
+    .Some(after(things))
+}
+
+/// The sum the firmware takes of a program: all of it but its check number and its signature.
+pub fn program_sum(p: [u8]) -> Option<Vec<u8>> {
+    if p.len < 64 { return .None }
+    let head = le32(p, 60).to_u64()
+    if head + 160 > p.len || p[head] != 'P' || p[head + 1] != 'E' { return .None }
+    let more = head + 24
+    let wide = le16(p, more) == 0x20b
+    let check = more + 64
+    let entry = more + (if wide { 144 } else { 128 })
+    let signature = le32(p, entry + 4).to_u64()
+    if entry + 8 > p.len || signature > p.len { return .None }
+    let h = std.crypto.Sha256.new()
+    h.update(p[0..check])
+    h.update(p[check + 4..entry])
+    h.update(p[entry + 8..p.len - signature])
+    .Some([x for x in h.finish()])
+}

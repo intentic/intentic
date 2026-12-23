@@ -1,0 +1,280 @@
+/// Keeps the machine online: every cable gets an address when it is plugged in, and the best one carries
+/// the traffic. Nothing here polls. The kernel says when a link changes, and a lease says when it ends.
+namespace base
+
+struct Link4 {
+    index: u64
+    name: str
+    mac: Vec<u8>
+    /// A question is out: what kind, its number, when it was asked and how often.
+    asking: Option<Say>
+    id: u64
+    asked_ms: u64
+    tries: u64
+    /// Open only while a question is out, since it hears every packet the device receives.
+    socket: i32
+    lease: Option<Lease>
+    renew_ms: u64
+    ends_ms: u64
+    carrier: bool
+    radio: bool
+}
+
+struct Net { links: Vec<Link4>, ep: i32, servers6: Vec<str> }
+
+const TAG_EVENTS: u64 = 1
+const TAG_LINK: u64 = 1000
+
+pub fn network_service() needs { Kernel, std.sys.Env } {
+    // The machine's own doors are shut before it has an address to be reached at.
+    load_firewall()
+    let events = net_events() catch { std.os.Errno { code } => { warn("network", errno_text(code)); return () } }
+    let n = Net { links: [], ep: epoll() catch { std.os.Errno { .. } => return () }, servers6: [] }
+    epoll_add(n.ep, events, TAG_EVENTS) catch { std.os.Errno { .. } => return () }
+    look_at_links(mut n)
+    let buf = zeros(65536)
+    while true {
+        for tag in epoll_wait(n.ep, next_deadline(n)) {
+            if tag == TAG_EVENTS {
+                let size = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
+                let found = if size > 0 { announced_servers(buf[0..size]) } else { [] }
+                if found.len() > 0 { n.servers6 = found; tell(n) }
+                look_at_links(mut n)
+            } else {
+                for i in 0..n.links.len() { if TAG_LINK + n.links[i].index == tag { hear(mut n, i) } }
+            }
+        }
+        on_time(mut n)
+        while reap() is .Some(_) {}
+    }
+}
+
+priv fn load_firewall() needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { warn("network", "no firewall"); return () } }
+    if f.pid == 0 {
+        exec("/usr/bin/nft", ["nft", "-f", "/usr/lib/os/firewall.nft"], ["PATH=/usr/bin"]) catch { std.os.Errno { .. } => {} }
+        exit(127)
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    if code != 0 { warn("network", "the firewall was not loaded (nft ended with $code)") }
+}
+
+/// Brings the list in step with the kernel's: turns new devices on, starts asking on one that got its
+/// cable, forgets one that lost it.
+priv fn look_at_links(mut n: Net) needs { Kernel } {
+    let now = net_links() catch { std.os.Errno { .. } => return () }
+    for l in now {
+        if !l.ethernet || !is_hardware(l.name) { continue }
+        if !l.up { link_up(l.index) catch { std.os.Errno { .. } => {} } }
+        let at: Option<u64> = .None
+        for i in 0..n.links.len() { if n.links[i].index == l.index { at = .Some(i) } }
+        let i = match at {
+            .Some(i) => i
+            .None => {
+                let old = remembered(l.mac)
+                let radio = is_wireless(l.name)
+                if radio { tend_radio(l.name) }
+                n.links.push(Link4 {
+                    index: l.index, name: l.name.clone(), mac: l.mac.clone(), asking: .None, id: 0, asked_ms: 0, tries: 0
+                    socket: -1, lease: old, renew_ms: 0, ends_ms: 0, carrier: false, radio
+                })
+                n.links.len() - 1
+            }
+        }
+        if l.carrier && !n.links[i].carrier {
+            n.links[i].carrier = true
+            n.links[i].tries = 0
+            dhcp_ask(n.ep, mut n.links[i], if n.links[i].lease.is_some() { .Reclaim } else { .Discover })
+        }
+        if !l.carrier && n.links[i].carrier {
+            n.links[i].carrier = false
+            stop_asking(mut n.links[i])
+            if n.links[i].lease is .Some(old) { drop_address(l.index, old.address, old.prefix) }
+            n.links[i].ends_ms = 0
+            tell(n)
+        }
+    }
+    for i in 0..n.links.len() {
+        let gone = true
+        for l in now { if l.index == n.links[i].index { gone = false } }
+        if gone { n.links[i].carrier = false; n.links[i].ends_ms = 0; stop_asking(mut n.links[i]) }
+    }
+    n.links.retain({ (l: Link4) -> bool => still(now, l.index) })
+}
+
+priv fn still(now: Vec<NetLink>, index: u64) -> bool {
+    for l in now { if l.index == index { return true } }
+    false
+}
+
+/// A real network card, as against the bridges and pairs containers make.
+priv fn is_hardware(name: str) -> bool needs { Kernel } { exists("/sys/class/net/$name/device") }
+
+/// A socket on the device itself, below the kernel's addresses and routes. A machine with no address is sent
+/// nothing: the kernel drops an answer whose sender it has no way back to.
+priv fn dhcp_socket(index: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let s = socket(AF_PACKET, SOCK_DGRAM | O_NONBLOCK, 8)?
+    bind(s, everybody_on(index))?
+    s
+}
+
+/// `struct sockaddr_ll`: IPv4 to every machine on the device's network.
+priv fn everybody_on(index: u64) -> Vec<u8> {
+    let a = zeros(20)
+    put16(mut a, 0, AF_PACKET)
+    a[2] = 8
+    put32(mut a, 4, index)
+    a[11] = 6
+    for i in 12..18 { a[i] = 255 }
+    a
+}
+
+priv fn stop_asking(mut l: Link4) needs { Kernel } {
+    close(l.socket)
+    l.socket = -1
+    l.asking = .None
+}
+
+priv fn dhcp_ask(ep: i32, mut l: Link4, say: Say) needs { Kernel } {
+    if l.socket < 0 {
+        l.socket = dhcp_socket(l.index) catch { std.os.Errno { code } => { warn("network", "${l.name}: ${errno_text(code)}"); -1i32 } }
+        epoll_add(ep, l.socket, TAG_LINK + l.index) catch { std.os.Errno { .. } => {} }
+    }
+    if l.asking != .Some(say) { l.id = clock_ns(1) & 0xffffffff; l.tries = 0 }
+    l.asking = .Some(say)
+    l.asked_ms = now_ms()
+    l.tries += 1
+    let empty: Vec<u8> = []
+    let address = match l.lease { .Some(x) => x.address.clone(), .None => empty.clone() }
+    let server = match l.lease { .Some(x) => x.server.clone(), .None => empty }
+    let m = dhcp_message(say, l.id, l.mac, address, server)
+    let from: Vec<u8> = if say == .Renew { address.clone() } else { [0, 0, 0, 0] }
+    send_to(l.socket, dhcp_packet(from, m), everybody_on(l.index)) catch {
+        std.os.Errno { code } => warn("network", "${l.name}: cannot ask for an address: ${errno_text(code)}")
+    }
+}
+
+priv fn hear(mut n: Net, i: u64) needs { Kernel } {
+    let b = zeros(1500)
+    loop {
+        if n.links[i].socket < 0 { break }
+        let size = read(n.links[i].socket, mut b) catch { std.os.Errno { .. } => 0 }
+        if size == 0 { break }
+        if n.links[i].asking is .Some(say) {
+            if dhcp_answer(dhcp_payload(b[0..size]), n.links[i].id) is .Some((kind, lease)) {
+                if kind == DHCP_ACK { take(mut n, i, lease.clone()) }
+                if kind == DHCP_OFFER && say == .Discover {
+                    n.links[i].lease = .Some(lease)
+                    dhcp_ask(n.ep, mut n.links[i], .RequestOffer)
+                }
+                if kind == DHCP_NAK {
+                    // Another network than last time: start over with it.
+                    n.links[i].lease = .None
+                    dhcp_ask(n.ep, mut n.links[i], .Discover)
+                }
+            }
+        }
+        continue()
+    }
+}
+
+/// The address is ours: put it on the device, set the way out, and remember it for next time.
+priv fn take(mut n: Net, i: u64, move lease: Lease) needs { Kernel } {
+    let index = n.links[i].index
+    let name = n.links[i].name.clone()
+    try {
+        add_address(index, lease.address, lease.prefix, broadcast_of(lease.address, lease.prefix), lease.seconds)?
+        if lease.gateway.len() == 4 { add_default_route(index, lease.gateway, lease.address, (if n.links[i].radio { 600 } else { 100 }) + index)? }
+    } catch { std.os.Errno { code } => warn("network", "$name: cannot use ${ipv4_text(lease.address)}: ${errno_text(code)}") }
+    let first = n.links[i].ends_ms == 0
+    stop_asking(mut n.links[i])
+    n.links[i].renew_ms = now_ms() + lease.seconds * 500
+    n.links[i].ends_ms = now_ms() + lease.seconds * 1000
+    if first { say("network", "$name is ${ipv4_text(lease.address)}/${lease.prefix} after ${now_ms()} ms") }
+    remember(n.links[i].mac, lease)
+    n.links[i].lease = .Some(lease)
+    tell(n)
+}
+
+/// The next moment something has to be done unasked: repeat a question, renew a lease, or give one up.
+priv fn next_deadline(n: Net) -> i64 needs { Kernel } {
+    let now = now_ms()
+    let soonest: Option<u64> = .None
+    for l in n.links {
+        let at = if l.asking.is_some() { l.asked_ms + patience(l) } else { if l.ends_ms > 0 { l.renew_ms } else { continue } }
+        soonest = .Some(match soonest { .Some(s) => if at < s { at } else { s }, .None => at })
+    }
+    match soonest { .Some(s) => if s > now { (s - now).to_i64() } else { 0 }, .None => -1 }
+}
+
+/// How long to wait for an answer: short at first, because a boot is waiting, then doubling to a minute.
+priv fn patience(l: Link4) -> u64 {
+    if l.asking == .Some(Say.Renew) { return 60_000 }
+    let ms: u64 = 250
+    for _ in 1..l.tries { if ms < 60_000 { ms = ms * 2 } }
+    ms
+}
+
+priv fn on_time(mut n: Net) needs { Kernel } {
+    let now = now_ms()
+    for i in 0..n.links.len() {
+        if n.links[i].ends_ms > 0 && now >= n.links[i].ends_ms {
+            n.links[i].ends_ms = 0
+            n.links[i].lease = .None
+            dhcp_ask(n.ep, mut n.links[i], .Discover)
+            tell(n)
+            continue
+        }
+        if n.links[i].asking is .Some(say) {
+            if now < n.links[i].asked_ms + patience(n.links[i]) { continue }
+            // Nobody knows the old address: after two tries ask for any.
+            let next: Say = if (say == .Reclaim || say == .RequestOffer) && n.links[i].tries >= 2 { .Discover } else { say }
+            dhcp_ask(n.ep, mut n.links[i], next)
+        } else {
+            if n.links[i].ends_ms > 0 && now >= n.links[i].renew_ms { dhcp_ask(n.ep, mut n.links[i], .Renew) }
+        }
+    }
+}
+
+/// Writes what everything else reads: the name servers, and the state the control service answers with.
+priv fn tell(n: Net) needs { Kernel } {
+    let text = std.bytes.Bytes.new()
+    let r = NetworkReply { links: [], online: false }
+    for l in n.links {
+        let dns: Vec<str> = []
+        let address = ""
+        let gateway = ""
+        if l.ends_ms > 0 {
+            if l.lease is .Some(x) {
+                address = "${ipv4_text(x.address)}/${x.prefix}"
+                if x.gateway.len() == 4 { gateway = ipv4_text(x.gateway); r.online = true }
+                for d in x.dns { dns.push(ipv4_text(d)); text.push_str("nameserver ${ipv4_text(d)}\n") }
+            }
+        }
+        r.links.push(Link { name: l.name.clone(), kind: if l.radio { "wifi" } else { "ethernet" }, up: l.carrier, address, gateway, dns, network: "", signal: 0 })
+    }
+    for s in n.servers6 { text.push_str("nameserver $s\n") }
+    text.push_str("options edns0 trust-ad\n")
+    save_file("/run/os/resolv.conf", text.view_of(), 0o644) catch { std.os.Errno { .. } => {} }
+    save_file("/run/os/network.json", std.json.encode(r), 0o644) catch { std.os.Errno { .. } => {} }
+}
+
+@derive(std.Json) struct Remembered { address: str, server: str }
+
+priv fn lease_file(mac: [u8]) -> str { "/var/lib/os/lease-${hex(mac)}" }
+
+priv fn remember(mac: [u8], l: Lease) needs { Kernel } {
+    let r = Remembered { address: hex(l.address), server: hex(l.server) }
+    save_file(lease_file(mac), std.json.encode(r), 0o600) catch { std.os.Errno { .. } => {} }
+}
+
+priv fn remembered(mac: [u8]) -> Option<Lease> needs { Kernel } {
+    let text = read_text(lease_file(mac))?
+    let r = std.json.decode<Remembered>(text) catch { std.json.Bad { .. } => return .None }
+    let address = unhex(r.address)?
+    if address.len() != 4 { return .None }
+    .Some(Lease { address, server: unhex(r.server) ?? [], prefix: 24, gateway: [], dns: [], seconds: 0 })
+}
+
+pub fn bring_up_loopback() needs { Kernel } { link_up(1) catch { std.os.Errno { .. } => {} } }

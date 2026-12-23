@@ -23,6 +23,19 @@ flowchart TB
     greenboot -->|"red three boots running"| bootc
 ```
 
+## Two systems
+
+What this page describes from here on is the system people install today, made from Fedora's packages in
+[`_hosts/os-image`](../../_hosts/os-image). Its successor is in [`_hosts/os`](../../_hosts/os): one Linux kernel, one
+program of ours in Blood in place of everything Fedora brought, and Docker. It installs without a restart, starts in
+about a second in a virtual machine, and keeps the rules below: who may change what, two slots with a way back, and a
+sandbox that is not trusted on a kernel of its own. [Its README](../../_hosts/os/README.md) says how it works and what it
+still lacks. `ic` serves both and asks which one it is on ([`base.rs`](../../_hosts/ic/src/os/base.rs)).
+
+It takes over once it has run on real PCs, with their security chips, Secure Boot and graphics cards. Until then a change
+to how the operating system behaves goes into both, or into the first alone when it concerns Fedora's parts. There is no
+way over from one to the other but installing again.
+
 ## What it is
 
 On a PC, a sandbox sits on Windows, WSL's VM and Intentic's engine distro ([`_hosts/ic/engine`](../../_hosts/ic/engine)).

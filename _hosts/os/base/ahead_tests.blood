@@ -1,0 +1,17 @@
+namespace base
+
+test "what a start used of a large file is noted in stretches" {
+    assert runs_of([true, true, false, false, true]) == [(0, 2), (4, 5)]
+    assert runs_of([false, false]).len() == 0
+    assert runs_of([true]) == [(0, 1)]
+}
+
+test "a line of the note reads back as it was written, also with a space in the name" {
+    let n = noted(noted_line("/a b/c-d", [(0, 3), (7, 9)]))
+    assert n.path == "/a b/c-d" && n.parts == [(0, 3), (7, 9)]
+    assert noted("/a").parts.len() == 0
+}
+
+test "an address in a process's map is a number" {
+    assert from_hex("7ffd82b62000") == 140726796427264
+}

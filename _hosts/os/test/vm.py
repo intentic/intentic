@@ -1,0 +1,247 @@
+"""Machines to test the system in: QEMU with UEFI firmware and KVM, driven through a root shell on a virtio port.
+
+QEMU, OVMF     the program and the folder with OVMF_CODE.fd and OVMF_VARS.fd
+SWTPM          the program that plays the security chip
+VM_ROOT        when QEMU runs in a root of its own (WRAP starts it there), where that is; paths are given to it from there
+WRAP           words put before QEMU's own
+CACHE          what QEMU does with the disks' writes: `none` unless told, and `unsafe` spares the disk under them
+"""
+import json, os, pathlib, re, shlex, socket, subprocess, threading, time
+
+QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
+OVMF = os.environ.get("OVMF", "/usr/share/OVMF")
+VM_ROOT = os.environ.get("VM_ROOT", "")
+SWTPM = os.environ.get("SWTPM", "swtpm")
+CACHE = os.environ.get("CACHE", "none")
+WRAP = shlex.split(os.environ.get("WRAP", ""))
+
+
+def inside(path):
+    path = str(path)
+    return path[len(VM_ROOT) :] if VM_ROOT and path.startswith(VM_ROOT) else path
+
+
+class Port:
+    """A Unix socket QEMU serves, read by a thread that notes when each byte came."""
+
+    def __init__(self, path):
+        self.path, self.data, self.marks, self.lock = str(path), b"", [], threading.Condition()
+
+    def connect(self, until):
+        while True:
+            self.sock = socket.socket(socket.AF_UNIX)
+            try:
+                self.sock.connect(self.path)
+                break
+            except OSError:
+                self.sock.close()
+                if time.time() > until:
+                    raise
+                time.sleep(0.002)
+        threading.Thread(target=self.pump, daemon=True).start()
+
+    def pump(self):
+        while True:
+            try:
+                got = self.sock.recv(65536)
+            except OSError:
+                got = b""
+            with self.lock:
+                if not got:
+                    self.data += b"\n<<closed>>"
+                    self.lock.notify_all()
+                    return
+                self.marks.append((len(self.data), time.time()))
+                self.data += got
+                self.lock.notify_all()
+
+    def wait(self, pattern, timeout, start=0):
+        """The first match after `start`, and when its first byte came."""
+        until = time.time() + timeout
+        with self.lock:
+            while True:
+                m = re.compile(pattern, re.S).search(self.data, start)
+                if m:
+                    return m, [t for at, t in self.marks if at <= m.start()][-1]
+                left = until - time.time()
+                if left <= 0 or b"<<closed>>" in self.data[start:]:
+                    raise TimeoutError(f"no {pattern!r} in: {self.data[start:][-1500:].decode(errors='replace')}")
+                self.lock.wait(left)
+
+
+class VM:
+    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True):
+        """`disks`: (name, file, kind) with kind nvme, virtio, sata or usb; a name starting with `~` keeps no changes.
+        `chip`: with a security chip, whose memory is in the folder like the firmware's settings are."""
+        self.folder = pathlib.Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.vars = self.folder / "vars.fd"
+        if not self.vars.exists():
+            code = pathlib.Path(VM_ROOT + OVMF)
+            self.vars.write_bytes((pathlib.Path(vars_from) if vars_from else code / "OVMF_VARS.fd").read_bytes())
+        for s in ("console", "harness", "qmp"):
+            (self.folder / s).unlink(missing_ok=True)
+        f = inside(self.folder)
+        line = [*WRAP, QEMU, "-name", self.folder.name, "-enable-kvm", "-cpu", "host", "-smp", str(cpus), "-m", str(memory)]
+        # All its memory at once: left to itself QEMU hands over each piece when the machine first touches it, which no real
+        # machine waits for and which took a quarter of a desktop's start.
+        line += ["-object", f"memory-backend-ram,id=ram,size={memory}M,prealloc=on,prealloc-threads={cpus}", "-machine", "q35,memory-backend=ram"]
+        line += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}/OVMF_CODE.fd", "-drive", f"if=pflash,format=raw,file={f}/vars.fd"]
+        line += ["-display", "none", "-vga", "none", "-device", "virtio-gpu-pci", "-device", "qemu-xhci,id=xhci", "-serial", "none"]
+        line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off", "-device", "virtconsole,chardev=con"]
+        line += ["-chardev", f"socket,id=har,path={f}/harness,server=on,wait=off", "-device", "virtserialport,chardev=har,name=harness"]
+        line += ["-qmp", f"unix:{f}/qmp,server=on,wait=off"]
+        if network:
+            line += ["-netdev", "user,id=net0" + (f",{forward}" if forward else ""), "-device", "virtio-net-pci,netdev=net0,romfile="]
+        for i, (name, file, kind) in enumerate(disks):
+            keep = "off" if not name.startswith("~") else "on"
+            name = name.lstrip("~")
+            line += ["-drive", f"file={inside(file)},format=raw,if=none,id={name},snapshot={keep},cache={CACHE},aio=threads,discard=unmap"]
+            line += ["-device", {
+                "nvme": f"nvme,drive={name},serial={name},id=dev-{name},bootindex={i + 1}",
+                "virtio": f"virtio-blk-pci,drive={name},id=dev-{name},bootindex={i + 1}",
+                "sata": f"ide-hd,drive={name},id=dev-{name},bootindex={i + 1}",
+                "usb": f"usb-storage,bus=xhci.0,drive={name},id=dev-{name},removable=on,bootindex={i + 1}",
+            }[kind]]
+        self.log = open(self.folder / "qemu.log", "wb")
+        self.chip = None
+        if chip:
+            (self.folder / "chip").mkdir(exist_ok=True)
+            (self.folder / "chip" / "sock").unlink(missing_ok=True)
+            self.chip = subprocess.Popen([*WRAP, SWTPM, "socket", "--tpm2", "--tpmstate", f"dir={f}/chip", "--ctrl", f"type=unixio,path={f}/chip/sock"], stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
+            until = time.time() + 15
+            while not (self.folder / "chip" / "sock").exists():
+                if time.time() > until or self.chip.poll() is not None:
+                    raise RuntimeError("the chip did not start: " + (self.folder / "qemu.log").read_text())
+                time.sleep(0.005)
+            line += ["-chardev", f"socket,id=chip,path={f}/chip/sock", "-tpmdev", "emulator,id=tpm0,chardev=chip", "-device", "tpm-crb,tpmdev=tpm0"]
+        self.started = time.time()
+        self.process = subprocess.Popen([*line, *args], stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
+        try:
+            self.console, self.harness = Port(self.folder / "console"), Port(self.folder / "harness")
+            self.console.connect(time.time() + 15)
+            self.harness.connect(time.time() + 15)
+        except OSError:
+            self.stop()
+            raise RuntimeError((self.folder / "qemu.log").read_text())
+        self.seq = self.mark = 0
+        self.talking = threading.Lock()
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(str(self.folder / "qmp"))
+        self.monitor = s.makefile("rw")
+        self.monitor.readline()
+        self.qmp("qmp_capabilities")
+        if chip:
+            threading.Thread(target=self.pulse, daemon=True).start()
+
+    def ready(self, timeout=60):
+        """Waits for the shell. Answers how long after the firmware handed over it answered."""
+        _, at = self.harness.wait(rb"<<here>>\r?\n", timeout, self.mark)
+        starts = [m.start() for m in re.finditer(rb"BdsDxe: starting", self.console.data)]
+        if not starts:
+            return at - self.started
+        return at - [t for a, t in self.console.marks if a <= starts[-1]][-1]
+
+    def run(self, command, timeout=60, check=True):
+        """The output of a command in the machine."""
+        self.seq += 1
+        start, end = f"<{self.seq}<", f">{self.seq}>"
+        at = len(self.harness.data)
+        self.harness.sock.sendall(f"echo '{start}'; ( {command} ) 2>&1; echo \"{end}$?;\"\n".encode())
+        m, _ = self.harness.wait(re.escape(start).encode() + rb"\n(.*?)" + re.escape(end).encode() + rb"(\d+);", timeout, at)
+        said, code = m[1].decode(errors="replace").rstrip("\n"), int(m[2])
+        if check and code:
+            raise RuntimeError(f"{command!r} ended with {code}: {said}")
+        return said
+
+    def os(self, *words, timeout=60, check=True):
+        said = self.run("os " + " ".join(map(shlex.quote, words)), timeout, check)
+        return json.loads(said) if said.startswith(("{", '"')) else said
+
+    def until(self, command, timeout=30, every=0.02):
+        """How long until a command succeeds."""
+        began = time.time()
+        while True:
+            try:
+                self.run(command, timeout)
+                return time.time() - began
+            except RuntimeError:
+                if time.time() - began > timeout:
+                    raise
+                time.sleep(every)
+
+    def qmp(self, command, **arguments):
+        with self.talking:
+            return self.say(command, arguments)
+
+    def say(self, command, arguments):
+        self.monitor.write(json.dumps({"execute": command, "arguments": arguments}) + "\n")
+        self.monitor.flush()
+        while True:
+            r = json.loads(self.monitor.readline())
+            if "error" in r:
+                raise RuntimeError(r["error"]["desc"])
+            if "return" in r:
+                return r["return"]
+
+    def pulse(self):
+        """QEMU passes on what the emulated chip answered only when its main loop happens to wake, which can take a
+        second and does on no real machine. Asking it something every few milliseconds keeps it awake."""
+        while self.process.poll() is None:
+            try:
+                self.qmp("query-status")
+            except (OSError, ValueError):
+                return
+            time.sleep(0.004)
+
+    def type(self, text):
+        """Presses keys on the machine's keyboard."""
+        named = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot"}
+        for c in text:
+            keys = [{"type": "qcode", "data": named.get(c, c.lower())}]
+            if c.isupper():
+                keys.insert(0, {"type": "qcode", "data": "shift"})
+            self.qmp("send-key", keys=keys, **{"hold-time": 20})
+            time.sleep(0.05)
+
+    def restarted(self, timeout=60):
+        """Waits for the next start after the machine was told to restart, and answers how long it took from the firmware."""
+        seen = len(re.findall(rb"BdsDxe: starting", self.console.data))
+        until = time.time() + timeout
+        while len(re.findall(rb"BdsDxe: starting", self.console.data)) <= seen:
+            if time.time() > until or self.process.poll() is not None:
+                raise TimeoutError("the machine did not start again")
+            time.sleep(0.01)
+        self.mark = len(self.harness.data)
+        return self.ready(timeout)
+
+    def ended(self, timeout=30):
+        """Waits for the machine to turn itself off."""
+        return self.process.wait(timeout)
+
+    def stop(self):
+        self.process.kill()
+        self.process.wait()
+        if hasattr(self, "monitor"):
+            try:
+                self.monitor.close()
+            except OSError:
+                pass
+        if self.chip:
+            self.chip.kill()
+            self.chip.wait()
+        if hasattr(self, "harness"):
+            (self.folder / "console.log").write_bytes(self.console.data.replace(b"\r", b""))
+            (self.folder / "harness.log").write_bytes(self.harness.data)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stop()
+
+
+def blank(path, gigabytes):
+    with open(path, "wb") as f:
+        f.truncate(int(gigabytes * (1 << 30)))
+    return path

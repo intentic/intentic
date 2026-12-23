@@ -1,0 +1,34 @@
+/// PID 1 inside a sandbox's virtual machine: it starts Kata's agent, which does what the runtime outside asks for, and
+/// keeps the guest's clock on this machine's. Nothing else runs there.
+namespace base
+
+const AGENT: str = "/usr/bin/kata-agent"
+
+/// Only the guest's image has the agent in it.
+pub fn is_guest() -> bool needs { Kernel } { exists(AGENT) }
+
+pub fn guest_init() needs { Kernel } {
+    allow_many_files()
+    // The agent mounts the rest itself. These two it only expects.
+    for d in ["/tmp", "/var"] { mount("tmpfs", d, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755") catch { std.os.Errno { code } => warn("guest", "$d: ${errno_text(code)}") } }
+    // The agent becomes PID 1, mounts what a Linux system mounts, and collects whatever ends.
+    let child = fork_into(-1, 0) catch { std.os.Errno { .. } => Forked { pid: -1, pidfd: -1 } }
+    if child.pid == 0 { follow_host_clock(); exit(0) }
+    exec(AGENT, [AGENT], ["PATH=/usr/bin"]) catch { std.os.Errno { code } => warn("guest", "the agent did not start: ${errno_text(code)}") }
+}
+
+/// A virtual machine's clock starts right and then runs by itself: it does not hear when the host's is set, nor that the
+/// host slept. The host's clock is a device in the guest, so nothing has to be asked over a network.
+priv fn follow_host_clock() needs { Kernel } {
+    sleep_ms(2000)
+    let host = open("/dev/ptp0", O_RDONLY | O_CLOEXEC, 0) catch { std.os.Errno { .. } => return () }
+    // How the kernel numbers the clock behind a descriptor.
+    let clock = ((0 - host.to_i64() - 1) << 3) | 3
+    while true {
+        let before = clock_ns(0).to_i64()
+        let there = clock_ns(clock.to_u64()).to_i64()
+        let after = clock_ns(0).to_i64()
+        if there > 0 { let _ = set_right(there - (before + after) / 2) }
+        sleep_ms(16_000)
+    }
+}

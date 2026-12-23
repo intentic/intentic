@@ -1,0 +1,342 @@
+/// Encrypted data, in the format every Linux knows (LUKS2). A disk from a broken machine opens on another one with
+/// `cryptsetup open` and the recovery key; nothing here is a format of our own.
+///
+/// The data is encrypted with one random key. That key is kept on the disk a few times over, each time locked with
+/// something else: a secret only this machine's security chip gives out, a recovery key on paper, a passphrase.
+namespace base
+
+@derive(std.Json) pub struct Luks {
+    pub keyslots: std.Map<str, KeySlot>
+    pub tokens: std.Map<str, Token>
+    pub segments: std.Map<str, Segment>
+    pub digests: std.Map<str, Digest>
+    pub config: LuksConfig
+}
+@derive(std.Json) pub struct KeySlot {
+    @std.Json(rename: "type") pub kind: str
+    pub key_size: u64
+    pub af: Spread
+    pub area: Area
+    pub kdf: Kdf
+}
+@derive(std.Json) pub struct Spread { @std.Json(rename: "type") pub kind: str, pub stripes: u64, pub hash: str }
+@derive(std.Json) pub struct Area { @std.Json(rename: "type") pub kind: str, pub offset: str, pub size: str, pub encryption: str, pub key_size: u64 }
+/// How the words an owner types become a key: slow and with much memory for a passphrase, quick for what is random.
+@derive(std.Json) pub struct Kdf {
+    @std.Json(rename: "type") pub kind: str
+    pub salt: str
+    @std.Json(omit_empty: true) pub hash: Option<str>
+    @std.Json(omit_empty: true) pub iterations: Option<u64>
+    @std.Json(omit_empty: true) pub time: Option<u64>
+    @std.Json(omit_empty: true) pub memory: Option<u64>
+    @std.Json(omit_empty: true) pub cpus: Option<u64>
+}
+@derive(std.Json) pub struct Segment { @std.Json(rename: "type") pub kind: str, pub offset: str, pub size: str, pub iv_tweak: str, pub encryption: str, pub sector_size: u64 }
+@derive(std.Json) pub struct Digest {
+    @std.Json(rename: "type") pub kind: str
+    pub keyslots: Vec<str>
+    pub segments: Vec<str>
+    pub hash: str
+    pub iterations: u64
+    pub salt: str
+    pub digest: str
+}
+@derive(std.Json) pub struct LuksConfig { pub json_size: str, pub keyslots_size: str }
+
+/// What a slot is locked with. `sealed` is only there for the security chip's.
+@derive(std.Json) pub struct Token {
+    @std.Json(rename: "type") pub kind: str
+    pub keyslots: Vec<str>
+    @std.Json(default: true) pub sealed: Vec<Sealed>
+    /// The root hash of an update the chip was told about and that has not proved itself.
+    @std.Json(default: true) pub trial: str
+}
+/// The chip's secret, locked to one exact kernel: `pcr4` is what the chip holds after the firmware started it.
+@derive(std.Json) pub struct Sealed { pub slot: str, pub pcr4: str, pub blob: str }
+
+pub const BY_CHIP: str = "intentic-tpm2"
+pub const BY_RECOVERY: str = "intentic-recovery"
+pub const BY_PASSPHRASE: str = "intentic-passphrase"
+
+const HEADER: u64 = 16384
+const TEXT_AT: u64 = 4096
+const DATA_AT: u64 = 16777216
+const SLOT_ROOM: u64 = 258048
+const SPREAD: u64 = 256000
+const KEY: u64 = 64
+
+/// A key and what it is: `kind` is one of the three above.
+pub struct Lock { pub kind: str, pub words: Vec<u8> }
+
+pub fn random(n: u64) -> Vec<u8> needs { Kernel } {
+    let b = zeros(n)
+    let got: u64 = 0
+    while got < n { got += (Kernel.m1(318, mut b[got..n], n - got, 0, 0) catch { std.os.Errno { .. } => 0i64 }).to_u64() }
+    b
+}
+
+/// Turns an empty partition into an encrypted one that any of `locks` opens, and opens it. Answers the device to use.
+pub fn luks_format(node: str, locks: Vec<Lock>) -> str needs { Kernel } fails { std.os.Errno } {
+    let key = random(KEY)
+    let salt = random(32)
+    let keyslots: std.Map<str, KeySlot> = std.Map.new()
+    let tokens: std.Map<str, Token> = std.Map.new()
+    let names: Vec<str> = []
+    for i in 0..locks.len() {
+        let at = 2 * HEADER + i * SLOT_ROOM
+        let kdf = kdf_for(locks[i].kind, random(32))
+        put_key(node, at, stretch(kdf, locks[i].words)?, spread(key, random(SPREAD - KEY)))?
+        keyslots.insert("$i", KeySlot {
+            kind: "luks2"
+            key_size: KEY
+            af: Spread { kind: "luks1", stripes: SPREAD / KEY, hash: "sha256" }
+            area: Area { kind: "raw", offset: "$at", size: "$SLOT_ROOM", encryption: "aes-xts-plain64", key_size: KEY }
+            kdf
+        })
+        tokens.insert("$i", Token { kind: locks[i].kind.clone(), keyslots: ["$i"], sealed: [], trial: "" })
+        names.push("$i")
+    }
+    let segments: std.Map<str, Segment> = std.Map.new()
+    segments.insert("0", Segment { kind: "crypt", offset: "$DATA_AT", size: "dynamic", iv_tweak: "0", encryption: "aes-xts-plain64", sector_size: 4096 })
+    let digests: std.Map<str, Digest> = std.Map.new()
+    digests.insert("0", Digest {
+        kind: "pbkdf2", keyslots: names, segments: ["0"], hash: "sha256", iterations: 1000
+        salt: b64(salt), digest: b64(pbkdf2(key, salt, 1000, 32))
+    })
+    let l = Luks { keyslots, tokens, segments, digests, config: LuksConfig { json_size: "${HEADER - TEXT_AT}", keyslots_size: "${DATA_AT - 2 * HEADER}" } }
+    // Written out once here; the file system that comes next flushes the disk.
+    luks_write(node, l, 1, new_uuid(), false)?
+    map_data(node, key)?
+}
+
+/// The encrypted partition's own description; `None` when it is not encrypted.
+pub fn luks_read(node: str) -> Option<Luks> needs { Kernel } { match newest(node) { .Some(h) => .Some(h.about), .None => .None } }
+
+struct Header { about: Luks, turn: u64, uuid: str }
+
+/// The two copies of the header, whichever is whole and newer: a power cut can only have spoiled one.
+priv fn newest(node: str) -> Option<Header> needs { Kernel } {
+    let b = zeros(2 * HEADER)
+    try {
+        let fd = open("/dev/$node", O_RDONLY, 0)?
+        defer close(fd)
+        pread_all(fd, mut b, 0)?
+    } catch { std.os.Errno { .. } => return .None }
+    let best: Option<Header> = .None
+    let turn: u64 = 0
+    for i in 0..2 {
+        let h = b[i * HEADER..(i + 1) * HEADER]
+        if h[0..4] != (if i == 0 { b"LUKS" } else { b"SKUL" }) || h[4] != 0xba || h[5] != 0xbe || be16(h, 6) != 2 { continue }
+        let t = be64(h, 16)
+        if best.is_some() && t <= turn { continue }
+        if header_sum(h) != h[448..480] { continue }
+        let end = TEXT_AT
+        while end < HEADER && h[end] != 0 { end += 1 }
+        let text = std.text.from_utf8_slice(h[TEXT_AT..end]) catch { std.Malformed { .. } => continue }
+        let about = std.json.decode<Luks>(text) catch { std.json.Bad { .. } => continue }
+        let uuid = std.text.from_utf8_slice(h[168..204]) catch { std.Malformed { .. } => continue }
+        best = .Some(Header { about, turn: t, uuid })
+        turn = t
+    }
+    best
+}
+
+/// Replaces what the header says, one copy after the other: one of them is whole at any moment.
+pub fn luks_change(node: str, l: Luks) needs { Kernel } fails { std.os.Errno } {
+    let .Some(h) = newest(node) else { fail std.os.Errno { code: EINVAL } }
+    luks_write(node, l, h.turn + 1, h.uuid, true)?
+}
+
+priv fn luks_write(node: str, l: Luks, turn: u64, uuid: str, in_turn: bool) needs { Kernel } fails { std.os.Errno } {
+    let text = std.json.encode(l)
+    if text.len() >= HEADER - TEXT_AT { fail std.os.Errno { code: ENOSPC } }
+    let fd = open("/dev/$node", O_RDWR, 0)?
+    defer close(fd)
+    for i in 0..2 {
+        pwrite_all(fd, luks_header(text, i, turn, uuid, random(64)), i * HEADER)?
+        if in_turn { fsync(fd)? }
+    }
+    if !in_turn { fsync(fd)? }
+}
+
+/// One copy of the header, summed.
+pub fn luks_header(text: str, copy: u64, turn: u64, uuid: str, salt: [u8]) -> Vec<u8> {
+    let h = zeros(HEADER)
+    put_bytes(mut h, 0, if copy == 0 { b"LUKS\xba\xbe" } else { b"SKUL\xba\xbe" })
+    put_be16(mut h, 6, 2)
+    put_be64(mut h, 8, HEADER)
+    put_be64(mut h, 16, turn)
+    put_bytes(mut h, 24, "intentic")
+    put_bytes(mut h, 72, "sha256")
+    put_bytes(mut h, 104, salt)
+    put_bytes(mut h, 168, uuid)
+    put_be64(mut h, 256, copy * HEADER)
+    put_bytes(mut h, TEXT_AT, text)
+    let sum = header_sum(h)
+    put_bytes(mut h, 448, sum)
+    h
+}
+
+priv fn header_sum(h: [u8]) -> [u8; 32] {
+    let c = [x for x in h]
+    for i in 448..512 { c[i] = 0 }
+    std.crypto.sha256(c)
+}
+
+/// Opens the data with one key. False when no slot of that kind takes it.
+pub fn luks_open(node: str, l: Luks, with: Lock) -> Option<str> needs { Kernel } fails { std.os.Errno } {
+    let .Some(d) = l.digests.lookup_str("0") else { return .None }
+    for t in l.tokens.values() {
+        if t.kind != with.kind { continue }
+        for name in t.keyslots {
+            let .Some(s) = l.keyslots.lookup_str(name) else { continue }
+            let key = gather(get_key(node, count(s.area.offset), stretch(s.kdf, with.words)?)?)
+            if b64(pbkdf2(key, unb64(d.salt), d.iterations, 32)) == d.digest { return .Some(map_data(node, key)?) }
+        }
+    }
+    .None
+}
+
+priv fn count(s: str) -> u64 { std.num.parse_u64(s) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+/// The data, encrypted on its way to the disk. Reads and writes are done where they are asked for instead of being
+/// handed to another thread: with a disk this fast and AES in the processor the hand-over is what costs.
+priv fn map_data(node: str, key: [u8]) -> str needs { Kernel } fails { std.os.Errno } {
+    let sectors = sysfs_number("/sys/class/block/$node/size") - DATA_AT / 512
+    let minor = dm_make("data", sectors, "crypt",
+        "aes-xts-plain64 ${hex(key)} 0 ${device_number(node)} ${DATA_AT / 512} 4 allow_discards no_read_workqueue no_write_workqueue sector_size:4096", 0)?
+    "/dev/dm-$minor"
+}
+
+// ---- one slot
+
+/// A slot's place on the disk, through the cipher its key makes.
+priv fn slot_device(node: str, at: u64, key: [u8]) -> str needs { Kernel } fails { std.os.Errno } {
+    let minor = dm_make("slot", SLOT_ROOM / 512, "crypt", "aes-xts-plain64 ${hex(key)} 0 ${device_number(node)} ${at / 512}", 0)?
+    "/dev/dm-$minor"
+}
+
+priv fn put_key(node: str, at: u64, key: [u8], spread: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let device = slot_device(node, at, key)?
+    let r: Result<(), std.os.Errno> = try {
+        let fd = open(device, O_RDWR, 0)?
+        defer close(fd)
+        let all = zeros(SLOT_ROOM)
+        put_bytes(mut all, 0, spread)
+        // It reaches the disk under the cipher when the cipher is closed, at the end of this block.
+        pwrite_all(fd, all, 0)?
+    }
+    dm_remove("slot")?
+    if r is .Err(e) { fail e }
+}
+
+priv fn get_key(node: str, at: u64, key: [u8]) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let device = slot_device(node, at, key)?
+    let all = zeros(SPREAD)
+    let r: Result<(), std.os.Errno> = try {
+        let fd = open(device, O_RDONLY, 0)?
+        defer close(fd)
+        pread_all(fd, mut all, 0)?
+    }
+    dm_remove("slot")?
+    if r is .Err(e) { fail e }
+    all
+}
+
+/// The key over 4000 stripes, all of which are needed to get it back: wiping any part of them loses the key, also on
+/// a disk that keeps old copies of a sector.
+pub fn spread(key: [u8], noise: [u8]) -> Vec<u8> {
+    let out = [x for x in noise]
+    let d = mix(noise)
+    for i in 0..KEY { out.push(d[i] ^ key[i]) }
+    out
+}
+
+pub fn gather(all: [u8]) -> Vec<u8> {
+    let d = mix(all[0..all.len - KEY])
+    [d[i] ^ all[all.len - KEY + i] for i in 0..KEY]
+}
+
+priv fn mix(stripes: [u8]) -> Vec<u8> {
+    let d = zeros(KEY)
+    let part: [u8; 36] = [0; 36]
+    for s in 0..stripes.len / KEY {
+        for i in 0..KEY { d[i] = d[i] ^ stripes[s * KEY + i] }
+        for h in 0..KEY / 32 {
+            put_be32(mut part, 0, h)
+            put_bytes(mut part, 4, d[h * 32..h * 32 + 32])
+            let sum = std.crypto.sha256(part)
+            put_bytes(mut d, h * 32, sum)
+        }
+    }
+    d
+}
+
+// ---- words into keys
+
+priv fn kdf_for(kind: str, salt: [u8]) -> Kdf {
+    let k = Kdf { kind: "pbkdf2", salt: b64(salt), hash: .Some("sha256"), iterations: .Some(1000), time: .None, memory: .None, cpus: .None }
+    if kind == BY_PASSPHRASE { k = Kdf { kind: "argon2id", salt: b64(salt), hash: .None, iterations: .None, time: .Some(3), memory: .Some(262144), cpus: .Some(4) } }
+    k
+}
+
+/// The key of a slot out of what locks it.
+priv fn stretch(k: Kdf, words: [u8]) -> Vec<u8> fails { std.os.Errno } {
+    let salt = unb64(k.salt)
+    if k.kind == "pbkdf2" { return pbkdf2(words, salt, k.iterations ?? 1000, KEY) }
+    std.crypto.argon2id(words, salt, (k.memory ?? 0).to_u32(), (k.time ?? 0).to_u32(), (k.cpus ?? 0).to_u32(), KEY) catch {
+        _ => fail std.os.Errno { code: EINVAL }
+    }
+}
+
+pub fn pbkdf2(words: [u8], salt: [u8], rounds: u64, n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let block: u64 = 1
+    while out.len() < n {
+        let first = [x for x in salt]
+        for i in 0..4 { first.push(((block >> (24 - 8 * i)) & 255).to_u8()) }
+        let u = std.crypto.hmac_sha256(words, first)
+        let t = u
+        for _ in 1..rounds {
+            u = std.crypto.hmac_sha256(words, u)
+            for i in 0..32 { t[i] = t[i] ^ u[i] }
+        }
+        for i in 0..32 { if out.len() < n { out.push(t[i]) } }
+        block += 1
+    }
+    out
+}
+
+/// Letters that are the same key on every keyboard layout, the way security keys and systemd write such keys.
+const LETTERS: str = "cbdefghijklnrtuv"
+
+/// 32 random bytes as eight groups of eight letters, for paper.
+pub fn recovery_text(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(72)
+    for i in 0..b.len {
+        if i > 0 && i % 4 == 0 { out.push_byte('-') }
+        out.push_byte(LETTERS.byte((b[i] >> 4).to_u64()))
+        out.push_byte(LETTERS.byte((b[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// What was typed, as the recovery key it is meant to be; `None` when it is not one.
+pub fn recovery_typed(s: str) -> Option<str> {
+    let out = std.bytes.Bytes.with_capacity(72)
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i) | 32
+        if c == ' ' || c == '-' | 32 { continue }
+        let known = false
+        for k in 0..16 { if LETTERS.byte(k) == c { known = true } }
+        if !known { return .None }
+        if n > 0 && n % 8 == 0 { out.push_byte('-') }
+        out.push_byte(c)
+        n += 1
+    }
+    if n == 64 { .Some(out.to_str() ?? "") } else { .None }
+}
+
+pub fn b64(b: [u8]) -> str { std.enc.base64_str(b, .Standard) }
+pub fn unb64(s: str) -> Vec<u8> { std.enc.base64_decode_vec(s, .Standard) catch { std.Malformed { .. } => [] } }

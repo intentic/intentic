@@ -1,0 +1,91 @@
+/// The services of the base: what each one is, what it waits for, and how it is kept running.
+///
+/// A service of ours is a function of this same program, run in a process forked from PID 1. Nothing is
+/// loaded or linked to start one. A foreign one is a program from the verified root.
+namespace base
+
+@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead }
+
+pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
+
+@derive(Copy, std.Eq) pub enum Need { Nothing, Data }
+
+pub struct Service {
+    name: str
+    run: Run
+    need: Need
+    /// Whether it is meant to end: a finished one is not started again.
+    once: bool = false
+    /// It is up when this socket answers. Empty: as soon as it runs.
+    ready: str = ""
+    /// Its share of the processors when they are all wanted, beside the 100 of every other.
+    weight: u64 = 100
+}
+
+@derive(std.Eq) pub enum State { Waiting, Starting, Up, Done, Failed }
+
+pub struct Running {
+    service: Service
+    state: State = .Waiting
+    pid: i32 = 0
+    pidfd: i32 = -1
+    started_ms: u64 = 0
+    up_ms: u64 = 0
+    /// Not before this moment, after a crash.
+    not_before_ms: u64 = 0
+    crashes: u64 = 0
+}
+
+/// What this image has beyond the base.
+@derive(Copy) pub struct Extras { ic: bool, harness: bool }
+
+/// The list, in the order they start.
+pub fn services(edition: str, has: Extras) -> Vec<Service> {
+    let list: Vec<Service> = [
+        Service { name: "keys", run: .Own(.Keys), need: .Nothing, once: true }
+        Service { name: "devices", run: .Own(.Devices), need: .Nothing }
+        Service { name: "control", run: .Own(.Control), need: .Nothing, ready: "/run/os/owner.sock" }
+        Service { name: "network", run: .Own(.Network), need: .Nothing }
+        Service { name: "clock", run: .Own(.Clock), need: .Nothing }
+        Service {
+            name: "containerd"
+            run: .Foreign { path: "/usr/bin/containerd", args: ["--config", "/usr/lib/os/containerd.toml"] }
+            need: .Data
+            ready: "/run/containerd/containerd.sock"
+        }
+        Service {
+            name: "engine"
+            run: .Foreign { path: "/usr/bin/dockerd", args: ["--config-file", "/usr/lib/os/docker.json"] }
+            need: .Data
+            ready: "/run/docker.sock"
+        }
+        Service { name: "memory", run: .Own(.Memory), need: .Nothing, once: true }
+        Service { name: "verdict", run: .Own(.Verdict), need: .Data, once: true }
+        Service { name: "programs", run: .Own(.Programs), need: .Data }
+    ]
+    // On a desktop it only installs: once there is data, the screen is the session's.
+    list.push(Service { name: "welcome", run: .Own(.Welcome), need: .Nothing, once: true })
+    list.push(Service { name: "buttons", run: .Own(.Buttons), need: .Nothing })
+    if edition == "desktop" {
+        list.push(Service { name: "ahead", run: .Own(.Ahead), need: .Nothing, once: true })
+        list.push(Service { name: "seat", run: .Foreign { path: "/usr/lib/os/programs/bin/seatd", args: ["-g", "intentic"] }, need: .Data, ready: "/run/seatd.sock" })
+        // What a person sees comes before what the machine does beside it, at a start more than ever.
+        list.push(Service { name: "session", run: .Own(.Session), need: .Data, weight: 1000 })
+    }
+    if has.ic {
+        // Hands game controllers to the sandboxes that may have them.
+        list.push(Service { name: "input", run: .Foreign { path: "/usr/bin/ic", args: ["os", "devices", "serve"] }, need: .Data })
+        list.push(Service { name: "updates", run: .Own(.Updates), need: .Data })
+    }
+    // An image made for testing carries this file, and nothing can add it to one that does not: the root is verified.
+    if has.harness { list.push(Service { name: "test", run: .Foreign { path: "/usr/bin/busybox", args: ["sh", "/usr/lib/os/test.sh"] }, need: .Nothing }) }
+    list
+}
+
+/// How long to leave a service alone after its nth crash in a row: at once, then doubling up to 30 s.
+pub fn backoff_ms(crashes: u64) -> u64 {
+    if crashes <= 1 { return 0 }
+    let wait: u64 = 250
+    for _ in 2..crashes { if wait < 30_000 { wait = wait * 2 } }
+    if wait > 30_000 { 30_000 } else { wait }
+}

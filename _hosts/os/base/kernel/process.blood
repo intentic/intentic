@@ -1,0 +1,252 @@
+/// Mounts, processes, events and sockets.
+namespace base
+
+pub fn getpid() -> i32 needs { Kernel } { (Kernel.w6(39, 0, 0, 0, 0, 0, 0) ?? 0).to_i32() }
+
+pub fn mount(source: str, target: str, kind: str, flags: u64, options: str) needs { Kernel } fails { std.os.Errno } {
+    let _ = Kernel.mount5(165, z(source), z(target), z(kind), flags, z(options))?
+}
+
+/// Takes a mount away now and lets it go once nothing uses it.
+/// Only when nothing uses it.
+pub fn unmount_idle(target: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(166, z(target), 0, 0, 0)? }
+pub fn unmount(target: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(166, z(target), 2, 0, 0)? }
+
+/// Makes `new_root` this mount namespace's root and drops the old one.
+pub fn switch_root(new_root: str) needs { Kernel } fails { std.os.Errno } {
+    chdir(new_root)?
+    Kernel.p1p2(155, z("."), z("."), 0)?
+    Kernel.p1(166, z("."), 2, 0, 0)?
+    chdir("/")?
+}
+
+pub fn chdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(80, z(path), 0, 0, 0)? }
+pub fn unshare(flags: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(272, flags, 0, 0, 0, 0, 0)? }
+
+pub struct Forked { pid: i32, pidfd: i32 }
+
+/// Splits this process in two. The child starts inside `cgroup` (a directory's descriptor, or -1), so
+/// nothing it does is ever counted elsewhere, and gets `pid` 0. The parent gets a pidfd, which names this
+/// child for as long as it is held, where a pid number may be handed to another process.
+pub fn fork_into(cgroup: i32, namespaces: u64) -> Forked needs { Kernel } fails { std.os.Errno } {
+    // Opened by number after the fact, which is safe: only we can collect this child, and we have not.
+    let args = CloneArgs { flags: namespaces, exit_signal: 17 }
+    if cgroup >= 0 {
+        args.flags = args.flags | CLONE_INTO_CGROUP
+        args.cgroup = cgroup.to_u64()
+    }
+    let pid = Kernel.clone3(435, mut args, 88)?.to_i32()
+    if pid == 0 { return Forked { pid: 0, pidfd: -1 } }
+    let pidfd = Kernel.w6(434, pid.to_u64(), 0, 0, 0, 0, 0)?.to_i32()
+    Forked { pid, pidfd }
+}
+
+/// Replaces this process with a program. Returns only when it could not.
+pub fn exec(path: str, argv: Vec<str>, env: Vec<str>) needs { Kernel } fails { std.os.Errno } {
+    provide { std.mem.Arena } {
+        let a = c_strings(argv)?
+        let e = c_strings(env)?
+        let _ = Kernel.exec3(59, z(path), a, e)?
+    }
+}
+
+priv fn c_strings(from: Vec<str>) -> Vec<u64> needs { std.mem.Arena } fails { std.os.Errno } {
+    let out: Vec<u64> = []
+    for s in from {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => fail std.os.Errno { code: EINVAL } }
+        out.push(c.as_ptr())
+    }
+    out.push(0)
+    out
+}
+
+pub fn exit(code: u64) needs { Kernel } { let _ = (try Kernel.w6(231, code, 0, 0, 0, 0, 0)).ok() }
+
+pub fn kill(pid: i32, signal: u64) needs { Kernel } { let _ = (try Kernel.w6(62, pid.to_u64(), signal, 0, 0, 0, 0)).ok() }
+pub fn pidfd_kill(pidfd: i32, signal: u64) needs { Kernel } { let _ = (try Kernel.w6(424, pidfd.to_u64(), signal, 0, 0, 0, 0)).ok() }
+
+/// Collects one child that has ended: its pid and its wait status. `None` when none has.
+pub fn reap() -> Option<(i32, u32)> needs { Kernel } {
+    let st: [u8; 4] = [0; 4]
+    let pid = Kernel.m2(61, 0xffffffffffffffff, mut st, 1, 0, 0, 0) catch { std.os.Errno { .. } => return .None }
+    if pid <= 0 { return .None }
+    .Some((pid.to_i32(), le32(st, 0)))
+}
+
+/// Waits for one child of ours to end.
+pub fn wait_for(pid: i32) -> u32 needs { Kernel } {
+    let st: [u8; 4] = [0; 4]
+    loop {
+        let r = Kernel.m2(61, pid.to_u64(), mut st, 0, 0, 0, 0) catch {
+            std.os.Errno { code } => { if code == EINTR { continue() }; return 0xff00 }
+        }
+        break
+    }
+    le32(st, 0)
+}
+
+/// How a wait status reads: the exit code, or 128 plus the signal that ended it.
+pub fn exit_code(status: u32) -> u64 {
+    if status & 127 == 0 { ((status >> 8) & 255).to_u64() } else { 128 + (status & 127).to_u64() }
+}
+
+pub fn prctl(option: u64, a: u64, b: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(157, option, a, b, 0, 0, 0)? }
+pub fn setsid() needs { Kernel } { let _ = (try Kernel.w6(112, 0, 0, 0, 0, 0, 0)).ok() }
+pub fn dup_to(from: i32, to: i32) needs { Kernel } fails { std.os.Errno } {
+    // dup3 refuses a descriptor onto itself, where all that is wanted is that exec keeps it.
+    let _ = if from != to { Kernel.w6(292, from.to_u64(), to.to_u64(), 0, 0, 0, 0)? } else { Kernel.w6(72, from.to_u64(), 2, 0, 0, 0, 0)? }
+}
+pub fn close_from(first: u64) needs { Kernel } { let _ = (try Kernel.w6(436, first, 0xffffffff, 0, 0, 0, 0)).ok() }
+
+pub fn become(uid: u64, gid: u64, groups: Vec<u64>) needs { Kernel } fails { std.os.Errno } {
+    let g: Vec<u8> = zeros(groups.len() * 4)
+    for i in 0..groups.len() { put32(mut g, i * 4, groups[i]) }
+    Kernel.p2(116, groups.len(), g, 0, 0, 0, 0)?
+    Kernel.w6(119, gid, gid, gid, 0, 0, 0)?
+    let _ = Kernel.w6(117, uid, uid, uid, 0, 0, 0)?
+}
+
+/// What this process and its children read and write next waits for everybody else's, on a disk that has an order (a stick).
+pub fn last_in_line() needs { Kernel } { let _ = Kernel.w6(251, 1, 0, 2 << 13 | 7, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 } }
+
+/// How many files a program may have open: 1024, as programs older than that number expect, and half a million for one that
+/// asks for more. The kernel's own answer to that is 4096, which a browser or a build runs into.
+pub fn allow_many_files() needs { Kernel } {
+    let both: [u8; 16] = [0; 16]
+    put64(mut both, 0, 1024)
+    put64(mut both, 8, 524_288)
+    let _ = (try Kernel.p2(160, 7, both, 0, 0, 0, 0)).ok()
+}
+
+// ---- time
+
+/// Seconds since boot, with the nanoseconds: 1 is monotonic, 7 is boot time, 0 is the wall clock.
+pub fn clock_ns(which: u64) -> u64 needs { Kernel } {
+    let t: [u8; 16] = [0; 16]
+    let _ = (try Kernel.m2(228, which, mut t, 0, 0, 0, 0)).ok()
+    le64(t, 0) * 1_000_000_000 + le64(t, 8)
+}
+pub fn now_ms() -> u64 needs { Kernel } { clock_ns(7) / 1_000_000 }
+
+pub fn sleep_ms(ms: u64) needs { Kernel } {
+    let t: [u8; 16] = [0; 16]
+    put64(mut t, 0, ms / 1000)
+    put64(mut t, 8, ms % 1000 * 1_000_000)
+    let _ = (try Kernel.p1(35, t, 0, 0, 0)).ok()
+}
+
+pub fn set_clock(seconds: u64, ns: u64) needs { Kernel } fails { std.os.Errno } {
+    let t: [u8; 16] = [0; 16]
+    put64(mut t, 0, seconds)
+    put64(mut t, 8, ns)
+    let _ = Kernel.p2(227, 0, t, 0, 0, 0, 0)?
+}
+
+// ---- waiting on many things at once
+
+pub const EPOLLIN: u32 = 1
+pub const EPOLLOUT: u32 = 4
+pub const EPOLLHUP: u32 = 16
+
+pub fn epoll() -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(291, O_CLOEXEC, 0, 0, 0, 0, 0)?.to_i32() }
+
+/// Reports `tag` whenever `fd` has something.
+pub fn epoll_add(ep: i32, fd: i32, tag: u64) needs { Kernel } fails { std.os.Errno } {
+    let ev: [u8; 12] = [0; 12]
+    put32(mut ev, 0, EPOLLIN.to_u64())
+    put64(mut ev, 4, tag)
+    let _ = Kernel.w3p4(233, ep.to_u64(), 1, fd.to_u64(), ev)?
+}
+pub fn epoll_drop(ep: i32, fd: i32) needs { Kernel } { let _ = (try Kernel.w6(233, ep.to_u64(), 2, fd.to_u64(), 0, 0, 0)).ok() }
+
+/// The tags with something to say, at most 16, waiting up to `ms` (-1 for ever).
+pub fn epoll_wait(ep: i32, ms: i64) -> Vec<u64> needs { Kernel } {
+    let ev: [u8; 192] = [0; 192]
+    let out: Vec<u64> = []
+    let n = Kernel.m2(232, ep.to_u64(), mut ev, 16, ms.to_u64(), 0, 0) catch { std.os.Errno { .. } => 0 }
+    for i in 0..n.to_u64() { out.push(le64(ev, i * 12 + 4)) }
+    out
+}
+
+/// Blocks `signals` for this process and hands them out as reads of a descriptor instead.
+pub fn signal_fd(signals: Vec<u64>) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let mask: [u8; 8] = [0; 8]
+    let bits: u64 = 0
+    for s in signals { bits = bits | (1 << (s - 1)) }
+    put64(mut mask, 0, bits)
+    Kernel.p2(14, 0, mask, 0, 8, 0, 0)?
+    Kernel.p2(289, 0xffffffffffffffff, mask, 8, O_CLOEXEC | O_NONBLOCK, 0, 0)?.to_i32()
+}
+
+/// Lets every signal through again, which a program we start expects.
+pub fn unblock_signals() needs { Kernel } {
+    let none: [u8; 8] = [0; 8]
+    let _ = (try Kernel.p2(14, 2, none, 0, 8, 0, 0)).ok()
+}
+
+pub fn read_signal(fd: i32) -> u64 needs { Kernel } {
+    let info: [u8; 128] = [0; 128]
+    let n = read(fd, mut info) catch { std.os.Errno { .. } => 0 }
+    if n == 0 { 0 } else { le32(info, 0).to_u64() }
+}
+
+/// The two ends of a pipe: read, write.
+pub fn pipe() -> (i32, i32) needs { Kernel } fails { std.os.Errno } {
+    let p: [u8; 8] = [0; 8]
+    Kernel.m1(293, mut p, O_CLOEXEC, 0, 0)?
+    (le32(p, 0).to_i32(), le32(p, 4).to_i32())
+}
+
+/// A file with no name that lives while it is held.
+pub fn memfd(name: str) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.p1(319, z(name), 1, 0, 0)?.to_i32() }
+
+// ---- sockets
+
+pub const AF_UNIX: u64 = 1
+pub const AF_INET: u64 = 2
+pub const AF_NETLINK: u64 = 16
+pub const AF_PACKET: u64 = 17
+pub const SOCK_STREAM: u64 = 1
+pub const SOCK_DGRAM: u64 = 2
+pub const SOCK_RAW: u64 = 3
+
+pub fn socket(family: u64, kind: u64, protocol: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    Kernel.w6(41, family, kind | O_CLOEXEC, protocol, 0, 0, 0)?.to_i32()
+}
+pub fn bind(fd: i32, address: [u8]) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(49, fd.to_u64(), address, address.len, 0, 0, 0)? }
+pub fn connect(fd: i32, address: [u8]) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(42, fd.to_u64(), address, address.len, 0, 0, 0)? }
+pub fn listen(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(50, fd.to_u64(), 64, 0, 0, 0, 0)? }
+pub fn accept(fd: i32) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(288, fd.to_u64(), 0, 0, O_CLOEXEC, 0, 0)?.to_i32() }
+pub fn send_to(fd: i32, bytes: [u8], address: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let _ = Kernel.p2p5(44, fd.to_u64(), bytes, bytes.len, 0, address, address.len)?
+}
+pub fn set_option(fd: i32, level: u64, name: u64, value: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let _ = Kernel.w3p4l(54, fd.to_u64(), level, name, value, value.len)?
+}
+/// Gives up on a read after `ms`.
+pub fn read_timeout(fd: i32, ms: u64) needs { Kernel } fails { std.os.Errno } {
+    let t: [u8; 16] = [0; 16]
+    put64(mut t, 0, ms / 1000)
+    put64(mut t, 8, ms % 1000 * 1000)
+    set_option(fd, 1, 20, t)?
+}
+
+/// `struct sockaddr_un` for a path.
+pub fn unix_address(path: str) -> Vec<u8> {
+    let a: Vec<u8> = zeros(path.len() + 3)
+    put16(mut a, 0, AF_UNIX)
+    for i in 0..path.len() { a[2 + i] = path.byte(i) }
+    a
+}
+
+/// Who is at the other end of a Unix socket, as the kernel saw it connect: its pid and uid.
+pub fn peer(fd: i32) -> (u64, u64) needs { Kernel } {
+    let c: [u8; 12] = [0; 12]
+    let len: [u8; 4] = [0; 4]
+    put32(mut len, 0, 12)
+    Kernel.m4m5(55, fd.to_u64(), 1, 17, mut c, mut len) catch { std.os.Errno { .. } => return (0, 0xffffffff) }
+    (le32(c, 0).to_u64(), le32(c, 4).to_u64())
+}
+
+pub fn ioctl(fd: i32, request: u64, value: u64) -> i64 needs { Kernel } fails { std.os.Errno } { Kernel.w6(16, fd.to_u64(), request, value, 0, 0, 0)? }
+pub fn ioctl_buf(fd: i32, request: u64, mut buf: [u8]) -> i64 needs { Kernel } fails { std.os.Errno } { Kernel.m3(16, fd.to_u64(), request, mut buf, 0, 0)? }

@@ -1,0 +1,70 @@
+# INTENTIC OS FROM THE KERNEL UP (_hosts/os): built and run in virtual machines, never published.
+#
+# The Fedora images people install come from os.yml. This one is here to stay working until it takes over: every change
+# to it, or to the `ic` it carries, builds the kernel, the base and the test images, and runs the whole system through
+# QEMU (_hosts/os/test/system.py): an install, a restart, the disk's key, updates that are good, bad and dead, Wi-Fi,
+# drives and microVMs. Left out are the desktop, 3 GB of programs, and `sandbox`, which fetches a released image.
+#
+# GitHub-hosted, for /dev/kvm, like os.yml. Nix is Ubuntu's own package; it only fetches and builds what
+# _hosts/os/nix pins. The kernel is compiled once for each configuration and then comes from the cache.
+name: OS next
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "_hosts/os/**"
+      - "_hosts/ic/**"
+      - ".github/workflows/os-next.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: os-next-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  system:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OS_WORK: /mnt/os-work
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Room, KVM and Nix
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q && sudo apt-get install -yq nix-bin musl-tools
+          sudo usermod -aG nix-users "$USER"
+          sudo install -d -o "$USER" "$OS_WORK"
+          rustup target add x86_64-unknown-linux-musl
+
+      - name: ic, from this commit
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl --manifest-path _hosts/ic/Cargo.toml
+          echo "IC=$PWD/_hosts/ic/target/x86_64-unknown-linux-musl/release/ic" >> "$GITHUB_ENV"
+
+      - name: The kernel and the base
+        run: OS_ONLY=inputs sg nix-users -c "_hosts/os/build.sh $OS_WORK/out"
+
+      - name: The images
+        run: |
+          . "$OS_WORK/inputs"
+          OS_FIRMWARE= _hosts/os/test/make-images.sh "$OS_WORK/images"
+
+      - name: The system, in virtual machines
+        run: |
+          . "$OS_WORK/inputs"
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick cut keys disk signed attest programs drives settings wifi microvm update fetched early bad dead open passphrase welcome
+
+      - name: What the machines said
+        if: failure()
+        run: tail -n 100 "$OS_WORK"/vm/*/console.log || true

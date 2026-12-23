@@ -1,0 +1,3 @@
+# What Blood keeps of its builds.
+.blood/
+__pycache__/

@@ -1,0 +1,156 @@
+/// The firmware's own settings: which system it starts next, and whether it checks signatures.
+///
+/// A new system is tried once. `BootNext` names it for one start only, and `BootOrder` keeps naming the one
+/// that works. If the new one crashes, hangs or never proves itself, the next start is the old one and
+/// nothing had to notice. `keep` turns a system that proved itself into the one in `BootOrder`.
+namespace base
+
+const VARS: str = "/sys/firmware/efi/efivars"
+const GLOBAL: str = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+pub struct BootEntry { id: u64, title: str, partition: str, file: str }
+
+/// The variable's value without the four bytes of attributes in front; `None` when it is not set.
+pub fn efi_get(name: str) -> Option<Vec<u8>> needs { Kernel } {
+    let all = read_file("$VARS/$name-$GLOBAL") catch { std.os.Errno { .. } => return .None }
+    let v = all.view_of()
+    if v.len < 4 { return .None }
+    .Some([x for x in v[4..v.len]])
+}
+
+pub fn efi_set(name: str, value: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let path = "$VARS/$name-$GLOBAL"
+    // The kernel marks each variable immutable, against a stray `rm -r`.
+    if exists(path) { mutable(path) }
+    let b = zeros(4 + value.len)
+    put32(mut b, 0, 7)
+    put_bytes(mut b, 4, value)
+    let fd = open(path, O_WRONLY | O_CREAT, 0o644)?
+    defer close(fd)
+    // One write is one update: the firmware sees the whole value or none of it.
+    if write(fd, b)? != b.len() { fail std.os.Errno { code: EIO } }
+}
+
+pub fn efi_unset(name: str) needs { Kernel } {
+    let path = "$VARS/$name-$GLOBAL"
+    if !exists(path) { return () }
+    mutable(path)
+    unlink(path) catch { std.os.Errno { .. } => {} }
+}
+
+priv fn mutable(path: str) needs { Kernel } {
+    let fd = open(path, O_RDONLY, 0) catch { std.os.Errno { .. } => return () }
+    let none: [u8; 8] = [0; 8]
+    let _ = ioctl_buf(fd, 0x40086602, mut none) catch { std.os.Errno { .. } => 0i64 }
+    close(fd)
+}
+
+pub fn has_firmware_variables() -> bool needs { Kernel } { exists("$VARS/BootOrder-$GLOBAL") || exists("$VARS/BootCurrent-$GLOBAL") }
+
+pub fn secure_boot() -> bool needs { Kernel } {
+    let on = match efi_get("SecureBoot") { .Some(v) => v.len() > 0 && v[0] == 1, .None => false }
+    let setup = match efi_get("SetupMode") { .Some(v) => v.len() > 0 && v[0] == 1, .None => false }
+    on && !setup
+}
+
+pub fn boot_order() -> Vec<u64> needs { Kernel } {
+    let out: Vec<u64> = []
+    if efi_get("BootOrder") is .Some(v) { for i in 0..v.len() / 2 { out.push(le16(v, 2 * i).to_u64()) } }
+    out
+}
+
+pub fn set_boot_order(ids: Vec<u64>) needs { Kernel } fails { std.os.Errno } {
+    let b = zeros(ids.len() * 2)
+    for i in 0..ids.len() { put16(mut b, 2 * i, ids[i]) }
+    efi_set("BootOrder", b)?
+}
+
+pub fn boot_next() -> Option<u64> needs { Kernel } {
+    match efi_get("BootNext") { .Some(v) => if v.len() >= 2 { Option.Some(le16(v, 0).to_u64()) } else { Option.None }, .None => Option.None }
+}
+
+pub fn boot_current() -> Option<u64> needs { Kernel } {
+    match efi_get("BootCurrent") { .Some(v) => if v.len() >= 2 { Option.Some(le16(v, 0).to_u64()) } else { Option.None }, .None => Option.None }
+}
+
+fn entry_name(id: u64) -> str {
+    let b: [u8; 2] = [0; 2]
+    b[0] = (id >> 8).to_u8()
+    b[1] = (id & 255).to_u8()
+    "Boot${hex(b)}".replace("a", "A").replace("b", "B").replace("c", "C").replace("d", "D").replace("e", "E").replace("f", "F")
+}
+
+/// Every entry of the firmware's menu that starts a file of ours.
+pub fn boot_entries() -> Vec<BootEntry> needs { Kernel } {
+    let out: Vec<BootEntry> = []
+    for f in list_dir(VARS) {
+        if f.len() != 8 + 1 + GLOBAL.len() || !f.starts_with("Boot") || !f.ends_with(GLOBAL) { continue }
+        let .Some(b) = unhex(f[4..8].clone()) else { continue }
+        let id = (b[0].to_u64() << 8) | b[1].to_u64()
+        let .Some(v) = efi_get(f[0..8].clone()) else { continue }
+        if read_entry(id, v) is .Some(e) { if e.file.starts_with("\\EFI\\intentic\\") { out.push(e) } }
+    }
+    out
+}
+
+/// An EFI load option: attributes, a title, then a device path of a partition and a file on it.
+pub fn read_entry(id: u64, v: [u8]) -> Option<BootEntry> {
+    let e = BootEntry { id, title: "", partition: "", file: "" }
+    let at: u64 = 6
+    let title = std.bytes.Bytes.new()
+    while at + 1 < v.len && le16(v, at) != 0 { title.push_byte(v[at]); at += 2 }
+    e.title = title.to_str() ?? ""
+    at += 2
+    while at + 4 <= v.len {
+        let size = le16(v, at + 2).to_u64()
+        if size < 4 || at + size > v.len || v[at] == 0x7f { break }
+        if v[at] == 4 && v[at + 1] == 1 && size >= 42 {
+            let g = v[at + 24..at + 40]
+            e.partition = uuid_text([g[3], g[2], g[1], g[0], g[5], g[4], g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]])
+        }
+        if v[at] == 4 && v[at + 1] == 4 {
+            let file = std.bytes.Bytes.new()
+            for i in 0..(size - 4) / 2 { if v[at + 4 + 2 * i] != 0 { file.push_byte(v[at + 4 + 2 * i]) } }
+            e.file = file.to_str() ?? ""
+        }
+        at += size
+    }
+    if e.file == "" { Option.None } else { Option.Some(e) }
+}
+
+/// The same the other way: what to store so the firmware starts `file` from this partition.
+pub fn write_entry(title: str, number: u64, first: u64, blocks: u64, partition: str, file: str) -> Vec<u8> {
+    let text = (title.len() + 1) * 2
+    let path = 42 + 4 + (file.len() + 1) * 2 + 4
+    let b = zeros(6 + text + path)
+    put32(mut b, 0, 1)
+    put16(mut b, 4, path)
+    for i in 0..title.len() { b[6 + 2 * i] = title.byte(i) }
+    let at = 6 + text
+    put_bytes(mut b, at, [4, 1, 42, 0])
+    put32(mut b, at + 4, number)
+    put64(mut b, at + 8, first)
+    put64(mut b, at + 16, blocks)
+    put_bytes(mut b, at + 24, guid(partition))
+    b[at + 40] = 2
+    b[at + 41] = 2
+    at += 42
+    b[at] = 4
+    b[at + 1] = 4
+    put16(mut b, at + 2, 4 + (file.len() + 1) * 2)
+    for i in 0..file.len() { b[at + 4 + 2 * i] = file.byte(i) }
+    at += 4 + (file.len() + 1) * 2
+    put_bytes(mut b, at, [0x7f, 0xff, 4, 0])
+    b
+}
+
+/// Adds an entry, or replaces the one that starts the same file from the same partition, and answers
+/// its number.
+pub fn add_boot_entry(title: str, number: u64, first: u64, blocks: u64, partition: str, file: str) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let id: u64 = 0
+    let found = false
+    for e in boot_entries() { if e.partition == partition && e.file == file { id = e.id; found = true } }
+    while !found && exists("$VARS/${entry_name(id)}-$GLOBAL") { id += 1 }
+    efi_set(entry_name(id), write_entry(title, number, first, blocks, partition, file))?
+    id
+}

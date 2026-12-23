@@ -1,0 +1,49 @@
+namespace base
+
+priv fn put_text_at(mut b: [u8], at: u64, s: str) { for i in 0..s.len() { b[at + i] = s.byte(i) } }
+
+test "a stick is known by what its file system calls itself" {
+    let b = zeros(69632)
+    assert mark(b).kind == ""
+    put16(mut b, 1080, 0xef53)
+    put_text_at(mut b, 1144, "backup\n")
+    let m = mark(b)
+    assert m.kind == "ext4" && m.label == "backup"
+    let f = zeros(69632)
+    f[510] = 0x55
+    f[511] = 0xaa
+    put_text_at(mut f, 82, "FAT32   ")
+    put_text_at(mut f, 71, "NO NAME    ")
+    let n = mark(f)
+    assert n.kind == "vfat" && n.label == ""
+}
+
+test "a label among the files of a FAT and an exFAT drive" {
+    let b = zeros(69632)
+    put16(mut b, 11, 512)
+    b[13] = 8
+    put16(mut b, 14, 32)
+    b[16] = 2
+    put32(mut b, 36, 1000)
+    put32(mut b, 44, 2)
+    assert root_folder(b) == (2032 * 512, 512)
+    let d = zeros(512)
+    put_text_at(mut d, 0, "FILE    TXT")
+    d[11] = 0x20
+    put_text_at(mut d, 32, "KINGSTON   ")
+    d[43] = 0x08
+    assert folder_label(d, false) == "KINGSTON"
+    let e = zeros(512)
+    e[0] = 0x83
+    e[1] = 3
+    put16(mut e, 2, 0x61)
+    put16(mut e, 4, 0xe9)
+    put16(mut e, 6, 0x20ac)
+    assert folder_label(e, true) == "aé€"
+}
+
+test "a drive's place and its folder" {
+    assert place_of("/dev/sda1 /run/media/intentic/MY\\040STICK vfat ro 0 0\n/dev/sdb1 /x xfs rw 0 0", "/dev/sda1") == "/run/media/intentic/MY STICK"
+    assert place_of("/dev/sda1 /a vfat ro 0 0", "/dev/sda") == ""
+    assert folder_for("a/b", "sda1") == "a-b" && folder_for("..", "sda1") == "sda1" && folder_for("", "sda1") == "sda1"
+}

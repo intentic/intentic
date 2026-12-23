@@ -171,6 +171,16 @@ enum OsCommand {
     /// The optional screen PIN and automatic screen lock
     #[command(subcommand)]
     Lock(LockCommand),
+    /// Let a sandbox that has its own Docker run on this machine's own kernel, sharing its graphics card and memory at
+    /// full speed, instead of in a virtual machine. Such a sandbox can do anything to this machine, so it is the
+    /// owner's to say, at the machine
+    Trust {
+        /// The sandbox
+        slug: String,
+        /// Trust it no longer: from its next restart it runs in a virtual machine again
+        #[arg(long)]
+        off: bool,
+    },
     /// Where this machine stands: edition, version, channel, the booted, staged and rollback images, whether a reboot
     /// is needed, this boot's health verdict and the isolation policy
     Status {
@@ -2548,6 +2558,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         OsCommand::Recovery(OsRecoveryCommand::Show { json }) => os::recovery::show(json),
         OsCommand::Recovery(OsRecoveryCommand::Acknowledge) => os::recovery::acknowledge(),
         OsCommand::Nvidia { json } => os::nvidia::status(json),
+        OsCommand::Trust { slug, off } => os::policy::trust(&slug, !off),
     }
 }
 

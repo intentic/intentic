@@ -1,0 +1,10 @@
+namespace base
+
+test "a microVM is handed no disk of this machine's" {
+    let config = "{\"process\":{\"args\":[\"\\\"linux\\\":{\",\"devices\"]},\"linux\":{\"resources\":{\"devices\":[{\"allow\":true}]},\"devices\":[{\"path\":\"/dev/null\",\"type\":\"c\",\"major\":1,\"minor\":3,\"fileMode\":438},{\"path\":\"/dev/nvme0n1\",\"type\":\"b\",\"major\":259,\"minor\":0},{\"path\":\"/dev/tpm0\",\"type\":\"c\",\"major\":10,\"minor\":224},{\"path\":\"/dev/fuse\",\"type\":\"c\",\"major\":10,\"minor\":229}],\"cgroupsPath\":\"/work/x\"}}"
+    assert own_devices(config) == .Some("{\"process\":{\"args\":[\"\\\"linux\\\":{\",\"devices\"]},\"linux\":{\"resources\":{\"devices\":[{\"allow\":true}]},\"devices\":[{\"path\":\"/dev/fuse\",\"type\":\"c\",\"major\":10,\"minor\":229}],\"cgroupsPath\":\"/work/x\"}}")
+    // A disk that says it is the kernel's log is still a disk, and one with none is left as it is.
+    assert own_devices("{\"linux\":{\"devices\":[{\"path\":\"/dev/kmsg\",\"type\":\"b\",\"major\":1,\"minor\":11}]}}") == .Some("{\"linux\":{\"devices\":[]}}")
+    assert own_devices("{\"linux\":{}}") == .Some("{\"linux\":{}}")
+    assert own_devices("") == .None
+}

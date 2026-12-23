@@ -1,0 +1,45 @@
+/// Compressed memory to swap to, disk time shared by weight, and how large a virtual machine may be. All of it is set
+/// once, out of a boot's way.
+namespace base
+
+pub fn memory_service() needs { Kernel } {
+    let r: Result<(), std.os.Errno> = try { compressed_swap()? }
+    if r is .Err(e) { warn("memory", "no compressed swap: ${errno_text(e.code)}") }
+    // Three quarters of this machine for each virtual one, which it takes only as it needs them. They come in blocks.
+    let microvm = (read_text("/usr/lib/os/microvm.toml") ?? "").replace("MEMORY_MIB", "${memory_kib() / 1024 * 3 / 4 / 128 * 128}")
+    save_file("/run/os/microvm.toml", microvm, 0o644) catch { std.os.Errno { .. } => {} }
+    // A disk's time goes to a control group by its weight only once the kernel is told to keep count.
+    if root_slice() is .Some(root) {
+        let _ = try_put("/sys/fs/cgroup/io.cost.qos", "${device_number(root.disk)} enable=1")
+    }
+}
+
+priv fn memory_kib() -> u64 needs { Kernel } {
+    for line in (read_text("/proc/meminfo") ?? "").lines() {
+        if line.starts_with("MemTotal:") { return std.num.parse_u64(words(line.clone())[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+    }
+    0
+}
+
+/// Half the memory, at most 8 GiB of it, as swap that is only compressed RAM.
+priv fn compressed_swap() needs { Kernel } fails { std.os.Errno } {
+    let half = memory_kib() / 2 * 1024
+    let size = round_up(if half > 8 << 30 { 8 << 30 } else { half }, 4096)
+    if size == 0 || sysfs_number("/sys/block/zram0/disksize") != 0 { return () }
+    put_text("/sys/block/zram0/comp_algorithm", "zstd")?
+    put_text("/sys/block/zram0/disksize", "$size")?
+    let fd = open("/dev/zram0", O_RDWR, 0)?
+    let wrote: Result<(), std.os.Errno> = try { pwrite_all(fd, swap_header(size / 4096), 0)? }
+    close(fd)
+    if wrote is .Err(e) { fail e }
+    let _ = Kernel.p1(167, "/dev/zram0\0", 0x8000 | 100, 0, 0)?
+}
+
+/// The first page of a swap device of this many pages, as `mkswap` writes it.
+pub fn swap_header(count: u64) -> Vec<u8> {
+    let b = zeros(4096)
+    put32(mut b, 1024, 1)
+    put32(mut b, 1028, count - 1)
+    put_bytes(mut b, 4086, "SWAPSPACE2")
+    b
+}

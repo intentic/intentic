@@ -1,0 +1,16 @@
+/// What this image is, written into the root when it is built.
+namespace base
+
+@derive(std.Json) pub struct Release {
+    pub name: str
+    pub edition: str
+    pub version: str
+    pub channel: str
+    pub repository: str
+}
+
+pub fn release() -> Release needs { Kernel } {
+    let unknown = Release { name: "Intentic OS", edition: "server", version: "0.0.0", channel: "stable", repository: "" }
+    let Option.Some(text) = read_text("/usr/lib/intentic-os/release.json") else { return unknown }
+    std.json.decode<Release>(text) catch { std.json.Bad { .. } => unknown }
+}

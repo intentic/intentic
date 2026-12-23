@@ -1,0 +1,15 @@
+namespace base
+
+test "versions compare by number" {
+    assert older("2026.9.1.0", "2026.10.1.0")
+    assert !older("2026.10.1.0", "2026.9.1.0")
+    assert !older("2026.10.1.0", "2026.10.1.0")
+    assert older("2026.10.1", "2026.10.1.0")
+}
+
+test "a hash tree has 128 hashes to a block" {
+    assert tree_blocks(1) == 0
+    assert tree_blocks(128) == 1
+    assert tree_blocks(129) == 3
+    assert tree_blocks(16384) == 129
+}

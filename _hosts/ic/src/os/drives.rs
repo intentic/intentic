@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use super::tool;
+use super::{base, tool};
 use crate::util::{bail, Fail, Result};
 
 /* `ic os drives`: THE USB STICKS AND MEMORY CARDS PLUGGED INTO THIS MACHINE, WHAT IS ON THEM, AND WHAT OF IT IS COPIED
@@ -13,7 +13,8 @@ INTO A SANDBOX. `lsblk -J` says what is plugged in (as util-linux 2.40-2.41 prin
 only removable drives: USB, memory cards, and any drive the kernel calls removable or hot-pluggable, and never one that
 holds part of the machine itself (anything mounted outside /run/media, /media or /mnt, or used as swap), so a verb here
 can never be pointed at the OS's own disk. udisks mounts, unmounts and powers off, as the `intentic` user, which the
-image's polkit rule allows for removable drives and nothing else.
+image's polkit rule allows for removable drives and nothing else. On Intentic OS's own system the base lists, opens and ejects
+them instead (base.rs), under the same rules.
 
 `files` lists one folder of a drive at a time. It opens the drive read-only when it is not open already and leaves it
 open (read-only, so pulling it out loses nothing; `eject` closes it), so the next folder lists at once. A folder or file
@@ -506,10 +507,40 @@ pub fn files_value(
 /* RUNNING lsblk, udisksctl AND docker. */
 
 fn read_drives() -> Result<Vec<Drive>> {
+    if base::here() {
+        let limit = Duration::from_secs(30);
+        return Ok(from_base(&base::told(&json!("Drives"), limit)?["Drives"]));
+    }
     let said = tool::capture("lsblk", &LSBLK_ARGS, LSBLK_LIMIT)?;
     let listing: Value = serde_json::from_str(&said)
         .map_err(|err| Fail(format!("lsblk answered what is not JSON: {err}")))?;
     Ok(drives(&listing))
+}
+
+/// The base's own list, which names only drives that can be pulled out. Pure.
+fn from_base(reply: &Value) -> Vec<Drive> {
+    reply["drives"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|drive| {
+            Some(Drive {
+                device: text(&drive["device"])?,
+                disk: text(&drive["disk"])?,
+                label: text(&drive["label"]),
+                size: drive["size"].as_u64().unwrap_or(0),
+                filesystem: text(&drive["filesystem"]),
+                mounted_at: text(&drive["mountedAt"]),
+                read_only: flag(&drive["readOnly"]),
+                model: text(&drive["model"]),
+                kind: match drive["kind"].as_str() {
+                    Some("usb") => "usb",
+                    Some("card") => "card",
+                    _ => "other",
+                },
+            })
+        })
+        .collect()
 }
 
 /// The listed drive a device names, or the stop that says it is not a removable drive here.
@@ -577,6 +608,17 @@ fn open(drive: &Drive) -> Result<(String, bool)> {
         return Ok((place.clone(), false));
     }
     crate::ui::note(&format!("opening {} (read-only)…", drive.called()));
+    if base::here() {
+        let answer = base::told(
+            &json!({ "OpenDrive": { "device": drive.device } }),
+            UDISKS_LIMIT,
+        )?;
+        // Left open afterwards, since it is only read: `eject` closes it.
+        return match text(&answer["Opened"]["folder"]) {
+            Some(place) => Ok((place, false)),
+            None => bail!("the system opened {} but did not say where.", drive.device),
+        };
+    }
     let said = udisksctl(&[
         "mount",
         "-b",
@@ -957,6 +999,11 @@ fn report_progress(json: bool, bytes: u64, total: u64) {
 /// `ic os drives eject <device>`: every part of the drive closed, then the drive powered off, so it can be pulled out.
 pub fn eject(device: &str) -> Result<()> {
     let drive = listed(device)?;
+    if base::here() {
+        base::tell(&json!({ "Eject": { "device": drive.disk } }), UDISKS_LIMIT)?;
+        crate::ui::done(&format!("{} can be pulled out now.", drive.called()));
+        return Ok(());
+    }
     let parts: Vec<Drive> = read_drives()?
         .into_iter()
         .filter(|found| found.disk == drive.disk)

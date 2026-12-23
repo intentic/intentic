@@ -1,0 +1,153 @@
+/// Files, directories and the kernel settings that look like files.
+namespace base
+
+pub fn open(path: str, flags: u64, mode: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    Kernel.p2(257, AT_FDCWD, z(path), flags | O_CLOEXEC, mode, 0, 0)?.to_i32()
+}
+
+pub fn close(fd: i32) needs { Kernel } {
+    if fd >= 0 { let _ = (try Kernel.w6(3, fd.to_u64(), 0, 0, 0, 0, 0)).ok() }
+}
+
+/// One read; 0 is the end of the file.
+pub fn read(fd: i32, mut buf: [u8]) -> u64 needs { Kernel } fails { std.os.Errno } {
+    loop {
+        let n = Kernel.m2(0, fd.to_u64(), mut buf, buf.len, 0, 0, 0) catch {
+            std.os.Errno { code } => { if code == EINTR { continue() }; fail std.os.Errno { code } }
+        }
+        break n.to_u64()
+    }
+}
+
+pub fn pread(fd: i32, mut buf: [u8], at: u64) -> u64 needs { Kernel } fails { std.os.Errno } {
+    Kernel.m2(17, fd.to_u64(), mut buf, buf.len, at, 0, 0)?.to_u64()
+}
+
+/// Fills `buf` from `at` or fails with EIO: a short device or file is as unusable as a broken one.
+pub fn pread_all(fd: i32, mut buf: [u8], at: u64) needs { Kernel } fails { std.os.Errno } {
+    let size = buf.len
+    let done: u64 = 0
+    while done < size {
+        let n = pread(fd, mut buf[done..size], at + done)?
+        if n == 0 { fail std.os.Errno { code: EIO } }
+        done += n
+    }
+}
+
+pub fn write(fd: i32, buf: [u8]) -> u64 needs { Kernel } fails { std.os.Errno } {
+    Kernel.p2(1, fd.to_u64(), buf, buf.len, 0, 0, 0)?.to_u64()
+}
+
+pub fn write_all(fd: i32, buf: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let done: u64 = 0
+    while done < buf.len { done += write(fd, buf[done..buf.len])? }
+}
+
+pub fn pwrite_all(fd: i32, buf: [u8], at: u64) needs { Kernel } fails { std.os.Errno } {
+    let done: u64 = 0
+    while done < buf.len {
+        done += Kernel.p2(18, fd.to_u64(), buf[done..buf.len], buf.len - done, at + done, 0, 0)?.to_u64()
+    }
+}
+
+pub fn fsync(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(74, fd.to_u64(), 0, 0, 0, 0, 0)? }
+
+/// Every byte of a file, sysfs and procfs included, whose size is not known before reading.
+pub fn read_file(path: str) -> std.bytes.Bytes needs { Kernel } fails { std.os.Errno } {
+    let fd = open(path, O_RDONLY, 0)?
+    defer close(fd)
+    let out = std.bytes.Bytes.new()
+    let chunk: [u8; 4096] = [0; 4096]
+    loop {
+        let n = read(fd, mut chunk)?
+        if n == 0 { break }
+        out.push_bytes(chunk[0..n])
+        continue()
+    }
+    out
+}
+
+/// A text file without its last newline; `None` when it is missing, unreadable or not text.
+pub fn read_text(path: str) -> Option<str> needs { Kernel } {
+    let bytes = read_file(path) catch { std.os.Errno { .. } => return .None }
+    let s = bytes.to_str() catch { std.Malformed { .. } => return .None }
+    .Some(s.trim())
+}
+
+/// Writes into a file that exists: a kernel setting, a device.
+pub fn put_text(path: str, text: str) needs { Kernel } fails { std.os.Errno } {
+    let fd = open(path, O_WRONLY, 0)?
+    defer close(fd)
+    write_all(fd, text)?
+}
+
+/// The same for a setting this machine may lack.
+pub fn try_put(path: str, text: str) -> bool needs { Kernel } {
+    put_text(path, text) catch { std.os.Errno { .. } => return false }
+    true
+}
+
+/// Replaces a file whole: a reader sees the old one or the new one, also after a power cut.
+pub fn save_file(path: str, bytes: [u8], mode: u64) needs { Kernel } fails { std.os.Errno } {
+    let next = "$path.new"
+    let fd = open(next, O_WRONLY | O_CREAT | O_TRUNC, mode)?
+    let wrote: Result<(), std.os.Errno> = try { write_all(fd, bytes)?; fsync(fd)? }
+    close(fd)
+    if wrote is .Err(e) { fail e }
+    rename(next, path)?
+}
+
+pub fn rename(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(82, z(from), z(to), 0)? }
+pub fn unlink(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(87, z(path), 0, 0, 0)? }
+pub fn rmdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(84, z(path), 0, 0, 0)? }
+pub fn symlink(to: str, path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(88, z(to), z(path), 0)? }
+pub fn chmod(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(90, z(path), mode, 0, 0)? }
+pub fn chown(path: str, uid: u64, gid: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(92, z(path), uid, gid, 0)? }
+pub fn exists(path: str) -> bool needs { Kernel } {
+    Kernel.p1(21, z(path), 0, 0, 0) catch { std.os.Errno { .. } => return false }
+    true
+}
+
+/// Makes one directory; one that is there already is fine.
+pub fn mkdir(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } {
+    let _ = Kernel.p1(83, z(path), mode, 0, 0) catch {
+        std.os.Errno { code } => { if code != EEXIST { fail std.os.Errno { code } } else { 0i64 } }
+    }
+}
+
+pub fn mkdir_all(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } {
+    for i in 1..path.len() {
+        if path.byte(i) == '/' { mkdir(path[0..i].clone(), 0o755)? }
+    }
+    mkdir(path, mode)?
+}
+
+/// The names in a directory, in the kernel's order, without `.` and `..`. Empty when it cannot be read.
+pub fn list_dir(path: str) -> Vec<str> needs { Kernel } {
+    let names: Vec<str> = []
+    let fd = open(path, O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => return names }
+    let buf = zeros(32768)
+    loop {
+        let n = Kernel.m2(217, fd.to_u64(), mut buf, 32768, 0, 0, 0) catch { std.os.Errno { .. } => 0 }
+        if n <= 0 { break }
+        let at: u64 = 0
+        while at < n.to_u64() {
+            let size = le16(buf, at + 16).to_u64()
+            let end = at + 19
+            while buf[end] != 0 { end += 1 }
+            let name = std.text.from_utf8_slice(buf[at + 19..end]) catch { std.Malformed { .. } => "." }
+            if name != "." && name != ".." { names.push(name) }
+            at += size
+        }
+        continue()
+    }
+    close(fd)
+    names
+}
+
+pub fn read_link(path: str) -> Option<str> needs { Kernel } {
+    let buf: [u8; 1024] = [0; 1024]
+    let n = Kernel.p1m2(89, z(path), mut buf, 1024) catch { std.os.Errno { .. } => return .None }
+    let s = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => return .None }
+    .Some(s)
+}

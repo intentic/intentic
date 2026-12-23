@@ -1,0 +1,70 @@
+#!/bin/sh
+# Build the Intentic OS kernel and its modules.
+#   build-kernel.sh <source tree> <build dir> [config|modules|image]
+# config   writes .config and names every option of ours the kernel did not take
+# modules  compiles everything and installs the modules into <build dir>/mods
+#
+# The source tree must already hold the patches in patches/. OS_MICROCODE names a folder with processor updates
+# (../image/microcode.py): they go into the kernel, which then has them from its first moment with nothing to load.
+#
+# image    puts the command line in $OS_CMDLINE into the built kernel and leaves <build dir>/kernel.efi (unsigned)
+#
+# The command line holds the root hash, so each image needs a kernel of its own. The kernel keeps its built-in command
+# line in a 2048-byte array, so `image` writes over the array in the linked file and only the last step, compressing it,
+# runs again: seconds, where setting the option would compile and link anew.
+set -eu
+src=$1 out=$2 step=${3:-config}
+here=$(cd "$(dirname "$0")" && pwd)
+jobs=${OS_JOBS:-$(nproc)}
+mkdir -p "$out"
+placeholder="quiet intentic.cmdline=not-set-yet"
+export KBUILD_BUILD_TIMESTAMP='2026-01-01' KBUILD_BUILD_USER=intentic KBUILD_BUILD_HOST=intentic
+mk() { nice -n 10 make -C "$src" O="$out" LLVM=1 LLVM_IAS=1 ARCH=x86_64 -j"$jobs" \
+  HOSTCC="${HOSTCC:-clang}" HOSTCFLAGS="${OS_HOSTCFLAGS:-}" HOSTLDFLAGS="${OS_HOSTLDFLAGS:-}" "$@"; }
+
+case $step in
+config)
+  mk -s x86_64_defconfig
+  (cd "$out" && "$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" \
+    "$src/kernel/configs/hardening.config" "$here/base.config" >/dev/null)
+  "$src/scripts/config" --file "$out/.config" --set-str CMDLINE "$placeholder"
+  if [ -n "${OS_MICROCODE:-}" ]; then
+    "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE_DIR "$OS_MICROCODE" \
+      --set-str EXTRA_FIRMWARE "$(cd "$OS_MICROCODE" && find . -type f | sed 's|^\./||' | sort | tr '\n' ' ')"
+  fi
+  mk -s olddefconfig
+  # The last word on each option of ours, against what the kernel made of it.
+  missed=0
+  awk '/^CONFIG_[A-Z0-9a-z_]+=/ { k=$0; sub(/=.*/,"",k); v[k]=$0 }
+       /^# CONFIG_[A-Za-z0-9_]+ is not set/ { v[$2]=$2"=n" } END { for (k in v) print v[k] }' "$here/base.config" | sort |
+  while IFS= read -r want; do
+    k=${want%%=*} val=${want#*=}
+    got=$(sed -n "s/^$k=//p" "$out/.config"); got=${got:-n}
+    [ "$got" = "$val" ] || echo "$k: wanted $val, got $got"
+  done > "$out/config.missed"
+  cat "$out/config.missed"
+  ;;
+modules)
+  rm -f "$out/vmlinux.linked"
+  mk
+  rm -rf "$out/mods"
+  mk -s INSTALL_MOD_PATH="$out/mods" INSTALL_MOD_STRIP=1 modules_install
+  ;;
+image)
+  [ -s "$out/vmlinux.linked" ] || cp "$out/vmlinux" "$out/vmlinux.linked"
+  cp "$out/vmlinux.linked" "$out/vmlinux"
+  perl -e '
+    my ($file, $old, $new) = @ARGV;
+    length($new) < 2048 or die "the command line is too long\n";
+    open(my $f, "+<:raw", $file) or die "$file: $!\n";
+    local $/; my $all = <$f>;
+    my $at = index($all, $old . ("\0" x (2048 - length $old)));
+    $at >= 0 or die "the built-in command line is not where it was\n";
+    index($all, $old . ("\0" x (2048 - length $old)), $at + 1) < 0 or die "two built-in command lines\n";
+    seek($f, $at, 0); print $f $new . ("\0" x (2048 - length $new)); close($f) or die;
+  ' "$out/vmlinux" "$placeholder" "$OS_CMDLINE"
+  mk -s bzImage
+  cp "$out/arch/x86/boot/bzImage" "$out/kernel.efi"
+  ;;
+*) echo "unknown step $step" >&2; exit 2 ;;
+esac

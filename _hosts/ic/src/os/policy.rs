@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::Paths;
 
@@ -21,7 +21,11 @@ microVM, and `auto` puts the privileged ones there. The image owns its run line 
 `--runtime=kata` right after `run`, at each place it executes a sandbox's run line (connect, every recreate, the
 runner), and never on the tunnel sidecar. A run line a microVM cannot honour (the host's network, PID or IPC namespace,
 the Docker socket, a GPU), or a dockerd without the `kata` runtime, is refused before Docker can start it. The
-decision is a pure function of the line, the policy and whether dockerd has the runtime, so every branch is a test. */
+decision is a pure function of the line, the policy and whether dockerd has the runtime, so every branch is a test.
+
+`trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel, privileged or
+not (`ic os trust <slug>`): a virtual machine cannot share the graphics card or the memory at full speed, and the owner may
+want both from a sandbox they would trust with the machine anyway. An image's defaults cannot name one. */
 
 /// How sandbox containers run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,6 +212,64 @@ pub fn current() -> Policy {
     })
 }
 
+/// The sandboxes the owner's file trusts with this machine's own kernel. A file that does not read trusts none.
+fn trusted(paths: &Paths) -> Vec<String> {
+    super::read_json(&paths.policy_owner())
+        .and_then(|owner| {
+            Some(
+                owner["trusted"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|slug| slug.as_str().map(str::to_string))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// The owner's file with this sandbox trusted, or no longer; every other key as it was. Pure.
+pub fn with_trust(owner: Value, slug: &str, on: bool) -> Value {
+    let mut owner = if owner.is_object() { owner } else { json!({}) };
+    let mut slugs: Vec<Value> = owner["trusted"].as_array().cloned().unwrap_or_default();
+    slugs.retain(|known| known != slug);
+    if on {
+        slugs.push(json!(slug));
+    }
+    owner["trusted"] = Value::Array(slugs);
+    owner
+}
+
+/// `ic os trust <slug> [--off]`.
+pub fn trust(slug: &str, on: bool) -> crate::util::Result<()> {
+    #[cfg(target_os = "linux")]
+    if on && super::screen::from_an_agent() {
+        crate::util::bail!("Only the owner, at this machine, can trust a sandbox with it.");
+    }
+    if !crate::sandbox::is_slug(slug) {
+        crate::util::bail!("{slug:?} is not a sandbox slug.");
+    }
+    let file = Paths::here().policy_owner();
+    let owner = match std::fs::read_to_string(&file) {
+        Ok(text) => serde_json::from_str(&text).map_err(|err| {
+            crate::util::Fail(format!(
+                "{} is not JSON ({err}); it was left as it is.",
+                file.display()
+            ))
+        })?,
+        Err(_) => json!({}),
+    };
+    super::write_atomic(
+        &file,
+        format!("{}\n", with_trust(owner, slug, on)).as_bytes(),
+    )?;
+    crate::ui::done(&if on {
+        format!("{slug} runs on this machine's own kernel once it is made again: ic sandbox rebuild {slug}")
+    } else {
+        format!("{slug} runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild {slug}")
+    });
+    Ok(())
+}
+
 /// How long dockerd may take to list its runtimes.
 const RUNTIMES_LIMIT: Duration = Duration::from_secs(10);
 
@@ -278,7 +340,23 @@ pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
     let kata = policy.isolation != Isolation::Container && kata_available();
     static SAID: AtomicBool = AtomicBool::new(false);
     let first = !SAID.swap(true, Ordering::SeqCst);
-    let argv = match vm_runtime(&argv, &policy, kata) {
+    #[cfg(target_os = "linux")]
+    let own_kernel = policy.isolation != Isolation::Container
+        && screen_slug(&argv).is_some_and(|slug| trusted(&Paths::here()).contains(&slug));
+    #[cfg(not(target_os = "linux"))]
+    let own_kernel = false;
+    let decision = if own_kernel {
+        if first {
+            crate::ui::note(
+                "this sandbox is trusted with this machine's own kernel (ic os trust).",
+            );
+        }
+        Decision::Runc
+    } else {
+        vm_runtime(&argv, &policy, kata)
+    };
+    let argv = match decision {
+        Decision::Runc if own_kernel => argv,
         // The daemon needs mount namespaces, but routine sandboxes do not need to trace other processes.
         Decision::Runc if policy.isolation == Isolation::Auto => without_ptrace(argv),
         Decision::Runc => argv,
@@ -1392,6 +1470,21 @@ mod tests {
             isolation,
             ..Policy::default()
         }
+    }
+
+    #[test]
+    fn trusting_a_sandbox_keeps_the_rest_of_the_owners_file() {
+        let owner = json!({ "isolation": "auto", "trusted": ["work"] });
+        let both = with_trust(owner.clone(), "play", true);
+        assert_eq!(
+            both,
+            json!({ "isolation": "auto", "trusted": ["work", "play"] })
+        );
+        assert_eq!(with_trust(both, "play", false), owner);
+        assert_eq!(
+            with_trust(json!("nonsense"), "work", true),
+            json!({ "trusted": ["work"] })
+        );
     }
 
     #[test]

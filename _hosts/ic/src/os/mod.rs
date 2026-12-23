@@ -23,6 +23,8 @@ pub mod screen;
 pub mod lock;
 
 #[cfg(unix)]
+mod base;
+#[cfg(unix)]
 mod bootc;
 #[cfg(unix)]
 pub mod clock;

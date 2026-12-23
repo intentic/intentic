@@ -1,0 +1,261 @@
+/// PID 1. It sets the machine up, starts the services, and from then on only waits: for a child to end, a
+/// service to answer, or a request to stop.
+namespace base
+
+struct Init {
+    edition: str
+    running: Vec<Running>
+    data: bool = false
+}
+
+pub fn init() needs { Kernel, std.sys.Env } {
+    mount_kernel_views()
+    say("init", "up after ${now_ms()} ms")
+    let _ = (try prctl(4, 0, 0)).ok()
+    allow_many_files()
+    make_cgroups()
+    apply_kernel_settings("/usr/lib/os/kernel.settings")
+    for d in ["/run/os", "/run/lock", "/run/user", "/run/intentic-os"] { mkdir(d, 0o755) catch { std.os.Errno { .. } => {} } }
+    mkdir("/run/user/$OWNER", 0o700) catch { std.os.Errno { .. } => {} }
+    chown("/run/user/$OWNER", OWNER, OWNER) catch { std.os.Errno { .. } => {} }
+    let _ = try_put("/proc/sys/kernel/hostname", "intentic")
+    bring_up_loopback()
+    open_image()
+
+    let me = Init { edition: release().edition, running: [] }
+    for s in move services(me.edition, Extras { ic: exists("/usr/bin/ic"), harness: exists("/usr/lib/os/test.sh") }) { me.running.push(Running { service: s }) }
+
+    let signals = signal_fd([SIGHUP, SIGCHLD, SIGTERM, SIGINT, SIGUSR1, SIGUSR2]) catch { std.os.Errno { .. } => return () }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, signals, 1) catch { std.os.Errno { .. } => {} }
+
+    while true {
+        start_what_can(mut me)
+        let _ = epoll_wait(ep, next_look_ms(me))
+        loop {
+            let sig = read_signal(signals)
+            if sig == 0 { break }
+            // The data was opened, or it is certain that there is none, or an install just made it.
+            if sig == SIGHUP && !me.data { take_data(mut me) }
+            // The signals `poweroff` and `reboot` have always sent to PID 1, and Ctrl+Alt+Del's.
+            if sig == SIGUSR2 { stop(mut me, .Off) }
+            if sig == SIGTERM || sig == SIGINT || sig == SIGUSR1 { stop(mut me, .Restart) }
+            continue()
+        }
+        while reap() is .Some((pid, status)) { ended(mut me, pid, status) }
+        look_for_ready(mut me)
+        write_state(me)
+    }
+}
+
+priv fn take_data(mut me: Init) needs { Kernel } {
+    me.data = mount_data()
+    if me.data { say("init", "data after ${now_ms()} ms"); look_at_trial() }
+    name_machine(me.data)
+    save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644) catch { std.os.Errno { .. } => {} }
+}
+
+pub const SIGINT: u64 = 2
+pub const SIGKILL: u64 = 9
+pub const SIGUSR1: u64 = 10
+pub const SIGUSR2: u64 = 12
+pub const SIGTERM: u64 = 15
+pub const SIGCHLD: u64 = 17
+
+priv fn start_what_can(mut me: Init) needs { Kernel, std.sys.Env } {
+    let now = now_ms()
+    for i in 0..me.running.len() {
+        if me.running[i].state != .Waiting || me.running[i].not_before_ms > now { continue }
+        let can = match me.running[i].service.need { .Nothing => true, .Data => me.data }
+        if can { start(mut me.running[i]) }
+    }
+}
+
+priv fn start(mut r: Running) needs { Kernel, std.sys.Env } {
+    let group = "/sys/fs/cgroup/os/${r.service.name}"
+    mkdir(group, 0o755) catch { std.os.Errno { .. } => {} }
+    if r.service.weight != 100 { let _ = try_put("$group/cpu.weight", "${r.service.weight}") }
+    let cg = open(group, O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => -1 }
+    let f = fork_into(cg, 0) catch {
+        std.os.Errno { code } => {
+            warn("init", "cannot start ${r.service.name}: ${errno_text(code)}")
+            r.state = .Failed
+            close(cg)
+            return ()
+        }
+    }
+    if f.pid == 0 {
+        run_service(r.service)
+        exit(if r.service.once { 0 } else { 1 })
+    }
+    close(cg)
+    r.pid = f.pid
+    r.pidfd = f.pidfd
+    r.started_ms = now_ms()
+    r.state = if r.service.ready == "" { r.up_ms = r.started_ms; .Up } else { .Starting }
+}
+
+/// In the child: give it its own session, its log and its descriptors, then become the service.
+priv fn run_service(s: Service) needs { Kernel, std.sys.Env } {
+    unblock_signals()
+    setsid()
+    let _ = (try prctl(PR_SET_PDEATHSIG, SIGKILL, 0)).ok()
+    let null = open("/dev/null", O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
+    let log = open(log_path(s.name), O_WRONLY | O_CREAT | O_APPEND, 0o640) catch {
+        std.os.Errno { .. } => open("/dev/kmsg", O_WRONLY, 0) catch { std.os.Errno { .. } => null }
+    }
+    for pair in [(null, 0i32), (log, 1i32), (log, 2i32)] { dup_to(pair.0, pair.1) catch { std.os.Errno { .. } => {} } }
+    close_from(3)
+    match s.run {
+        .Own(task) => run_task(task)
+        .Foreign { path, args } => {
+            let argv: Vec<str> = [path.clone()]
+            for a in args { argv.push(a.clone()) }
+            exec(path, argv, foreign_environment()) catch {
+                std.os.Errno { code } => warn("init", "cannot run $path: ${errno_text(code)}")
+            }
+            exit(127)
+        }
+    }
+}
+
+const PR_SET_PDEATHSIG: u64 = 1
+
+pub fn foreign_environment() -> Vec<str> {
+    ["PATH=/usr/bin:/usr/sbin", "HOME=/var/lib/os/home", "LANG=C.UTF-8", "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "TMPDIR=/tmp"]
+}
+
+/// On the disk once it is there, and in memory until then.
+pub fn log_path(name: str) -> str needs { Kernel } {
+    if exists("/var/log/os") { "/var/log/os/$name.log" } else { "/run/os/$name.log" }
+}
+
+priv fn ended(mut me: Init, pid: i32, status: u32) needs { Kernel } {
+    for i in 0..me.running.len() {
+        if me.running[i].pid != pid { continue }
+        let name = me.running[i].service.name.clone()
+        let code = exit_code(status)
+        close(me.running[i].pidfd)
+        me.running[i].pid = 0
+        me.running[i].pidfd = -1
+        // Whatever it left behind goes with it, so the next start begins clean. Docker's containers are
+        // not among them: they live under /work.
+        let _ = try_put("/sys/fs/cgroup/os/$name/cgroup.kill", "1")
+        if me.running[i].service.once && code == 0 {
+            me.running[i].state = .Done
+            return ()
+        }
+        let lived = now_ms() - me.running[i].started_ms
+        me.running[i].crashes = if lived > 60_000 { 1 } else { me.running[i].crashes + 1 }
+        let wait = backoff_ms(me.running[i].crashes)
+        me.running[i].not_before_ms = now_ms() + wait
+        me.running[i].state = .Waiting
+        warn("init", "$name ended with $code after $lived ms; again in $wait ms")
+        return ()
+    }
+}
+
+/// When to look again without being told. A service that is starting is asked every few milliseconds,
+/// because a boot is waiting on it. Otherwise nothing wakes this process but an event.
+priv fn next_look_ms(me: Init) -> i64 needs { Kernel } {
+    let soonest: i64 = -1
+    let now = now_ms()
+    for r in me.running {
+        let wait: i64 = if r.state == .Starting {
+            if now - r.started_ms < 5000 { 4 } else { 250 }
+        } else {
+            if r.state == .Waiting && r.not_before_ms > now { (r.not_before_ms - now).to_i64() } else { -1 }
+        }
+        if wait >= 0 && (soonest < 0 || wait < soonest) { soonest = wait }
+    }
+    soonest
+}
+
+priv fn look_for_ready(mut me: Init) needs { Kernel } {
+    for i in 0..me.running.len() {
+        if me.running[i].state != .Starting || !answers(me.running[i].service.ready) { continue }
+        me.running[i].state = .Up
+        me.running[i].up_ms = now_ms()
+        say("init", "${me.running[i].service.name} up after ${me.running[i].up_ms} ms")
+    }
+}
+
+/// Whether something accepts a connection on a Unix socket.
+pub fn answers(path: str) -> bool needs { Kernel } {
+    if !exists(path) { return false }
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0) catch { std.os.Errno { .. } => return false }
+    defer close(fd)
+    connect(fd, unix_address(path)) catch { std.os.Errno { .. } => return false }
+    true
+}
+
+@derive(std.Json) pub struct ServiceState { pub name: str, pub state: str, pub upMs: u64, pub crashes: u64 }
+
+/// What the control service answers from. It asks PID 1 nothing, so no request can hold PID 1 up.
+priv fn write_state(me: Init) needs { Kernel } {
+    let out: Vec<ServiceState> = []
+    for r in me.running {
+        let word = match r.state { .Waiting => "waiting", .Starting => "starting", .Up => "up", .Done => "done", .Failed => "failed" }
+        out.push(ServiceState { name: r.service.name.clone(), state: word, upMs: r.up_ms, crashes: r.crashes })
+    }
+    save_file("/run/os/services.json", std.json.encode(out), 0o644) catch { std.os.Errno { .. } => {} }
+}
+
+@derive(Copy) enum Stop { Off, Restart }
+
+/// Ends the machine's run: containers first and in good order, then the services, then the disk.
+priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
+    say("init", "stopping")
+    // The next start is held to the sandboxes that ran now.
+    if exists("/usr/bin/ic") && service_up("engine") {
+        let f = fork_into(-1, 0) catch { std.os.Errno { .. } => Forked { pid: -1, pidfd: -1 } }
+        if f.pid == 0 {
+            as_owner() catch { std.os.Errno { .. } => exit(1) }
+            exec("/usr/bin/ic", ["ic", "os", "record"], owner_environment()) catch { std.os.Errno { .. } => {} }
+            exit(127)
+        }
+        let until = now_ms() + 10_000
+        let over = f.pid < 0
+        while !over && now_ms() < until {
+            while reap() is .Some((pid, _)) { if pid == f.pid { over = true } else { forget(mut me, pid) } }
+            sleep_ms(2)
+        }
+    }
+    // The engine stops its containers when asked to end. Everything else keeps running meanwhile, so they
+    // still have a network to say goodbye on.
+    for name in ["engine", "containerd"] {
+        for r in me.running { if r.service.name == name && r.pidfd >= 0 { pidfd_kill(r.pidfd, SIGTERM) } }
+        let until = now_ms() + 20_000
+        while is_live(me.running, name) && now_ms() < until {
+            while reap() is .Some((pid, _)) { forget(mut me, pid) }
+            sleep_ms(5)
+        }
+    }
+    let _ = try_put("/sys/fs/cgroup/work/cgroup.kill", "1")
+    for r in me.running { if r.pidfd >= 0 { pidfd_kill(r.pidfd, SIGTERM) } }
+    let until = now_ms() + 1000
+    while any_live(me.running) && now_ms() < until {
+        while reap() is .Some((pid, _)) { forget(mut me, pid) }
+        sleep_ms(5)
+    }
+    kill(-1, SIGKILL)
+    close_data()
+    let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let command: u64 = match how { .Off => 0x4321fedc, .Restart => 0x01234567 }
+    let _ = Kernel.w6(169, 0xfee1dead, 672274793, command, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    while true { sleep_ms(1000) }
+}
+
+priv fn forget(mut me: Init, pid: i32) needs { Kernel } {
+    for i in 0..me.running.len() {
+        if me.running[i].pid == pid { close(me.running[i].pidfd); me.running[i].pid = 0; me.running[i].pidfd = -1 }
+    }
+}
+priv fn is_live(list: Vec<Running>, name: str) -> bool {
+    for r in list { if r.service.name == name && r.pid != 0 { return true } }
+    false
+}
+priv fn any_live(list: Vec<Running>) -> bool {
+    for r in list { if r.pid != 0 { return true } }
+    false
+}

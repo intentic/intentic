@@ -1,0 +1,155 @@
+/// The owner's own programs that start with the machine, the agent that connects it to their sandboxes among them.
+///
+/// Each is a file in `~/.config/autostart`, the place every Linux desktop reads and which the agent already writes to
+/// where there is no systemd. They run as the owner and never as root. One that crashes is started again; one that ends
+/// well was told to, and stays ended until its file is written again.
+namespace base
+
+pub const OWNER: u64 = 1000
+pub const OWNER_HOME: str = "/var/home/intentic"
+
+struct Program { file: str, stamp: u64, argv: Vec<str>, pid: i32, pidfd: i32, crashes: u64, not_before: u64, started: u64, over: bool }
+
+const TAG_FOLDER: u64 = 1
+
+pub fn programs_service() needs { Kernel } {
+    let folder = "$OWNER_HOME/.config/autostart"
+    for d in ["$OWNER_HOME/.config", folder.clone()] {
+        if !exists(d) { mkdir(d, 0o700) catch { std.os.Errno { .. } => {} }; chown(d, OWNER, OWNER) catch { std.os.Errno { .. } => {} } }
+    }
+    let made = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    let watch = made.to_i32()
+    // Written whole, moved in, moved out, removed.
+    let _ = Kernel.w2p3(254, watch.to_u64(), z(folder.clone()), 0x3c8) catch { std.os.Errno { code } => { warn("programs", errno_text(code)); 0i64 } }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, watch, TAG_FOLDER) catch { std.os.Errno { .. } => return () }
+    let list: Vec<Program> = []
+    look_over(folder, mut list)
+    let buf = zeros(4096)
+    while true {
+        let now = now_ms()
+        let wait: i64 = -1
+        for i in 0..list.len() {
+            if list[i].pid != 0 || list[i].over { continue }
+            if list[i].not_before <= now { run_program(ep, mut list[i]) } else {
+                let left = (list[i].not_before - now).to_i64()
+                if wait < 0 || left < wait { wait = left }
+            }
+        }
+        for tag in epoll_wait(ep, wait) {
+            if tag != TAG_FOLDER { continue }
+            let _ = read(watch, mut buf) catch { std.os.Errno { .. } => 0 }
+            look_over(folder, mut list)
+        }
+        while reap() is .Some((pid, status)) {
+            for i in 0..list.len() {
+                if list[i].pid != pid { continue }
+                close(list[i].pidfd)
+                list[i].pid = 0
+                let code = exit_code(status)
+                if code == 0 { list[i].over = true; continue }
+                list[i].crashes = if now_ms() - list[i].started > 60_000 { 1 } else { list[i].crashes + 1 }
+                // Five seconds at first, as its own unit asks of systemd, and slower for one that keeps ending.
+                list[i].not_before = now_ms() + 5000 + backoff_ms(list[i].crashes)
+                warn("programs", "${list[i].file} ended with $code")
+            }
+        }
+    }
+}
+
+/// Brings the list in line with the folder: new and rewritten files start, removed ones are asked to end.
+priv fn look_over(folder: str, mut list: Vec<Program>) needs { Kernel } {
+    let names = list_dir(folder)
+    for i in 0..list.len() {
+        let there = false
+        for n in names { if n == list[i].file { there = true } }
+        if there || list[i].over { continue }
+        list[i].over = true
+        if list[i].pid != 0 { pidfd_kill(list[i].pidfd, SIGTERM) }
+    }
+    for n in names {
+        if !n.ends_with(".desktop") { continue }
+        let text = read_text("$folder/$n") ?? ""
+        let argv = start_line(text)
+        if argv.len() == 0 { continue }
+        let stamp = crc32(text).to_u64()
+        let known = false
+        for i in 0..list.len() {
+            if list[i].file != n { continue }
+            known = true
+            if list[i].stamp == stamp && !list[i].over { continue }
+            // Another command, or the same one asked for again: a running one is asked to end and comes back as the new.
+            list[i].stamp = stamp
+            list[i].argv = argv.clone()
+            list[i].over = false
+            list[i].crashes = 0
+            list[i].not_before = 0
+            if list[i].pid != 0 { pidfd_kill(list[i].pidfd, SIGTERM) }
+        }
+        if !known { list.push(Program { file: n.clone(), stamp, argv, pid: 0, pidfd: -1, crashes: 0, not_before: 0, started: 0, over: false }) }
+    }
+}
+
+priv fn run_program(ep: i32, mut p: Program) needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { p.not_before = now_ms() + 5000; return () } }
+    if f.pid == 0 {
+        setsid()
+        as_owner() catch { std.os.Errno { code } => { warn("programs", errno_text(code)); exit(1) } }
+        exec(p.argv[0].clone(), p.argv.clone(), owner_environment()) catch { std.os.Errno { code } => warn("programs", "cannot run ${p.argv[0]}: ${errno_text(code)}") }
+        exit(127)
+    }
+    p.pid = f.pid
+    p.pidfd = f.pidfd
+    p.started = now_ms()
+    epoll_add(ep, f.pidfd, 2) catch { std.os.Errno { .. } => {} }
+}
+
+/// Gives up being root for good and goes home.
+pub fn as_owner() needs { Kernel } fails { std.os.Errno } {
+    // What this process may gain by running a program is nothing: no set-user bit counts from here on.
+    prctl(38, 1, 0)?
+    become(OWNER, OWNER, [36, 39, 63, 104, 105, 990])?
+    chdir(OWNER_HOME)?
+}
+
+pub fn owner_environment() -> Vec<str> needs { Kernel } {
+    let out = [
+        "HOME=$OWNER_HOME", "USER=intentic", "LOGNAME=intentic", "SHELL=/bin/sh", "LANG=C.UTF-8", "TERM=linux"
+        "PATH=$OWNER_HOME/.local/bin:/usr/bin${if has_desktop() { ":$PROGRAMS/bin" } else { "" }}", "XDG_RUNTIME_DIR=/run/user/$OWNER", "TMPDIR=/var/tmp"
+        "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+    ]
+    if has_desktop() { for v in move desktop_environment() { out.push(v) } }
+    out
+}
+
+/// The words of a file's `Exec=` line. Quotes keep spaces together and a backslash in them keeps the next letter as it
+/// is; `%f` and its like stand for files nobody hands over here.
+pub fn start_line(text: str) -> Vec<str> {
+    let line = ""
+    for l in text.lines() {
+        if l.starts_with("Exec=") && line == "" { line = l[5..l.len()].clone() }
+        if l.trim() == "Hidden=true" { return [] }
+    }
+    let out: Vec<str> = []
+    let word = std.bytes.Bytes.new()
+    let quoted = false
+    let any = false
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        i += 1
+        if c == '"' { quoted = !quoted; any = true; continue }
+        if quoted && c == '\\' && i < line.len() { word.push_byte(line.byte(i)); i += 1; continue }
+        if !quoted && c == ' ' {
+            if any { out.push(word.to_str() ?? "") }
+            word = std.bytes.Bytes.new()
+            any = false
+            continue
+        }
+        if !quoted && c == '%' { i += 1; continue }
+        word.push_byte(c)
+        any = true
+    }
+    if any { out.push(word.to_str() ?? "") }
+    out
+}

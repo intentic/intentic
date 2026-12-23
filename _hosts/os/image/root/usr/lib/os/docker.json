@@ -1,0 +1,20 @@
+{
+    "containerd": "/run/containerd/containerd.sock",
+    "hosts": ["unix:///run/docker.sock"],
+    "group": "docker",
+    "data-root": "/var/lib/docker",
+    "exec-root": "/run/docker",
+    "cgroup-parent": "/work",
+    "exec-opts": ["native.cgroupdriver=cgroupfs"],
+    "firewall-backend": "nftables",
+    "ip-forward-no-drop": true,
+    "userland-proxy": false,
+    "live-restore": false,
+    "runtimes": { "kata": { "runtimeType": "io.containerd.kata.v2" } },
+    "log-driver": "local",
+    "log-opts": { "max-size": "20m", "max-file": "3" },
+    "log-level": "warn",
+    "shutdown-timeout": 15,
+    "builder": { "gc": { "enabled": true, "defaultKeepStorage": "20GB" } },
+    "features": { "cdi": true }
+}

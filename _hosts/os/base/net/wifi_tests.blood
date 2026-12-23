@@ -1,0 +1,14 @@
+namespace base
+
+test "the scan list becomes one line for each network, the strongest first" {
+    let list = "bssid / frequency / signal level / flags / ssid\n02:00:00:00:00:01\t2412\t-71\t[WPA2-PSK-CCMP][ESS]\tHome Fiber\n02:00:00:00:00:02\t5180\t-60\t[WPA2-PSK-CCMP][ESS]\tHome Fiber\n02:00:00:00:00:03\t2437\t-55\t[ESS]\tCaf\\xc3\\xa9: Guest\n02:00:00:00:00:04\t2437\t-80\t[WPA2-EAP-CCMP][ESS]\tOffice\n02:00:00:00:00:05\t2437\t-40\t[WPA2-PSK-CCMP][ESS]\t\n"
+    let h = heard(list, ["Home Fiber"], "Home Fiber")
+    assert h.len() == 3
+    assert h[0].ssid == "Café: Guest" && h[0].signal == 90 && h[0].asks == "nothing" && !h[0].known
+    assert h[1].ssid == "Home Fiber" && h[1].signal == 80 && h[1].asks == "password" && h[1].known && h[1].active
+    assert h[2].ssid == "Office" && h[2].asks == "account"
+}
+
+test "only the networks are taken over from an older settings file" {
+    assert networks_of("ctrl_interface=/x\nupdate_config=1\n\nnetwork={\n\tssid=\"a\"\n\tpsk=\"b\"\n}\ncountry=PL\nnetwork={\n\tssid=\"c\"\n}\n") == "network={\n\tssid=\"a\"\n\tpsk=\"b\"\n}\nnetwork={\n\tssid=\"c\"\n}\n"
+}

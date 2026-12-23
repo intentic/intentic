@@ -1,0 +1,100 @@
+/// The Linux kernel as the base sees it. Only this folder makes system calls, so what the base can ask
+/// of the kernel is what is written here.
+///
+/// Blood's `std.sys` covers ordinary files. An init, an installer and a network service need more than
+/// that, and musl wraps few of those calls, so they go by number (x86-64).
+namespace base
+
+/// One C function, `syscall`, in the shapes the calls below need. `@ptr` passes a buffer's address.
+pub shareable extern service Kernel {
+    fn w6(nr: i64, ...a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn p1(nr: i64, ...@ptr a: [u8], b: u64, c: u64, d: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn p2(nr: i64, ...a: u64, @ptr b: [u8], c: u64, d: u64, e: u64, f: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn m1(nr: i64, ...@ptr mut a: [u8], b: u64, c: u64, d: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn m2(nr: i64, ...a: u64, @ptr mut b: [u8], c: u64, d: u64, e: u64, f: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn m3(nr: i64, ...a: u64, b: u64, @ptr mut c: [u8], d: u64, e: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn p1p2(nr: i64, ...@ptr a: [u8], @ptr b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn p1m2(nr: i64, ...@ptr a: [u8], @ptr mut b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn w3p4(nr: i64, ...a: u64, b: u64, c: u64, @ptr d: [u8]) -> i64 fails { std.os.Errno } = "syscall"
+    fn w3p4l(nr: i64, ...a: u64, b: u64, c: u64, @ptr d: [u8], e: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn m4m5(nr: i64, ...a: u64, b: u64, c: u64, @ptr mut d: [u8], @ptr mut e: [u8]) -> i64 fails { std.os.Errno } = "syscall"
+    fn p2p5(nr: i64, ...a: u64, @ptr b: [u8], c: u64, d: u64, @ptr e: [u8], f: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn w4p5(nr: i64, ...a: u64, b: u64, c: u64, d: u64, @ptr e: [u8]) -> i64 fails { std.os.Errno } = "syscall"
+    fn w2p3(nr: i64, ...a: u64, @ptr b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn add_key(nr: i64, ...@ptr kind: [u8], @ptr name: [u8], @ptr payload: [u8], size: u64, ring: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn verify(nr: i64, ...command: u64, @ptr params: [u8], @ptr info: [u8], @ptr digest: [u8], @ptr sig: [u8]) -> i64 fails { std.os.Errno } = "syscall"
+    fn mount5(nr: i64, ...@ptr src: [u8], @ptr target: [u8], @ptr kind: [u8], flags: u64, @ptr data: [u8]) -> i64 fails { std.os.Errno } = "syscall"
+    fn exec3(nr: i64, ...@ptr path: [u8], @ptr argv: [u64], @ptr envp: [u64]) -> i64 fails { std.os.Errno } = "syscall"
+    fn clone3(nr: i64, ...mut args: CloneArgs, size: u64) -> i64 fails { std.os.Errno } = "syscall"
+}
+
+/// `struct clone_args`.
+@repr(C) @derive(Copy)
+pub struct CloneArgs {
+    flags: u64 = 0
+    pidfd: u64 = 0
+    child_tid: u64 = 0
+    parent_tid: u64 = 0
+    exit_signal: u64 = 0
+    stack: u64 = 0
+    stack_size: u64 = 0
+    tls: u64 = 0
+    set_tid: u64 = 0
+    set_tid_size: u64 = 0
+    cgroup: u64 = 0
+}
+
+// ---- open, mount and clone flags, as the kernel's headers number them
+pub const O_RDONLY: u64 = 0
+pub const O_WRONLY: u64 = 1
+pub const O_RDWR: u64 = 2
+pub const O_CREAT: u64 = 0o100
+pub const O_EXCL: u64 = 0o200
+pub const O_NOCTTY: u64 = 0o400
+pub const O_TRUNC: u64 = 0o1000
+pub const O_APPEND: u64 = 0o2000
+pub const O_NONBLOCK: u64 = 0o4000
+pub const O_DIRECTORY: u64 = 0o200000
+pub const O_CLOEXEC: u64 = 0o2000000
+pub const O_DIRECT: u64 = 0o40000
+pub const O_PATH: u64 = 0o10000000
+
+pub const MS_RDONLY: u64 = 1
+pub const MS_NOSUID: u64 = 2
+pub const MS_NODEV: u64 = 4
+pub const MS_NOEXEC: u64 = 8
+pub const MS_REMOUNT: u64 = 32
+pub const MS_NOATIME: u64 = 1024
+pub const MS_BIND: u64 = 4096
+pub const MS_MOVE: u64 = 8192
+pub const MS_REC: u64 = 16384
+pub const MS_SILENT: u64 = 32768
+pub const MS_PRIVATE: u64 = 1 << 18
+pub const MS_SLAVE: u64 = 1 << 19
+pub const MS_SHARED: u64 = 1 << 20
+
+pub const CLONE_PIDFD: u64 = 0x1000
+pub const CLONE_NEWNS: u64 = 0x20000
+pub const CLONE_NEWPID: u64 = 0x20000000
+pub const CLONE_NEWIPC: u64 = 0x08000000
+pub const CLONE_NEWNET: u64 = 0x40000000
+pub const CLONE_INTO_CGROUP: u64 = 0x200000000
+
+pub const EPERM: i32 = 1
+pub const ENOENT: i32 = 2
+pub const EINTR: i32 = 4
+pub const EIO: i32 = 5
+pub const EAGAIN: i32 = 11
+pub const EBUSY: i32 = 16
+pub const EEXIST: i32 = 17
+pub const ENODEV: i32 = 19
+/// What a driver says that is for another maker's processor.
+pub const EOPNOTSUPP: i32 = 95
+pub const EINVAL: i32 = 22
+pub const ENOSPC: i32 = 28
+
+pub const AT_FDCWD: u64 = 0xffffffffffffff9c
+
+/// A path or a string argument the kernel reads up to its NUL.
+pub fn z(s: str) -> str { "$s\0" }
+

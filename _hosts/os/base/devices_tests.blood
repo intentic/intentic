@@ -1,0 +1,26 @@
+namespace base
+
+test "a module's pattern matches the devices it drives and no others" {
+    let nic = "pci:v00008086d0000100Esv00001AF4sd00001100bc02sc00i00"
+    assert matches("pci:v00008086d0000100Esv*sd*bc*sc*i*", nic)
+    assert !matches("pci:v00008086d0000100Fsv*sd*bc*sc*i*", nic)
+    assert matches("pci:v*d*sv*sd*bc02sc00i*", nic)
+    assert !matches("pci:v*d*sv*sd*bc03sc00i*", nic)
+}
+
+test "a set in a pattern stands for one character" {
+    assert matches("usb:v1532p0[0-9a-f]*d*", "usb:v1532p0Fd1".replace("F", "f"))
+    assert matches("acpi*:ABCD[0-9]:*", "acpi:ABCD7:")
+    assert !matches("acpi*:ABCD[0-9]:*", "acpi:ABCDx:")
+}
+
+test "a module is named after its file" {
+    assert module_name("kernel/drivers/net/ethernet/intel/e1000/e1000.ko") == "e1000"
+    assert module_name("kernel/sound/pci/hda/snd-hda-intel.ko") == "snd_hda_intel"
+}
+
+test "a pattern is looked for on the bus its devices are on" {
+    assert bus_of("acpi*:MSFT0101:*") == bus_of("acpi:MSFT0101:")
+    assert bus_of("pci:v00008086d*sv*sd*bc02sc00i*") == "pci"
+    assert matches("acpi*:MSFT0101:*", "acpi:MSFT0101:")
+}

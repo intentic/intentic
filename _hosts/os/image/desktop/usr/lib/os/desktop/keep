@@ -1,0 +1,15 @@
+#!/bin/sh
+# keep <program> [arguments]: starts a program of the session again whenever it ends, at once after a run of 10 s or
+# more, and a little later each time it fails fast (1 s doubling to 30 s).
+delay=0
+while [ -S "$SWAYSOCK" ]; do
+    started=$(date +%s)
+    "$@"
+    # The app draws the system bar itself; while it is away, sway's is the screen's.
+    [ "$1" != intentic-desktop ] || swaymsg bar mode dock > /dev/null 2>&1
+    if [ $(($(date +%s) - started)) -ge 10 ]; then delay=0; continue; fi
+    delay=$((delay * 2))
+    [ "$delay" -ge 1 ] || delay=1
+    [ "$delay" -le 30 ] || delay=30
+    sleep "$delay"
+done

@@ -1,0 +1,250 @@
+/// Putting this system on a disk, and putting a newer one beside it.
+///
+/// Installing does not wait for the copy. The disk gets its partitions and its data file system first,
+/// which takes a moment, and the machine is in use from there while the system itself is copied behind it.
+/// When the copy is done the running root moves onto it (`move_root`), and the stick can come out. Nothing
+/// restarts.
+namespace base
+
+const INSTALLING: str = "/run/os/installing"
+const SIGNED_BY: str = "/usr/lib/os/release.x509"
+
+/// Why something was not done, for whoever asked.
+pub struct No { pub why: str }
+
+/// Erases `disk` and installs onto it. Answers the recovery key as soon as the machine can be used.
+pub fn install(disk: str, erase: bool, passphrase: str) -> str needs { Kernel } fails { No } {
+    if !erase { fail No { why: "installing erases the disk, and the request did not say that it may" } }
+    let target: Option<Disk> = .None
+    for d in move disks() { if d.path == disk { target = .Some(d) } }
+    let .Some(t) = target else { fail No { why: "there is no disk $disk" } }
+    if t.system { fail No { why: "the running system is on $disk" } }
+    let .Some(root) = root_slice() else { fail No { why: "the running system is not a verified one" } }
+    if slice_on(root.disk, PART_DATA).is_some() { fail No { why: "this system is installed already" } }
+    let mark = open(INSTALLING, O_WRONLY | O_CREAT | O_EXCL, 0o644) catch { std.os.Errno { .. } => fail No { why: "an install is under way" } }
+    close(mark)
+
+    let began = now_ms()
+    let (device, keys) = lay_out(t, passphrase) catch {
+        std.os.Errno { code } => {
+            unlink(INSTALLING) catch { std.os.Errno { .. } => {} }
+            dm_remove("data") catch { std.os.Errno { .. } => {} }
+            fail No { why: "could not prepare $disk: ${errno_text(code)}" }
+        }
+    }
+    hand_over(device)
+    say("install", "$disk is in use after ${now_ms() - began} ms")
+
+    // The rest goes on after this answer.
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => fail No { why: errno_text(code) } }
+    if f.pid == 0 {
+        setsid()
+        // The caller's connection among them: it would wait for this process too.
+        close_from(3)
+        let done: Result<(), std.os.Errno> = try { settle(disk, root, keys)? }
+        unlink(INSTALLING) catch { std.os.Errno { .. } => {} }
+        match done {
+            .Ok(_) => say("install", "the system is on $disk after ${now_ms() - began} ms; the stick can come out")
+            .Err(e) => {
+                save_file("/run/os/install-failed", errno_text(e.code), 0o644) catch { std.os.Errno { .. } => {} }
+                warn("install", "copying the system failed: ${errno_text(e.code)}")
+            }
+        }
+        exit(0)
+    }
+    keys.recovery.clone()
+}
+
+pub const SIGHUP: u64 = 1
+
+/// Partitions, the empty boot file system and the data file system.
+priv fn lay_out(t: Disk, passphrase: str) -> (str, Keys) needs { Kernel } fails { std.os.Errno } {
+    let began = now_ms()
+    let blocks = t.bytes / t.block
+    // The slot gets the image's name only once the image is in it: until then a start from this disk must
+    // not find half of one.
+    let .Some(parts) = layout(blocks, t.block, new_uuid(), new_uuid(), new_uuid(), new_uuid()) else { fail std.os.Errno { code: ENOSPC } }
+    let fd = open(t.path, O_RDWR | O_EXCL, 0)?
+    let written: Result<(), std.os.Errno> = try {
+        // Whatever was here goes: a flash disk also gets to forget it, which makes the first writes fast.
+        let whole: [u8; 16] = [0; 16]
+        put64(mut whole, 8, t.bytes)
+        let _ = ioctl_buf(fd, 0x1277, mut whole) catch { std.os.Errno { .. } => 0i64 }
+        let boot_at = parts[0].first * t.block
+        let boot = fat32(parts[0].last - parts[0].first + 1, t.block, clock_ns(0) & 0xffffffff)
+        pwrite_all(fd, zeros(boot[boot.len() - 1].0 + 65536), boot_at)?
+        for b in boot { pwrite_all(fd, b.1, boot_at + b.0)? }
+        // A signature left at the head of a partition would be found again.
+        for p in parts { if p.name != PART_BOOT { pwrite_all(fd, zeros(1048576), p.first * t.block)? } }
+        let table = gpt(parts, new_uuid(), blocks, t.block)
+        pwrite_all(fd, table.tail, t.bytes - table.tail.len())?
+        pwrite_all(fd, table.head, 0)?
+        fsync(fd)?
+        let _ = ioctl(fd, 0x125f, 0)?
+    }
+    close(fd)
+    if written is .Err(e) { fail e }
+    let node = partition_node(t.path[5..t.path.len()].clone(), 4)
+    let until = now_ms() + 2000
+    while !exists("/dev/$node") && now_ms() < until { sleep_ms(1) }
+    let table = now_ms() - began
+    let (device, keys) = protect(node, passphrase)?
+    let locked = now_ms() - began
+    make_xfs(device, t.bytes)?
+    say("install", "partitions took $table ms, the lock ${locked - table} ms, the file system ${now_ms() - began - locked} ms")
+    (device, keys)
+}
+
+priv fn make_xfs(device: str, bytes: u64) needs { Kernel } fails { std.os.Errno } {
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        // The whole disk was just discarded, so there is nothing left for the formatter to discard. The log is written
+        // through from end to end, and left to itself it grows to 2 GB with the disk; past 256 MB that only costs time.
+        let args: Vec<str> = ["mkfs.xfs", "-q", "-f", "-K", "-L", "intentic", "-m", "reflink=1,rmapbt=1,bigtime=1"]
+        if bytes > 512 << 30 { args.push("-l"); args.push("size=256m") }
+        args.push(device.clone())
+        exec("/usr/bin/mkfs.xfs", args, ["PATH=/usr/bin"])?
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    if code != 0 { fail std.os.Errno { code: EIO } }
+}
+
+/// Copies the running system over, makes the disk start by itself, and moves the root there.
+priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.os.Errno } {
+    let name = disk[5..disk.len()].clone()
+    let boot = partition_node(name, 1)
+    let slot = partition_node(name, 2)
+    let hash = root_hash()
+    let (sectors, _) = dm_table("root")?
+    let blocks = sectors / 8
+    // On a desktop the screen comes first, unless its owner is still reading the key there: its programs are read from the
+    // same stick, which has one line to wait in.
+    if has_desktop() {
+        last_in_line()
+        let until = now_ms() + 15_000
+        while !exists("/run/user/$OWNER/sway.sock") && !exists(KEY_ON_SCREEN) && now_ms() < until { sleep_ms(10) }
+    }
+    copy_image("/dev/${root.node}", "/dev/$slot", (blocks + tree_blocks(blocks)) * 4096, INSTALLING)?
+    let .Some(from) = slice_on(root.disk, PART_BOOT) else { fail std.os.Errno { code: ENOENT } }
+    fetch_kernel(from.node, root.label, "/run/os/kernel.efi")?
+    let kernel = read_file("/run/os/kernel.efi")?
+    // The data was mounted by PID 1 meanwhile, which is where the keys and the note go.
+    let until = now_ms() + 5000
+    while (read_text(DATA_KNOWN) ?? "") != "yes" && now_ms() < until { sleep_ms(5) }
+    keep_keys(partition_node(name, 4), keys, kernel.view_of())?
+    move_root(device_number(slot))?
+    // Every block is read back through the check: a disk that wrote something else than it was told says so
+    // now, with the stick still in.
+    read_through("/dev/dm-0", sectors * 512) catch {
+        std.os.Errno { code } => { move_root(device_number(root.node))?; fail std.os.Errno { code } }
+    }
+    name_slot(name, PART_ROOT_A, slot_uuid(hash))?
+    // The kernel comes last: a machine that was turned off before this has nothing to start on this disk, and says so.
+    put_kernel(boot, "/run/os/kernel.efi", PART_ROOT_A, true)?
+    unlink("/run/os/kernel.efi")?
+    if has_firmware_variables() { start_first(entry_for(name, PART_ROOT_A)?)? }
+    note_slot(PART_ROOT_A, release(), hash)
+}
+
+pub fn new_uuid() -> str needs { Kernel } {
+    let b: [u8; 16] = [0; 16]
+    let _ = Kernel.m1(318, mut b, 16, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    b[6] = (b[6] & 15) | 64
+    b[8] = (b[8] & 63) | 128
+    uuid_text(b)
+}
+
+// ---- a newer system
+
+@derive(std.Json) struct Offer { release: Release, rootHash: str, rootBytes: u64, kernelSha256: str }
+
+/// Puts a downloaded release into the spare slot and has the firmware try it once. The folder holds
+/// `release.json`, its signature `release.sig`, `root.img` and `kernel.efi`.
+///
+/// Nothing in the folder is believed before it is checked: the note by the key in this system's own root,
+/// the kernel by its sum in the note, and every block of the root by the hash in the note, read back from
+/// the slot.
+pub fn stage(folder: str) -> Option<str> needs { Kernel } {
+    let .Some(root) = root_slice() else { return .Some("the running system is not on a disk") }
+    if slice_on(root.disk, PART_DATA).is_none() { return .Some("this system is not installed") }
+    let text = read_file("$folder/release.json") catch { std.os.Errno { .. } => return .Some("there is no release in $folder") }
+    let sig = read_file("$folder/release.sig") catch { std.os.Errno { .. } => return .Some("the release is not signed") }
+    if !signed(text.view_of(), sig.view_of()) { return .Some("the release is not signed by Intentic") }
+    let offer = std.json.decode<Offer>(text.to_str() ?? "") catch { std.json.Bad { .. } => return .Some("the release cannot be read") }
+    let here = release()
+    if offer.release.edition != here.edition { return .Some("that is the ${offer.release.edition} edition and this is the ${here.edition} one") }
+    if older(offer.release.version, here.version) { return .Some("${offer.release.version} is older than ${here.version}, which runs now") }
+    if offer.rootHash == root_hash() { return .Some("${offer.release.version} is already running") }
+    let kernel = read_file("$folder/kernel.efi") catch { std.os.Errno { .. } => return .Some("the release has no kernel") }
+    if hex(std.crypto.sha256(kernel.view_of())) != offer.kernelSha256 { return .Some("the kernel is damaged") }
+
+    let label = if root.label == PART_ROOT_A { PART_ROOT_B } else { PART_ROOT_A }
+    let .Some(slot) = slice_on(root.disk, label) else { return .Some("this disk has no second place for a system") }
+    let .Some(boot) = slice_on(root.disk, PART_BOOT) else { return .Some("this disk has no boot partition") }
+    if offer.rootBytes % 4096 != 0 || offer.rootBytes > slot.sectors * 512 { return .Some("the system does not fit its place") }
+    try {
+        copy_image("$folder/root.img", "/dev/${slot.node}", offer.rootBytes, "")?
+        if !check_slot(slot, offer)? { return .Some("the system is damaged") }
+        name_slot(root.disk, label, slot_uuid(offer.rootHash))?
+        put_kernel(boot.node, "$folder/kernel.efi", label, false)?
+        fetch_kernel(boot.node, root.label, "/run/os/kernel.efi")?
+        let running = read_file("/run/os/kernel.efi")?
+        unlink("/run/os/kernel.efi")?
+        trust_next(label, running.view_of(), kernel.view_of(), offer.rootHash)?
+        note_slot(label, offer.release, offer.rootHash)
+        let entry = entry_for(root.disk, label)?
+        // The order keeps starting what runs now; only the next start is the new one.
+        start_first(entry_for(root.disk, root.label)?)?
+        save_file("/var/lib/os/trial.json", std.json.encode(Trial { hash: offer.rootHash.clone(), entry }), 0o644)?
+        let next: [u8; 2] = [0; 2]
+        put16(mut next, 0, entry)
+        efi_set("BootNext", next)?
+    } catch { std.os.Errno { code } => return .Some("could not put it in place: ${errno_text(code)}") }
+    say("update", "${offer.release.version} is in place for the next start")
+    .None
+}
+
+/// Reads a slot from end to end against the root hash the release names. False when a block does not match.
+priv fn check_slot(slot: Slice, offer: Offer) -> bool needs { Kernel } fails { std.os.Errno } {
+    // The image is its data and then the tree over it, so the size of one gives the other.
+    let whole = offer.rootBytes / 4096
+    let blocks = whole * 128 / 129
+    while blocks + tree_blocks(blocks) < whole { blocks += 1 }
+    while blocks + tree_blocks(blocks) > whole { blocks -= 1 }
+    let at = device_number(slot.node)
+    let minor = dm_make("check", blocks * 8, "verity", "1 $at $at 4096 4096 $blocks $blocks sha256 ${offer.rootHash} -", DM_READONLY)?
+    let r: Result<(), std.os.Errno> = try { read_through("/dev/dm-$minor", blocks * 4096)? }
+    dm_remove("check")?
+    r.is_ok()
+}
+
+/// 2026.9.1.0 is older than 2026.10.1.0: number by number, not letter by letter.
+pub fn older(a: str, b: str) -> bool {
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..x.len() {
+        if i >= y.len() { return false }
+        let p = number(x[i])
+        let q = number(y[i])
+        if p != q { return p < q }
+    }
+    x.len() < y.len()
+}
+priv fn number(s: str) -> u64 { std.num.parse_u64(s) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+/// Whether `sig` is this text signed by the release key, whose certificate is part of the verified root.
+/// The kernel does the sum: its code for it is the same that checks modules.
+priv fn signed(text: [u8], sig: [u8]) -> bool needs { Kernel } {
+    let cert = read_file(SIGNED_BY) catch { std.os.Errno { .. } => return false }
+    let c = cert.view_of()
+    let key = Kernel.add_key(248, "asymmetric\0", "\0", c, c.len, 0xfffffffffffffffe) catch { std.os.Errno { .. } => return false }
+    let digest = std.crypto.sha256(text)
+    let p: [u8; 48] = [0; 48]
+    put32(mut p, 0, key.to_u64())
+    put32(mut p, 4, 32)
+    put32(mut p, 8, sig.len)
+    let ok = (try Kernel.verify(250, 28, p, "enc=pkcs1 hash=sha256\0", digest, sig)).is_ok()
+    let _ = Kernel.w6(250, 3, key.to_u64(), 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    ok
+}

@@ -1,0 +1,6 @@
+namespace base
+
+test "the two halves of a point keep their places when the chip leaves out zeros" {
+    let b = wide([1, 2], [3])
+    assert b.len() == 64 && b[30] == 1 && b[31] == 2 && b[32] == 0 && b[63] == 3
+}

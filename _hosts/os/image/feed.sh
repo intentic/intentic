@@ -1,0 +1,13 @@
+#!/bin/bash
+# Lay a signed release out as machines fetch it: feed.sh <image dir> <feed dir> <channel>
+#
+#   <version>/root.img, <version>/kernel.efi   never change once they are there
+#   <channel>.json, <channel>.sig              what the channel's newest release is; written last
+set -euo pipefail
+from=$1 feed=$2 channel=$3
+version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$from/release.json")
+[ -n "$version" ] && [ -s "$from/release.sig" ]
+mkdir -p "$feed/$version"
+cp "$from/root.img" "$from/kernel.efi" "$feed/$version/"
+cp "$from/release.sig" "$feed/$channel.sig"
+cp "$from/release.json" "$feed/$channel.json"

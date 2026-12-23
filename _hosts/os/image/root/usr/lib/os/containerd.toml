@@ -1,0 +1,15 @@
+version = 3
+root = "/var/lib/containerd"
+state = "/run/containerd"
+# Kubernetes' own interface and the snapshotters for other file systems: nothing here uses them, and each one
+# loaded is time before the first container.
+disabled_plugins = [
+    "io.containerd.cri.v1.images", "io.containerd.cri.v1.runtime", "io.containerd.grpc.v1.cri",
+    "io.containerd.snapshotter.v1.blockfile", "io.containerd.snapshotter.v1.btrfs",
+    "io.containerd.snapshotter.v1.devmapper", "io.containerd.snapshotter.v1.zfs",
+    "io.containerd.snapshotter.v1.native", "io.containerd.nri.v1.nri",
+    "io.containerd.tracing.processor.v1.otlp", "io.containerd.internal.v1.tracing",
+]
+
+[debug]
+level = "warn"

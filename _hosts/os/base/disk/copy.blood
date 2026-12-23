@@ -1,0 +1,96 @@
+/// Moving a whole image between block devices at the speed of the slower one.
+namespace base
+
+const PIECE: u64 = 4194304
+const WORKERS: u64 = 4
+
+/// Copies `bytes` (a multiple of 4096) from the start of one device or file to the start of another,
+/// around the page cache, with several pieces in flight. `tell` gets the percentage done.
+pub fn copy_image(from: str, to: str, bytes: u64, progress: str) needs { Kernel } fails { std.os.Errno } {
+    let workers: Vec<Forked> = []
+    for w in 0..WORKERS {
+        let f = fork_into(-1, 0)?
+        if f.pid == 0 {
+            let r: Result<(), std.os.Errno> = try { copy_pieces(from, to, bytes, w, progress)? }
+            exit(match r { .Ok(_) => 0, .Err(e) => if e.code > 0 && e.code < 256 { e.code.to_u64() } else { EIO.to_u64() } })
+        }
+        workers.push(f)
+    }
+    let failed: i32 = 0
+    for f in workers {
+        let code = exit_code(wait_for(f.pid))
+        close(f.pidfd)
+        if code != 0 { failed = code.to_i32() }
+    }
+    if failed != 0 { fail std.os.Errno { code: failed } }
+    let fd = open(to, O_RDWR, 0)?
+    defer close(fd)
+    fsync(fd)?
+}
+
+/// One worker's share: every fourth piece.
+priv fn copy_pieces(from: str, to: str, bytes: u64, worker: u64, progress: str) needs { Kernel } fails { std.os.Errno } {
+    let src = open_direct(from, O_RDONLY)?
+    let dst = open_direct(to, O_WRONLY)?
+    let memory = pages(PIECE)?
+    let at = worker * PIECE
+    while at < bytes {
+        let size = if bytes - at < PIECE { bytes - at } else { PIECE }
+        let done: u64 = 0
+        while done < size {
+            let n = Kernel.w6(17, src.to_u64(), memory + done, size - done, at + done, 0, 0)?.to_u64()
+            if n == 0 { fail std.os.Errno { code: EIO } }
+            done += n
+        }
+        done = 0
+        while done < size { done += Kernel.w6(18, dst.to_u64(), memory + done, size - done, at + done, 0, 0)?.to_u64() }
+        if progress != "" { save_file(progress, "${(at + size) * 100 / bytes}", 0o644) catch { std.os.Errno { .. } => {} } }
+        at += PIECE * WORKERS
+    }
+}
+
+/// Past the page cache where the device allows it. A file on a file system that cannot is opened plainly.
+priv fn open_direct(path: str, how: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    open(path, how | O_DIRECT, 0) catch { std.os.Errno { code } => { if code != EINVAL { fail std.os.Errno { code } }; open(path, how, 0)? } }
+}
+
+/// Page-aligned memory of our own, which direct access to a device needs. It goes with the process.
+priv fn pages(bytes: u64) -> u64 needs { Kernel } fails { std.os.Errno } {
+    Kernel.w6(9, 0, bytes, 3, 0x22, 0xffffffffffffffff, 0)?.to_u64()
+}
+
+/// Reads a device from end to end, for the checks the kernel makes on the way.
+pub fn read_through(path: str, bytes: u64) needs { Kernel } fails { std.os.Errno } {
+    let workers: Vec<Forked> = []
+    for w in 0..WORKERS {
+        let f = fork_into(-1, 0)?
+        if f.pid == 0 {
+            let r: Result<(), std.os.Errno> = try {
+                let src = open_direct(path, O_RDONLY)?
+                let memory = pages(PIECE)?
+                let at = w * PIECE
+                while at < bytes {
+                    let size = if bytes - at < PIECE { bytes - at } else { PIECE }
+                    if Kernel.w6(17, src.to_u64(), memory, size, at, 0, 0)?.to_u64() != size { fail std.os.Errno { code: EIO } }
+                    at += PIECE * WORKERS
+                }
+            }
+            exit(if r.is_ok() { 0 } else { 1 })
+        }
+        workers.push(f)
+    }
+    let bad = false
+    for f in workers { if exit_code(wait_for(f.pid)) != 0 { bad = true }; close(f.pidfd) }
+    if bad { fail std.os.Errno { code: EIO } }
+}
+
+/// How many blocks the hash tree over `blocks` data blocks takes: 128 hashes to a block, level on level.
+pub fn tree_blocks(blocks: u64) -> u64 {
+    let total: u64 = 0
+    let level = blocks
+    while level > 1 {
+        level = round_up(level, 128) / 128
+        total += level
+    }
+    total
+}

@@ -1,8 +1,9 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::Paths;
+use super::{base, Paths};
 use crate::util::{bail, Fail, Result};
 
 /* THE DISK'S RECOVERY KEY AND THE BOOT MENU'S PASSWORD. An encrypted install's first boot enrolls a recovery key for the
@@ -12,7 +13,10 @@ day the TPM cannot unlock the disk (a new board, changed Secure Boot settings) a
 (intentic-boot-password) for good. `ic os recovery show` reads both, `acknowledge` deletes the key and leaves
 `acknowledged` in its place, so the boot unit does not mint another.
 
-Only root reads or deletes these files. The console helper redirects all output to tty1. */
+Only root reads or deletes these files. The console helper redirects all output to tty1.
+
+Intentic OS's own system (base.rs) keeps the key itself and has no boot menu. It gives the key to root, and for anyone
+else it writes it on the machine's own screen, so there `show` as the owner answers where to look. */
 
 impl Paths {
     fn recovery_dir(&self) -> PathBuf {
@@ -49,13 +53,45 @@ fn require_owner() -> Result<()> {
     Ok(())
 }
 
+/// What the base keeps, in the same shape. None when it put the key on the machine's screen instead of answering it.
+fn ask_base() -> Result<Option<Value>> {
+    if base::question("Status")?["guard"] == "nothing" {
+        return Ok(Some(answer(None, false, None)));
+    }
+    let said = base::told(&json!("RecoveryKey"), Duration::from_secs(10))?;
+    Ok(said["RecoveryKey"]["key"].as_str().map(|key| {
+        answer(
+            Some(&json!({ "keys": [{ "volume": "intentic-data", "key": key }] })),
+            false,
+            None,
+        )
+    }))
+}
+
 /// `ic os recovery show [--json]`.
 pub fn show(json: bool) -> Result<()> {
-    require_owner()?;
+    if base::here() {
+        #[cfg(target_os = "linux")]
+        if super::screen::from_an_agent() {
+            bail!("Disk recovery is available only to the owner at the machine.");
+        }
+    } else {
+        require_owner()?;
+    }
     if json {
         crate::ui::send_human_to_stderr();
     }
-    let answer = read(&Paths::here())?;
+    let answer = if base::here() {
+        match ask_base()? {
+            Some(answer) => answer,
+            None => {
+                crate::ui::done("The disk's recovery key is on this machine's own screen now.");
+                return Ok(());
+            }
+        }
+    } else {
+        read(&Paths::here())?
+    };
     if json {
         super::emit_json(&answer);
     } else {
@@ -203,6 +239,9 @@ pub fn human(answer: &Value) -> Reading {
 
 /// `ic os recovery acknowledge`: the owner has written the key down, so this machine forgets it.
 pub fn acknowledge() -> Result<()> {
+    if base::here() {
+        bail!("This machine keeps its recovery key, for its own screen to show again when the paper is lost.");
+    }
     require_owner()?;
     let paths = Paths::here();
     if forget(&paths)? {

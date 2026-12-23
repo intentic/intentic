@@ -125,7 +125,8 @@
             "oneLiner": "What runs on the machine under a sandbox: the host CLI that runs the sandboxes, and an OS that boots straight into Intentic.",
             "packages": [
                 "_hosts/ic",
-                "_hosts/os-image"
+                "_hosts/os-image",
+                "_hosts/os"
             ]
         },
         {

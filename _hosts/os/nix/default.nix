@@ -1,0 +1,228 @@
+# Everything the image is made of that is not ours, and the tools that make it, at one pinned revision.
+#
+#   parts       what is laid over the root: the container engine, the firewall's and the file system's tools, Wi-Fi's
+#               key exchange, a shell, time zones and certificates. Every program in it is static.
+#   desktop     what the desktop edition has beyond the server's: ./desktop.nix
+#   firmware    what the drivers load into devices, all of it; ../image/assemble.sh takes what this kernel's modules name
+#   microcode   processor updates, as ../image/microcode.py wants them
+#   env         a file to source: the toolchain for the kernel, the base and the image, and for the tests
+{ system ? "x86_64-linux" }:
+let
+  pkgs = import (fetchTarball {
+    url = "https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz";
+    sha256 = "1l2gfhv0j1fcfld8yclkp2qcq177v03li37rljv1gww4gyz4zk0w";
+  }) { inherit system; config.allowUnsupportedSystem = true; config.allowUnfree = true; };
+  inherit (pkgs) lib;
+  static = pkgs.pkgsStatic;
+
+  docker = pkgs.fetchurl {
+    url = "https://download.docker.com/linux/static/stable/x86_64/docker-29.10.2.tgz";
+    sha256 = "6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9";
+  };
+
+  # `ic` builds a sandbox's own environment with the first and runs one kept as a Compose folder with the second.
+  buildx = pkgs.fetchurl {
+    url = "https://github.com/docker/buildx/releases/download/v0.38.1/buildx-v0.38.1.linux-amd64";
+    sha256 = "e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4";
+  };
+  compose = pkgs.fetchurl {
+    url = "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64";
+    sha256 = "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359";
+  };
+
+  # Only the two programs a machine needs, without the scrubber (Python) and Unicode tables (ICU).
+  xfsprogs = (static.xfsprogs.override { python3 = pkgs.python3; }).overrideAttrs (o: {
+    doCheck = false;
+    doInstallCheck = false;
+    buildInputs = builtins.filter (p: !(lib.hasInfix "icu" (p.name or ""))) o.buildInputs;
+    outputs = [ "out" ];
+    postInstall = "";
+    preFixup = "";
+    postFixup = "";
+    installPhase = "mkdir -p $out/bin; cp mkfs/mkfs.xfs repair/xfs_repair $out/bin/";
+    configureFlags = (o.configureFlags or [ ]) ++ [ "--disable-libicu" "--enable-scrub=no" ];
+  });
+
+  # As it was released, byte for byte: its standard library was compiled by exactly this program and is refused by any
+  # other, one with another loader written into it too. So the machine that builds needs a C library in the usual place.
+  blood = pkgs.stdenv.mkDerivation {
+    name = "blood-0.0.19";
+    src = pkgs.fetchurl {
+      url = "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz";
+      sha256 = "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8";
+    };
+    dontUnpack = true;
+    dontStrip = true;
+    dontPatchELF = true;
+    dontFixup = true;
+    installPhase = ''
+      mkdir -p $out/opt/blood $out/bin
+      tar -xzf $src -C $out/opt/blood
+      bin=$(find $out/opt/blood -name blood -type f | head -1)
+      ln -s "$bin" $out/bin/blood
+    '';
+  };
+
+  # The C library the base is linked with, laid out as Blood looks for it.
+  muslSysroot = pkgs.runCommand "musl-sysroot" { } ''
+    mkdir -p $out/usr/lib/x86_64-linux-musl $out/usr/include
+    cp -L ${lib.getLib static.musl}/lib/* $out/usr/lib/x86_64-linux-musl/
+    ln -s ${lib.getDev static.musl}/include $out/usr/include/x86_64-linux-musl
+    # A GCC for static programs only keeps all of it in libgcc.a, and Blood asks for both by name.
+    printf '!<arch>\n' > $out/usr/lib/x86_64-linux-musl/libgcc_eh.a
+  '';
+
+  # What Blood links with. It names the machine's own GCC for the few objects every static program starts and ends with;
+  # they come from the pinned one instead. Its test programs are linked for this machine and need its loader named.
+  bloodCC = pkgs.writeShellScript "blood-cc" ''
+    clang=${pkgs.llvmPackages_22.clang-unwrapped}/bin/clang
+    case " $* " in
+      *" --gcc-toolchain="*)
+        args=()
+        for a in "$@"; do case $a in --gcc-toolchain=*) a=--gcc-toolchain=${static.stdenv.cc.cc} ;; esac; args+=("$a"); done
+        exec $clang -fuse-ld=lld "''${args[@]}" ;;
+      *" -c "* | *" -static"* | *" -shared "* | *musl* | *" --version "* | *" -r "*) exec $clang "$@" ;;
+    esac
+    exec ${pkgs.clang}/bin/clang "$@"
+  '';
+
+  # Virtual machines for sandboxes that are not trusted: Kata's runtime with its own hypervisor in it, a kernel for
+  # the guest, and its Ubuntu for one library. Four files of a release of a gigabyte.
+  kata = pkgs.runCommand "kata-4.5.0-microvm" {
+    nativeBuildInputs = [ pkgs.curl pkgs.zstd pkgs.gnutar ];
+    SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = "sha256-Qt937d+SMIjYU2ieGtY0SfZXfLyPdZu78TvbxF8UJSo=";
+  } ''
+    mkdir -p $out x
+    curl -fsSL https://github.com/kata-containers/kata-containers/releases/download/4.5.0/kata-static-4.5.0-amd64.tar.zst | zstd -dc | tar -x -C x \
+      ./opt/kata/runtime-rs/bin/containerd-shim-kata-v2 \
+      ./opt/kata/share/kata-containers/vmlinux-6.18.62-216-dragonball-experimental \
+      ./opt/kata/share/kata-containers/kata-ubuntu-resolute.image \
+      ./opt/kata/share/defaults/kata-containers/runtime-rs/configuration-dragonball.toml
+    find x -type f -exec cp {} $out/ \;
+    chmod 644 $out/*
+  '';
+
+  # Kata's program inside the virtual machine, from source for one correction and to be static. Its guest is an Ubuntu
+  # with systemd, which takes longer to start than the guest's kernel does; ours is this and the base (../image/assemble.sh).
+  kataAgent = static.rustPlatform.buildRustPackage {
+    pname = "kata-agent";
+    version = "4.5.0";
+    src = pkgs.fetchFromGitHub {
+      owner = "kata-containers";
+      repo = "kata-containers";
+      tag = "4.5.0";
+      hash = "sha256-l/CPjZ5MoHQApnSienBuGBC5rXcTZsa5RQNUZ9Xacp0=";
+    };
+    cargoHash = "sha256-CnCqw9yE+8iog9aMmq2HjV7flcU1CX7N6Q6uQUZkfsI=";
+    patches = [ ./kata-agent.patch ];
+    postPatch = ''
+      sed "s|@AGENT_VERSION@|4.5.0|; s|@API_VERSION@|0.0.1|; s|@VERSION_COMMIT@|4.5.0|; s|@COMMIT@|4.5.0|; s|@AGENT_NAME@|kata-agent|; s|@BINDIR@|/usr/bin|" \
+        src/agent/src/version.rs.in > src/agent/src/version.rs
+    '';
+    buildAndTestSubdir = "src/agent";
+    buildFeatures = [ "seccomp" ];
+    nativeBuildInputs = [ pkgs.protobuf ];
+    buildInputs = [ static.libseccomp ];
+    env = {
+      LIBSECCOMP_LINK_TYPE = "static";
+      LIBSECCOMP_LIB_PATH = "${static.libseccomp.lib}/lib";
+      AWS_LC_SYS_CMAKE_BUILDER = "0";
+    };
+    # Its cryptography comes from the crate's own source; the hook asks for a library of the system's.
+    preBuild = "export AWS_LC_SYS_USE_SYSTEM=0";
+    doCheck = false;
+  };
+
+  # A C library, taken from the Ubuntu in Kata's guest. Nothing of the system is linked with it, but the machine's agent is,
+  # and so is most of what an owner downloads to run. Nixpkgs' own looks for libraries in /nix/store alone.
+  glibc = pkgs.runCommand "a-c-library-for-downloads" { nativeBuildInputs = [ pkgs.erofs-utils pkgs.python3 ]; } ''
+    python3 - ${kata}/kata-ubuntu-*.image root.erofs <<'E'
+    import struct, sys
+    image = open(sys.argv[1], "rb")
+    start, size = struct.unpack("<II", image.read(512)[446 + 8 : 446 + 16])
+    image.seek(start * 512)
+    open(sys.argv[2], "wb").write(image.read(size * 512))
+    E
+    fsck.erofs --extract=x root.erofs > /dev/null
+    mkdir -p $out
+    cp -L x/usr/lib/x86_64-linux-gnu/{ld-linux-x86-64.so.2,libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libutil.so.1,libresolv.so.2,libnss_dns.so.2,libnss_files.so.2,libgcc_s.so.1,libstdc++.so.6} $out/
+  '';
+
+  tools = with pkgs; [
+    llvmPackages_22.clang-unwrapped llvmPackages_22.lld llvmPackages_22.llvm
+    flex bison gnumake bc perl python3 kmod cpio zstd xz rsync gawk gnused findutils diffutils patch curl
+    erofs-utils util-linux cryptsetup mtools dosfstools gptfdisk sbsigntool openssl.bin
+    qemu_kvm swtpm coreutils bash gnugrep file gnutar gzip which
+  ];
+  headers = with pkgs; [ openssl elfutils zlib ];
+in
+rec {
+  inherit kataAgent;
+
+  parts = pkgs.runCommand "intentic-os-parts" { } ''
+    mkdir -p $out/usr/bin $out/usr/share $out/usr/lib/os $out/usr/lib/firmware $out/etc/ssl/certs
+    tar -xzf ${docker} --strip-components=1 -C $out/usr/bin
+    cp ${static.nftables}/bin/nft ${static.busybox}/bin/busybox $out/usr/bin/
+    cp ${xfsprogs}/bin/* $out/usr/bin/
+    cp ${static.wpa_supplicant}/bin/wpa_supplicant $out/usr/bin/
+    # What scripts of the machine's agent, and of anybody working here, take for granted.
+    cp ${static.curlMinimal}/bin/curl ${static.bash}/bin/bash ${static.openssh}/bin/{ssh,ssh-keygen,ssh-keyscan} $out/usr/bin/
+    install -D -m 755 ${buildx} $out/usr/lib/docker/cli-plugins/docker-buildx
+    install -D -m 755 ${compose} $out/usr/lib/docker/cli-plugins/docker-compose
+    ${pkgs.llvmPackages_22.llvm}/bin/llvm-strip -o $out/usr/lib/os/microvm-runtime ${kata}/containerd-shim-kata-v2
+    chmod 755 $out/usr/lib/os/microvm-runtime
+    # The engine finds it by this name, and it is the base, which starts the real one (../base/microvm.blood).
+    ln -s os $out/usr/bin/containerd-shim-kata-v2
+    mkdir -p $out/usr/share/kata $out/etc/kata-containers/runtime-rs
+    cp ${kata}/vmlinux-* $out/usr/share/kata/vmlinux
+    mkdir -p $out/usr/share/kata/guest/usr/bin
+    ${pkgs.llvmPackages_22.llvm}/bin/llvm-strip -o $out/usr/share/kata/guest/usr/bin/kata-agent ${kataAgent}/bin/kata-agent
+    chmod 755 $out/usr/share/kata/guest/usr/bin/kata-agent
+    cp ${glibc}/* $out/usr/lib/
+    ln -s /run/os/microvm.toml $out/etc/kata-containers/runtime-rs/configuration.toml
+    cp ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt $out/etc/ssl/certs/ca-certificates.crt
+    cp ${pkgs.wireless-regdb}/lib/firmware/regulatory.db* $out/usr/lib/firmware/
+    # Times as they were and will be, without the two copies that count leap seconds or list the names again.
+    cp -r ${pkgs.tzdata}/share/zoneinfo $out/usr/share/zoneinfo
+    chmod -R u+w $out/usr/share/zoneinfo
+    rm -rf $out/usr/share/zoneinfo/{right,posix}
+  '';
+
+  desktop = import ./desktop.nix { inherit pkgs; };
+
+  firmware = "${pkgs.linux-firmware}/lib/firmware";
+
+  microcode = pkgs.runCommand "microcode" { nativeBuildInputs = [ pkgs.cpio ]; } ''
+    mkdir -p $out/amd-ucode
+    cpio -i --to-stdout kernel/x86/microcode/GenuineIntel.bin < ${pkgs.microcode-intel}/intel-ucode.img > $out/GenuineIntel.bin
+    cp ${pkgs.linux-firmware}/lib/firmware/amd-ucode/microcode_amd*.bin $out/amd-ucode/
+  '';
+
+  # Everything the desktop's programs refer to, less what only scripts nobody runs here do: interpreters, a General MIDI
+  # sound set, and names of languages and of Chinese fonts in PDF files.
+  desktopPaths = pkgs.runCommand "intentic-os-desktop-paths" { } ''
+    grep -vE -- '-(python3|perl|perl5[.0-9]*|freepats|iso-codes|poppler-data)-[^/]*$' ${pkgs.closureInfo { rootPaths = [ desktop ]; }}/store-paths > $out
+  '';
+
+  # Sourced after `env` for the desktop edition alone, which is three gigabytes to fetch.
+  desktopEnv = pkgs.writeText "intentic-os-desktop-env" ''
+    export DESKTOP=${desktop} DESKTOP_PATHS=${desktopPaths}
+  '';
+
+  env = pkgs.writeText "intentic-os-env" ''
+    export PATH=${lib.makeBinPath (tools ++ [ blood ])}
+    export HOSTCC=${pkgs.gcc}/bin/gcc
+    export OS_HOSTCFLAGS="-Wno-error=deprecated-declarations ${lib.concatMapStringsSep " " (p: "-I${lib.getDev p}/include") headers}"
+    export OS_HOSTLDFLAGS="${lib.concatMapStringsSep " " (p: "-L${lib.getLib p}/lib -Wl,-rpath,${lib.getLib p}/lib") headers}"
+    export PKG_CONFIG_PATH=${lib.concatMapStringsSep ":" (p: "${lib.getDev p}/lib/pkgconfig") headers}
+    export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
+    export OS_FIRMWARE=${firmware} OS_MICROCODE_FROM=${microcode} PARTS=${parts}
+    # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
+    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
+    export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${pkgs.OVMFFull.fd}/FV
+    export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+  '';
+}

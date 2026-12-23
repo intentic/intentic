@@ -1,0 +1,40 @@
+namespace base
+
+test "a crashing service is left alone longer each time, up to half a minute" {
+    assert backoff_ms(1) == 0
+    assert backoff_ms(2) == 250
+    assert backoff_ms(3) == 500
+    assert backoff_ms(50) == 30_000
+}
+
+priv fn runs(edition: str, name: str) -> bool {
+    for s in services(edition, Extras { ic: true, harness: false }) { if s.name == name { return true } }
+    false
+}
+
+test "the desktop has a screen of its own and the server has none" {
+    for name in ["welcome", "buttons", "engine"] { assert runs("desktop", name.clone()) && runs("server", name.clone()) }
+    for name in ["seat", "session", "ahead"] { assert runs("desktop", name.clone()) && !runs("server", name.clone()) }
+}
+
+test "a disk's size reads as its box says it" {
+    assert size_text(1_000_204_886_016) == "1.0 TB"
+    assert size_text(512_110_190_592) == "512 GB"
+}
+
+test "a swap header names its last page" {
+    let h = swap_header(1024)
+    assert h.len() == 4096 && le32(h, 1028) == 1023 && h[4086] == 'S' && h[4095] == '2'
+}
+
+test "a start line is read as a desktop reads it" {
+    assert start_line("[Desktop Entry]\nExec=\"/a b/c\" run \"--x=\\\"y\\\"\" %f\nName=x\n") == ["/a b/c", "run", "--x=\"y\""]
+    assert start_line("[Desktop Entry]\nExec=/a run --foreground\n") == ["/a", "run", "--foreground"]
+    assert start_line("Exec=/a\nHidden=true\n").len() == 0
+}
+
+test "a power button is told from a mouse by the kernel's list of keys" {
+    assert has_key("10000000000000 0", 116)
+    assert !has_key("1f0000 0 0 0 0", 116)
+    assert !has_key("0", 116)
+}

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::tool;
+use super::{base, tool};
 use crate::util::{bail, Result};
 
 /* `ic os network`: HOW THIS MACHINE IS ONLINE, AND THE WI-FI IT JOINS. NetworkManager runs the network on Intentic OS;
@@ -400,6 +400,9 @@ fn saved_profiles() -> Result<Vec<Profile>> {
 /// How this machine is online now ([`status_value`]), and the Wi-Fi device that carries it when Wi-Fi does: `ic os
 /// watch` asks NetworkManager which access point that device is on, to follow its signal.
 pub fn read_status() -> Result<(Value, Option<String>)> {
+    if base::here() {
+        return Ok((base::network_value(&base::question("Network")?), None));
+    }
     let devices = read_devices()?;
     let wifi = devices
         .iter()
@@ -442,11 +445,8 @@ pub fn status(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `ic os network wifi list [--json]`: rescans first.
-pub fn wifi_list(json: bool) -> Result<()> {
-    if json {
-        crate::ui::send_human_to_stderr();
-    }
+/// What NetworkManager has in reach, after a rescan.
+fn read_list() -> Result<Value> {
     let adapter = read_devices()?.iter().any(|device| device.kind == "wifi");
     let enabled = adapter && wifi_enabled()?;
     let access_points = if enabled { scan(true)? } else { Vec::new() };
@@ -458,7 +458,22 @@ pub fn wifi_list(json: bool) -> Result<()> {
     } else {
         Vec::new()
     };
-    let list = list_value(adapter, enabled, &access_points, &known);
+    Ok(list_value(adapter, enabled, &access_points, &known))
+}
+
+/// `ic os network wifi list [--json]`: rescans first.
+pub fn wifi_list(json: bool) -> Result<()> {
+    if json {
+        crate::ui::send_human_to_stderr();
+    }
+    let list = if base::here() {
+        let reply = base::told(&json!({ "Wifi": { "scan": true } }), SCAN_LIMIT)?;
+        base::wifi_value(&reply["Wifi"])
+    } else {
+        read_list()?
+    };
+    let adapter = list["adapter"] == true;
+    let enabled = list["enabled"] == true;
     if json {
         super::emit_json(&list);
         return Ok(());
@@ -530,6 +545,42 @@ fn bring_up(uuid: &str, key_mgmt: &str, password: Option<&str>) -> Result<String
     }
 }
 
+/// Joining on Intentic OS's own base, which finds out what the network asks for and keeps what it took. It is asked
+/// without a password first, so a person is only asked for one when there is one to give.
+fn join_through_base(ssid: &str, password: Option<String>) -> Result<()> {
+    crate::ui::note(&format!("joining {ssid}…"));
+    let join = |password: &str| -> Result<bool> {
+        let request = json!({ "JoinWifi": { "ssid": ssid, "password": password } });
+        Ok(base::told(&request, JOIN_LIMIT)? != "NeedsPassword")
+    };
+    let mut joined = join(password.as_deref().unwrap_or_default())?;
+    let mut given = password.is_some();
+    if !joined && !given && std::io::stdin().is_terminal() {
+        let asked = crate::ui::secret(
+            &format!("{ssid} needs its password."),
+            "It is kept on this machine, which rejoins the network by itself from now on.",
+        );
+        if let Some(password) = asked.filter(|password| !password.is_empty()) {
+            given = true;
+            joined = join(&password)?;
+        }
+    }
+    if !joined {
+        tool::exit_with(
+            WIFI_PASSWORD,
+            &if given {
+                format!("{ssid} did not take that password.")
+            } else {
+                format!("{ssid} needs its password: give it on stdin with --password-stdin.")
+            },
+        );
+    }
+    crate::ui::done(&format!(
+        "Connected to {ssid}. This machine rejoins it by itself from now on."
+    ));
+    Ok(())
+}
+
 /// `ic os network wifi connect [--password-stdin] <ssid>`.
 pub fn wifi_connect(ssid: &str, password_stdin: bool) -> Result<()> {
     if !valid_ssid(ssid) {
@@ -540,6 +591,9 @@ pub fn wifi_connect(ssid: &str, password_stdin: bool) -> Result<()> {
     } else {
         None
     };
+    if base::here() {
+        return join_through_base(ssid, password);
+    }
     let known: Vec<Profile> = saved_profiles()?
         .into_iter()
         .filter(|profile| profile.ssid == ssid)
@@ -646,6 +700,13 @@ pub fn wifi_forget(ssid: &str) -> Result<()> {
     if !valid_ssid(ssid) {
         bail!("{ssid:?} is not a Wi-Fi network's name (1 to 32 bytes).");
     }
+    if base::here() {
+        base::tell(&json!({ "ForgetWifi": { "ssid": ssid } }), CHANGE_LIMIT)?;
+        crate::ui::done(&format!(
+            "Forgot {ssid}: this machine no longer joins it by itself."
+        ));
+        return Ok(());
+    }
     let uuids: Vec<String> = saved_profiles()?
         .into_iter()
         .filter(|profile| profile.ssid == ssid)
@@ -671,10 +732,14 @@ pub fn wifi_forget(ssid: &str) -> Result<()> {
 
 /// `ic os network wifi on|off`.
 pub fn wifi_radio(on: bool) -> Result<()> {
-    nmcli(
-        &["radio", "wifi", if on { "on" } else { "off" }],
-        CHANGE_LIMIT,
-    )?;
+    if base::here() {
+        base::tell(&json!({ "SwitchWifi": { "on": on } }), CHANGE_LIMIT)?;
+    } else {
+        nmcli(
+            &["radio", "wifi", if on { "on" } else { "off" }],
+            CHANGE_LIMIT,
+        )?;
+    }
     crate::ui::done(if on { "Wi-Fi is on." } else { "Wi-Fi is off." });
     Ok(())
 }
