@@ -10,7 +10,7 @@ import type { StepContext, StepPlan } from "../../store/evolution/state-steps.js
 import { sqliteOutboxRows } from "../messages/outbox-rows.js";
 import { type Arrived, type NewMessage, sqliteThreadsStore } from "../messages/threads-store.js";
 import { sqliteSeenIds } from "../seen-ids.js";
-import { adoptS2sSnapshot, openS2sDb, resealS2sDb, s2sDbPath, snapshotS2sOpened } from "./s2s-db.js";
+import { adoptS2sSnapshot, openS2sDb, resealS2sDb, type S2sDb, s2sDbPath, s2sSchemaStep, snapshotS2sOpened } from "./s2s-db.js";
 import { importedMarkerOf, s2sFilesLeftoversStep, s2sIntoDatabaseStep } from "./s2s-import.js";
 
 // The message store: what a message says never sits on the disk in the clear while an at-rest key is configured (the
@@ -74,6 +74,8 @@ const sent = (id: string): NewMessage => ({
     by: { kind: "person", email: "ada@example.com" },
 });
 
+const filesKept = (store: S2sDb, message: string): number => Number(store.db.prepare("SELECT count(*) AS n FROM file WHERE message = ?").get(message)?.["n"]);
+
 interface Received {
     readonly arrived: Arrived;
     readonly message: NewMessage;
@@ -132,10 +134,11 @@ test("with a key configured, what messages say is sealed on disk and opens again
         delivery: { state: "queued", attempts: 0 },
     });
     expect(listed.find((thread) => thread.id === inbound.thread)?.messages[0]).toMatchObject({ text: SECRET_TEXT, direction: "in", read: false });
-    // The sent one's file from its sealed row; the received one's from its envelope, which no row holds a copy of.
+    // Each file from a sealed row of its own, the received one's beside the envelope it came in.
     expect((await threads.fileOf(sentId, "numbers.txt"))?.toString()).toBe(FILE_TEXT);
     expect((await threads.fileOf(message.id, "far.txt"))?.toString()).toBe(FILE_TEXT);
-    expect(store.db.prepare("SELECT count(*) AS n FROM file WHERE message = ?").get(message.id)?.["n"]).toBe(0);
+    expect(await threads.fileOf(message.id, "numbers.txt")).toBeUndefined();
+    expect(filesKept(store, message.id)).toBe(1);
 
     expect((await threads.markRead(inbound.thread))?.id).toBe(message.id);
     expect(await threads.changeMessage(out.thread, sentId, (held) => ({ ...held, theyReadAt: NOW + 5 }))).toBe(true);
@@ -153,6 +156,85 @@ test("with a key configured, what messages say is sealed on disk and opens again
     // Without the key, sealed values are refused rather than read as something else.
     useKeys(undefined);
     await expect(threads.list()).rejects.toBeInstanceOf(AtRestKeyError);
+});
+
+test("a received message filed before its files had rows gets them all from its envelope, once, when one is asked for", async () => {
+    const root = mkdtempSync(join(tmpdir(), "s2s-store-unpacked-"));
+    useKeys(keyFile(root, "key"));
+    const store = openS2sDb(join(root, "history"));
+    const threads = sqliteThreadsStore(store);
+    const { arrived, message } = arrivedMessage();
+    await threads.file({ contact: "c-1", wire: "w-1" }, message, [{ name: "far.txt", bytes: Buffer.from(FILE_TEXT) }], arrived);
+    store.db.prepare("DELETE FROM file WHERE message = ?").run(message.id);
+
+    // A name it does not carry opens nothing.
+    expect(await threads.fileOf(message.id, "other.txt")).toBeUndefined();
+    expect(filesKept(store, message.id)).toBe(0);
+    expect((await threads.fileOf(message.id, "far.txt"))?.toString()).toBe(FILE_TEXT);
+    expect(filesKept(store, message.id)).toBe(1);
+    // Read from its row from here on: the envelope is not needed for it again.
+    store.db.prepare("DELETE FROM envelope WHERE message = ?").run(message.id);
+    expect((await threads.fileOf(message.id, "far.txt"))?.toString()).toBe(FILE_TEXT);
+});
+
+test("a file's picture is sealed beside it, sealed again with a new key, left out of a bundle, and goes with its message", async () => {
+    const root = mkdtempSync(join(tmpdir(), "s2s-store-pictures-"));
+    const history = join(root, "history");
+    const first = keyFile(root, "first.key");
+    useKeys(first);
+    const store = openS2sDb(history);
+    const threads = sqliteThreadsStore(store);
+    const id = uuidv7(NOW);
+    const filed = await threads.file({ contact: "c-1" }, sent(id), [{ name: "numbers.txt", bytes: Buffer.from(FILE_TEXT) }]);
+    const drawn = Buffer.from("a picture of the numbers");
+
+    expect(await threads.pictureOf(id, "numbers.txt", "image/avif")).toBeUndefined();
+    await threads.keepPicture(id, "numbers.txt", "image/avif", drawn);
+    expect(await threads.pictureOf(id, "numbers.txt", "image/avif")).toEqual({ kind: "made", bytes: drawn });
+    // One encoding is not another's.
+    expect(await threads.pictureOf(id, "numbers.txt", "image/webp")).toBeUndefined();
+    store.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    expect(onDiskText(history).includes(drawn.toString())).toBe(false);
+
+    useKeys(keyFile(root, "second.key"), first);
+    resealS2sDb(store, await loadAtRestSealer());
+    useKeys(join(root, "second.key"));
+    expect(await threads.pictureOf(id, "numbers.txt", "image/avif")).toEqual({ kind: "made", bytes: drawn });
+
+    const snapshot = join(root, "snapshot.db");
+    snapshotS2sOpened(store, await loadAtRestSealer(), snapshot);
+    expect(readFileSync(snapshot).toString("latin1").includes(drawn.toString())).toBe(false);
+
+    // Nothing smaller to draw is said for every encoding; a file the message does not carry keeps nothing.
+    await threads.keepPicture(id, "numbers.txt", "image/webp", undefined);
+    expect(await threads.pictureOf(id, "numbers.txt", "image/webp")).toEqual({ kind: "none" });
+    await threads.keepPicture(id, "other.png", "image/webp", drawn);
+    expect(await threads.pictureOf(id, "other.png", "image/webp")).toBeUndefined();
+
+    expect(await threads.remove(filed.kind === "filed" ? filed.thread : "")).toBe(true);
+    expect(store.db.prepare("SELECT count(*) AS n FROM picture").get()?.["n"]).toBe(0);
+});
+
+test("a database from before pictures is upgraded by its boot step, its messages as they were", async () => {
+    const root = mkdtempSync(join(tmpdir(), "s2s-store-upgrade-"));
+    const history = join(root, "history");
+    useKeys(undefined);
+    expect(await s2sSchemaStep.plan(onDisk(history))).toBeUndefined();
+    const id = uuidv7(NOW);
+    const before = openS2sDb(history);
+    await sqliteThreadsStore(before).file({ contact: "c-1" }, sent(id), [{ name: "numbers.txt", bytes: Buffer.from(FILE_TEXT) }]);
+    before.db.exec("DROP TABLE picture; PRAGMA user_version = 1");
+    before.db.close();
+
+    const plan = await s2sSchemaStep.plan(onDisk(history));
+    expect(plan?.changes).toHaveLength(1);
+    expect(plan?.touches).toContain(s2sDbPath(history));
+    await apply(plan);
+    expect(await s2sSchemaStep.plan(onDisk(history))).toBeUndefined();
+    const threads = sqliteThreadsStore(openS2sDb(history));
+    expect((await threads.fileOf(id, "numbers.txt"))?.toString()).toBe(FILE_TEXT);
+    await threads.keepPicture(id, "numbers.txt", "image/webp", undefined);
+    expect(await threads.pictureOf(id, "numbers.txt", "image/webp")).toEqual({ kind: "none" });
 });
 
 test("with no key, values are stored as they are; a key configured later seals them, and a rotation seals them again", async () => {

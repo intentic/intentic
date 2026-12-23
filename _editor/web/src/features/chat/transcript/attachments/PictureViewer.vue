@@ -7,6 +7,13 @@ export interface ViewerPicture {
     readonly tile: string | undefined;
     readonly group: string | number;
 }
+
+// The picture the stage draws: its URL, or none once it can no longer be had. `size` is the picture's own, named when what is
+// drawn first is a smaller one of it, so the picture itself takes its place without moving anything.
+export interface PictureOnStage {
+    readonly url?: string;
+    readonly size?: { readonly width: number; readonly height: number } | undefined;
+}
 </script>
 
 <script setup lang="ts">
@@ -23,9 +30,8 @@ const t = useT();
 
 const props = defineProps<{
     pictures: readonly ViewerPicture[];
-    // The picture the viewer stands at, as the stage draws it: its URL, no URL once it can no longer be had, or
-    // undefined while it is coming.
-    drawn: { readonly url?: string } | undefined;
+    // The picture the viewer stands at, as the stage draws it; undefined while it is coming.
+    drawn: PictureOnStage | undefined;
     // Said after the picture's place in the list, when there is something to say.
     caption?: string;
     // What the filmstrip holds, for assistive tech.
@@ -56,6 +62,16 @@ const index = computed(() =>
     ),
 );
 const name = computed(() => props.pictures[index.value]?.name ?? ``);
+
+// The room a picture of known size takes: its own pixels, or as much of the stage (a size container) as holds it whole.
+const room = computed(() => {
+    const size = props.drawn?.size;
+    if (size === undefined) {
+        return undefined;
+    }
+    const { width, height } = size;
+    return { width: actual.value ? `${width}px` : `min(${width}px, 100cqw, ${(100 * width) / height}cqh)`, height: `auto`, aspectRatio: `${width} / ${height}` };
+});
 
 const go = (to: number): void => {
     const next = props.pictures[Math.min(props.pictures.length - 1, Math.max(0, to))];
@@ -134,11 +150,12 @@ watch(at, async () => {
             <!-- The arrows stand on the stage, outside the part that scrolls, so a picture at actual size can't carry them off. -->
             <div class="relative flex min-h-0 flex-1 bg-canvas">
                 <!-- Fit centres the picture; actual size lets it overflow from the top-left and scroll. -->
-                <div class="flex min-h-0 min-w-0 flex-1" :class="actual ? `overflow-auto` : `items-center justify-center overflow-hidden p-3`">
+                <div class="flex min-h-0 min-w-0 flex-1" :class="actual ? `overflow-auto` : `items-center justify-center overflow-hidden p-3 [container-type:size]`">
                     <img
                         v-if="drawn?.url"
                         :src="drawn.url"
                         :alt="name"
+                        :style="room"
                         :class="
                             actual
                                 ? `max-w-none shrink-0 cursor-zoom-out self-start`

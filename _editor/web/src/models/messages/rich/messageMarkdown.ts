@@ -1,4 +1,5 @@
 import { lexBlocks, lexInline, type MarkdownDecorator, type MarkdownToken } from "@intentic/ui/markdown";
+import { type NaturalSize, sizedPlaceholder } from "../../../lib/markdown/pictureSizes";
 
 // A CONTACT'S WORDS AS MARKDOWN. A message, a report and a task's lines are written by agents as often as by people, and
 // agents write markdown; drawn as plain text it reads as a wall of asterisks. They go through the product's one engine
@@ -120,17 +121,25 @@ const cleanLink = (anchor: Element): void => {
  */
 export type MessagePicture = (name: string) => string | null | undefined;
 
+/** How a surface draws the pictures the words name: each one's address, and the box to hold for one still on its way. */
+export interface MessageDrawing {
+    readonly picture?: MessagePicture;
+    readonly box?: (name: string) => NaturalSize | undefined;
+}
+
 // One transparent pixel: what a picture on its way draws, which asks nothing of anyone (markdownImages.ts).
 const PENDING = `data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`;
 
-const cleanPicture = (image: Element, picture: MessagePicture | undefined): void => {
+const cleanPicture = (image: Element, { picture, box }: MessageDrawing): void => {
     const src = image.getAttribute(`src`) ?? ``;
     const alt = (image.getAttribute(`alt`) ?? ``).trim();
     const name = fileNamed(src);
     const drawn = name === undefined || picture === undefined ? null : picture(name);
     if (name !== undefined && drawn !== null) {
-        image.setAttribute(`src`, drawn ?? PENDING);
+        const size = drawn === undefined ? box?.(name) : undefined;
+        image.setAttribute(`src`, drawn ?? (size === undefined ? PENDING : sizedPlaceholder(size)));
         image.toggleAttribute(`data-md-pending`, drawn === undefined);
+        image.toggleAttribute(`data-md-sized`, size !== undefined);
         image.setAttribute(`data-message-picture`, name);
         return;
     }
@@ -156,11 +165,11 @@ const cleanInput = (input: Element): void => {
 };
 
 /**
- * The pass over a message's sanitized words (the rules above), in place. `picture` draws the pictures the words name
- * among the message's own files.
+ * The pass over a message's sanitized words (the rules above), in place. `drawing` draws the pictures the words name among
+ * the message's own files.
  */
 export const messageDecorator =
-    (options: { readonly picture?: MessagePicture } = {}): MarkdownDecorator =>
+    (drawing: MessageDrawing = {}): MarkdownDecorator =>
     (fragment) => {
         for (const element of fragment.querySelectorAll(`*`)) {
             if (!fragment.contains(element)) {
@@ -175,7 +184,7 @@ export const messageDecorator =
             }
         }
         // Pictures first: one that is not the message's own becomes a link, which is then cleaned as it is made.
-        fragment.querySelectorAll(`img`).forEach((image) => cleanPicture(image, options.picture));
+        fragment.querySelectorAll(`img`).forEach((image) => cleanPicture(image, drawing));
         fragment.querySelectorAll(`a:not([target])`).forEach(cleanLink);
         fragment.querySelectorAll(`input`).forEach(cleanInput);
     };

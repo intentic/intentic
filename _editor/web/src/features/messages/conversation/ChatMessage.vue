@@ -298,7 +298,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                     :class="[out ? `chat-surface px-4 py-2.5` : `w-full rounded-sm`, `flex flex-col gap-2`]"
                     data-message-body
                 >
-                    <MessageWords v-if="words && marked" :message="message.id" :text="words" :pictures="inWords" @unreadable="onUnreadable" />
+                    <MessageWords v-if="words && marked" :message="message.id" :text="words" :pictures="message.attachments.filter((file) => inWords.includes(file.name))" @unreadable="onUnreadable" />
                     <p v-else-if="words" class="leading-relaxed break-words whitespace-pre-wrap">{{ words }}</p>
                     <AttestationMessage v-if="attestation" :message="message" :contact-name="contactName" />
                     <span v-if="message.edited" class="-mt-1 w-fit text-3xs text-subtle" :title="formatDateTime(message.edited.at)" data-edited>{{ t(`sandbox.messages.edit.edited`) }}</span>

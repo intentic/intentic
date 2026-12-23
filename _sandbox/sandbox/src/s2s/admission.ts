@@ -25,6 +25,7 @@ import { type ContactRow, type ContactsStore, continuityOf, foremost, foundAt, p
 import type { S2sIdentity } from "./identity/s2s-identity.js";
 import type { S2sKinds, S2sReceived } from "./messages/kinds.js";
 import type { SeenIds } from "./seen-ids.js";
+import { nativeAead } from "./native-cipher.js";
 
 // THE ONE ADMISSION: every envelope at POST /s2s/inbox passes these checks
 // in this order, cheapest first, so a refusal costs as little as the earliest check that can say no:
@@ -418,7 +419,7 @@ const contactChecks = async (steps: Steps, row: ContactRow, envelope: S2sEnvelop
 // Step 8 for a contact: opened with this sandbox's keys.
 const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, row: ContactRow): Promise<Admission> => {
     const sender = row.document;
-    const open = openEnvelope(envelope, { sender: sender.keys, keys: await deps.identity().openWith() });
+    const open = openEnvelope(envelope, { sender: sender.keys, keys: await deps.identity().openWith(), aead: nativeAead });
     if (!open.ok) {
         if (open.reason === "version") {
             return versionRefusal();
@@ -431,8 +432,12 @@ const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, row: ContactRo
 // A stranger's request, cheapest and self-contained checks first: it opens and verifies against the document it embeds
 // before anything is spent on it, and only then is its address asked for its document.
 const strangerAdmitted = async (deps: AdmissionDeps, steps: Steps, envelope: S2sEnvelope, kind: S2sPayloadKind): Promise<Admission> => {
-    const open = openSelfSigned(envelope, await deps.identity().openWith(), (payload) =>
-        payload.kind === "contact.request" && payload.document.fingerprint === envelope.fromFp && verifyIdentity(payload.document).ok ? payload.document.keys : undefined,
+    const open = openSelfSigned(
+        envelope,
+        await deps.identity().openWith(),
+        (payload) =>
+            payload.kind === "contact.request" && payload.document.fingerprint === envelope.fromFp && verifyIdentity(payload.document).ok ? payload.document.keys : undefined,
+        nativeAead,
     );
     if (!open.ok) {
         return strangerOpenRefusal(open.reason);

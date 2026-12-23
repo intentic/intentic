@@ -16,6 +16,7 @@ import type { OutboxEntry, OutboxRecipient } from "./outbox-entry.js";
 import { announcedOutboxRows } from "../announced.js";
 import { type OutboxRows, sqliteOutboxRows } from "./outbox-rows.js";
 import { type Attempted, expired, lostBy, verdictOf } from "./outbox-rules.js";
+import { nativeAead } from "../native-cipher.js";
 
 export type { OutboxEntry } from "./outbox-entry.js";
 
@@ -440,6 +441,7 @@ const sealerFor =
             payload,
             sender,
             recipient: keys,
+            aead: nativeAead,
             ...opt("random", deps.random),
         });
     };

@@ -118,6 +118,7 @@ import { sandboxIdentityDocument } from "../s2s/identity/identity-keys.js";
 import { s2sOutboxDocument } from "../s2s/messages/outbox-entry.js";
 import { s2sThreadsDocument } from "../s2s/messages/threads-store.js";
 import { s2sSeenIdsDocument } from "../s2s/seen-ids.js";
+import { s2sSchemaStep } from "../s2s/store/s2s-db.js";
 import { s2sFilesLeftoversStep, s2sImportedDocument, s2sIntoDatabaseStep } from "../s2s/store/s2s-import.js";
 import { safetyLogDocument } from "../safety/safety-log.js";
 import { autostartDocument } from "../scaffold/autostart.js";
@@ -397,6 +398,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         roleAccessStep,
         roleKitsFolderStep,
         safetyCardLinesStep,
+        s2sSchemaStep,
         s2sFilesLeftoversStep,
         s2sIntoDatabaseStep,
         earlierDefaultsStep,

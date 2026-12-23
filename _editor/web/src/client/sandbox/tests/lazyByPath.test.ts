@@ -36,6 +36,17 @@ it(`files an answer under the path it was asked for`, async () => {
     expect(load).toHaveBeenCalledTimes(1);
 });
 
+it(`tells what it holds without asking for what it does not`, async () => {
+    const { load, answer } = heldLoads();
+    const cache = lazyByPath(load);
+    expect(cache.peek(`shots/home.png`)).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+    cache.get(`shots/home.png`);
+    answer(0, `the home page`);
+    await settle();
+    expect(cache.peek(`shots/home.png`)).toBe(`the home page`);
+});
+
 it(`drops an answer from the sandbox left behind, and asks the next one afresh`, async () => {
     const { load, answer } = heldLoads();
     const cache = lazyByPath(load);
@@ -53,8 +64,14 @@ it(`wakes what reads a path when its answer lands, and nothing that reads anothe
     const { load, answer } = heldLoads();
     const cache = lazyByPath(load);
     const runs = { home: 0, about: 0 };
-    const home = computed(() => ((runs.home += 1), cache.get(`shots/home.png`)));
-    const about = computed(() => ((runs.about += 1), cache.get(`shots/about.png`)));
+    const home = computed(() => {
+        runs.home += 1;
+        return cache.get(`shots/home.png`);
+    });
+    const about = computed(() => {
+        runs.about += 1;
+        return cache.get(`shots/about.png`);
+    });
     expect([home.value, about.value]).toEqual([undefined, undefined]);
 
     answer(0, `the home page`);

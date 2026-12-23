@@ -56,13 +56,16 @@ const isFolder = (path: string): boolean => [...workspaceEntries().keys()].some(
 /** Whether anything is at `path`: a file, or a folder with files in it. */
 const pathExists = (path: string): boolean => workspaceEntries().has(path) || bytesOf(path) !== undefined || isFolder(path);
 
+/** A media ticket for a file its caller has already found, wherever it keeps it. */
+export const mintFileTicket = (path: string) => mint({ kind: `media`, path: clean(path) }, MEDIA_TTL_MS);
+
 /** workspace.mediaTicket: refused for a file that is not there, as the daemon refuses it before playback starts. */
 export const mintMediaTicket = (path: string) => {
     const target = clean(path);
     if (!workspaceEntries().has(target) && bytesOf(target) === undefined) {
         refuse(`not found`, 404);
     }
-    return mint({ kind: `media`, path: target }, MEDIA_TTL_MS);
+    return mintFileTicket(target);
 };
 
 /** Whether `ticket` buys the file at `path`. */

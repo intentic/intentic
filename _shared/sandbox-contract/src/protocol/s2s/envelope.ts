@@ -27,6 +27,17 @@ import { s2sSign, s2sVerify } from "./sign.js";
 // opened afresh any more: one arriving is refused, naming the update its sender needs (`version`). One kept as it arrived
 // still opens with the body key its first opening answered (openSealedBody), whatever key set it was sealed to.
 
+// AES-256-GCM as an envelope's body is sealed: `encrypt` answers the ciphertext with its tag after it, `decrypt` takes that
+// and throws when the tag does not verify.
+export interface S2sBodyCipher {
+    readonly encrypt: (plain: Uint8Array) => Uint8Array;
+    readonly decrypt: (sealed: Uint8Array) => Uint8Array;
+}
+// How a body's cipher is made. Left out, it is written in JavaScript, which reads the same under every runtime; a program
+// that has the platform's own hands that in, since a body carries a message's files whole and this seals a megabyte in some
+// 30 ms, on the thread that serves everything else (the daemon's s2s/native-cipher.ts, 2026-12-23).
+export type S2sBodyAead = (key: Uint8Array, nonce: Uint8Array, aad: Uint8Array) => S2sBodyCipher;
+
 // The HKDF info an envelope's key is derived for.
 const ENVELOPE_INFO = `${S2S_INFO_V2} envelope`;
 
@@ -67,6 +78,7 @@ export interface SealInput {
     // The receiver's public keys, as its last verified document has them: an s2s/2 document's.
     readonly recipient: S2sPublicKeysV2;
     readonly random?: RandomBytes;
+    readonly aead?: S2sBodyAead;
 }
 
 const headerOf = (envelope: S2sEnvelope): S2sEnvelopeHeader => {
@@ -108,7 +120,7 @@ const headerFor = (addressing: EnvelopeAddressing, sender: S2sKeySetV2, recipien
 
 // Seals and signs one payload. Seal at each attempt, so a receiver that rotated between attempts still gets one it can
 // open. Throws when the payload is not its header's kind, or seals past the body cap.
-export const sealEnvelope = ({ addressing, payload, sender, recipient, random = randomBytes }: SealInput): S2sEnvelopeV2 => {
+export const sealEnvelope = ({ addressing, payload, sender, recipient, random = randomBytes, aead = gcm }: SealInput): S2sEnvelopeV2 => {
     if (payload.kind !== addressing.kind) {
         throw new Error(`s2s envelope: a ${payload.kind} payload under a ${addressing.kind} header`);
     }
@@ -120,7 +132,7 @@ export const sealEnvelope = ({ addressing, payload, sender, recipient, random = 
     const aad = canonicalBytes(header);
     const agreement = hkemEncapsulate(to, aad, ENVELOPE_INFO, random);
     const nonce = random(AEAD_NONCE_BYTES);
-    const sealed = gcm(agreement.key, nonce, aad).encrypt(utf8(JSON.stringify(payload)));
+    const sealed = aead(agreement.key, nonce, aad).encrypt(utf8(JSON.stringify(payload)));
     if (sealed.length > S2S_BODY_MAX_BYTES) {
         throw new Error(`s2s envelope: the body seals to ${sealed.length} bytes, past the ${S2S_BODY_MAX_BYTES} cap`);
     }
@@ -157,28 +169,29 @@ export interface OpenInput {
     readonly sender: S2sAnySigningKeys;
     // Every key set this sandbox can open with: its current one and the kept previous ones.
     readonly keys: readonly S2sKeySet[];
+    readonly aead?: S2sBodyAead;
 }
 
 // The body opened under its own key: the canonical header is the associated data, so a body moved under another header
 // does not open.
-const openBody = (envelope: S2sEnvelope, key: Uint8Array): Uint8Array | undefined => {
+const openBody = (envelope: S2sEnvelope, key: Uint8Array, aead: S2sBodyAead): Uint8Array | undefined => {
     const nonce = fromBase64Url(envelope.enc.nonce);
     const body = fromBase64Url(envelope.body);
     if (nonce?.length !== AEAD_NONCE_BYTES || body === undefined || key.length !== AEAD_KEY_BYTES) {
         return undefined;
     }
     try {
-        return gcm(key, nonce, canonicalBytes(headerOf(envelope))).decrypt(body);
+        return aead(key, nonce, canonicalBytes(headerOf(envelope))).decrypt(body);
     } catch {
         // allow(silent-catch): a tag that does not verify is what a tampered or misaddressed body looks like.
         return undefined;
     }
 };
 
-const decrypt = (envelope: S2sEnvelopeV2, keySet: S2sKeySetV2): { readonly plain: Uint8Array; readonly key: Uint8Array } | undefined => {
+const decrypt = (envelope: S2sEnvelopeV2, keySet: S2sKeySetV2, aead: S2sBodyAead): { readonly plain: Uint8Array; readonly key: Uint8Array } | undefined => {
     const enc = hkemEncFromBytes(fromBase64Url(envelope.enc.hkem) ?? new Uint8Array());
     const key = enc === undefined ? undefined : hkemDecapsulate(enc, suiteKeysOf(keySet.secret).kem, canonicalBytes(headerOf(envelope)), ENVELOPE_INFO);
-    const plain = key === undefined ? undefined : openBody(envelope, key);
+    const plain = key === undefined ? undefined : openBody(envelope, key, aead);
     return plain === undefined || key === undefined ? undefined : { plain, key };
 };
 
@@ -193,7 +206,7 @@ const payloadOf = (plain: Uint8Array, kind: string): S2sPayload | undefined => {
 };
 
 // The payload, opened with the key set the envelope names (`toFp`) and checked to be its header's kind; nothing verified.
-const opened = (envelope: S2sEnvelope, keys: readonly S2sKeySet[]): Opened => {
+const opened = (envelope: S2sEnvelope, keys: readonly S2sKeySet[], aead: S2sBodyAead): Opened => {
     if (envelope.v !== 2) {
         return { ok: false, reason: "version" };
     }
@@ -201,7 +214,7 @@ const opened = (envelope: S2sEnvelope, keys: readonly S2sKeySet[]): Opened => {
     if (keySet === undefined) {
         return { ok: false, reason: "recipient" };
     }
-    const opening = decrypt(envelope, keySet);
+    const opening = decrypt(envelope, keySet, aead);
     if (opening === undefined) {
         return { ok: false, reason: "decrypt" };
     }
@@ -210,11 +223,11 @@ const opened = (envelope: S2sEnvelope, keys: readonly S2sKeySet[]): Opened => {
 };
 
 // Verifies, then opens with the key set the envelope names (`toFp`), checking the payload is its header's kind.
-export const openEnvelope = (envelope: S2sEnvelope, { sender, keys }: OpenInput): Opened => {
+export const openEnvelope = (envelope: S2sEnvelope, { sender, keys, aead = gcm }: OpenInput): Opened => {
     if (envelope.v !== 2) {
         return { ok: false, reason: "version" };
     }
-    return verifyEnvelope(envelope, sender) ? opened(envelope, keys) : { ok: false, reason: "signature" };
+    return verifyEnvelope(envelope, sender) ? opened(envelope, keys, aead) : { ok: false, reason: "signature" };
 };
 
 /**
@@ -223,8 +236,13 @@ export const openEnvelope = (envelope: S2sEnvelope, { sender, keys }: OpenInput)
  * did not make, is `signature`. What a request proves this way is only that it vouches for itself; whether its address
  * serves that key is the receiver's next check.
  */
-export const openSelfSigned = (envelope: S2sEnvelope, keys: readonly S2sKeySet[], signer: (payload: S2sPayload) => S2sAnySigningKeys | undefined): Opened => {
-    const open = opened(envelope, keys);
+export const openSelfSigned = (
+    envelope: S2sEnvelope,
+    keys: readonly S2sKeySet[],
+    signer: (payload: S2sPayload) => S2sAnySigningKeys | undefined,
+    aead: S2sBodyAead = gcm,
+): Opened => {
+    const open = opened(envelope, keys, aead);
     if (!open.ok) {
         return open;
     }
@@ -237,7 +255,7 @@ export const openSelfSigned = (envelope: S2sEnvelope, keys: readonly S2sKeySet[]
  * no key set and no signature, since both were checked when it arrived. Either version's: s2s/1's body was AES-256-GCM
  * under the canonical header too. Undefined when the key does not open it or it opens to no payload of its header's kind.
  */
-export const openSealedBody = (envelope: S2sEnvelope, key: Uint8Array): S2sPayload | undefined => {
-    const plain = openBody(envelope, key);
+export const openSealedBody = (envelope: S2sEnvelope, key: Uint8Array, aead: S2sBodyAead = gcm): S2sPayload | undefined => {
+    const plain = openBody(envelope, key, aead);
     return plain === undefined ? undefined : payloadOf(plain, envelope.kind);
 };

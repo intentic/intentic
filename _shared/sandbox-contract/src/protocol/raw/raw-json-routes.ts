@@ -66,7 +66,8 @@ export const RAW_JSON_ROUTES = {
     // The change signal desktop sync's agent holds open.
     "GET /system/sync/changes": { output: SyncChangesSchema },
     // Sandbox-to-sandbox (schemas/s2s.ts): the doors another daemon calls; a call's input and answer are sealed, its
-    // method's own shapes inside (S2S_CALLS). A message's file (`GET /s2s/messages/{id}/files/{name}`) answers its bytes.
+    // method's own shapes inside (S2S_CALLS). A message's file, its picture and its player's
+    // stream (`GET /s2s/messages/{id}/files/{name}`, `/pictures/{name}`, `/s2s/media/{ticket}`) answer bytes.
     "GET /s2s/identity": { output: SandboxIdentitySchema },
     // The directory card (404 while not listed), which a directory's reader checks at the card's own address.
     "GET /s2s/card": { output: S2sDirectoryCardSchema },

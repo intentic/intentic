@@ -1,5 +1,6 @@
+import type { S2sFileFrame } from "@intentic/sandbox-contract/schemas/s2s";
 import { HANDOVER_DOCX } from "../../fixture/document";
-import { mediaBytes } from "../workspace/walkthrough";
+import { mediaBytes, walkthroughFrame } from "../workspace/walkthrough";
 
 // WHAT THE DEMO'S MESSAGES CARRY, by file name: spreadsheets as text, logos as markup, a chart's own PNG, a page to open
 // in the conversation, and the kinds a person looks at rather than downloads (JSON, notes in markdown, a Word document,
@@ -142,15 +143,18 @@ const FILES = new Map<string, { readonly type: string; readonly body: string | U
 ]);
 const encoded = (body: string | Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => (body instanceof Uint8Array ? body : new TextEncoder().encode(body));
 
-// THE CHECKOUT'S HEADER AS A PICTURE, painted on a canvas: the page's own bar over an order summary, at a laptop's shape.
+// THE CHECKOUT'S HEADER AS A PICTURE, painted on a canvas: the page's own bar over an order summary, at a laptop's shape and
+// its screen's two pixels to one.
 const HEADER_SHOT = `checkout-header.png`;
-const HEADER_SHOT_SIZE = 41_300;
+const HEADER_SHOT_SIZE = 96_000;
+const HEADER_SHOT_SCALE = 2;
 const paintHeader = async (): Promise<Uint8Array<ArrayBuffer>> => {
-    const canvas = new OffscreenCanvas(1280, 800);
+    const canvas = new OffscreenCanvas(1280 * HEADER_SHOT_SCALE, 800 * HEADER_SHOT_SCALE);
     const context = canvas.getContext(`2d`);
     if (context === null) {
         return new Uint8Array();
     }
+    context.scale(HEADER_SHOT_SCALE, HEADER_SHOT_SCALE);
     const box = (fill: string, x: number, y: number, width: number, height: number, radius = 0): void => {
         context.fillStyle = fill;
         context.beginPath();
@@ -205,3 +209,46 @@ export const messageFile = async (name: string): Promise<{ readonly type: string
 /** What a message lists a file's size as; the two drawn on demand are listed at about the size they come to. */
 export const sizeOf = (name: string): number =>
     name === HEADER_SHOT ? HEADER_SHOT_SIZE : name === RECORDING ? RECORDING_SIZE : encoded(FILES.get(name)?.body ?? ``).length;
+
+// The box each picture and recording is listed with, and a few pixels of it, as the daemon works them out when a message is
+// filed (its s2s/messages/message-looks.ts). A drawing has none there either.
+const FRAMES = new Map<string, S2sFileFrame>([
+    [`cohorts.png`, { width: 480, height: 300 }],
+    [
+        HEADER_SHOT,
+        {
+            width: 1280 * HEADER_SHOT_SCALE,
+            height: 800 * HEADER_SHOT_SCALE,
+            blur: `UklGRlAAAABXRUJQVlA4IEQAAAAwAwCdASoYAA8APu1orU6ppiSiMAgBMB2JZwAAW51KRgmAAPR30M+LuUJuyntFi3no1qBsBJUEwrFcK5QicCjn4uQAAA==`,
+        },
+    ],
+    [
+        RECORDING,
+        {
+            width: 640,
+            height: 360,
+            seconds: 8,
+            blur: `UklGRpAAAABXRUJQVlA4WAoAAAAQAAAAFwAADQAAQUxQSB4AAAABFyAQSPzxMtlgjYiIA8Jso0lO8jj3PICI/qfhZgFWUDggTAAAALADAJ0BKhgADgA+7WKpTamlo6IwCAEwHYlnAMTYIiPlaC8f32EAAP7rJ5Hay4+uqIXinsPhMfrH6yndShMpim0GK1LtHQ9QWRuAAAA=`,
+        },
+    ],
+]);
+export const frameOf = (name: string): S2sFileFrame | undefined => FRAMES.get(name);
+
+// The most a conversation draws a picture into, in the daemon's own box.
+const DRAWN = { width: 1536, height: 768 } as const;
+
+/** A picture at the size a conversation draws it, or a frame of the recording; undefined for what is drawn from its file. */
+export const smallerPicture = async (name: string, bytes: Uint8Array<ArrayBuffer>): Promise<Blob | undefined> => {
+    if (name === RECORDING) {
+        return walkthroughFrame(3);
+    }
+    // allow(silent-catch): what this browser cannot draw has no smaller picture, as on the daemon
+    const picture = await createImageBitmap(new Blob([bytes])).catch(() => undefined);
+    if (picture === undefined) {
+        return undefined;
+    }
+    const scale = Math.min(1, DRAWN.width / picture.width, DRAWN.height / picture.height);
+    const canvas = new OffscreenCanvas(Math.round(picture.width * scale), Math.round(picture.height * scale));
+    canvas.getContext(`2d`)?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return canvas.convertToBlob({ type: `image/webp`, quality: 0.82 });
+};

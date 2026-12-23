@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import PictureViewer, { type ViewerPicture } from "../../../chat/transcript/attachments/PictureViewer.vue";
+import PictureViewer, { type PictureOnStage, type ViewerPicture } from "../../../chat/transcript/attachments/PictureViewer.vue";
 
 // A message's pictures one at a time over the whole window, each to download from there: the frame the agent chat's
 // pictures open in (PictureViewer), for the ones over a message's words and the ones in them alike.
 
 defineProps<{
     pictures: readonly ViewerPicture[];
-    /** The picture on the stage, once its bytes are here. */
-    drawn: { readonly url?: string } | undefined;
+    /** The picture on the stage, once there is something of it to draw, at the size its file is. */
+    drawn: PictureOnStage | undefined;
 }>();
 const emit = defineEmits<{ download: [] }>();
 const open = defineModel<boolean>("open", { required: true });

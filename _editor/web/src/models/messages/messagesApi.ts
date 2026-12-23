@@ -1,4 +1,3 @@
-import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type {
     S2sAttestations,
     S2sContact,
@@ -23,16 +22,15 @@ import type {
 import type { S2sListingConsent, S2sListingPlatforms } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import type { DropTaken } from "@intentic/sandbox-contract/schemas/account-routes";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
-import { sandboxBlob } from "../../client/sandbox/sandboxClient";
 import { type ProcedureInput, sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { daemonContactPairingApi } from "../../components/contactPairing";
+import { type MessageFilesApi, messageFilesApi } from "./messageFilesApi";
 
 // THE MESSAGES TAB'S ONE SEAM to the daemon: every s2s route the tab calls, by what it does. The real one is the
-// contract's `identity`, `directory`, `contacts` and `messages` procedures; the one file route answers bytes, read with
-// `sandboxBlob` at the path the route table spells. A pairing's far half is posted on the other sandbox under the
-// reader's session there (components/contactPairing.ts, shared with a conversation's contact and route cards), as the
-// listing's platform calls are on a sandbox just attached (`listingApiAt`). Injected through MESSAGES_API so a suite
-// hands a composable its fake.
+// contract's `identity`, `directory`, `contacts` and `messages` procedures; a message's files are read in
+// messageFilesApi.ts. A pairing's far half is posted on the other sandbox under the reader's session there
+// (components/contactPairing.ts, shared with a conversation's contact and route cards), as the listing's platform calls are
+// on a sandbox just attached (`listingApiAt`). Injected through MESSAGES_API so a suite hands a composable its fake.
 
 // What each write takes, as the procedure's own input schema reads it (defaults left to the daemon), less the id its path names.
 export type S2sMessageSendInput = ProcedureInput<`messages.send`>;
@@ -47,14 +45,13 @@ export type S2sListingWrite = ProcedureInput<`directory.setListing`>;
 /** A directory search as the editor asks it: the words typed, and the filters it may narrow by. */
 export type S2sDirectorySearch = ProcedureInput<`directory.search`>;
 
-export interface MessagesApi {
+export interface MessagesApi extends MessageFilesApi {
     readonly threads: () => Promise<S2sThreadsList>;
     readonly thread: (id: string) => Promise<S2sThread>;
     readonly markRead: (id: string) => Promise<void>;
     readonly deleteThread: (id: string) => Promise<void>;
     readonly send: (message: S2sMessageSendInput) => Promise<S2sMessageSendOutcome>;
     readonly take: (message: string, take: S2sTakeInput) => Promise<DropTaken>;
-    readonly file: (message: string, name: string) => Promise<Blob>;
     /** Leaves a reaction on a message or takes it back, and tells its contact; answers the message as it then stands. */
     readonly react: (message: string, reaction: S2sReact) => Promise<S2sThreadMessage>;
     /** Gives a message the reader sent new words, and tells its contact. */
@@ -110,7 +107,8 @@ export interface MessagesApi {
     readonly removeListingPlatform: (host: string) => Promise<S2sListingPlatforms>;
 }
 
-const sandboxMessagesApi: MessagesApi = {
+/** The daemon's own, for what outlives any component that could be handed another (messageStills.ts). */
+export const sandboxMessagesApi: MessagesApi = {
     threads: () => sandboxRpc.messages.threads(),
     thread: (id) => sandboxRpc.messages.thread({ id }),
     markRead: async (id) => {
@@ -121,7 +119,7 @@ const sandboxMessagesApi: MessagesApi = {
     },
     send: (message) => sandboxRpc.messages.send(message),
     take: (message, take) => sandboxRpc.messages.take({ id: message, ...take }),
-    file: (message, name) => sandboxBlob(rawRouteUrl(`GET /s2s/messages/{id}/files/{name}`, { id: message, name })),
+    ...messageFilesApi(),
     react: (message, reaction) => sandboxRpc.messages.react({ id: message, ...reaction }),
     edit: (message, text) => sandboxRpc.messages.edit({ id: message, text }),
     typing: () => sandboxRpc.messages.typing(),

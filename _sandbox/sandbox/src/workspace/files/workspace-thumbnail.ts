@@ -5,6 +5,7 @@ import { SingleFlight } from "@intentic/base/async";
 import { writeFileAtomic } from "@intentic/base/fs";
 import sharp, { type ResizeOptions } from "sharp";
 import type { PictureEdge } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { opt } from "../../opt.js";
 import { statePath } from "../../state-paths.js";
 import { isVideo, videoPoster } from "./media/workspace-video.js";
 
@@ -173,6 +174,23 @@ const posterOf = async (target: string, scratch: string, version: Version): Prom
 const sourceOf = (target: string, scratch: string, version: Version): Promise<string | Buffer | undefined> =>
     isVideo(target) ? posterOf(target, scratch, version) : Promise.resolve(target);
 
+/**
+ * A picture re-encoded inside a box, as every rendition here is: turned the way it is meant to be seen, never enlarged, and
+ * waiting its turn among the renders. Undefined for one sharp cannot read, or of more than `pixels` where that is named.
+ */
+export const encodedPicture = async (
+    source: string | Buffer,
+    { resize, webpQuality, type, pixels }: { readonly resize: ResizeOptions; readonly webpQuality: number; readonly type: PictureType; readonly pixels?: number },
+): Promise<Buffer | undefined> => {
+    const pipeline = sharp(source, { failOn: "none", animated: false, ...opt("limitInputPixels", pixels) })
+        // Honours the EXIF orientation a phone photo carries, which the tile would otherwise draw on its side.
+        .rotate()
+        .resize(resize);
+    const encoded = type === "image/avif" ? pipeline.avif(AVIF) : pipeline.webp({ quality: webpQuality, effort: 4 });
+    // allow(silent-catch): a picture sharp cannot read is no picture to draw, which undefined says
+    return inSlot(() => encoded.toBuffer()).catch(() => undefined);
+};
+
 const encode = async (target: string, scratch: string, rendition: Rendition, type: PictureType, version: Version): Promise<Buffer | undefined> => {
     const spec = SPECS[rendition];
     // allow(silent-catch): a cache directory that cannot be made is no picture to draw, the answer encode gives below too
@@ -180,12 +198,7 @@ const encode = async (target: string, scratch: string, rendition: Rendition, typ
     if (source === undefined) {
         return undefined;
     }
-    const pipeline = sharp(source, { failOn: "none", animated: false })
-        // Honours the EXIF orientation a phone photo carries, which the tile would otherwise draw on its side.
-        .rotate()
-        .resize(spec.resize);
-    const encoded = type === "image/avif" ? pipeline.avif(AVIF) : pipeline.webp({ quality: spec.webpQuality, effort: 4 });
-    return inSlot(() => encoded.toBuffer()).catch(() => undefined);
+    return encodedPicture(source, { ...spec, type });
 };
 
 const render = async (target: string, file: string, rendition: Rendition, type: PictureType, version: Version): Promise<Buffer | undefined> => {

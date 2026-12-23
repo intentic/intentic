@@ -193,9 +193,25 @@ export const S2sDeliveryStateSchema = z
     .describe("queued: in the outbox. sent: the far side took it. undelivered: refused, or not taken within a week.");
 export type S2sDeliveryState = z.infer<typeof S2sDeliveryStateSchema>;
 
+// How a picture or a video a message carries looks, read once by this sandbox (its daemon's s2s/messages/message-looks.ts)
+// and listed with the file, so a conversation holds each one's place, already something like it, before a byte of it is asked for.
+export const S2sFileFrameSchema = z.object({
+    width: z.number().int().positive().describe("The box it is shown in, in its own pixels, turned the way it is meant to be seen."),
+    height: z.number().int().positive(),
+    seconds: z.number().positive().optional().describe("How long a video runs, where its file says."),
+    blur: z
+        .string()
+        .regex(/^[A-Za-z0-9+/]+={0,2}$/u)
+        .max(2000)
+        .optional()
+        .describe("The picture a few pixels across, as a WebP in base64: what stands in its place until it is there."),
+});
+export type S2sFileFrame = z.infer<typeof S2sFileFrameSchema>;
+
 export const S2sAttachmentMetaSchema = z.object({
     name: z.string().min(1).max(200),
     size: z.number().int().nonnegative(),
+    frame: S2sFileFrameSchema.optional().describe("For a picture or a video this sandbox could read. Absent on any other file, and until it has been read."),
 });
 export type S2sAttachmentMeta = z.infer<typeof S2sAttachmentMetaSchema>;
 

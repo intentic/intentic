@@ -12,9 +12,10 @@ test("sweeps leavers at boot and on each access revocation, starts the outbox, a
         const sweepLeavers = jest.fn(async () => undefined);
         const announceMove = jest.fn(async () => undefined);
         const stopOutbox = jest.fn();
+        const catchUp = jest.fn(async (_signal: AbortSignal) => undefined);
         const events = createDomainEvents(() => undefined);
         const services = {
-            s2s: unstubbed<Services["s2s"]>("s2s", { sweepLeavers, announceMove, outbox: unstubbed<Services["s2s"]["outbox"]>("s2s.outbox", { start: () => stopOutbox }) }),
+            s2s: unstubbed<Services["s2s"]>("s2s", { sweepLeavers, announceMove, looks: unstubbed<Services["s2s"]["looks"]>("s2s.looks", { catchUp }), outbox: unstubbed<Services["s2s"]["outbox"]>("s2s.outbox", { start: () => stopOutbox }) }),
             s2sIdentity: unstubbed<Services["s2sIdentity"]>("s2sIdentity", { onRotated: () => () => undefined }),
             events,
             logger: unstubbed<Services["logger"]>("logger", {}),
@@ -24,12 +25,15 @@ test("sweeps leavers at boot and on each access revocation, starts the outbox, a
         // Where this sandbox is now is told once, at boot: its host is this process's configuration.
         expect(announceMove).toHaveBeenCalledTimes(1);
         expect(jest.getTimerCount()).toBe(0);
+        // Earlier messages' pictures are looked at from the start, until the daemon stops.
+        expect(catchUp.mock.calls[0]?.[0].aborted).toBe(false);
 
         events.publish("access.revoked", { email: "leaver@example.com" });
         expect(sweepLeavers).toHaveBeenCalledTimes(2);
 
         stop();
         expect(stopOutbox).toHaveBeenCalledTimes(1);
+        expect(catchUp.mock.calls[0]?.[0].aborted).toBe(true);
         events.publish("access.revoked", { email: "another@example.com" });
         expect(sweepLeavers).toHaveBeenCalledTimes(2);
         expect(announceMove).toHaveBeenCalledTimes(1);

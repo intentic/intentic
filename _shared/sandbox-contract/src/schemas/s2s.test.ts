@@ -165,7 +165,7 @@ describe("the contact need", () => {
 });
 
 describe("the s2s routes", () => {
-    it("are doors that check their own credential for another daemon, and no control token reaches any", () => {
+    it("are doors that check their own credential for another daemon or a player's ticket, and no control token reaches any", () => {
         const doors = s2sRoutes.filter(([, meta]) => `auth` in meta && meta.auth === `door`).map(([key]) => key);
         expect(doors.toSorted()).toEqual(
             [
@@ -175,6 +175,8 @@ describe("the s2s routes", () => {
                 `POST /s2s/session`,
                 `POST /s2s/call/{method}`,
                 `POST /account/contact-bootstrap`,
+                // A player sends no header, so its ticket is the credential: one file, for whoever the message is shown to.
+                `GET /s2s/media/{ticket}`,
             ].toSorted(),
         );
         expect(s2sRoutes.filter(([, meta]) => !(`control` in meta) || meta.control !== `never`).map(([key]) => key)).toEqual([]);
@@ -205,7 +207,11 @@ describe("the s2s routes", () => {
         expect(servedRoute(RAW_ROUTE_LIST, SANDBOX_ROUTES, `POST`, `/s2s/contacts/c-1`)?.name).toBe(`contacts.change`);
     });
 
-    it("answer JSON on every hand-written one but a message's file, which answers its bytes", () => {
-        expect(s2sRoutes.map(([key]) => key).filter((key) => key in RAW_ROUTES && !(key in RAW_JSON_ROUTES))).toEqual([`GET /s2s/messages/{id}/files/{name}`]);
+    it("answer JSON on every hand-written one but those of a message's file, which answer bytes", () => {
+        expect(s2sRoutes.map(([key]) => key).filter((key) => key in RAW_ROUTES && !(key in RAW_JSON_ROUTES))).toEqual([
+            `GET /s2s/messages/{id}/files/{name}`,
+            `GET /s2s/messages/{id}/pictures/{name}`,
+            `GET /s2s/media/{ticket}`,
+        ]);
     });
 });

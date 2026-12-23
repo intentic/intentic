@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { Markdown } from "@intentic/ui";
-import { useTemplateRef } from "vue";
+import { useTemplateRef, watch } from "vue";
+import type { MessageFile } from "../../../models/messages/rich/messageFiles";
 import { messageDecorator } from "../../../models/messages/rich/messageMarkdown";
 import MessagePictureViewer from "./files/MessagePictureViewer.vue";
-import { useMessageUrls, usePictureViewer } from "./files/useMessagePictures";
+import { useMessageStills, usePictureViewer } from "./files/useMessagePictures";
 
 // A MESSAGE'S WORDS, DRAWN AS MARKDOWN under the rules a contact's words are held to (messageMarkdown.ts): emphasis,
 // lists, tables, code and figures in the agent chat's own type (`chat-markdown`); nothing fetched; no link into this app.
-// A picture the words name among the message's own files is drawn in its place, its bytes read once the message nears the
-// screen, and a press opens it the way the pictures under a message open (usePictureViewer). A line break typed in a
+// A picture the words name among the message's own files is drawn in its place, asked for once the message nears the
+// screen with its room held until then, and a press opens it the way the pictures under a message open (usePictureViewer). A line break typed in a
 // paragraph stays one, as chat is written, where a document would run the lines together.
 
 const props = defineProps<{
@@ -16,36 +17,40 @@ const props = defineProps<{
     message: string;
     text: string;
     /** The message's pictures the words name, which are drawn where they are named. */
-    pictures: readonly string[];
+    pictures: readonly MessageFile[];
 }>();
 const emit = defineEmits<{ unreadable: [name: string] }>();
 
 const root = useTemplateRef<HTMLElement>(`root`);
-const urls = useMessageUrls(
+const stills = useMessageStills(
     () => props.message,
     () => props.pictures,
     root,
-    (name) => emit(`unreadable`, name),
 );
+watch(stills, (drawn) => drawn.forEach(({ url }, name) => url === undefined && emit(`unreadable`, name)));
 const { open, at, show, viewed, drawn, download } = usePictureViewer(
     () => props.message,
     () => props.pictures,
-    urls,
+    stills,
 );
 
-// Read inside the engine's parse, so the words are drawn again when a picture's bytes land.
-const decorate = messageDecorator({ picture: (name) => (props.pictures.includes(name) ? urls.value.get(name) : null) });
+// Read inside the engine's parse, so the words are drawn again when a picture lands.
+const named = (name: string): MessageFile | undefined => props.pictures.find((file) => file.name === name);
+const decorate = messageDecorator({
+    picture: (name) => (named(name) === undefined ? null : stills.value.get(name)?.url),
+    box: (name) => named(name)?.frame,
+});
 
 const onClick = (event: MouseEvent): void => {
     const name = event.target instanceof HTMLImageElement ? event.target.dataset[`messagePicture`] : undefined;
-    if (name !== undefined && urls.value.has(name)) {
+    if (name !== undefined && stills.value.has(name)) {
         show(name);
     }
 };
 // A picture that will not draw is the message's file to download instead.
 const onError = (event: Event): void => {
     const name = event.target instanceof HTMLImageElement ? event.target.dataset[`messagePicture`] : undefined;
-    if (name !== undefined && urls.value.has(name)) {
+    if (name !== undefined && stills.value.has(name)) {
         emit(`unreadable`, name);
     }
 };

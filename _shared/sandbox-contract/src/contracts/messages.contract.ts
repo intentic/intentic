@@ -15,6 +15,7 @@ import {
     S2sTypingSchema,
 } from "../schemas/s2s.js";
 import { OkSchema } from "../schemas/shared.js";
+import { WorkspaceMediaTicketSchema } from "../schemas/workspace/workspace-tree.js";
 
 // The inbox: each thread shown to the people it is for and to maintainers (the handler cuts the list); the `messages`
 // command reads and sends with its turn proof. A message's file is its bytes, and stays raw
@@ -118,6 +119,15 @@ export const messagesContract = {
         .meta({ floor: "collaborator" })
         .input(S2sTakeSchema.extend({ id: z.string() }))
         .output(S2sTakenSchema),
+    mediaTicket: inbox
+        .route({
+            method: "POST",
+            path: "/s2s/messages/{id}/media-ticket",
+            summary: "Get a pass for playing a message's video or audio",
+            description: "Mints the short-lived ticket a player hands to the streaming route, since it cannot carry an ordinary header. It buys exactly the one file.",
+        })
+        .input(z.object({ id: z.string(), name: z.string() }))
+        .output(WorkspaceMediaTicketSchema),
     outbox: turnInbox
         .route({
             method: "GET",

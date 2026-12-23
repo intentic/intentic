@@ -1,3 +1,4 @@
+import type { S2sFileFrame } from "@intentic/sandbox-contract/schemas/s2s";
 import { extensionOf, formatOf } from "@intentic/ui/file-format";
 import { pictureType } from "../messagePictures";
 import { isPageFile } from "./messagePages";
@@ -9,6 +10,8 @@ import { isPageFile } from "./messagePages";
 export interface MessageFile {
     readonly name: string;
     readonly size: number;
+    /** A picture's or a recording's box, as the daemon found it: absent for any other, and until it has looked. */
+    readonly frame?: S2sFileFrame | undefined;
 }
 
 /**

@@ -16,10 +16,12 @@ import { DEMO_USER } from "../../platform";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { pushDomains } from "../machine/machineKit";
 import { holdBytes } from "../workspace/bytes";
+import { rangedAnswer } from "../workspace/served";
+import { mediaTicketCovers, mintFileTicket } from "../workspace/tickets";
 import { contactOf, contactsList } from "./s2sContacts";
 import { fingerprintOf, keysOf, SIG } from "./s2sIdentity";
 import { FEATURED_AGENT_ID } from "../../fixture/fleet";
-import { fromBase64, messageFile, sizeOf } from "./s2sFiles";
+import { frameOf, fromBase64, messageFile, sizeOf, smallerPicture } from "./s2sFiles";
 
 // This sandbox's inbox, as the daemon's threads keep it: a research sandbox's churn figures with their spreadsheets (the
 // newest reply unread and quoting what it answers, a question of ours still waiting in the outbox because the research
@@ -68,7 +70,7 @@ const message = (thread: string, contact: string, direction: `in` | `out`, ago: 
     }
     return made;
 };
-const files = (...names: string[]) => names.map((name) => ({ name, size: sizeOf(name) }));
+const files = (...names: string[]) => names.map((name) => ({ name, size: sizeOf(name), frame: frameOf(name) }));
 
 // The research sandbox's vouch for this one, as it signed it (shapes only, as every key in the demo).
 const researchVouch = (): S2sAttestation => ({
@@ -346,13 +348,42 @@ const bytesIn = async (id: string, name: string) => {
     return sent === undefined ? await messageFile(name) : { type: `application/octet-stream`, bytes: sent };
 };
 
-export const fileOf = async (id: string, name: string): Promise<Response> => {
-    const held = messageOf(id);
-    if (!held.attachments.some((each) => each.name === name)) {
+const carried = async (id: string, name: string) => {
+    if (!messageOf(id).attachments.some((each) => each.name === name)) {
         refuse(`That message carries no file called ${name}.`, 404);
     }
-    const file = (await bytesIn(id, name)) ?? refuse(`${name} is not on this machine any more.`, 404);
+    return (await bytesIn(id, name)) ?? refuse(`${name} is not on this machine any more.`, 404);
+};
+
+export const fileOf = async (id: string, name: string): Promise<Response> => {
+    const file = await carried(id, name);
     return new Response(file.bytes, { headers: { "content-type": file.type, "content-disposition": `attachment; filename="${name}"` } });
+};
+
+/** A picture of it at the size a conversation draws it, or word that its file is what to draw. */
+export const pictureOf = async (id: string, name: string): Promise<Response> => {
+    const drawn = await smallerPicture(name, (await carried(id, name)).bytes);
+    return drawn === undefined
+        ? Response.json({ error: `there is nothing smaller to draw of ${name}: draw the file` }, { status: 415 })
+        : new Response(drawn, { headers: { "content-type": drawn.type } });
+};
+
+// A recording as an element plays it: the ticket is minted for one message's file, and names it again when it is spent.
+const played = new Map<string, { readonly id: string; readonly name: string }>();
+const mediaPath = (id: string, name: string): string => `s2s/${id}/${name}`;
+export const mediaTicket = async ({ id, name }: { readonly id: string; readonly name: string }) => {
+    await carried(id, name);
+    const minted = mintFileTicket(mediaPath(id, name));
+    played.set(minted.ticket, { id, name });
+    return minted;
+};
+export const mediaOf = async (ticket: string, request: Request): Promise<Response> => {
+    const file = played.get(ticket);
+    if (file === undefined || !mediaTicketCovers(ticket, mediaPath(file.id, file.name))) {
+        return Response.json({ error: `this pass to play a file has expired: open it again` }, { status: 401 });
+    }
+    const { type, bytes } = await carried(file.id, file.name);
+    return rangedAnswer(bytes, request, new Headers({ "content-type": type }));
 };
 
 // Copied into the workspace's folder, never over a file already there.

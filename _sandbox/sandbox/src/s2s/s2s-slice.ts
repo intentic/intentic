@@ -88,7 +88,8 @@ export const s2sSlice = defineSlice<S2sSlice>({
 /**
  * Tries the outbox's entries as each falls due, replaces the wake secret a person off the roster since held (at boot here;
  * after that on each `access.revoked`, auth/members/revoke-held.ts), and tells every contact of a key change, and at boot
- * of a host other than the one it was last told (the host is this process's configuration); answers the stop. Unref'd: it never holds the daemon up.
+ * of a host other than the one it was last told (the host is this process's configuration), and works out how the pictures
+ * of messages from before that was done look; answers the stop. Unref'd: it never holds the daemon up.
  */
 export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "events" | "logger">): (() => void) => {
     const stopOutbox = services.s2s.outbox.start();
@@ -97,6 +98,8 @@ export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "event
     };
     sweepLeavers();
     void services.s2s.announceMove().catch((error: Error) => services.logger.warn({ err: error }, "s2s: telling the contacts where this sandbox is now failed"));
+    const stopping = new AbortController();
+    void services.s2s.looks.catchUp(stopping.signal).catch((error: Error) => services.logger.warn({ err: error }, "s2s: working out how earlier messages' pictures look failed"));
     const unsubscribes = [
         services.events.subscribe("access.revoked", sweepLeavers),
         services.s2sIdentity.onRotated(() => {
@@ -105,6 +108,7 @@ export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "event
     ];
     return () => {
         stopOutbox();
+        stopping.abort();
         for (const unsubscribe of unsubscribes) {
             unsubscribe();
         }

@@ -13,6 +13,7 @@ import type { AnyRouter } from "@orpc/server";
 import { type Handler, Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
+import { createMediaTickets } from "../auth/tokens/media-tickets.js";
 import type { Services } from "../composition.js";
 import { serveRawRoutes } from "../http/raw-route-server.js";
 import { opt } from "../opt.js";
@@ -228,6 +229,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         await next();
     });
     const askers = askersFor(options);
+    const mediaTickets = createMediaTickets();
     const outward = createOutwardGate({ asks: nobodyToAsk, guardrails: await guardrailsFake(), actionRules: async () => hooks.rules });
     // Over whichever identity is current when asked.
     const services = {
@@ -250,6 +252,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
                 record: () => undefined,
             },
             take: takeInto(join(root, "workspace")),
+            mediaTickets,
             ...opt("taskOf", options.taskOf),
         }),
         ...options.procedures?.(),
@@ -257,7 +260,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     serveRawRoutes(app, {
         ...s2sIdentityRawRoutes(services),
         ...callsRoutesOf(s2s.calls.door),
-        ...messageDoorsOf(s2s, askers),
+        ...messageDoorsOf(s2s, askers, mediaTickets),
         ...options.routes?.(s2s),
     });
     return Object.assign(hooks, {

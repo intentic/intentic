@@ -49,6 +49,17 @@ const paint = (context: OffscreenCanvasRenderingContext2D, seconds: number): voi
     context.fillText(`0:0${Math.floor(seconds)}.${String(Math.floor((seconds % 1) * 10))}`, SIZE.width - 100, 330);
 };
 
+/** One moment of it as a picture, as the daemon cuts a video's frame. */
+export const walkthroughFrame = async (seconds: number): Promise<Blob | undefined> => {
+    const canvas = new OffscreenCanvas(SIZE.width, SIZE.height);
+    const context = canvas.getContext(`2d`);
+    if (context === null) {
+        return undefined;
+    }
+    paint(context, seconds);
+    return canvas.convertToBlob({ type: `image/webp`, quality: 0.82 });
+};
+
 const canEncode = (): boolean => `VideoEncoder` in globalThis && `OffscreenCanvas` in globalThis;
 
 const encode = async (): Promise<Uint8Array<ArrayBuffer> | undefined> => {

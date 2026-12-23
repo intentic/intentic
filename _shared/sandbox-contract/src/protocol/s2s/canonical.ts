@@ -59,45 +59,82 @@ export const equalBytes = (left: Uint8Array, right: Uint8Array): boolean => {
     return diff === 0;
 };
 
+// Base64url (RFC 4648 §5), no padding. A message's envelope carries its files in it, megabytes through each of these on the
+// thread that serves every request, so both walk whole groups through tables of character codes: spelled a character at a
+// time, one 7 MB message took a quarter of a second to read back and longer to write (2026-12-23).
 const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const BASE64URL_INDEX = new Map([...BASE64URL].map((char, index) => [char, index]));
+const BASE64URL_CODES = Uint8Array.from(BASE64URL, (char) => char.charCodeAt(0));
+// Each character code's six bits; NOT_BASE64URL, whose high bits no six bits have, for one outside the alphabet.
+const NOT_BASE64URL = 0xff;
+const BASE64URL_BITS = new Uint8Array(256).fill(NOT_BASE64URL);
+BASE64URL_CODES.forEach((code, index) => {
+    BASE64URL_BITS[code] = index;
+});
+const ascii = new TextDecoder("latin1");
 
-// Base64url (RFC 4648 §5), no padding.
 export const toBase64Url = (bytes: Uint8Array): string => {
-    let out = "";
-    for (let at = 0; at < bytes.length; at += 3) {
+    const out = new Uint8Array(Math.ceil((bytes.length * 4) / 3));
+    const code = (bits: number): number => BASE64URL_CODES[bits & 63] ?? 0;
+    const whole = bytes.length - (bytes.length % 3);
+    let to = 0;
+    for (let at = 0; at < whole; at += 3) {
         const chunk = ((bytes[at] ?? 0) << 16) | ((bytes[at + 1] ?? 0) << 8) | (bytes[at + 2] ?? 0);
-        const chars = Math.min(4, Math.ceil(((bytes.length - at) * 8) / 6));
-        for (let index = 0; index < chars; index++) {
-            out += BASE64URL[(chunk >> (18 - index * 6)) & 63];
+        out[to] = code(chunk >> 18);
+        out[to + 1] = code(chunk >> 12);
+        out[to + 2] = code(chunk >> 6);
+        out[to + 3] = code(chunk);
+        to += 4;
+    }
+    if (whole < bytes.length) {
+        const chunk = ((bytes[whole] ?? 0) << 16) | ((bytes[whole + 1] ?? 0) << 8);
+        out[to] = code(chunk >> 18);
+        out[to + 1] = code(chunk >> 12);
+        if (whole + 2 === bytes.length) {
+            out[to + 2] = code(chunk >> 6);
         }
     }
-    return out;
+    return ascii.decode(out);
 };
 
 // The bytes of a base64url string, or undefined for anything but the one spelling toBase64Url gives them: no padding, no
 // other alphabet, and no stray bits in the last character, so two strings never stand for the same bytes.
 export const fromBase64Url = (text: string): Uint8Array | undefined => {
-    if (text.length % 4 === 1) {
+    const { length } = text;
+    const rest = length % 4;
+    if (rest === 1) {
         return undefined;
     }
-    const out = new Uint8Array(Math.floor((text.length * 6) / 8));
-    let buffer = 0;
-    let bits = 0;
-    let at = 0;
-    for (const char of text) {
-        const value = BASE64URL_INDEX.get(char);
-        if (value === undefined) {
+    const out = new Uint8Array(Math.floor((length * 6) / 8));
+    // A code past the table (any character past U+00FF) is as foreign as one the table marks.
+    const bits = (at: number): number => BASE64URL_BITS[text.charCodeAt(at)] ?? NOT_BASE64URL;
+    // Every group's bits together: a foreign character leaves the high ones set, looked at once at the end.
+    let seen = 0;
+    let to = 0;
+    for (let at = 0; at < length - rest; at += 4) {
+        const a = bits(at);
+        const b = bits(at + 1);
+        const c = bits(at + 2);
+        const d = bits(at + 3);
+        seen |= a | b | c | d;
+        out[to] = (a << 2) | (b >> 4);
+        out[to + 1] = (b << 4) | (c >> 2);
+        out[to + 2] = (c << 6) | d;
+        to += 3;
+    }
+    if (rest > 0) {
+        const a = bits(length - rest);
+        const b = bits(length - rest + 1);
+        const c = rest === 3 ? bits(length - 1) : 0;
+        seen |= a | b | c;
+        out[to] = (a << 2) | (b >> 4);
+        if (rest === 3) {
+            out[to + 1] = (b << 4) | (c >> 2);
+        }
+        if (((rest === 3 ? c << 6 : b << 4) & 0xff) !== 0) {
             return undefined;
         }
-        buffer = ((buffer << 6) | value) & 0xffffff;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            out[at++] = (buffer >> bits) & 0xff;
-        }
     }
-    return (buffer & ((1 << bits) - 1)) === 0 ? out : undefined;
+    return seen > 63 ? undefined : out;
 };
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";

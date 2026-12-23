@@ -4,7 +4,7 @@ import { acceptContact, addContact, blockContact, changeContact, contactsList, p
 import { listedOnAt, listingAt, listingConsent, saveListing, searchDirectory, unlistFrom } from "./s2sDirectory";
 import { checkDomain, claimDomain, dropDomain, meAt, mintRecovery, recover, rotate } from "./s2sIdentity";
 import { contactTasks, decideTask } from "./s2sTasks";
-import { deleteThread, edit, markRead, outbox, react, send, take, threadOf, threadsList, writing } from "./s2sThreads";
+import { deleteThread, edit, markRead, mediaTicket, outbox, react, send, take, threadOf, threadsList, writing } from "./s2sThreads";
 
 // Contacts and messages, the editor's side of them, each answered against the store of the sandbox the call was sent to
 // (`url`). Its public document and a message's file bytes are s2s.routes.ts's.
@@ -61,6 +61,7 @@ export const messagesDoors = {
     edit: ({ id, text }) => edit(id, text),
     typing: () => writing(),
     tellTyping: () => ({ ok: true as const }),
+    mediaTicket: (file) => mediaTicket(file),
     take: ({ id, ...asked }) => take(id, asked),
     outbox: () => outbox(),
 } satisfies Doors<`messages`>;

@@ -46,6 +46,9 @@ const decodesAvif = (): Promise<boolean> => {
     return avifProbe;
 };
 
+/** The encodings this window draws, as a rendition route is asked for them. */
+export const drawnEncodings = async (): Promise<string> => ((await decodesAvif()) ? `image/avif,image/webp` : `image/webp`);
+
 // The sandbox's own state is one directory every checkout shares, so a picture in it is read unscoped.
 const scopeAt = (scope: ViewScope, path: string): ViewScope => (path.startsWith(`${STATE_DIR}/`) ? SHARED_SCOPE : scope);
 
@@ -78,7 +81,7 @@ const pictureBlob = async (scope: ViewScope, path: string, size: PictureSize): P
         // allow(route-literal): the daemon's own file route, which blobOf asks the sandbox for, not a page of the app
         return blobOf(`/workspace/raw?${queryOf(scope, path)}`);
     }
-    const accept = (await decodesAvif()) ? `image/avif,image/webp` : `image/webp`;
+    const accept = await drawnEncodings();
     try {
         // allow(route-literal): the daemon's own rendition route, which blobOf asks the sandbox for
         return await blobOf(`/workspace/thumb?${queryOf(scope, path, size)}`, accept);
@@ -111,7 +114,7 @@ interface HeldPicture {
 // The object URLs on this page now. An element keeps the picture it has drawn, but one still waiting to load it, or
 // drawn again from the same address, would find nothing there.
 const OBJECT_URL = /blob:[^\s,]+/g;
-const urlsOnScreen = (): ReadonlySet<string> => {
+export const urlsOnScreen = (): ReadonlySet<string> => {
     const urls = new Set<string>();
     for (const element of document.querySelectorAll(`img, audio, video, source`)) {
         for (const [url] of `${element.getAttribute(`src`) ?? ``} ${element.getAttribute(`srcset`) ?? ``}`.matchAll(OBJECT_URL)) {

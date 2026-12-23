@@ -17,6 +17,8 @@ const RETRY_MS = [200, 600, 1_500, 4_000, 8_000];
 export interface LazyByPath<T> {
     /** The cached value, starting the fetch on first ask. Undefined while in flight, and forever once refused. */
     readonly get: (path: string) => T | undefined;
+    /** The value held now, asking for nothing: for a reader not yet sure it wants the file. */
+    readonly peek: (path: string) => T | undefined;
     /** Files a value this window already holds, so nothing is asked of the daemon for that path. */
     readonly put: (path: string, value: T) => void;
     /** Files a value its owner gives up, held to the budget and let go like a fetched one from now on. */
@@ -215,10 +217,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
         if (base === undefined || base === ``) {
             return;
         }
-        for (const path of asked.value) {
-            if (values.peek(path) !== undefined || refused.value.has(path)) {
-                continue;
-            }
+        for (const path of [...asked.value].filter((each) => values.peek(each) === undefined && !refused.value.has(each))) {
             // A request already on the wire is left alone: its own handler carries the chain from here.
             if (callOff(sleeping.value, path) || !loading.value.has(path)) {
                 attempt(path);
@@ -238,6 +237,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
             }
             return undefined;
         },
+        peek: values.peek,
         put: (path, value) => {
             asked.value.add(path);
             values.file(path, value, undefined);

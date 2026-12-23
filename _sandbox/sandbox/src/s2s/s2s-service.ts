@@ -26,6 +26,7 @@ import { registerMessageKinds } from "./messages/message-kinds.js";
 import type { MessageWake } from "./messages/message-wake.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
 import { deliveryOf } from "./messages/send-message.js";
+import { createMessageLooks, lookedThreads, type MessageLooks, type MessageLooksDeps } from "./messages/message-looks.js";
 import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.js";
 import { createTyping, type Typing } from "./messages/typing.js";
 import { type SeenIds, sqliteSeenIds } from "./seen-ids.js";
@@ -84,6 +85,8 @@ export interface S2s {
     readonly contacts: ContactsStore;
     readonly secrets: WakeSecrets;
     readonly threads: ThreadsStore;
+    // How the pictures and videos messages carry look (messages/message-looks.ts).
+    readonly looks: MessageLooks;
     readonly outbox: S2sOutbox;
     readonly kinds: S2sKinds;
     readonly admission: S2sAdmission;
@@ -143,12 +146,20 @@ interface ContactsSeam {
     whereabouts?: Whereabouts;
 }
 
+// The threads as everything here reads and writes them: what a message's pictures look like is worked out as it is filed, and
+// a change is told of. Beside them, the looks themselves.
+const threadsOver = (store: S2sDb, deps: Omit<MessageLooksDeps, "threads">) => {
+    const stored = sqliteThreadsStore(store);
+    const looks = createMessageLooks({ ...deps, threads: stored });
+    return { looks, threads: announcedThreads(lookedThreads(stored, looks), deps.changed) };
+};
+
 export const createS2s = (deps: S2sDeps): S2s => {
     const changed = deps.changed ?? (() => undefined);
     const contacts = announcedContacts(fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path)), changed);
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
     const store = openS2sDb(deps.historyRoot);
-    const threads = announcedThreads(sqliteThreadsStore(store), changed);
+    const { threads, looks } = threadsOver(store, { contacts, changed, logger: deps.logger });
     const seen = sqliteSeenIds(store, deps.now);
     // The outbox moves a contact pinned under s2s/1 onto the document it serves now, and looks for one that stopped answering,
     // through the contacts core, made below.
@@ -207,6 +218,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
         contacts,
         secrets,
         threads,
+        looks,
         outbox,
         kinds,
         admission,

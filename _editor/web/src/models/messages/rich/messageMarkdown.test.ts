@@ -66,6 +66,16 @@ describe(`a contact's words as markdown`, () => {
         expect(landed?.hasAttribute(`data-md-pending`)).toBe(false);
     });
 
+    it(`holds a picture's own room while it is on its way, once its size is known`, () => {
+        const box = (name: string) => (name === `cohorts.png` ? { width: 480, height: 300 } : undefined);
+        const [sized, unsized] = render(`![a](cohorts.png) ![b](other.png)`, { picture: () => undefined, box }).querySelectorAll(`img`);
+        expect(decodeURIComponent(sized?.getAttribute(`src`) ?? ``)).toContain(`width="480" height="300"`);
+        expect([sized?.hasAttribute(`data-md-sized`), unsized?.hasAttribute(`data-md-sized`)]).toEqual([true, false]);
+        // Drawn, it is no placeholder of either kind.
+        const landed = render(`![a](cohorts.png)`, { picture: () => `blob:here/1`, box }).querySelector(`img`);
+        expect([landed?.hasAttribute(`data-md-pending`), landed?.hasAttribute(`data-md-sized`)]).toEqual([false, false]);
+    });
+
     it(`opens a link that leaves in its own tab and says its host when the label does not`, () => {
         const drawn = render(`[the report](https://docs.example.com/q3) [https://bank.com](https://bank.com.evil.io/login) <https://www.example.org/a> [mail us](mailto:ops@example.com)`);
         const [report, lie, plain, mail] = [...drawn.querySelectorAll(`a`)];

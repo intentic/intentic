@@ -1,9 +1,10 @@
 import { inject, type InjectionKey, provide } from "vue";
 import { useMessagesApi } from "../messagesApi";
 
-// A CONVERSATION'S FILES, READ ONCE. A picture in the timeline, the viewer it opens in, a file's first lines, its hover
-// and its whole text are all the same bytes, and the daemon is asked for them once: the conversation keeps what it read
-// while it is open, up to a budget past which the ones read longest ago are let go (and read again if asked for).
+// A CONVERSATION'S FILES WHOLE, READ ONCE. A picture over the whole window, a sound, a file's first lines, its hover and its
+// whole text are all the same bytes, and the daemon is asked for them once: the conversation keeps what it read while it is
+// open, up to a budget past which the ones read longest ago are let go (and read again if asked for). What the timeline
+// draws of a picture is a smaller one, kept apart (messageStills.ts).
 
 export interface MessageBytes {
     readonly read: (message: string, name: string) => Promise<Blob>;

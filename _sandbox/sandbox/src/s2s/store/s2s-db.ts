@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { immediateTransaction, openSqlite } from "@intentic/base/sqlite";
 import { type AtRestSealer, loadAtRestSealer } from "../../store/encryption/at-rest.js";
-import { migrateSqlite, type SqliteStep } from "../../store/evolution/sqlite-migrations.js";
+import { headerSchemaVersion, migrateSqlite, type SqliteStep, targetVersion } from "../../store/evolution/sqlite-migrations.js";
+import { defineStep } from "../../store/evolution/state-steps.js";
 
 // THE MESSAGE STORE: one SQLite database on the history volume holding the
 // threads, their messages and files, the envelopes received, the envelope ids already taken, and the outbox. A column is
@@ -12,7 +13,9 @@ import { migrateSqlite, type SqliteStep } from "../../store/evolution/sqlite-mig
 // is sealed under the sandbox's at-rest key (store/encryption/at-rest.ts) and opened in memory when it is read. Each
 // sealed value's purpose names its row, so a value moved to another row does not open there. A received envelope is
 // kept whole, sealed, beside its message with the body key it opened under, so it opens again after this sandbox's own
-// key set has rotated away and its signature can still be checked. With no at-rest key configured, values are stored as
+// key set has rotated away and its signature can still be checked. Its files are kept a second time, each sealed in a row of
+// its own: read out of the envelope, one file of a few hundred bytes meant opening every other file sent with it, over half a
+// second on the thread that serves every request (2026-12-23). With no at-rest key configured, values are stored as
 // they are, as every at-rest store does.
 
 // Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
@@ -50,14 +53,14 @@ CREATE TABLE IF NOT EXISTS message (
 CREATE INDEX IF NOT EXISTS message_thread ON message(thread, sent_at);
 
 /* A received message's envelope as it arrived, sealed whole: its header names the person a person-scoped contact
-   carried it for, which is no business of a copy of the disk. Its files are read from it. */
+   carried it for, which is no business of a copy of the disk. */
 CREATE TABLE IF NOT EXISTS envelope (
     message TEXT PRIMARY KEY REFERENCES message(id) ON DELETE CASCADE,
     sealed TEXT NOT NULL
 ) STRICT;
 
-/* A message's file by its place among them, its name and size and its bytes sealed: what was sent from here, what a
-   sender from before contacts dropped, and what a received message carried before its envelope was kept. */
+/* A message's file by its place among them, its name and size and its bytes sealed. A received message filed while its
+   files were read from its envelope alone has none until one of them is first asked for (threads-store.ts). */
 CREATE TABLE IF NOT EXISTS file (
     message TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
     slot INTEGER NOT NULL,
@@ -96,9 +99,47 @@ CREATE TABLE IF NOT EXISTS outbox_file (
 ) STRICT;
 `;
 
-// Every version after the baseline, append-only (store/evolution/sqlite-migrations.ts). None yet; the first one also
-// brings a boot step that upgrades the file under the journal, as conversations-db.ts conversationsSchemaStep does.
-const S2S_DB_STEPS: readonly SqliteStep[] = [];
+// Every version after the baseline, append-only (store/evolution/sqlite-migrations.ts).
+const S2S_DB_STEPS: readonly SqliteStep[] = [
+    {
+        // A picture a message carries, or a frame of its video, at the size a conversation draws it, sealed like the file it
+        // was made from and gone with it. `type` is what it is encoded as, or `none` (no bytes) for a file there is nothing
+        // smaller to draw of. Made again from the file whenever it is missing, so no bundle carries it.
+        describe: "adds the pictures of a message at the size a conversation draws them",
+        up: (db) =>
+            db.exec(`CREATE TABLE IF NOT EXISTS picture (
+                message TEXT NOT NULL,
+                slot INTEGER NOT NULL,
+                type TEXT NOT NULL,
+                data BLOB NOT NULL,
+                PRIMARY KEY (message, slot, type),
+                FOREIGN KEY (message, slot) REFERENCES file(message, slot) ON DELETE CASCADE
+            ) STRICT`),
+    },
+];
+
+// The upgrade as a boot step, under its journal, with the database copied aside first (conversations-db.ts
+// conversationsSchemaStep says why); opening the database below takes any step this missed.
+export const s2sSchemaStep = defineStep({
+    id: "s2s-db-schema",
+    describe: "upgrades the message database schema",
+    plan: async ({ roots }) => {
+        const path = s2sDbPath(roots.history);
+        const from = await headerSchemaVersion(path);
+        if (from === undefined || Math.max(from, 1) >= targetVersion(S2S_DB_STEPS)) {
+            return undefined;
+        }
+        return {
+            changes: S2S_DB_STEPS.slice(Math.max(from, 1) - 1).map((step) => step.describe),
+            writes: new Map(),
+            touches: [path, `${path}-wal`, `${path}-shm`],
+            effect: () => {
+                openS2sDb(roots.history).db.close();
+                return Promise.resolve();
+            },
+        };
+    },
+});
 
 // What each sealed value is sealed for: its table, its column and its row, so a value copied into another row does not
 // open there.
@@ -109,6 +150,7 @@ export const sealedFor = {
     envelope: (message: string): string => `s2s.db:envelope:${message}`,
     fileMeta: (message: string, slot: number): string => `s2s.db:file-meta:${message}/${slot}`,
     file: (message: string, slot: number): string => `s2s.db:file:${message}/${slot}`,
+    picture: (message: string, slot: number, type: string): string => `s2s.db:picture:${message}/${slot}/${type}`,
     outbox: (id: string): string => `s2s.db:outbox:${id}`,
     outboxFileMeta: (entry: string, position: number): string => `s2s.db:outbox-file-meta:${entry}/${position}`,
     outboxFile: (entry: string, position: number): string => `s2s.db:outbox-file:${entry}/${position}`,
@@ -135,6 +177,13 @@ const SEALED_COLUMNS: readonly SealedColumn[] = [
     { table: "envelope", keys: ["message"], column: "sealed", bytes: false, purpose: (row) => sealedFor.envelope(text(row, "message")) },
     { table: "file", keys: ["message", "slot"], column: "meta", bytes: false, purpose: (row) => sealedFor.fileMeta(text(row, "message"), int(row, "slot")) },
     { table: "file", keys: ["message", "slot"], column: "data", bytes: true, purpose: (row) => sealedFor.file(text(row, "message"), int(row, "slot")) },
+    {
+        table: "picture",
+        keys: ["message", "slot", "type"],
+        column: "data",
+        bytes: true,
+        purpose: (row) => sealedFor.picture(text(row, "message"), int(row, "slot"), text(row, "type")),
+    },
     { table: "outbox", keys: ["id"], column: "sealed", bytes: false, purpose: (row) => sealedFor.outbox(text(row, "id")) },
     {
         table: "outbox_file",
@@ -146,7 +195,7 @@ const SEALED_COLUMNS: readonly SealedColumn[] = [
     { table: "outbox_file", keys: ["entry", "position"], column: "data", bytes: true, purpose: (row) => sealedFor.outboxFile(text(row, "entry"), int(row, "position")) },
 ];
 
-// Parent before child, the order rows are copied in.
+// Parent before child, the order rows are copied in. `picture` is left out: it is made again from the files.
 const S2S_TABLES = ["thread", "message", "envelope", "file", "seen", "outbox", "outbox_file"] as const;
 
 export interface S2sDb {
@@ -257,6 +306,7 @@ export const snapshotS2sOpened = (store: S2sDb, sealer: AtRestSealer, target: st
     store.db.prepare("VACUUM INTO ?").run(target);
     const copy = openSqlite(target);
     try {
+        copy.exec("DELETE FROM picture");
         rewriteSealed(copy, (value, purpose) => (value instanceof Uint8Array ? sealer.openBytes(value, purpose) : sealer.openText(value, purpose)), () => EVERY_ROW);
         copy.exec("PRAGMA journal_mode = DELETE");
     } finally {

@@ -34,15 +34,13 @@ const looked = computed((): ViewedFile[] =>
     props.files
         .filter((file) => !props.inWords.includes(file.name))
         .map((file) => ({
-            name: file.name,
-            size: file.size,
+            ...file,
             look: props.unreadable.has(file.name) ? `bytes` : lookOf(file, { opens: props.opens, viewed: renderViewerForExtension(extensionOf(file.name)) !== undefined }),
         })),
 );
-const named = (look: ViewedFile[`look`]): string[] => looked.value.filter((file) => file.look === look).map((file) => file.name);
-const pictures = computed(() => named(`picture`));
-const videos = computed(() => named(`video`));
-const sounds = computed(() => named(`sound`));
+const pictures = computed(() => looked.value.filter((file) => file.look === `picture`));
+const videos = computed(() => looked.value.filter((file) => file.look === `video`));
+const sounds = computed(() => looked.value.filter((file) => file.look === `sound`).map((file) => file.name));
 // A page is a line among the files until it is opened, and then stands over them, running.
 const openPages = ref<ReadonlySet<string>>(new Set());
 const turnPage = (name: string, open: boolean): void => {

@@ -199,6 +199,7 @@ const ONLY_REFUSED: Readonly<Record<string, readonly [status: number, words: str
     // A message's id is minted with the threads.
     "identity.acceptAttestation": [404, `No message here is called`],
     "messages.take": [404, `No message here is called`],
+    "messages.mediaTicket": [404, `No message here is called`],
 };
 
 const verdictFor = async (contract: Contract, daemon: Daemon["daemon"], name: string, input: unknown): Promise<Verdict> => {
