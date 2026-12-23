@@ -344,7 +344,9 @@ const path = argument(`path`);
 const asked = [...SCREENS, LANDED].filter((screen) => path === undefined || screen === path);
 const sizes = (argument(`sizes`) ?? `compact,large`).split(`,`);
 const tally: Tally = { measured: 0, found: new Map() };
-const browser = await chromium.launch();
+// The whole browser: Playwright's default, the headless shell, ends a page that asks for on-device speech recognition, as the
+// editor does when the microphone is pressed ("No binder found", 2026-12-23).
+const browser = await chromium.launch({ channel: `chromium` });
 try {
     const walks = sizes.flatMap((size): Walk[] => {
         const screens = path === undefined || asked.length > 0 ? asked.filter((screen) => screen !== LANDED) : [path];
