@@ -3,6 +3,7 @@ import { liveTurnConversations, turnRunMetrics } from "../conversations/actor/co
 import { browserSessionMetrics } from "../browser/sessions/browser-sessions.js";
 import { archiveLines } from "../logs/log-files.js";
 import { createAgentEnvelope, fileAgentEnvelope } from "../system/resources/agent-envelope.js";
+import { startHeapHolders } from "../system/resources/loop/heap-holders.js";
 import { startResourceMetrics } from "../system/resources/resource-metrics.js";
 import type { BootPhase } from "./boot-phase.js";
 
@@ -31,6 +32,10 @@ export const startDaemonMetrics = ({ config, logger, services, shutdown }: BootP
         }),
     });
     shutdown.push(() => resourceMetrics.stop());
+
+    // The samples say how big the heap is; this names the code that allocated what it still holds, each hour.
+    const heapHolders = startHeapHolders(logger, config.historyRoot);
+    shutdown.push(() => heapHolders.stop());
 
     // A lock git's own retry found stale and removed (@intentic/base/git locks.ts), said in the daemon's log, not the console.
     observeStaleLocks(({ path, ageMs }) =>

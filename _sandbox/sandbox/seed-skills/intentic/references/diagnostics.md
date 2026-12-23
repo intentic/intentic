@@ -71,7 +71,8 @@ A bug the owner met in ANOTHER of their sandboxes is read from here, never by `d
 
 ```
 /history/logs/        daemon.log (+ .1), perf.jsonl (slow spans), perf-rollups.jsonl (every span, ten-minute
-                      histograms), restarts.jsonl, resource-metrics.jsonl, client.jsonl (the editor's own reports),
+                      histograms), restarts.jsonl, resource-metrics.jsonl, heap-holders.jsonl (what the daemon's heap
+                      holds, hourly, by the code that allocated it), client.jsonl (the editor's own reports),
                       filter-stats.jsonl, command-runs.jsonl (failed commands, a month), prompt-cache.jsonl,
                       raw-output/ (a filtered call's whole output), terminals/ (every pane's lossless log)
 /history/activity.jsonl                              turns, CI repairs, refused pushes
