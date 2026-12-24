@@ -57,7 +57,7 @@ taken out, which puts the whole branch back.
 
 A land that fails puts the card in **Attention** with **Couldn't land** and the reason until a land goes through. If
 the owner's uncommitted edits sit on the files a land needs, the card says so: committing them unblocks it, or **Have
-the agent resolve it** (**Ask the assistant to redo it**) merges in the agent's worktree first.
+the agent resolve it** (**Have the assistant resolve it**) merges in the agent's worktree first.
 
 ## Hands-off: the sandbox ships by itself
 
