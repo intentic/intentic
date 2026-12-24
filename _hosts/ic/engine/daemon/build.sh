@@ -97,7 +97,7 @@ docker run --rm -i -v "$WORK/src:/src:ro" "$(pin build_image)" sh -euc '
 # Kiri is Apache-2.0: its licence, its notices, and that this is a changed copy go with every build of it.
 cp "$WORK/src/LICENSE" "$WORK/src/NOTICE" "$WORK/$NAME/"
 {
-  echo "engined $VERSION is Kiri $(pin kiri_version) ($(pin kiri_url), commit $COMMIT) as changed for Intentic:"
+  echo "engined $VERSION is Kiri at commit $COMMIT of $(pin kiri_url), $(pin kiri_version) or later, as changed for Intentic:"
   echo
   git -C "$WORK/src" log --reverse --format='- %s' "$COMMIT..HEAD"
   echo

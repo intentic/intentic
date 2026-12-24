@@ -8,6 +8,8 @@ It is opt-in: `ic engine daemon engined` switches a PC, `ic engine daemon docker
 ## Rules
 
 - The patches are the source. Nothing of Kiri's is copied into this repository. Drop a patch once Kiri has it.
+  Two are offered there and wait for an answer: [0001](https://github.com/libracoder/kiri/issues/1580) and
+  [0003](https://github.com/libracoder/kiri/issues/1581).
 - A version is compiled once. Changing the patches needs a new `revision` in [pins.toml](pins.toml).
 - It has no swarm, plugins or `docker checkpoint`, and closes `io_uring` and vsock to every container.
 - Apache 2.0, like Kiri. A build ships `LICENSE`, `NOTICE` and `CHANGES`, and not Kiri's name or logo as its own.

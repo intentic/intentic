@@ -28,10 +28,10 @@ index d9481da..789856e 100644
              }
          }
 diff --git a/crates/kiri-vmm/src/process.rs b/crates/kiri-vmm/src/process.rs
-index 644897f..607efa7 100644
+index 1926e5c..a4febd7 100644
 --- a/crates/kiri-vmm/src/process.rs
 +++ b/crates/kiri-vmm/src/process.rs
-@@ -278,7 +278,8 @@ impl Vm {
+@@ -297,7 +297,8 @@ impl Vm {
          let mut cmd = if let Some(ref fd) = cfg.initrd_fd {
              let raw = fd.as_raw_fd();
              let mut c = Command::new(format!("/proc/self/fd/{raw}"));
@@ -42,10 +42,10 @@ index 644897f..607efa7 100644
              // `/proc/self/fd/<raw>` stays open across `execve` resolution.
              unsafe {
 diff --git a/crates/kiri/src/guest.rs b/crates/kiri/src/guest.rs
-index abaae02..dc2d294 100644
+index c395daf..9f2512d 100644
 --- a/crates/kiri/src/guest.rs
 +++ b/crates/kiri/src/guest.rs
-@@ -623,6 +623,11 @@ fn resolve_agent_binary(
+@@ -639,6 +639,11 @@ fn resolve_agent_binary(
      let mut exe_candidates = Vec::new();
      for exe in [canon.as_deref(), current_exe].into_iter().flatten() {
          if let Some(dir) = exe.parent() {
@@ -57,7 +57,7 @@ index abaae02..dc2d294 100644
              exe_candidates.push(dir.join("kiri-init"));
              exe_candidates.push(dir.join("../libexec/kiri/kiri-init"));
          }
-@@ -951,6 +956,14 @@ mod tests {
+@@ -967,6 +972,14 @@ mod tests {
          let got = super::resolve_agent_binary(None, Some(&linked_kiri), &[&nixos_sw, &usr_bin]);
          assert_eq!(got, store_init.canonicalize().unwrap());
  

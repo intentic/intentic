@@ -70,8 +70,8 @@ pub const DOCKER_BUILDX_SHA256: &str =
 
 /// The build of engined, our fork of Kiri, this ic goes with: engine/daemon/pins.toml's Kiri and `revision`. Every release
 /// attaches it (_tools/scripts/build/build-engined.sh).
-pub const ENGINED_VERSION: &str = "0.3.4-intentic.1";
-pub const ENGINED_NAME: &str = "engined-0.3.4-intentic.1-x86_64.tar.gz";
+pub const ENGINED_VERSION: &str = "0.3.4-intentic.2";
+pub const ENGINED_NAME: &str = "engined-0.3.4-intentic.2-x86_64.tar.gz";
 
 /// The engine cache's name for a pinned download: its URL's last segment, which carries its version.
 pub fn cached_name(url: &str) -> String {

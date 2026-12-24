@@ -373,7 +373,7 @@ index 617f0dd..8333321 100644
                  Msg::Output { id: &old.run.id, stream, data: &chunk[..got as usize] }.encode(&mut out);
                  let _ = outbox.send_output(conn_fd, &out)?;
 diff --git a/crates/kiri-init/src/linux/container.rs b/crates/kiri-init/src/linux/container.rs
-index b725755..4943b8e 100644
+index eb9cd2a..e1126e8 100644
 --- a/crates/kiri-init/src/linux/container.rs
 +++ b/crates/kiri-init/src/linux/container.rs
 @@ -331,6 +331,11 @@ impl Process {
@@ -388,7 +388,7 @@ index b725755..4943b8e 100644
      /// The pipe the child says "root ready" on, while it is still starting:
      /// the agent polls it, so it settles as soon as the child speaks.
      pub fn starting_fd(&self) -> Option<RawFd> {
-@@ -1296,7 +1301,7 @@ pub fn spawn_with_rootfs(
+@@ -1340,7 +1345,7 @@ pub fn spawn_with_rootfs(
      }
      drop(prepared.agent_net_ns.take());
      let cloned = cloned.map_err(cleanup)?;
@@ -397,7 +397,7 @@ index b725755..4943b8e 100644
          let _ = fs::write(format!("/proc/{}/oom_score_adj", cloned.pid), format!("{adj}\n"));
      }
      // The child holds its own copy of the write end: only then does closing
-@@ -2061,6 +2066,7 @@ pub fn exec(spec: &ExecSpec<'_>, target_pid: libc::pid_t, paths: &Paths, cgroup:
+@@ -2105,6 +2110,7 @@ pub fn exec(spec: &ExecSpec<'_>, target_pid: libc::pid_t, paths: &Paths, cgroup:
          cgroup: &cgroup_fd,
          init_cgroup: init_cgroup.as_ref(),
          init_rel: &init_rel,
@@ -405,7 +405,7 @@ index b725755..4943b8e 100644
      };
  
      // A setup child, in the agent's PID namespace where the container
-@@ -5546,6 +5552,8 @@ struct ExecSetup<'a> {
+@@ -5774,6 +5780,8 @@ struct ExecSetup<'a> {
      cgroup: &'a fs::File,
      init_cgroup: Option<&'a fs::File>,
      init_rel: &'a str,
@@ -414,7 +414,7 @@ index b725755..4943b8e 100644
  }
  
  /// Runs in an exec's setup child, in the agent's PID namespace: joins the
-@@ -5555,6 +5563,9 @@ struct ExecSetup<'a> {
+@@ -5783,6 +5791,9 @@ struct ExecSetup<'a> {
  /// into the container's cgroup, enters its cgroup namespace and execs.
  fn exec_setup(p: &Prepared, s: &ExecSetup<'_>, io: &ChildStdio) -> ! {
      undumpable();
@@ -1177,7 +1177,7 @@ index c866ccf..dbd381a 100644
  /// root-only `0700` directory in the VM). Bind-mounted ONLY into containers
  /// created with `--gpus`, never visible to other containers.
 diff --git a/crates/kiri-vmm/src/process.rs b/crates/kiri-vmm/src/process.rs
-index e6b304e..644897f 100644
+index 1f2067c..1926e5c 100644
 --- a/crates/kiri-vmm/src/process.rs
 +++ b/crates/kiri-vmm/src/process.rs
 @@ -4,11 +4,11 @@
@@ -1194,7 +1194,7 @@ index e6b304e..644897f 100644
  use std::sync::mpsc::{self, Receiver};
  use std::sync::{Arc, Mutex};
  use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-@@ -48,13 +48,75 @@ pub enum Event {
+@@ -49,13 +49,75 @@ pub enum Event {
      Stopped(Option<String>),
  }
  
@@ -1271,7 +1271,7 @@ index e6b304e..644897f 100644
  }
  
  impl std::fmt::Debug for StopReason {
-@@ -74,11 +136,7 @@ impl StopReason {
+@@ -75,11 +137,7 @@ impl StopReason {
              if let Ok(mut ch) = self.child.try_lock() {
                  match ch.try_wait() {
                      Ok(Some(s)) => {
@@ -1284,7 +1284,7 @@ index e6b304e..644897f 100644
                          let mut slot = self.reason.lock().unwrap_or_else(|e| e.into_inner());
                          if slot.is_none() {
                              *slot = Some(why.clone());
-@@ -100,7 +158,7 @@ impl StopReason {
+@@ -101,7 +159,7 @@ impl StopReason {
  #[derive(Debug)]
  pub struct Vm {
      dir: PathBuf,
@@ -1293,7 +1293,7 @@ index e6b304e..644897f 100644
      events: Receiver<Event>,
      closing: Arc<AtomicBool>,
      retired: bool,
-@@ -153,7 +211,7 @@ pub fn nested_virtualization_unsupported_reason() -> &'static str {
+@@ -172,7 +230,7 @@ pub fn nested_virtualization_unsupported_reason() -> &'static str {
  /// Watches the agent process: says when it exits, then runs the hook given
  /// to `Vm::on_stop`.
  fn watch(
@@ -1302,7 +1302,7 @@ index e6b304e..644897f 100644
      tx: mpsc::Sender<Event>,
      on_stop: Arc<Mutex<OnStop>>,
      stop_reason: Arc<Mutex<Option<String>>>,
-@@ -163,12 +221,8 @@ fn watch(
+@@ -182,12 +240,8 @@ fn watch(
          let status = waiter.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
          let (reason, event) = match status {
              Ok(Some(s)) => {
@@ -1317,7 +1317,7 @@ index e6b304e..644897f 100644
              }
              Ok(None) => continue,
              Err(e) => (e.to_string(), Event::Stopped(Some(e.to_string()))),
-@@ -252,7 +306,7 @@ impl Vm {
+@@ -271,7 +325,7 @@ impl Vm {
          } else {
              cmd.stdout(std::process::Stdio::null());
          }
@@ -1326,7 +1326,7 @@ index e6b304e..644897f 100644
          drop(cfg.initrd_fd);
          let stopped = Arc::new(Mutex::new(OnStop::default()));
          let stop_reason = Arc::new(Mutex::new(None));
-@@ -260,6 +314,45 @@ impl Vm {
+@@ -279,6 +333,45 @@ impl Vm {
          Ok(Vm { dir, child, events, closing: Arc::new(AtomicBool::new(false)), retired: false, stopped, stop_reason })
      }
  
@@ -1372,7 +1372,7 @@ index e6b304e..644897f 100644
      /// The folder of the agent's sockets, private to root, where it also
      /// leaves notes for the engine.
      pub fn agent_dir(&self) -> &Path {
-@@ -381,6 +474,14 @@ impl Connector {
+@@ -400,6 +493,14 @@ impl Connector {
      }
  }
  
@@ -1387,7 +1387,7 @@ index e6b304e..644897f 100644
  impl Drop for Vm {
      fn drop(&mut self) {
          if self.retired {
-@@ -388,7 +489,10 @@ impl Drop for Vm {
+@@ -407,7 +508,10 @@ impl Drop for Vm {
          }
          self.closing.store(true, Ordering::Release);
          self.force_stop();
@@ -1399,7 +1399,7 @@ index e6b304e..644897f 100644
          let _ = std::fs::remove_dir_all(&self.dir);
      }
  }
-@@ -411,7 +515,7 @@ mod tests {
+@@ -430,7 +534,7 @@ mod tests {
              let (_, events) = mpsc::channel();
              Vm {
                  dir,
@@ -1408,7 +1408,7 @@ index e6b304e..644897f 100644
                  events,
                  closing: Arc::new(AtomicBool::new(false)),
                  retired: false,
-@@ -434,7 +538,7 @@ mod tests {
+@@ -453,7 +557,7 @@ mod tests {
          let mut vm = fixture.vm("natural", child);
          let dir = vm.dir.clone();
          vm.retire(Duration::from_secs(2), Duration::from_secs(1)).unwrap();
@@ -1417,7 +1417,7 @@ index e6b304e..644897f 100644
          assert_eq!(std::fs::read_to_string(marker).unwrap(), "flushed");
          assert!(!dir.exists());
          vm.retire(Duration::ZERO, Duration::ZERO).unwrap();
-@@ -479,7 +583,7 @@ mod tests {
+@@ -498,7 +602,7 @@ mod tests {
      /// connection; given after the exit, it runs at once.
      #[test]
      fn the_stop_hook_runs_when_the_agent_exits() {
@@ -1543,7 +1543,7 @@ index b380d2b..b08860e 100644
      }
  }
 diff --git a/crates/kiri/src/daemon/engine.rs b/crates/kiri/src/daemon/engine.rs
-index 9578950..9c4f0d6 100644
+index 1b1ac98..49ecdcc 100644
 --- a/crates/kiri/src/daemon/engine.rs
 +++ b/crates/kiri/src/daemon/engine.rs
 @@ -20,6 +20,9 @@ use kiri_proto::{Stream, run_flags};
@@ -1556,7 +1556,7 @@ index 9578950..9c4f0d6 100644
  /// Dynamic memory: the VM boots with a ceiling, and the balloon keeps the
  /// guest at what it uses plus proportional headroom, returning the rest to
  /// macOS.
-@@ -1729,6 +1732,10 @@ struct Saved {
+@@ -1775,6 +1778,10 @@ struct Saved {
      restart_count: u32,
      #[serde(default)]
      health: Option<super::health::Health>,
@@ -1567,7 +1567,7 @@ index 9578950..9c4f0d6 100644
  }
  
  #[cfg(test)]
-@@ -1749,6 +1756,8 @@ impl Saved {
+@@ -1795,6 +1802,8 @@ impl Saved {
              stopped_by_user: c.stopped_by_user,
              restart_count: c.restart_count,
              health: health.cloned(),
@@ -1576,7 +1576,7 @@ index 9578950..9c4f0d6 100644
          }
      }
  }
-@@ -1780,6 +1789,9 @@ struct SavedRef<'a> {
+@@ -1826,6 +1835,9 @@ struct SavedRef<'a> {
      restart_count: u32,
      #[serde(default)]
      health: Option<&'a super::health::Health>,
@@ -1586,7 +1586,7 @@ index 9578950..9c4f0d6 100644
  }
  
  impl<'a> SavedRef<'a> {
-@@ -1799,6 +1811,8 @@ impl<'a> SavedRef<'a> {
+@@ -1845,6 +1857,8 @@ impl<'a> SavedRef<'a> {
              stopped_by_user: c.stopped_by_user,
              restart_count: c.restart_count,
              health,
@@ -1595,7 +1595,7 @@ index 9578950..9c4f0d6 100644
          }
      }
  }
-@@ -3097,6 +3111,10 @@ pub struct Engine {
+@@ -3143,6 +3157,10 @@ pub struct Engine {
      /// (`retry_held` tries it again), and the ones Stop (or the VM's sleep on
      /// request) stopped, which `always` and `unless-stopped` bring back.
      held_restarts: Mutex<Vec<String>>,
@@ -1606,7 +1606,7 @@ index 9578950..9c4f0d6 100644
      /// Taken by Stop (`sleep_now`) for its whole run and by `start_held`
      /// while it starts held containers. A Stop during a Start waits for the
      /// one container being started, then stops it with the rest, and the
-@@ -3390,6 +3408,8 @@ impl Engine {
+@@ -3438,6 +3456,8 @@ impl Engine {
              forge_state_dir: Mutex::new(None),
              me: OnceLock::new(),
              held_restarts: Mutex::new(Vec::new()),
@@ -1615,7 +1615,7 @@ index 9578950..9c4f0d6 100644
              power: Mutex::new(()),
              parking: std::sync::atomic::AtomicBool::new(false),
              ceiling: std::sync::atomic::AtomicU64::new(ceiling),
-@@ -3692,7 +3712,12 @@ impl Engine {
+@@ -3763,7 +3783,12 @@ impl Engine {
          let t0 = std::time::Instant::now();
          #[cfg(test)]
          self.boot_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1629,16 +1629,16 @@ index 9578950..9c4f0d6 100644
              data_disk: true,
              console_log: crate::diag::console::path().ok(),
              memory_mib: Some(ceiling >> 20),
-@@ -3703,7 +3728,7 @@ impl Engine {
-             swap_mib: Some(swap),
+@@ -3775,7 +3800,7 @@ impl Engine {
              nested_virtualization: Some(active_nested),
+             vmm: Some(if active_hvf { "hvf" } else { "vz" }),
              ..Default::default()
 -        })
 +        }), Ok)
          .map_err(|e| {
              let e = self.map_guest_rofs_io(e, false);
              match self.storage_readonly() {
-@@ -3719,6 +3744,8 @@ impl Engine {
+@@ -3791,6 +3816,8 @@ impl Engine {
          self.guest_storage_ro.store(false, std::sync::atomic::Ordering::Release);
          self.disk_gb.store(crate::guest::disk::current_gb(), std::sync::atomic::Ordering::Relaxed);
          let (vm, conn, hello) = guest.into_parts();
@@ -1647,7 +1647,7 @@ index 9578950..9c4f0d6 100644
          let me = self.me.get().cloned().unwrap_or_default();
          let vm = Arc::new(VmLink::new(vm, conn, hello.store_id, move |link, ev| {
              if let Some(engine) = me.upgrade() {
-@@ -3769,6 +3796,46 @@ impl Engine {
+@@ -3841,6 +3868,46 @@ impl Engine {
              }
          }
          super::ports::sync_egress_routes(&vm);
@@ -1694,7 +1694,7 @@ index 9578950..9c4f0d6 100644
          // Everything else on the guest's disk belongs to containers that are
          // gone, unless the container list was damaged: then a container
          // missing from it may still be someone's, and so may the layers only
-@@ -3802,39 +3869,10 @@ impl Engine {
+@@ -3874,39 +3941,10 @@ impl Engine {
                  self.mark_disk_dirty();
              }
          }
@@ -1738,7 +1738,7 @@ index 9578950..9c4f0d6 100644
      }
  
      /// Reconciles `Store` image state against the guest's persistent `.store-id`
-@@ -5015,6 +5053,13 @@ impl Engine {
+@@ -5087,6 +5125,13 @@ impl Engine {
          let saved = records.saved;
          let now = SystemTime::now();
          let mut restart = Vec::new();
@@ -1752,7 +1752,7 @@ index 9578950..9c4f0d6 100644
          {
              let mut st = self.lock();
              for s in saved {
-@@ -5057,6 +5102,8 @@ impl Engine {
+@@ -5129,6 +5174,8 @@ impl Engine {
                      attached: Vec::new(),
                      spec: s.spec,
                  };
@@ -1761,7 +1761,7 @@ index 9578950..9c4f0d6 100644
                  if let Some(mut health) = s.health {
                      // Its monitor stopped with the daemon; Docker reports that as unhealthy.
                      if was_running {
-@@ -5065,7 +5112,39 @@ impl Engine {
+@@ -5137,7 +5184,39 @@ impl Engine {
                      st.health.insert(c.id.clone(), HealthRun { health, epoch: 0, monitoring: false });
                  }
                  super::selinux::reserve_container_labels(&c.spec.process_label, &c.spec.mount_label);
@@ -1802,7 +1802,7 @@ index 9578950..9c4f0d6 100644
                      // Pending until it starts, also while held: a stop in the meantime cancels it.
                      c.restart_pending = true;
                      restart.push(c.id.clone());
-@@ -5087,6 +5166,10 @@ impl Engine {
+@@ -5159,6 +5238,10 @@ impl Engine {
              // after those, as Docker orders them.
              restart.sort_by_key(|id| st.containers.get(id).is_some_and(joins_others));
              drop(st);
@@ -1813,7 +1813,7 @@ index 9578950..9c4f0d6 100644
              // Boot now only when containers restart; otherwise the engine
              // starts asleep (Ready · Sleeping) and the first request boots
              // the VM in about 0.1 s. Every boot tells the guest which
-@@ -5110,10 +5193,33 @@ impl Engine {
+@@ -5182,10 +5265,33 @@ impl Engine {
                  crate::diag::warn!("container did not restart", id = &id[..12], error = format!("{e:?}"));
              }
          }
@@ -1848,7 +1848,7 @@ index 9578950..9c4f0d6 100644
      fn save(&self) {
          // Taken before the snapshot, so saves land in the order their
          // snapshots were taken: two saves racing could otherwise write an
-@@ -5131,7 +5237,7 @@ impl Engine {
+@@ -5203,7 +5309,7 @@ impl Engine {
              let saved: Vec<SavedRef<'_>> = st
                  .containers
                  .values()
@@ -1857,7 +1857,7 @@ index 9578950..9c4f0d6 100644
                  .map(|c| SavedRef::from_container(c, st.health.get(&c.id).map(|h| &h.health)))
                  .collect();
              serde_json::to_vec(&saved)
-@@ -5245,6 +5351,10 @@ impl Engine {
+@@ -5317,6 +5423,10 @@ impl Engine {
      }
  
      fn on_event(&self, link: LinkId, ev: Event<'_>) {
@@ -1868,7 +1868,7 @@ index 9578950..9c4f0d6 100644
          match ev {
              Event::Output { id, stream, data } => {
                  let mut st = self.lock();
-@@ -5356,7 +5466,7 @@ impl Engine {
+@@ -5428,7 +5538,7 @@ impl Engine {
                              // Dropping the senders ends every attach stream.
                              c.attached.clear();
                              lock_log(&c.log).end_follow();
@@ -1877,7 +1877,7 @@ index 9578950..9c4f0d6 100644
                              let p = &c.spec.restart;
                              let wants = match p.name.as_str() {
                                  "always" | "unless-stopped" => !c.stopped_by_user,
-@@ -7800,9 +7910,7 @@ impl Engine {
+@@ -7915,9 +8025,7 @@ impl Engine {
              let _ = vm.input(&id, &early);
          }
          self.health_start(&id);
@@ -1888,7 +1888,7 @@ index 9578950..9c4f0d6 100644
          Ok(())
      }
  
-@@ -9504,6 +9612,7 @@ impl Engine {
+@@ -9636,6 +9744,7 @@ impl Engine {
          if let Some(c) = self.lock().containers.get_mut(&id) {
              c.paused = paused;
          }
@@ -2248,10 +2248,10 @@ index 0000000..742033e
 +    }
 +}
 diff --git a/crates/kiri/src/daemon/mod.rs b/crates/kiri/src/daemon/mod.rs
-index ff95147..14f8ff8 100644
+index 50171f3..210d18f 100644
 --- a/crates/kiri/src/daemon/mod.rs
 +++ b/crates/kiri/src/daemon/mod.rs
-@@ -255,9 +255,13 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+@@ -256,9 +256,13 @@ pub fn run(_args: &[String]) -> io::Result<()> {
          libc::sigemptyset(&mut set);
          libc::sigaddset(&mut set, libc::SIGINT);
          libc::sigaddset(&mut set, libc::SIGTERM);
@@ -2265,7 +2265,7 @@ index ff95147..14f8ff8 100644
      #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
      let mut socket = socket_path()?;
      #[cfg(target_os = "linux")]
-@@ -539,8 +543,13 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+@@ -540,8 +544,13 @@ pub fn run(_args: &[String]) -> io::Result<()> {
      let sock = socket.clone();
      std::thread::Builder::new().name("kiri-signals".into()).spawn(move || {
          let mut sig = 0;
@@ -2281,7 +2281,7 @@ index ff95147..14f8ff8 100644
          diag::info!("engine shutting down", signal = sig);
          #[cfg(target_os = "macos")]
          nfs::unmount();
-@@ -564,6 +573,8 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+@@ -565,6 +574,8 @@ pub fn run(_args: &[String]) -> io::Result<()> {
          #[cfg(target_os = "linux")]
          if crate::node::node_mode() {
              on_signal.detach();
@@ -2490,10 +2490,10 @@ index 4178919..1f03cb2 100644
          }
          let mut r = BufReader::new(reader);
 diff --git a/crates/kiri/src/guest.rs b/crates/kiri/src/guest.rs
-index 1ea7c2c..abaae02 100644
+index 5665876..c395daf 100644
 --- a/crates/kiri/src/guest.rs
 +++ b/crates/kiri/src/guest.rs
-@@ -164,7 +164,11 @@ fn console_output(opts: &BootOptions) -> io::Result<Option<OwnedFd>> {
+@@ -169,7 +169,11 @@ fn console_output(opts: &BootOptions) -> io::Result<Option<OwnedFd>> {
      if let Some(path) = &opts.console_log {
          // The log is for diagnosis: a log that can't be written (a full disk,
          // a file made read-only) must not stop the VM booting.
@@ -2506,7 +2506,7 @@ index 1ea7c2c..abaae02 100644
              Ok(fd) => Ok(Some(fd)),
              Err(e) => {
                  crate::diag::warn!("guest console is not being saved", file = path.display(), error = e);
-@@ -364,7 +368,61 @@ impl Guest {
+@@ -380,7 +384,61 @@ impl Guest {
                  init: Duration::ZERO,
              },
          };
@@ -2569,7 +2569,7 @@ index 1ea7c2c..abaae02 100644
              Msg::Hello(h) => GuestHello {
                  protocol: h.protocol,
                  init_start_ns: h.init_start_ns,
-@@ -375,17 +433,11 @@ impl Guest {
+@@ -391,17 +449,11 @@ impl Guest {
              },
              other => return Err(io::Error::other(format!("expected Hello, got {other:?}"))),
          };
