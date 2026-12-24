@@ -172,10 +172,12 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         // Forty presses for one address in one moment mail one code, and leave the hour the other four.
         const presses = await Promise.all(Array.from({ length: 40 }, () => takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, start)));
         expect(presses.filter(Boolean)).toHaveLength(1);
-        const later = await Promise.all(
-            [1, 2, 3, 4, 5].map((minute) => takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, new Date(start.getTime() + minute * MINUTE_MS))),
-        );
-        expect(later.filter(Boolean)).toHaveLength(4);
+        // A minute at a time: asked at once, a later minute that lands first has its window open when an earlier one asks.
+        const later: boolean[] = [];
+        for (const minute of [1, 2, 3, 4, 5]) {
+            later.push(await takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, new Date(start.getTime() + minute * MINUTE_MS)));
+        }
+        expect(later).toEqual([true, true, true, true, false]);
     });
 
     it(`holds the indexes the frequent lookups go by, and none that no query reads`, async () => {
