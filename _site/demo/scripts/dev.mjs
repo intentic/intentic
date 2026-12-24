@@ -49,7 +49,11 @@ import {
 
 const LABEL = "demo";
 const ROOT = join(import.meta.dirname, "..");
-const VITE = join(ROOT, "node_modules", "vite", "bin", "vite.js");
+// Without Vite's own process lock (8.4), on every start alike. It refuses a second server of the same root, and keeps its
+// records in the optimizer cache: every conversation sees its checkout at one path and shares one cache (vite.shared.ts),
+// so another conversation's demo read as a duplicate of this one and no second preview started (2026-12-24). A real
+// duplicate is still caught: a conversation's by its record here, any other by its port (strictPort).
+const VITE = [join(ROOT, "node_modules", "vite", "bin", "vite.js"), "--bypass-lock"];
 // The two stamps a process carries that are not a conversation (_sandbox/sandbox/src/seams/workload-stamp.ts).
 const NOT_CONVERSATIONS = new Set(["daemon", "one-shot"]);
 // How long a cold start may take to answer: the first start of a new optimizer cache bundles monaco, mermaid and
@@ -78,7 +82,7 @@ const direct = (args) => {
     if (synced !== 0) {
         process.exit(synced);
     }
-    const vite = spawn(process.execPath, [VITE, ...args], { cwd: ROOT, stdio: "inherit" });
+    const vite = spawn(process.execPath, [...VITE, ...args], { cwd: ROOT, stdio: "inherit" });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
         process.on(signal, () => vite.kill(signal));
     }
@@ -153,7 +157,7 @@ const start = async (owner) => {
     const path = recordPath(dir, owner, LABEL);
     // Its own session, so the turn's terminal closing does not take it along, and its own process group, the unit the
     // keepers signal.
-    const child = spawn(process.execPath, [VITE, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+    const child = spawn(process.execPath, [...VITE, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
         cwd: ROOT,
         detached: true,
         stdio: ["ignore", out, out],
@@ -266,8 +270,8 @@ const main = async () => {
         say(USAGE);
         process.exit(2);
     }
-    if (!existsSync(VITE)) {
-        say(`demo: ${VITE} is missing: install the workspace's dependencies first.`);
+    if (!existsSync(VITE[0])) {
+        say(`demo: ${VITE[0]} is missing: install the workspace's dependencies first.`);
         process.exit(2);
     }
     process.exit(await start(owner));

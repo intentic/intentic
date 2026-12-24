@@ -218,8 +218,9 @@ export const MONACO_WORKER = `monaco-editor-core/esm/vs/editor/editor.worker.sta
 // default, and in a sandbox every conversation's node_modules is an overlay of its own over the main tree's: each one
 // started from the main tree's stale copy, optimized monaco, mermaid and shiki again, and kept a 57-67 MB copy (118
 // overlays held 7.9 GB on 2026-10-26). The cache now lives outside the tree, in a directory named by what its contents
-// depend on: the installed lockfile, the config files, the optimizeDeps list and the resolve map. Two trees with the
-// same inputs share one directory, and a change to any input names a new one, so there is no stale cache to clear.
+// depend on: the installed lockfile, the config files, the optimizeDeps list, the resolve map and whether Vite's process
+// lock is on (`locked`). Two trees with the same inputs share one directory, and a change to any input names a new one,
+// so there is no stale cache to clear.
 // Every conversation sees its checkout at the same path (/work/intentic), so the absolute and cacheDir-relative paths
 // Vite writes into `_metadata.json` and the bundles hold in all of them.
 // - `/tmp`, not the home directory: every conversation's mount namespace and the daemon share it, and an agent domain's
@@ -261,13 +262,18 @@ interface CacheInputs {
     readonly resolve: { readonly alias?: unknown; readonly conditions: readonly string[] };
 }
 
-/** The content key of a cache: 16 hex digits of a hash over everything listed in CacheInputs. */
+// Vite's CLI adds a plugin for its process lock unless told `--bypass-lock`, and Vite optimizes a cache again when the
+// names of the plugins that wrote it differ from its own. Unkeyed, a server with the lock and one without each rebuilt the
+// cache the other was serving from (2026-12-24).
+const locked = (): boolean => !process.argv.includes(`--bypass-lock`);
+
+/** The content key of a cache: 16 hex digits of a hash over everything listed in CacheInputs, and Vite's own lock. */
 const cacheKey = (inputs: CacheInputs, lockfile = installedLockfile(repoRoot(import.meta.url))): string => {
     const hash = createHash(`sha256`).update(lockfile).update(`\0`);
     for (const file of inputs.files) {
         hash.update(file).update(`\0`).update(readFileSync(file, `utf8`)).update(`\0`);
     }
-    hash.update(JSON.stringify({ include: inputs.optimizeDeps.include, alias: inputs.resolve.alias, conditions: inputs.resolve.conditions }));
+    hash.update(JSON.stringify({ include: inputs.optimizeDeps.include, alias: inputs.resolve.alias, conditions: inputs.resolve.conditions, locked: locked() }));
     return hash.digest(`hex`).slice(0, 16);
 };
 
