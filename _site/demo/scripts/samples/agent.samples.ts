@@ -8,6 +8,8 @@ export const agentSamples: GroupSamples<`agent`> = ({ fleet, held, now }) => ({
     questionDraft: { requestId: `req_question_cta` },
     reply: { kind: `plan`, requestId: `smoke`, approve: true },
     steer: { conversationId: fleet.FEATURED_AGENT_ID, text: `Keep going.` },
+    // A run is named as it starts, so no sample can name one.
+    rerouteTurn: { conversationId: `smoke-run`, run: `gone`, routing: { agent: `codex`, harness: `native` } },
     stop: { conversationId: `smoke-run`, live: true },
     // The scheduled card's one message, through each door in turn: reworded, re-timed by name to wait on the running
     // checkout agent, taken back, and the emptied queue let go.

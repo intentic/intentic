@@ -30,6 +30,7 @@ const WRITES = new Set([
     `agent.reply`,
     `agent.steer`,
     `agent.stop`,
+    `agent.rerouteTurn`,
     `agent.resume`,
     `agent.rewind`,
     `agent.chooseHandoff`,

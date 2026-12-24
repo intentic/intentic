@@ -21,7 +21,8 @@ import { beginTurn } from "../../../../conversations/actor/conversation-actors.t
 import { fleetStoreOver, memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { commandsOf, resetCommands } from "../../../providers/agent-commands.js";
 import { MAX_BACKLOG_FRAMES } from "../../../../seams/frame-backlog.js";
-import { startedByOf, startTurnRun, TurnRun } from "../turn-runs.js";
+import { startedByOf } from "../settle/run-lines.js";
+import { startTurnRun, TurnRun } from "../turn-runs.js";
 import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { applyTranscriptPatch } from "@intentic/sandbox-contract/transcript-fold";
 import { NO_RUN_LOG, type RunLog, type RunLogHead } from "../../../../sessions/run-log.js";
@@ -113,6 +114,7 @@ describe(`turn runs`, () => {
             startedAt: run.startedAt,
             seq: 0,
             rows: [{ role: `user`, text: `do the thing`, sentAt: 1, run: run.id, rowId: ID }],
+            unsent: true,
         });
         expect(entries).toEqual([
             { kind: `fact`, seq: 1, fact: { kind: `session`, sessionId: `s1` } },
@@ -1140,10 +1142,10 @@ describe(`the settle notice`, () => {
 // Every run says when it was accepted and when it ended, one line each: a Stop pressed before a turn was acknowledged
 // once left nothing in the log to find under its conversation (2026-10-11).
 describe(`a run's lifecycle lines`, () => {
-    const logged = (): { lines: { fields: Record<string, unknown>; message: string }[]; logger: Pick<Logger, "info"> } => {
+    const logged = (): { lines: { fields: Record<string, unknown>; message: string }[]; logger: Pick<Logger, "info" | "warn"> } => {
         const lines: { fields: Record<string, unknown>; message: string }[] = [];
         const info = (fields: Record<string, unknown>, message: string): void => void lines.push({ fields, message });
-        return { lines, logger: { info } as unknown as Pick<Logger, "info"> };
+        return { lines, logger: { info, warn: info } as unknown as Pick<Logger, "info" | "warn"> };
     };
 
     it(`says who started it as it is accepted, and how it ended with how long it took`, async () => {

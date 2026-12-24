@@ -34,10 +34,10 @@ export const upstreamOf = (credential: HarnessCredential): string =>
 export const shieldHarnessCredential = async (
     shield: Pick<PrivacyShield, "baseUrlFor" | "gatewayUrl">,
     credential: HarnessCredential,
-    session: { readonly provider: string; readonly conversationId?: string | undefined; readonly account?: string | undefined },
+    session: { readonly provider: string; readonly conversationId?: string | undefined; readonly account?: string | undefined; readonly run?: string | undefined },
 ): Promise<HarnessCredential> => {
     const relay = credential.kind === "claude-oauth" && session.account !== undefined ? { account: session.account, held: tokenDigest(credential.token) } : undefined;
-    const minted = { provider: session.provider, upstream: upstreamOf(credential), conversationId: session.conversationId, ...opt("relay", relay) };
+    const minted = { provider: session.provider, upstream: upstreamOf(credential), conversationId: session.conversationId, ...opt("relay", relay), ...opt("run", session.run) };
     const gateway = await shield.baseUrlFor(minted);
     if (gateway !== undefined) {
         return { ...credential, gateway };

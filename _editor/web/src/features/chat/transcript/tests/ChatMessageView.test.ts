@@ -29,13 +29,17 @@ import { agentStatusMeta, CLOCK_FROM_MS } from "../../../../models/agent-status/
 import type { EndingByHand } from "../../../../models/agent-status/agentStatus-standing";
 import { setLocale } from "@intentic/ui/i18n";
 import { adoptSandboxMode } from "../../../../app/useAudience";
+import { IDLE, type RunPhase } from "../../../../models/conversations/session/runPhase";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { releaseQuestion } from "../../drafts/questionAnswer";
+import type { LiveStepPeek } from "../liveStep/useLiveStepPeek";
 import { accountsLoaded, providerAccounts } from "../../../../models/providers/providerAccounts";
 import { endpointProviders, endpointsLoaded, providerModels } from "../../../../models/providers/providerCatalog";
 
 // `onSandbox`: the running turn's start was stamped on the sandbox's clock rather than this browser's.
 const clock = { turnStartedAt: undefined as number | undefined, onSandbox: false };
+// How far the live turn has got in this window: sent to its provider, unless a test says it is still being prepared.
+const turnPhase = { value: IDLE as RunPhase };
 const roster = {
     running: 0,
     watches: undefined as AgentWatch[] | undefined,
@@ -285,6 +289,7 @@ jest.doMock("../../../../models/conversations/panel/useChat-view", () => {
         conversationId: `agent-1`,
         turn: {
             providerRetry: ref(undefined),
+            phase: turnPhase,
             resume,
             resendKept,
             scheduleContinue,
@@ -407,10 +412,14 @@ const spaced = (element: Element | null | undefined): string => {
 const mount = (
     subject: ChatMessage = message,
     extra: { doomed?: boolean; incident?: ChatIncident; noticeTier?: NoticeTier; arrivals?: readonly ChatMessage[] } = {},
+    peek?: LiveStepPeek,
 ): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
     app = createApp({ render: () => h(ChatMessageView, { message: subject, streaming: true, ...extra }) });
+    if (peek !== undefined) {
+        app.provide(Symbol.for(`intentic.live-step-peek`), peek);
+    }
     app.use(VueQueryPlugin, { queryClient: new QueryClient() });
     // A card may link into the app (the child-agent card's "Set a rule"); any path resolves, nothing navigates.
     app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }));
@@ -425,6 +434,7 @@ beforeEach(() => {
     jest.setSystemTime(1_000_000);
     clock.turnStartedAt = Date.now() - 35_000;
     clock.onSandbox = false;
+    turnPhase.value = IDLE;
     resetSandboxClock();
     roster.running = 0;
     roster.watches = undefined;
@@ -558,6 +568,35 @@ describe(`ChatMessageView loader`, () => {
         const text = mount().textContent ?? ``;
         expect(text).toContain(`Bash pnpm test src/guard.ts…`);
         expect(text).not.toContain(`/work/intentic`);
+    });
+
+    // Until its request has left for the provider the turn is not thinking, whatever the card last said it was doing.
+    it(`says a turn still being prepared is, and that nothing was sent once the sandbox says so`, () => {
+        roster.activity = { tool: `Read`, target: `src/a.ts` };
+        const live = { kind: `running`, run: `r1`, controller: new AbortController(), startedAt: 4_000 } as const;
+        const said = ([`unheard`, `waiting`, undefined] as const).map((unsent) => {
+            app?.unmount();
+            turnPhase.value = { ...live, unsent };
+            return mount().textContent;
+        });
+        expect(said).toEqual([
+            expect.stringContaining(`Preparing…`),
+            expect.stringContaining(`Preparing, nothing sent yet…`),
+            expect.stringContaining(`Read src/a.ts…`),
+        ]);
+    });
+
+    // The roster's step is the last turn's until this one is under way: pressed, the line would open a command not its own.
+    it(`offers no step to open while the turn is being prepared`, () => {
+        roster.activity = { tool: `Bash`, target: `pnpm test` };
+        const peek = unstubbed<LiveStepPeek>(`peek`, { open: computed({ get: () => false, set: () => undefined }), stand: () => () => undefined });
+        const live = { kind: `running`, run: `r1`, controller: new AbortController(), startedAt: 4_000 } as const;
+        const opens = ([`unheard`, `waiting`, undefined] as const).map((unsent) => {
+            app?.unmount();
+            turnPhase.value = { ...live, unsent };
+            return mount(message, {}, peek).querySelector(`[aria-haspopup="dialog"]`) !== null;
+        });
+        expect(opens).toEqual([false, false, true]);
     });
 
     it(`falls back to the checklist item, then to Thinking when the roster knows nothing yet`, () => {

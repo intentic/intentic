@@ -1,4 +1,4 @@
-import { accepted, advance, IDLE, phaseEnding, type RunPhase } from "./runPhase";
+import { accepted, advance, departureOf, IDLE, phaseEnding, type RunPhase } from "./runPhase";
 
 // Pins every move one run can make in this window, and every event a phase refuses, as values: a send opens it, the
 // daemon's ack takes it, an attach adopts a run already taken, and settling says whether the daemon ever had it.
@@ -16,7 +16,7 @@ describe(`a run's phase`, () => {
 
     it(`sends composed words, and is taken only from sending`, () => {
         expect(advance(live(`composing`), { kind: `composed` })).toEqual(live(`sending`));
-        expect(advance(live(`sending`), { kind: `accepted`, run: `r1` })).toEqual(running(`r1`));
+        expect(advance(live(`sending`), { kind: `accepted`, run: `r1` })).toEqual({ ...running(`r1`), unsent: `unheard` });
         // Words still being written were never handed to the daemon, so nothing it says can have taken them.
         expect(advance(live(`composing`), { kind: `accepted`, run: `r1` })).toEqual(live(`composing`));
     });
@@ -35,6 +35,17 @@ describe(`a run's phase`, () => {
         expect(advance(live(`sending`), { kind: `attached`, controller: other, startedAt: 9_000, run: `r7` })).toEqual(live(`sending`));
     });
 
+    it(`keeps what the sandbox says of a live run's request, and goes on as the run a pick moved it to`, () => {
+        const waiting = advance(running(), { kind: `departed`, unsent: `waiting` });
+        expect(departureOf(waiting)).toBe(`waiting`);
+        expect(advance(waiting, { kind: `departed`, unsent: `waiting` })).toBe(waiting);
+        expect(advance(waiting, { kind: `moved`, run: `r2` })).toEqual({ ...running(`r2`), unsent: `waiting` });
+        expect(departureOf(advance(waiting, { kind: `departed`, unsent: undefined }))).toBeUndefined();
+        // Nothing is said of a run the sandbox has not taken, or of none.
+        expect(advance(live(`sending`), { kind: `departed`, unsent: `waiting` })).toEqual(live(`sending`));
+        expect(advance(IDLE, { kind: `moved`, run: `r2` })).toBe(IDLE);
+    });
+
     it(`settles into idle remembering whether the daemon took the run`, () => {
         expect(advance(running(), { kind: `settled` })).toEqual({ kind: `idle`, accepted: true });
         expect(advance(live(`sending`), { kind: `settled` })).toEqual({ kind: `idle`, accepted: false });
@@ -50,7 +61,7 @@ describe(`a run's phase`, () => {
         expect(stopped).toEqual({ ...running(), ending: `stop` });
         expect(advance(stopped, { kind: `ended`, by: `dismiss` })).toBe(stopped);
         const sent = advance(live(`sending`), { kind: `ended`, by: `stop` });
-        expect(advance(sent, { kind: `accepted`, run: `r1` })).toEqual({ ...running(), ending: `stop` });
+        expect(advance(sent, { kind: `accepted`, run: `r1` })).toEqual({ ...running(), unsent: `unheard`, ending: `stop` });
         expect([stopped, sent, running(), IDLE, advance(stopped, { kind: `settled` })].map(phaseEnding)).toEqual([`stop`, `stop`, undefined, undefined, undefined]);
         expect(advance(IDLE, { kind: `ended`, by: `stop` })).toBe(IDLE);
     });

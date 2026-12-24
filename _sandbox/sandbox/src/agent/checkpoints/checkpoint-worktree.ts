@@ -10,6 +10,7 @@ import { latchedMainBranch } from "../../git/main-line-lock.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import type { AgentWorktrees } from "../../conversations/worktrees/worktrees.js";
+import type { Departure } from "../../conversations/departure/departure.js";
 import { type ZeroedFile, zeroedFiles } from "../../git/integrity/zeroed-files.js";
 import type { TurnCheckpoint } from "../../store/journals/turn-checkpoints.js";
 import { CHECKPOINT_NOTE_HEADER, CHECKPOINT_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
@@ -78,12 +79,17 @@ export const checkpointNote = (captures: readonly CheckpointCapture[], refusals:
     };
 };
 
-// The note for every capture since the last one was told, clearing them: called once per composed prompt.
-export const takeCheckpointNote = (conversationId: string): TurnNote | undefined => {
+// The note for every capture since the last one was told, clearing them: called once per composed prompt. A turn called
+// back before it was sent told nobody, so what it took is owed again.
+export const takeCheckpointNote = (conversationId: string, departure?: Pick<Departure, "whenCalledBack">): TurnNote | undefined => {
     const captures = untold.get(conversationId) ?? [];
     const refusals = refused.get(conversationId) ?? [];
     untold.delete(conversationId);
     refused.delete(conversationId);
+    departure?.whenCalledBack(() => {
+        untold.set(conversationId, [...captures, ...(untold.get(conversationId) ?? [])]);
+        refused.set(conversationId, [...refusals, ...(refused.get(conversationId) ?? [])]);
+    });
     return checkpointNote(captures, refusals);
 };
 

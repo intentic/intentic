@@ -9,8 +9,7 @@ import { type LiveRun, liveRunOf, turnRunOf } from "../../../conversations/actor
 import { type Booking, holdOf, type QueuedItem, together, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import { AFTER_RUNNING_TURN, goesFirst, heldBehindLimit, releaseHeldBy } from "../../../conversations/queue-waits.js";
 import { cardsParkedOn } from "../../../conversations/actor/parked-cards.js";
-import { forgetConversations } from "../../../conversations/registry/archive.js";
-import { conversationProfile, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
+import { conversationProfile } from "../../../conversations/registry/agents-store.js";
 import { onStandingPick } from "../../../conversations/registry/pick/standing-pick.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
@@ -18,7 +17,7 @@ import type { Steer, TurnInput, TurnStarter, Unqueued, Unsaid, Unsteered } from 
 import { conversationIdentity, unpairedRunner } from "../placement/turn-placement.js";
 import { recordConversationPrompt, recordPrompt } from "../../../sessions/search/transcript-search.js";
 import { checkpointSteeredMessage } from "../../checkpoints/steer-checkpoints.js";
-import { keepReceipt, receiptOf } from "./message-receipts.js";
+import { keepReceipts, receiptOf } from "./message-receipts.js";
 import { steeredBy } from "../../context/speaker-note.js";
 import { steerComposed } from "./turn-interactions.js";
 import { runnerOfConversation, steerOnRunner } from "./runner-steer.js";
@@ -27,6 +26,8 @@ import { bookContinuation, continueQueued } from "./continuation.js";
 import { checkBookedPower } from "../../../hosts/power/host-power.js";
 import { checkWslMemoryFor } from "../../../hosts/wsl-memory/wsl-memory.js";
 import { queuedMessageOf, requestOf } from "./queued-message.js";
+import { type Admitted, CarriedWords } from "./unsent/carried-words.js";
+import { forgetUnopened, unopened } from "./unsent/unopened.js";
 import { HALTED_WORDS, haltOf, liftHalt } from "../../../conversations/actor/conversation-halt.js";
 
 // Every message to a conversation comes through here, whoever sends it: said into the live turn where that turn takes
@@ -135,31 +136,6 @@ const openingOf = async (services: Services, turn: Turn): Promise<BeginTurn | Un
     return conversationIdentity(routed, turn.conversationId, { isolated: runner !== undefined || routed.isolated === true, runner });
 };
 
-/**
- * The entry of a conversation its scheduled message opened (openingOf) in which nothing has happened since: no turn has
- * run or been tried, no session, no record (a placed message, a fork's rows), no fork to copy, nothing waiting, nothing
- * running, and no booking elsewhere waiting on its work. It exists only for that message, so taking the message back takes
- * the conversation too; left, it stood on the board as an idle card named after words nobody could find in it
- * (2026-10-11). Undefined for every other conversation, which stands whatever is taken back from it.
- */
-const unopened = async (services: Services, conversationId: string): Promise<PersistedAgent | undefined> => {
-    const entry = services.agents.entry(conversationId);
-    if (
-        entry === undefined ||
-        entry.totals.turns > 0 ||
-        entry.sessionId !== undefined ||
-        entry.ending.kind !== "idle" ||
-        entry.identity.forkedFrom !== undefined ||
-        (entry.placement.kind === "worktree" && (entry.placement.repos.length > 0 || entry.placement.parent !== undefined)) ||
-        services.conversations.queued(conversationId).items.length > 0 ||
-        services.conversations.running(conversationId) ||
-        services.conversations.booked().some(({ booking }) => booking.after?.conversationId === conversationId)
-    ) {
-        return undefined;
-    }
-    return (await services.transcripts.count({ id: conversationId })) === 0 ? entry : undefined;
-};
-
 // Whether the live turn takes words now: not being stopped, and not parked on a card, whose answer comes first.
 const takesWords = (services: Services, conversationId: string): boolean => {
     const phase = services.conversations.state(conversationId)?.phase;
@@ -219,12 +195,6 @@ const turnOf = (services: Services, batch: readonly QueuedItem[]): Turn => {
     };
 };
 
-// A person's turn in flight, with the messages it delivers: a refusal at the door hands them back to the queue.
-interface Carrying {
-    readonly run: LiveRun;
-    readonly batch: readonly Omit<QueuedItem, "revision">[];
-}
-
 // The sandbox's words a conversation archived since they were queued: dropped, since only a person reopens it.
 const dropArchived = (daemon: Services, conversationId: string, batch: readonly QueuedItem[]): void => {
     for (const item of batch) {
@@ -267,38 +237,16 @@ const dropHaltedWords = (daemon: Services, conversationId: string): void => {
     }
 };
 
-// A person's words a refusal at the door turned away go back to the head of the queue, held, for everyone to see.
-const handBack = (daemon: Services, carrying: Map<string, readonly Carrying[]>, conversationId: string): void => {
-    const all = carrying.get(conversationId) ?? [];
-    const still = all.filter(({ run }) => !run.done);
-    if (still.length === 0) {
-        carrying.delete(conversationId);
-    } else {
-        carrying.set(conversationId, still);
-    }
-    for (const { run, batch } of all.filter((carried) => carried.run.done && carried.run.ranNothing)) {
-        daemon.conversations.send(conversationId, { kind: "queue-returned", items: batch });
-        for (const item of batch) {
-            keepReceipt(daemon.conversations, conversationId, item.id, { delivered: "queued" });
-        }
-        daemon.logger.info({ conversationId, run: run.id, messages: batch.length }, "admission: a refusal at the door handed the words back to the queue");
-    }
-};
-
 // `services` is read per call, since the port this serves is composed into the very object it reads.
 export const createAdmission = (
     services: () => Services,
     start: TurnStarter["start"],
-): Pick<TurnStarter, "say" | "steerIn" | "drain" | "unqueue" | "reword" | "release" | "reschedule" | "continueAt"> => {
+): Pick<TurnStarter, "say" | "steerIn" | "drain" | "unqueue" | "reword" | "release" | "reschedule" | "continueAt"> & Admitted => {
     // One piece of work per conversation at a time.
     const inTurn = keyedLock<string>();
-    const carrying = new Map<string, readonly Carrying[]>();
+    const carried = new CarriedWords();
 
-    const kept = (conversationId: string, receipts: ReadonlyMap<string, MessageReceipt>): void => {
-        for (const [messageId, receipt] of receipts) {
-            keepReceipt(services().conversations, conversationId, messageId, receipt);
-        }
-    };
+    const kept = (conversationId: string, receipts: ReadonlyMap<string, MessageReceipt>): void => keepReceipts(services().conversations, conversationId, receipts);
 
     // Starts the turn a batch makes, a person's only if its words are; a person's is watched until it settles, since a
     // refusal at the door hands its words back to the queue rather than the sandbox holding the turn.
@@ -310,7 +258,7 @@ export const createAdmission = (
         }
         const run = turnRunOf(services().conversations, turn.conversationId);
         if (person && run?.id === started.id && run !== undefined) {
-            carrying.set(turn.conversationId, [...(carrying.get(turn.conversationId) ?? []), { run, batch }]);
+            carried.carry(turn.conversationId, run, batch);
         }
         // (2026-11-26) A person is here: if the PC this sandbox runs on says its WSL VM is too big for it, the card goes up
         // in this conversation (hosts/wsl-memory/wsl-memory.ts). Never waited for.
@@ -348,7 +296,7 @@ export const createAdmission = (
                 return undefined;
             }
             daemon.conversations.send(conversationId, { kind: "queue-taken", ids: [head.id] });
-            return new Map([[head.id, { delivered: "steered", ...opt("run", live?.id) }]]);
+            return new Map([[head.id, carried.saidInto(conversationId, live, head)]]);
         }
         if (heldBehindLimit(daemon.conversations, conversationId, items.map((item) => item.voice))) {
             return undefined;
@@ -402,7 +350,7 @@ export const createAdmission = (
         }
         const steered = await steerItem(daemon, item);
         if (steered === true) {
-            return { delivered: "steered", ...opt("run", live?.id) };
+            return carried.saidInto(item.turn.conversationId, live, item);
         }
         return "invalid" in steered ? steered : undefined;
     };
@@ -512,15 +460,19 @@ export const createAdmission = (
                 if (steered !== true) {
                     return steered;
                 }
-                const receipt: MessageReceipt = { delivered: "steered", ...opt("run", liveRunOf(daemon.conversations, conversationId)?.id) };
+                const live = liveRunOf(daemon.conversations, conversationId);
+                live?.departure?.leave(); // these name no routing to wait in the queue under, so a turn holding them is not called back
+                const receipt: MessageReceipt = { delivered: "steered", ...opt("run", live?.id) };
                 if (steer.messageId !== undefined) {
                     kept(conversationId, new Map([[steer.messageId, receipt]]));
                 }
                 return receipt;
             }),
+        carries: (conversationId, run) => carried.idsOf(conversationId, run),
+        returned: (conversationId) => inTurn(conversationId, async () => carried.handBack(services(), conversationId)),
         drain: (conversationId) =>
             inTurn(conversationId, async () => {
-                handBack(services(), carrying, conversationId);
+                carried.handBack(services(), conversationId);
                 kept(conversationId, await deliver(conversationId));
             }),
         // The message taken back, and with it the conversation it opened when nothing else is in it: the card goes in every
@@ -540,7 +492,7 @@ export const createAdmission = (
                     return "done";
                 }
                 const left = daemon.conversations.queued(conversationId);
-                await forgetConversations(daemon, [entry]);
+                await forgetUnopened(daemon, entry);
                 daemon.logger.info({ conversationId }, "admission: the message that opened the conversation was taken back, and the conversation with it");
                 return { unopened: left };
             }),

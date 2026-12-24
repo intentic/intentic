@@ -4719,6 +4719,8 @@
         },
         "chatTurnStatus": {
             "attemptNothingLost": "(intento {attempt}, no se ha perdido nada)",
+            "preparing": "Preparando",
+            "preparingUnsent": "Preparando, aún no se ha enviado nada",
             "providerAtCapacity": "El proveedor del modelo está al límite de capacidad: {retry}",
             "providerNotResponding": "El proveedor del modelo no responde: {retry}",
             "providerRateLimiting": "El proveedor del modelo está limitando la tasa: {retry}",
@@ -4727,6 +4729,10 @@
             "retryingIn": "reintentando en {wait}",
             "thinking": "Pensando",
             "waitingOnSubagents": "Esperando a {count} subagente | Esperando a {count} subagentes"
+        },
+        "chatUnsentNote": {
+            "nothingSent": "No se envió nada a {provider}",
+            "onlyRead": "Solo se envió para elegir el rol o el modelo"
         },
         "sendAvailability": {
             "spent": "Cupo agotado; se desconoce cuándo se restablecerá. Elige otra cuenta o modelo, o espera a que vuelva a haber cupo.",

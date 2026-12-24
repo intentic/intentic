@@ -11,6 +11,7 @@ import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useTier } from "../../../client/sandbox/useTier";
 import { modelLabelFor } from "../../../models/providers/providerCatalog";
 import type { Conversation } from "../../../models/conversations/session/conversation";
+import type { OpeningRead } from "../../../models/conversations/session/unsent/takeBack";
 
 // What a new chat opens on — which role it belongs to, and which model it runs on — asked of the daemon once, on the
 // message the user actually sent. ONE call for both questions: they are read from the same message at the same moment,
@@ -54,6 +55,8 @@ interface RouteState {
     readonly since: Ref<number | undefined>;
     // Chat was pointed at a role (or at "Anyone") by hand: nothing is asked or applied again.
     readonly held: Ref<boolean>;
+    // A model read the words of the last send, or may have: a reading dropped, or never answered, was already on its way.
+    readonly read: Ref<boolean>;
     // The chat has had its one reading; a second message never buys another.
     asked: boolean;
 }
@@ -62,7 +65,7 @@ const states = new WeakMap<Conversation, RouteState>();
 const stateOf = (chat: Conversation): RouteState => {
     let state = states.get(chat);
     if (state === undefined) {
-        state = { since: ref(undefined), held: ref(false), asked: false };
+        state = { since: ref(undefined), held: ref(false), read: ref(false), asked: false };
         states.set(chat, state);
     }
     return state;
@@ -74,12 +77,16 @@ export const chatRouteWait = (chat: Conversation): { readonly since: number } | 
     return since === undefined ? undefined : { since };
 };
 
+/** Whether a model read the words of the chat's last send before they went, whatever became of them after. */
+export const chatRouteRead = (chat: Conversation): boolean => stateOf(chat).read.value;
+
 export interface ChatRouting {
     // A manual pick at the role pill, including "Anyone": overrules routing for this chat.
     readonly byHand: () => void;
-    // What a send waits for, or undefined for send-now. Capped at SEND_WAIT_MS, resolving once the chat is (or isn't)
-    // pointed. `editorContext` is the composer's own chip state, which lives there rather than on the conversation.
-    readonly beforeSend: (text: string, editorContext: boolean) => Promise<void> | undefined;
+    // What a send waits for, or undefined for send-now. Capped at SEND_WAIT_MS, done once the chat is (or isn't) pointed;
+    // dropped, it leaves the chat as it was, its one reading unspent. `editorContext` is the composer's own chip state,
+    // which lives there rather than on the conversation.
+    readonly beforeSend: (text: string, editorContext: boolean) => OpeningRead | undefined;
 }
 
 // Paths the daemon can weigh the work against and match a role on: uploads first, then @-mentions, deduped.
@@ -145,7 +152,8 @@ const noticeText = (want: Want): string => {
 
 // A chat nothing has run in yet: the only state either question can be asked in, and the one the answers are free to
 // decide anything from.
-const fresh = (chat: Conversation, state: RouteState): boolean => !state.asked && chat.box.value === undefined && chat.transcript.messages.value.length === 0;
+const fresh = (chat: Conversation, state: RouteState): boolean =>
+    !state.asked && chat.box.value === undefined && chat.transcript.messages.value.length === 0;
 
 // Which halves this message is worth asking about. Each is a fact about the chat, not about the sandbox's settings:
 // one already pointed at a model or a role by hand has nothing left to ask about it.
@@ -164,7 +172,10 @@ const takeable = (chat: Conversation, matched: Role | undefined): Role | undefin
 
 // The reading's own model, worn as a pick the user owns from here on.
 const wearPick = (chat: Conversation, pick: NonNullable<NonNullable<ChatRoute["model"]>["pick"]>): void => {
-    chat.selection.apply({ kind: `wearModel`, pin: { provider: pick.provider, model: pick.model, ...(pick.effort === undefined ? {} : { effort: pick.effort }) } });
+    chat.selection.apply({
+        kind: `wearModel`,
+        pin: { provider: pick.provider, model: pick.model, ...(pick.effort === undefined ? {} : { effort: pick.effort }) },
+    });
     // After wearModel, never before: pointing at a provider re-scopes the account to that provider's own remembered
     // one, which would throw away the account the judge just named.
     if (pick.account !== undefined) {
@@ -191,16 +202,19 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
     };
 
     // A failed call reads as no answer rather than an error: the chat keeps what it had and says so.
-    const ask = (chat: Conversation, text: string, want: Want, editorContext: boolean): Promise<ChatRoute | undefined> =>
+    const ask = (chat: Conversation, text: string, want: Want, editorContext: boolean, signal: AbortSignal): Promise<ChatRoute | undefined> =>
         sandboxRpc.agent
-            .routeChat({
-                prompt: text,
-                paths: pathsOf(chat, text),
-                editorContext,
-                planMode: chat.selection.modePick.value === `plan`,
-                model: want.model,
-                role: want.role,
-            })
+            .routeChat(
+                {
+                    prompt: text,
+                    paths: pathsOf(chat, text),
+                    editorContext,
+                    planMode: chat.selection.modePick.value === `plan`,
+                    model: want.model,
+                    role: want.role,
+                },
+                { signal },
+            )
             .catch((): ChatRoute | undefined => undefined);
 
     // Puts the role on and its model with it, through the same `actsAs` ref the pill writes, so a routed role and
@@ -224,11 +238,12 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
         return { ...(role === undefined ? {} : { role }), carried, model };
     };
 
-    const beforeSend = (text: string, editorContext: boolean): Promise<void> | undefined => {
+    const beforeSend = (text: string, editorContext: boolean): OpeningRead | undefined => {
         const chat = conversation();
         const state = stateOf(chat);
         const trimmed = text.trim();
         const want = wanted(chat, state, trimmed, roleOn.value);
+        state.read.value = want.model || want.role;
         if (!want.model && !want.role) {
             // Auto armed on a chat nothing will read disarms instead of leaving a question standing that nothing will
             // ever answer.
@@ -239,11 +254,16 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
         }
         state.asked = true;
         state.since.value = Date.now();
+        const dropping = new AbortController();
         // This window's send, still deciding what it runs on: a wait no other window can see the end of.
         const noticeId = chat.transcript.notice(noticeText(want), `upcoming`, { noticeWait: `chatRoute` });
         const wait = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), SEND_WAIT_MS));
-        return Promise.race([ask(chat, trimmed, want, editorContext), wait]).then((route) => {
+        const done = Promise.race([ask(chat, trimmed, want, editorContext, dropping.signal), wait]).then((route) => {
+            if (dropping.signal.aborted) {
+                return;
+            }
             state.since.value = undefined;
+            state.read.value = route === undefined || route.judge !== undefined;
             const matched = cardOf(route?.role?.id);
             const worn = apply(chat, route, matched);
             // Auto is spent either way, but only where it was armed: it asked its one question, and what runs now is a
@@ -253,6 +273,13 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
             }
             chat.transcript.rewordNotice(noticeId, verdictLine(route, want, worn, matched), { noticeWait: undefined }, `happened`);
         });
+        const drop = (): void => {
+            dropping.abort();
+            state.since.value = undefined;
+            state.asked = false;
+            chat.transcript.dropLocal(noticeId);
+        };
+        return { done, drop };
     };
 
     return { byHand, beforeSend };

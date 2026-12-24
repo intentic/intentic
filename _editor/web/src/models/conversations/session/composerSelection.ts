@@ -27,6 +27,7 @@ import {
     reduceSelection,
     type Selection,
     sentModelOf,
+    type SentTurn,
     type SharedPicks,
     sharedPicksOf,
     UNPICKED,
@@ -132,7 +133,7 @@ type SelectionHost = Pick<
     "conversationId" | "error" | "session" | "registered" | "activeModel" | "contextUsage" | "fastMode" | "box" | "peek" | "queue"
 > & {
     readonly transcript: Pick<TranscriptView, "messages" | "notice" | "rewordNotice" | "write">;
-    readonly turn: Pick<TurnClient, "streaming" | "generating">;
+    readonly turn: Pick<TurnClient, "streaming" | "generating" | "unspent" | "moveTurn">;
 };
 
 export class ComposerSelection {
@@ -256,6 +257,10 @@ export class ComposerSelection {
     // The one unsent "switched" divider notice, upserted/removed as settings toggle, frozen by the next send.
     private pendingSwitchNoticeId: number | undefined;
 
+    // Where the turn this window opened last left from, for one called back before it was sent: what a switch was measured
+    // against, and the account pick the turn spent. Until that turn settles.
+    private before: { readonly sent: SentTurn | undefined; readonly spent?: string } | undefined;
+
     // Tells the sandbox each pick made here (agent.pick).
     readonly teller: PickTeller;
 
@@ -281,6 +286,7 @@ export class ComposerSelection {
         const previous = this.state.value;
         const { selection, effects } = reduceSelection(previous, action, this.world());
         this.state.value = selection;
+        this.keepBefore(action, previous, selection);
         if (ECHOED_PICKS.has(action.kind) && selection !== previous) {
             this.echoed.value = sharedPicksOf(selection);
         }
@@ -289,6 +295,13 @@ export class ComposerSelection {
             this.routingPicked.value = true;
         }
         this.remember(effects);
+        this.settleHost(effects);
+        this.carryOut(action, effects, selection);
+        this.divide(effects.divider, sending);
+    }
+
+    // What the chat showed of the picks before these, let go.
+    private settleHost(effects: PickEffects): void {
         if (effects.kept === true) {
             this.host.peek.value = false;
         }
@@ -299,18 +312,44 @@ export class ComposerSelection {
         if (effects.fastStale === true) {
             this.host.fastMode.value = undefined;
         }
+    }
+
+    // What the pick asks of the conversation and the sandbox.
+    private carryOut(action: PickAction, effects: PickEffects, { pickedAccount }: Selection): void {
         if (effects.session !== undefined) {
             this.host.session.value = effects.session;
         }
         if (effects.tell === true) {
             // An account says who pays, not what runs: a kept request keeps the model it was started on.
             this.routingPicked.value = this.routingPicked.value || action.kind !== `selectAccount`;
-            this.teller.tell(selection.pickedAccount);
+            // A turn still being prepared moves onto the pick, and the sandbox is told it by that (agent.rerouteTurn).
+            if (!this.host.turn.moveTurn()) {
+                this.teller.tell(pickedAccount);
+            }
         }
         if (action.kind === `settled`) {
-            this.teller.settled(selection.pickedAccount);
+            this.teller.settled(pickedAccount);
         }
-        this.divide(effects.divider, sending);
+    }
+
+    /** The turn this window sent was called back before anything of it left: the picks stand as they did before it went. */
+    unsend(): void {
+        const { before } = this;
+        if (before === undefined) {
+            return;
+        }
+        this.before = undefined;
+        this.apply({ kind: `calledBack`, sent: before.sent, spent: before.spent });
+    }
+
+    private keepBefore(action: PickAction, was: Selection, is: Selection): void {
+        if (action.kind === `sent`) {
+            this.before = { sent: was.sent };
+        } else if (action.kind === `settled`) {
+            this.before = undefined;
+        } else if (this.before !== undefined && was.pickedAccount !== undefined && is.pickedAccount === undefined && is.account === was.pickedAccount) {
+            this.before = { ...this.before, spent: was.pickedAccount };
+        }
     }
 
     // Turn settings a message sends under: this selection as it stands at delivery, not at typing time, which spends the
@@ -362,6 +401,7 @@ export class ComposerSelection {
         return {
             streaming: this.host.turn.streaming.value,
             generating: this.host.turn.generating.value,
+            unspent: this.host.turn.unspent.value,
             session: this.host.session.value,
             local: this.host.box.value === undefined,
             rememberedModel: rememberedModelFor,

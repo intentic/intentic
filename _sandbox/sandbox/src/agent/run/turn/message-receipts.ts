@@ -81,3 +81,10 @@ export const keepReceipt = (conversations: Pick<ConversationActors, "holdings">,
         held.byId.delete(oldest);
     }
 };
+
+/** The same for every message a delivery answered at once. */
+export const keepReceipts = (conversations: Pick<ConversationActors, "holdings">, conversationId: string, receipts: ReadonlyMap<string, MessageReceipt>): void => {
+    for (const [messageId, receipt] of receipts) {
+        keepReceipt(conversations, conversationId, messageId, receipt);
+    }
+};

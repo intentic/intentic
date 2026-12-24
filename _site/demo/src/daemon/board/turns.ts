@@ -11,9 +11,9 @@ import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { homeRecording } from "../../mode";
 import { createRun, featuredRun, type Run, visitorRun } from "../../turn";
 import { followHomeTurn } from "./homeCards";
-import { withChat } from "../../fixture/chats/chatFacts";
+import { startsRun, withChat } from "../../fixture/chats/chatFacts";
 import { settleQuestionDraft } from "./questionDrafts";
-import { AWAITING_ID, broadcastRoster, FEATURED_ID, patchAgent, roster } from "./roster";
+import { amendAgent, AWAITING_ID, broadcastRoster, FEATURED_ID, patchAgent, roster } from "./roster";
 
 // The runs a visitor can start, watch, answer and stop: one live Run per conversation, attached as the frame stream
 // the real daemon answers with.
@@ -81,6 +81,9 @@ export const attach = (conversationId: string, sandbox: HomeSandbox): Frames<Att
     });
 };
 
+// Each card as it stood before the turn now on it, for one called back before anything of it was sent to leave it so.
+const before = new Map<string, AgentSummary>();
+
 // What a held turn was asked, read off the record: the newest words a person sent it, else what the card is called.
 const heldPrompt = (card: AgentSummary): string =>
     transcriptFor(card.id, `shop`).messages.findLast((row) => row.role === `user`)?.text ?? card.title ?? `Continue.`;
@@ -117,8 +120,12 @@ export const startTurn = (input: SandboxHandlerInput<`agent`, `run`>, sandbox: H
     const prompt = input.continues === true ? continued(card, input.offer) : input.prompt;
     const key = runKey(conversationId, sandbox);
     runs.get(key)?.stop();
-    const run = visitorRun(conversationId, prompt, Date.now(), cardWatch(conversationId, sandbox));
+    startsRun(conversationId);
+    const run = visitorRun(conversationId, prompt, Date.now(), cardWatch(conversationId, sandbox), input.messageId ?? crypto.randomUUID());
     runs.set(key, run);
+    if (card !== undefined) {
+        before.set(run.id, card);
+    }
     // As the daemon derives them (agents-registry summaryOf): a live turn has nothing parked, and a refused land's flag
     // and causes follow the `conflict` status the turn replaces, so they go with it.
     patchAgent(conversationId, {
@@ -179,6 +186,21 @@ export const reply = (answer: SandboxHandlerInput<`agent`, `reply`>): { ok: true
         attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
     });
     return { ok: true };
+};
+
+/**
+ * Calls a turn back while nothing of it was sent (turn-doors.ts calledBack): its card as before it, its words the caller's
+ * to queue. Undefined for one that has left, or when `named` is not the run on it.
+ */
+export const callBack = (conversationId: string, sandbox: HomeSandbox, named?: string): { readonly id: string; readonly text: string } | undefined => {
+    const run = runs.get(runKey(conversationId, sandbox));
+    if (run === undefined || !run.unsent() || (named !== undefined && run.id !== named)) {
+        return undefined;
+    }
+    run.stop();
+    cardWatch(conversationId, sandbox)({ kind: `done` });
+    amendAgent(conversationId, (card) => before.get(run.id) ?? card);
+    return { id: run.messageId ?? crypto.randomUUID(), text: run.prompt };
 };
 
 export const stopTurn = ({ conversationId }: SandboxHandlerInput<`agent`, `stop`>, sandbox: HomeSandbox = `shop`): { stopped: boolean } => {

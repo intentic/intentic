@@ -46,6 +46,13 @@ test("a turn on its way reads resuming over the last ending, and one that has se
     expect(conversationStatus({ ...idleConversation(), phase: { kind: "closing", run: "run-1" } }, "error", "ready")).toBe("error");
 });
 
+// Moved to another account before anything of it was sent (agent.rerouteTurn): the turn goes on as far as anyone sees.
+test("a turn called back to go out elsewhere reads resuming, and one only called back reads its ending", () => {
+    const unsent: ConversationState = { ...idleConversation(), phase: { kind: "running", startedAt: 1, parked: [], stopping: "unsent" } };
+    expect(conversationStatus(unsent, "idle", "idle", true)).toBe("resuming");
+    expect(conversationStatus(unsent, "idle", "idle")).not.toBe("resuming");
+});
+
 describe("awaiting a wake", () => {
     test("is an armed watch, or the sandbox's or an agent's words waiting in a queue nothing holds", () => {
         expect(awaitingWake(idleConversation())).toBe(false);

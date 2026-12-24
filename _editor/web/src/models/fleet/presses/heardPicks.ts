@@ -38,7 +38,8 @@ export const followHeardPicks = (): void => {
         () => {
             const cards = new Map(registry.value.map((agent) => [agent.id, agent] as const));
             return conversations.value.flatMap((conversation) => {
-                const card = conversation.placement.value === undefined && !conversation.selection.teller.telling.value ? cards.get(conversation.conversationId) : undefined;
+                const saying = conversation.selection.teller.telling.value || conversation.turn.moves.moving.value;
+                const card = conversation.placement.value === undefined && !saying ? cards.get(conversation.conversationId) : undefined;
                 return card === undefined ? [] : [{ conversation, picked: card.picked }];
             });
         },

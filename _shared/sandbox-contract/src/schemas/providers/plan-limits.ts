@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ChildRunSchema, PAGE_VALUE_MAX } from "../../events/requests.js";
 import { TRANSLATOR_PROVIDERS, type TranslatorProvider } from "../../models/provider-specs.js";
-import { AgentHarnessSchema, AgentProviderSchema, ConversationIdSchema, EditorContextSchema } from "../agent.js";
+import { AgentHarnessSchema, AgentProviderSchema, ConversationIdSchema, ConversationQueueSchema, EditorContextSchema } from "../agent.js";
 import { MENTION_LIMIT } from "../../text/mentions.js";
 import { HandoffModeSchema } from "./handoff.js";
 import { NightAnswerSchema } from "../when-away.js";
@@ -350,6 +350,15 @@ export type StopTurn = z.infer<typeof StopTurnSchema>;
 export const StopResultSchema = z.object({
     stopped: z.boolean().describe("Whether a turn was cancelled."),
     running: z.string().optional().describe("The run that is live instead of the one you named, left running. Absent when nothing else runs."),
+    unsent: z
+        .object({
+            messages: z.array(z.string()).describe("The ids of the messages the turn was carrying, waiting in the queue again."),
+            queue: ConversationQueueSchema.describe("The queue as the stop left it."),
+        })
+        .optional()
+        .describe(
+            "Set when nothing of the turn had left for its model provider: it was called back whole. No tokens were spent, nothing of it is on the conversation's record, and its messages wait at the head of the queue, held, to be taken back (`queueRemove`) or sent again (`queueResume`). Absent when the turn had already reached the provider, and from sandboxes older than the field.",
+        ),
 });
 export type StopResult = z.infer<typeof StopResultSchema>;
 // The press carries WHO serves the re-run; the daemon keeps WHAT the turn is (prompt, attachments, worktree) from its
@@ -394,6 +403,13 @@ export const ResumeTurnSchema = z.object({
         "Who serves the re-run, when the conversation has been re-pointed since it was refused. Leave it out to run it on whatever the turn carried.",
     ),
 });
+// A pick made while a turn is still being prepared: the same words, served by somebody else, with nothing sent yet.
+export const RerouteTurnSchema = z.object({
+    conversationId: z.string().min(1).describe("Which conversation's turn to move."),
+    run: z.string().min(1).describe("The run you mean, as starting or attaching to it named it."),
+    routing: ResumeRoutingSchema.describe("Who serves the turn instead."),
+});
+export type RerouteTurn = z.infer<typeof RerouteTurnSchema>;
 // Names one queued message as it was read, so a change made against an older copy is refused rather than written over
 // somebody else's.
 export const QueuedMessageRefSchema = z.object({

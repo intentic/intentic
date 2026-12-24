@@ -70,6 +70,16 @@ it(`leaves a composer whose own pick is on its way: the card still says the one 
     expect(standsAt(conversation)).toMatchObject({ provider: `codex`, model: `gpt-6` });
 });
 
+it(`leaves a composer whose pick is moving a turn not yet sent, as the card changes under it`, async () => {
+    const conversation = open();
+    conversation.turn.moves.moving.value = true;
+    await board({ agent: `codex`, harness: `native`, model: `gpt-6` });
+    expect(standsAt(conversation)).toEqual({ provider: `claude`, model: `opus`, account: `home` });
+    conversation.turn.moves.moving.value = false;
+    await nextTick();
+    expect(standsAt(conversation)).toMatchObject({ provider: `codex`, model: `gpt-6` });
+});
+
 it(`says nothing to a chat whose card never held a pick`, async () => {
     const conversation = open();
     const applied = jest.spyOn(conversation.selection, `apply`);

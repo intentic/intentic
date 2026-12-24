@@ -4719,6 +4719,8 @@
         },
         "chatTurnStatus": {
             "attemptNothingLost": "(attempt {attempt}, nothing lost)",
+            "preparing": "Preparing",
+            "preparingUnsent": "Preparing, nothing sent yet",
             "providerAtCapacity": "The model provider is at capacity: {retry}",
             "providerNotResponding": "The model provider is not responding: {retry}",
             "providerRateLimiting": "The model provider is rate-limiting: {retry}",
@@ -4727,6 +4729,10 @@
             "retryingIn": "retrying in {wait}",
             "thinking": "Thinking",
             "waitingOnSubagents": "Waiting on {count} subagent | Waiting on {count} subagents"
+        },
+        "chatUnsentNote": {
+            "nothingSent": "Nothing was sent to {provider}",
+            "onlyRead": "Only sent to pick this chat's role or model"
         },
         "sendAvailability": {
             "spent": "Allowance exhausted; the reset time is unknown. Choose another account or model, or wait for the allowance to return.",

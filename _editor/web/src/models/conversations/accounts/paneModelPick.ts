@@ -86,7 +86,7 @@ export const usePaneModelPick = (options: PaneModelPickOptions = {}): ((anchor: 
         if (stopping) {
             view.stop();
         }
-        if (!crosses || !conversation.turn.streaming.value) {
+        if (!crosses || !conversation.turn.streaming.value || conversation.turn.unspent.value) {
             applyChoice(conversation, choice);
             focusComposer();
             return;

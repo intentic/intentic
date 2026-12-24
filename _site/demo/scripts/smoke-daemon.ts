@@ -184,6 +184,8 @@ const declaredAs = (contract: Contract, name: string): Declared | undefined => {
 const ONLY_REFUSED: Readonly<Record<string, readonly [status: number, words: string]>> = {
     // The recording has no embedded repository.
     "git.stopTracking": [400, `not an embedded repository's gitlink: `],
+    // A run is named as it starts.
+    "agent.rerouteTurn": [409, `That turn has already been sent`],
     // The demo keeps no batch past its own stream.
     "deviceBatches.follow": [404, `The demo keeps no batch`],
     // No sample can hold the lease a claim answers with.

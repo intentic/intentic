@@ -1,5 +1,5 @@
 import { Latest, sleep, within } from "@intentic/base/async";
-import type { ConversationQueue, EditorContext, MessageReceipt, PermissionMode, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
+import type { EditorContext, MessageReceipt, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { errandOfPrompt } from "@intentic/sandbox-contract/events/errands";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -18,14 +18,16 @@ import { TurnOutbox, unsentOf } from "./turnOutbox";
 import { SendingList } from "./sendingWords";
 import { messageRequestBody } from "../run/messageRequest";
 import type { AgentStatusEntry, FileDraftView, PageDraftView } from "./turnLiveState";
-import { bookContinue, heldRouting, newerQueue, queueRefusal, repeatsNudge, takeBackInto, withBooked } from "./queueCalls";
+import { bookContinue, heardQueue, heldRouting, newerQueue, repeatsNudge, withBooked } from "./queueCalls";
+import { TakeBack } from "./unsent/takeBack";
+import { TurnMove } from "./unsent/turnMove";
 import { accountIntent, type SessionRef, type TurnSettings, turnRequestBody } from "../run/turnRequest";
 import { LeavingWords } from "../drafts/leavingWords";
 import type { TurnBooking } from "../drafts/sendLater";
-import { bookingOfMessage, holdOfQueue, perMessage, unbookedOf } from "../drafts/bookings";
+import { holdOfQueue, perMessage, unbookedOf } from "../drafts/bookings";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import type { ContinueOptions, PressedOn } from "../endings/pickUp";
-import { type AttachHead, type FollowEnd, followRun, type SentMessage, type TurnContext } from "../../../client/sandbox/streams/turnStream";
+import { type AttachHead, type FollowEnd, followRun, type RunRenderer, type SentMessage, type TurnContext } from "../../../client/sandbox/streams/turnStream";
 import { noteTurnCompleted, track } from "../../../app/analytics";
 import { invalidateAgentTranscript } from "../transcript/agentTranscript";
 import { type ChatAttachment, continuationFor, sentBubble } from "../transcript/transcript";
@@ -33,7 +35,7 @@ import { refusalWords } from "../transcript/sandboxNotice";
 import type { TurnHost } from "./turnHost";
 import { followSteered, type Heard, leftTo, type LeftTo } from "./steeredWords";
 import { moveHeldTurn, takenAsItOpens } from "../endings/heldMove";
-import { accepted, advance, IDLE, phaseEnding, type RunEvent, type RunPhase, type TurnEnding } from "./runPhase";
+import { accepted, advance, departureOf, IDLE, phaseEnding, type RunEvent, type RunPhase, type TurnEnding } from "./runPhase";
 
 // One conversation's runs, as this window drives them: a message is sent (opened, then taken at the daemon's ack),
 // followed while it streams or waits on a card, and settled, stopped or abandoned; a turn this window never opened is
@@ -103,12 +105,14 @@ export class TurnClient {
         () => this.streaming.value && this.ending.value === undefined && !this.host.transcript.awaitingDecision.value,
     );
 
-    // The waiting message this window is taking back, from the press until the sandbox answers: the queue this chat
-    // shows leaves it out (useChat-view), and the board reads it off the tab (TabFacts.takingBack) to keep the card as
-    // the composer's draft when the conversation goes with it, rather than drawing the sandbox's half-forgotten row.
-    // When the conversation did go with it, kept until the roster stops listing the old one (latchRegistered), which
-    // can come after the answer, or until this chat sends again: a frame still listing it must not file the chat back.
-    readonly takingBack = shallowRef<string | undefined>();
+    // Nothing of the live turn has gone to its provider, or nothing ever will (it was called back): a stop spends nothing,
+    // and a pick waits for no turn.
+    readonly unspent = computed(() => [`waiting`, `calledBack`].includes(departureOf(this.phase.value) ?? ``));
+
+    // Words coming back to the composer, a waiting message's or a called-back turn's (unsent/takeBack.ts), and the turn
+    // moved to another account or model before it was sent (unsent/turnMove.ts).
+    readonly back: TakeBack;
+    readonly moves: TurnMove;
 
     // Resolves once the daemon's detached run has settled after a Stop; else the next send could race its cleanup.
     private stopping: Promise<void> | undefined;
@@ -156,6 +160,15 @@ export class TurnClient {
 
     constructor(private readonly host: TurnHost) {
         this.words = new LeavingWords(host);
+        this.back = new TakeBack(host, this.words);
+        this.moves = new TurnMove(
+            host,
+            (settings) => {
+                this.ranOn(settings);
+                host.selection.apply({ kind: `moved` });
+            },
+            () => host.selection.teller.tell(host.selection.state.value.pickedAccount),
+        );
         this.outbox = new TurnOutbox({
             // Read when used: the conversation makes its transcript after its turn client.
             get transcript() {
@@ -215,7 +228,7 @@ export class TurnClient {
         }
         // The chat a taken-back message left behind opens afresh with these words: the old conversation is no longer leaving.
         if (!this.host.registered.value) {
-            this.takingBack.value = undefined;
+            this.back.takingBack.value = undefined;
         }
         const queue = this.host.queue.value;
         if (repeatsNudge({ text: trimmed, attachments }, queue?.items.at(-1))) {
@@ -288,7 +301,7 @@ export class TurnClient {
         const left = await orRefusal(
             sandboxRpc.agent.queueSchedule({ conversationId: host.conversationId, ...booking, ...named }, { context: { at: host.box.value } }),
         );
-        const heard = this.heard(left);
+        const heard = heardQueue(host, left);
         // What it waited for had already come, so it went out as a turn: this window follows it.
         if (heard && !(left instanceof SandboxHttpError) && left.items.length === 0) {
             await this.reattach();
@@ -427,6 +440,7 @@ export class TurnClient {
         const turn: Omit<TurnContext, "run"> = { sent, provider: settings.agent, account: settings.account, harness: settings.harness };
         const messageId = host.transcript.nameSent(userMessageId, this.words.idFor(text));
         this.message = messageId;
+        this.moves.begin(settings);
         let elsewhere: LeftTo | undefined;
         const body = messageRequestBody(this.host, { ...sent, messageId, editorContext }, { opened: { settings, session }, forkOf, errand });
         try {
@@ -472,21 +486,58 @@ export class TurnClient {
         if (this.stopOnAck) {
             this.stopRun({ run });
         }
-        await followRun(
-            host.conversationId,
-            run,
-            {
-                entry: (entry, context, replay) => host.transcript.push(entry, context, replay),
-                attached: (head) => {
-                    host.transcript.attachRun(head, bubble);
-                    return { ...turn, run: head.run };
-                },
-                // Drawn in a pane, it goes ahead of a run nobody is looking at where streams are rationed.
-                watched: () => host.transcript.panes.value > 0,
+        await this.followOn(run, controller, (head) => {
+            host.transcript.attachRun(head, this.moves.drawn ?? bubble);
+            return { ...turn, ...this.moves.served, run: head.run };
+        });
+    }
+
+    // Follows a run to its end and, where a pick moved the turn before it was sent, the run it went on as: one turn here.
+    private async followOn(run: string | undefined, controller: AbortController, attached: RunRenderer["attached"], after?: string): Promise<FollowEnd> {
+        const { host, moves } = this;
+        const renderer: RunRenderer = {
+            attached: (head) => {
+                const context = attached(head);
+                if (context !== undefined) {
+                    this.departed(head.unsent === true ? `waiting` : undefined);
+                }
+                return context;
             },
-            controller,
-            host.box.value,
-        );
+            entry: (entry, context, replay) => {
+                const draw = (): void => host.transcript.push(entry, context, replay);
+                if (!moves.withholds(entry, context, draw)) {
+                    draw();
+                }
+            },
+            // Drawn in a pane, it goes ahead of a run nobody is looking at where streams are rationed.
+            watched: () => host.transcript.panes.value > 0,
+        };
+        let end = await followRun(host.conversationId, run, renderer, controller, host.box.value, after);
+        for (let next = await moves.next(); next !== undefined && !controller.signal.aborted; next = await moves.next()) {
+            this.move({ kind: `moved`, run: next });
+            end = await followRun(host.conversationId, next, renderer, controller, host.box.value);
+        }
+        return end;
+    }
+
+    /** What the sandbox says of the live turn's request: on each attach, as it leaves, and as a stop calls it back (turnFacts.ts). */
+    departed(unsent: `waiting` | `calledBack` | undefined): void {
+        this.move({ kind: `departed`, unsent });
+        if (unsent !== `calledBack`) {
+            return;
+        }
+        this.host.selection.unsend();
+        this.back.called(this.ending.value === `stop`, this.liveRun.value);
+    }
+
+    /** Moves the live turn onto what the composer holds, while nothing of it has been sent; false where no such turn is live. */
+    moveTurn(): boolean {
+        const phase = this.phase.value;
+        if (phase.kind !== `running` || phase.unsent !== `waiting` || phase.ending !== undefined) {
+            return false;
+        }
+        this.moves.start(phase.run);
+        return true;
     }
 
     // Words for the turn this window follows: the daemon says them into it where it takes words, or queues them behind
@@ -566,6 +617,8 @@ export class TurnClient {
         // The card's account of this agent is now older than what this window can see for itself.
         this.host.standing.value = undefined;
         this.stopOnAck = false;
+        this.back.opened(event.kind === `attached` ? event.run : undefined);
+        this.moves.begin(undefined);
         this.host.error.value = null;
         // How the last turn ended is over, whoever started this one.
         this.host.recordedEnding.value = undefined;
@@ -579,14 +632,15 @@ export class TurnClient {
     private endTurn(): void {
         const { host } = this;
         const phase = this.phase.value;
+        const ran = this.back.calledBack.value === undefined;
         if (phase.kind === `running`) {
             this.ended = phase.run;
         }
         host.transcript.settle();
-        this.cutShort.value = phase.kind === `running` && (phase.ending !== undefined || host.failures.failedTurn);
+        this.cutShort.value = ran && phase.kind === `running` && (phase.ending !== undefined || host.failures.failedTurn);
         this.move({ kind: `settled` });
         // A turn that ran to its own end, nobody stopping it and nothing failing: the funnel's last milestone.
-        if (phase.kind === `running` && phase.ending === undefined && host.error.value === null && !host.failures.failedTurn) {
+        if (phase.kind === `running` && phase.ending === undefined && ran && host.error.value === null && !host.failures.failedTurn) {
             noteTurnCompleted(host.selection.provider.value);
         }
         const waiters = this.settleWaiters;
@@ -609,6 +663,10 @@ export class TurnClient {
         host.failures.settled();
         // A switch made while this turn ran held its divider back; the turn's over, so it goes here. No-op otherwise.
         host.selection.apply({ kind: `settled` });
+        // The divider of a pick the turn went out on stands again, since it never ran on it.
+        if (!ran) {
+            host.selection.reassertSwitchNotice();
+        }
         host.transcript.persist(false, phase.kind === `running` && phase.controller.signal.aborted ? phase.run : undefined);
         // The sandbox just answered for a whole turn: whatever waits to go out goes now. Not after a send it never answered,
         // whose words just joined the outbox and wait on its ladder.
@@ -744,78 +802,6 @@ export class TurnClient {
             this.ranOn(settings);
             await this.reattach();
         }
-    }
-
-    // Takes a waiting message back before it goes out, as this window read it: refused when another window changed it
-    // since, which the error line says. A person's words (a continuation has none) return to the composer, and when they were
-    // all the conversation ever held, the conversation went with them and this chat is a new one again (unopened).
-    //
-    // Done from the press, not from the answer. A conversation its message opened is forgotten before the sandbox
-    // answers, which takes it seconds (its checkout and records go), and for all of them the words were nowhere: the
-    // composer empty, the message gone from the chat, the card standing in Finished as the idle row on its way out.
-    // So the words are in the composer and out of the queue at once (takingBack), and a refusal puts back what the
-    // press moved, unless the person has already made the words their own; then they stay, under the error line.
-    // False when nothing changed.
-    async unqueue(message: QueuedMessage): Promise<boolean> {
-        const { host } = this;
-        // The booking as this window read it, before the answer replaces the queue it is read off.
-        const booking = bookingOfMessage(host.queue.value, message);
-        const before = { draft: host.draft.value, attachments: host.attachments.value, sendLater: host.sendLater.value };
-        this.takingBack.value = message.id;
-        if (message.voice === `person` && message.continues !== true) {
-            takeBackInto(this.host, message, booking);
-        }
-        const placed = { draft: host.draft.value, attachments: host.attachments.value };
-        let wentWithIt = false;
-        try {
-            const left = await orRefusal(
-                sandboxRpc.agent.queueRemove(
-                    { conversationId: host.conversationId, id: message.id, revision: message.revision },
-                    { context: { at: host.box.value } },
-                ),
-            );
-            if (!this.heard(left) || left instanceof SandboxHttpError) {
-                if (host.draft.value === placed.draft && host.attachments.value === placed.attachments) {
-                    host.draft.value = before.draft;
-                    host.attachments.value = before.attachments;
-                    host.sendLater.value = before.sendLater;
-                }
-                return false;
-            }
-            if (left.unopened === true) {
-                wentWithIt = true;
-                this.unopened();
-            }
-            return true;
-        } finally {
-            if (!wentWithIt && this.takingBack.value === message.id) {
-                this.takingBack.value = undefined;
-            }
-        }
-    }
-
-    // The conversation went with the message that opened it (agent.queueRemove's `unopened`): no card, no record, nothing
-    // of it anywhere but this tab, which is a new chat again, named afresh by whatever it next sends. Unlatched here, since
-    // a roster frame never re-registers a chat it no longer lists; left latched, the tab read as one that had left the
-    // board and stood in Finished, empty, under the old message's name.
-    private unopened(): void {
-        const { host } = this;
-        host.registered.value = false;
-        host.standing.value = undefined;
-        host.title.value = null;
-        // The conversation it opens next counts its queue from the start, so a revision kept from this one would read
-        // every change to that queue as older than what this window holds (newerQueue).
-        host.queue.value = undefined;
-    }
-
-    // The queue a change left, or why it was refused.
-    private heard(left: ConversationQueue | SandboxHttpError): boolean {
-        if (left instanceof SandboxHttpError) {
-            this.host.error.value = queueRefusal(left);
-            return false;
-        }
-        this.host.queue.value = newerQueue(this.host.queue.value, left);
-        return true;
     }
 
     // Drop the session ref and terminal/browser handles when the next turn opens a fresh session, a new tmux session:
@@ -1021,6 +1007,7 @@ export class TurnClient {
             return;
         }
         this.host.peek.value = false;
+        this.back.pressed(this.liveRun.value, this.message);
         this.endedByReader(`stop`);
         // A card the turn was parked on goes with it, as the daemon will record it: frozen at the press, so nothing still
         // offers an answer to a turn that is over.
@@ -1067,16 +1054,19 @@ export class TurnClient {
     // has not made a turn of yet is stopped once its ack names the run.
     private stopRun(target: { readonly run: string } | { readonly messageId: string }): void {
         this.stopOnAck = false;
-        const stopping = sandboxRpc.agent
-            .stop({ conversationId: this.host.conversationId, ...target }, { context: { at: this.host.box.value } })
-            .then(
-                (answer) => {
-                    if (!answer.stopped && `messageId` in target) {
-                        this.stopWhenTaken();
-                    }
-                },
-                () => this.stopLocally(),
-            );
+        const ask = (named: typeof target) =>
+            sandboxRpc.agent.stop({ conversationId: this.host.conversationId, ...named }, { context: { at: this.host.box.value } });
+        const stopping = (`run` in target ? this.moves.standing(target.run, (run) => ask({ run })) : ask(target)).then(
+            async (answer) => {
+                if (answer.unsent !== undefined) {
+                    this.departed(`calledBack`);
+                    await this.back.returned(answer.unsent);
+                } else if (!answer.stopped && `messageId` in target) {
+                    this.stopWhenTaken();
+                }
+            },
+            () => this.stopLocally(),
+        );
         this.stopping = stopping;
         void stopping.finally(() => {
             if (this.stopping === stopping) {
@@ -1193,7 +1183,7 @@ export class TurnClient {
                 this.beginTurn({ kind: `attached`, controller, startedAt: head.startedAt, run: head.run });
             }
             // This window may have drawn this run already; the head's rows replace what it holds, nothing draws twice.
-            host.transcript.attachRun(head);
+            host.transcript.attachRun(head, this.moves.drawn);
             // No `sent`: this window did not type these words, so a refusal has nothing of its own to hand back and
             // must not lift another composer's message into this one.
             return {
@@ -1204,14 +1194,7 @@ export class TurnClient {
             };
         };
         try {
-            const end = await followRun(
-                host.conversationId,
-                undefined,
-                { entry: (entry, context, replay) => host.transcript.push(entry, context, replay), attached, watched: () => host.transcript.panes.value > 0 },
-                controller,
-                host.box.value,
-                after,
-            );
+            const end = await this.followOn(undefined, controller, attached, after);
             return { end, older };
         } finally {
             this.probes.delete(controller);

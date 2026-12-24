@@ -25,7 +25,7 @@ import type { BranchLink, ForkLink, FreshLink, SessionRef, TurnSettings } from "
 import type { ChatMessage } from "../transcript/transcript";
 import type { ComposerSelection } from "./composerSelection";
 import { IDLE } from "./runPhase";
-import type { PickAction, Selection } from "./selectionReducer";
+import type { PickAction } from "./selectionReducer";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { setLocale } from "@intentic/ui/i18n";
 
@@ -248,7 +248,8 @@ describe(`a run's lifecycle`, () => {
         expect(onSandbox).toEqual([]);
         expect(client.turnOnSandboxClock.value).toBe(false);
 
-        expect(phases).toEqual([`sending`, `running`, `idle`]);
+        // Taken at the ack, then heard on its stream to have left for its provider.
+        expect(phases).toEqual([`sending`, `running`, `running`, `idle`]);
         expect(client.phase.value).toEqual({ kind: `idle`, accepted: true });
         expect(client.streaming.value).toBe(false);
         expect(client.turnStartedAt.value).toBeUndefined();
@@ -471,7 +472,7 @@ describe(`a run's lifecycle`, () => {
         await first;
         await next;
         expect(run.mock.calls.map(([body]) => body.prompt)).toEqual([`clean the sandbox`, `try again`]);
-        expect(phases).toEqual([`sending`, `running`, `running`, `idle`, `sending`, `running`, `idle`]);
+        expect(phases).toEqual([`sending`, `running`, `running`, `running`, `idle`, `sending`, `running`, `running`, `idle`]);
         expect(client.ending.value).toBeUndefined();
     });
 
@@ -1375,7 +1376,7 @@ describe(`the queue's doors`, () => {
         const [waiting] = WAITING.items;
         queueRemove.mockImplementation(async () => ({ items: [], revision: 3 }));
 
-        expect(await client.unqueue(waiting!)).toBe(true);
+        expect(await client.back.unqueue(waiting!)).toBe(true);
         expect(queueRemove.mock.calls[0]?.[0]).toEqual({ conversationId: `c1`, id: `m-wait`, revision: 1 });
         expect(host.queue.value).toEqual({ items: [], revision: 3 });
     });
@@ -1390,7 +1391,7 @@ describe(`the queue's doors`, () => {
         host.attachments.value = [{ id: `own`, name: `own.png`, path: `own.png`, status: `done`, progress: 100 }];
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
 
-        expect(await client.unqueue(message)).toBe(true);
+        expect(await client.back.unqueue(message)).toBe(true);
         expect(host.draft.value).toBe(`and the docs\n\nalso the readme`);
         expect(host.attachments.value.map((chip) => [chip.name, chip.path, chip.status])).toEqual([
             [`shot.png`, FILE.path, `done`],
@@ -1406,7 +1407,7 @@ describe(`the queue's doors`, () => {
         host.queue.value = { items: [message], revision: 1 };
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
 
-        expect(await client.unqueue(message)).toBe(true);
+        expect(await client.back.unqueue(message)).toBe(true);
         expect(host.draft.value).toBe(``);
     });
 
@@ -1419,14 +1420,14 @@ describe(`the queue's doors`, () => {
 
         const empty = clientOf();
         empty.host.queue.value = { items: [booked], revision: 1, paused: `scheduled`, until: at };
-        expect(await empty.client.unqueue(booked)).toBe(true);
+        expect(await empty.client.back.unqueue(booked)).toBe(true);
         expect(empty.host.draft.value).toBe(`write the guide`);
         expect(empty.host.sendLater.value).toEqual({ kind: `at`, at });
 
         const typing = clientOf();
         typing.host.queue.value = { items: [booked], revision: 1, paused: `scheduled`, until: at };
         typing.host.draft.value = `now, please`;
-        expect(await typing.client.unqueue(booked)).toBe(true);
+        expect(await typing.client.back.unqueue(booked)).toBe(true);
         expect(typing.host.draft.value).toBe(`write the guide\n\nnow, please`);
         expect(typing.host.sendLater.value).toBeUndefined();
     });
@@ -1443,7 +1444,7 @@ describe(`the queue's doors`, () => {
         host.standing.value = { status: `idle`, attention: NO_ATTENTION };
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2, unopened: true }));
 
-        expect(await client.unqueue(opening)).toBe(true);
+        expect(await client.back.unqueue(opening)).toBe(true);
         expect(host.draft.value).toBe(`analyse the transcripts`);
         expect(host.sendLater.value).toEqual({ kind: `at`, at });
         expect(host.registered.value).toBe(false);
@@ -1452,7 +1453,7 @@ describe(`the queue's doors`, () => {
         // The conversation it opens next counts its queue afresh, which a kept revision would read as older.
         expect(host.queue.value).toBeUndefined();
         // Still leaving until the roster stops listing the old conversation (latchRegistered), or this chat sends again.
-        expect(client.takingBack.value).toBe(`m-open`);
+        expect(client.back.takingBack.value).toBe(`m-open`);
     });
 
     // Forgetting the conversation a message opened takes the sandbox seconds before it answers; the words are in the
@@ -1466,15 +1467,15 @@ describe(`the queue's doors`, () => {
         let answer: (left: { items: never[]; revision: number; unopened?: true }) => void = () => {};
         queueRemove.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
 
-        const taking = client.unqueue(opening);
+        const taking = client.back.unqueue(opening);
         expect(host.draft.value).toBe(`analyse the transcripts`);
         expect(host.sendLater.value).toEqual({ kind: `at`, at });
-        expect(client.takingBack.value).toBe(`m-open`);
+        expect(client.back.takingBack.value).toBe(`m-open`);
 
         answer({ items: [], revision: 2 });
         expect(await taking).toBe(true);
         // The conversation stayed (it had more than the message), so nothing is leaving.
-        expect(client.takingBack.value).toBeUndefined();
+        expect(client.back.takingBack.value).toBeUndefined();
         expect(host.registered.value).toBe(true);
     });
 
@@ -1488,15 +1489,15 @@ describe(`the queue's doors`, () => {
         queueRemove.mockImplementationOnce(async () => {
             throw new SandboxHttpError(412, `Changed since.`);
         });
-        expect(await untouched.client.unqueue(message)).toBe(false);
+        expect(await untouched.client.back.unqueue(message)).toBe(false);
         expect(untouched.host.draft.value).toBe(`also the readme`);
-        expect(untouched.client.takingBack.value).toBeUndefined();
+        expect(untouched.client.back.takingBack.value).toBeUndefined();
 
         const edited = clientOf();
         edited.host.queue.value = { items: [message], revision: 1 };
         let refuse: (error: Error) => void = () => {};
         queueRemove.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
-        const taking = edited.client.unqueue(message);
+        const taking = edited.client.back.unqueue(message);
         edited.host.draft.value = `and the docs, briefly`;
         refuse(new SandboxHttpError(404, `Gone.`));
         expect(await taking).toBe(false);
@@ -1514,9 +1515,9 @@ describe(`the queue's doors`, () => {
             throw new SandboxHttpError(404, `Gone.`);
         });
 
-        expect(await client.unqueue(waiting!)).toBe(false);
+        expect(await client.back.unqueue(waiting!)).toBe(false);
         expect(host.error.value).toBe(`That waiting message was changed in another window since you saw it: look again before changing it.`);
-        expect(await client.unqueue(waiting!)).toBe(false);
+        expect(await client.back.unqueue(waiting!)).toBe(false);
         expect(host.error.value).toBe(`That message is no longer waiting: it has gone out, or somebody took it back.`);
         expect(host.queue.value).toBe(WAITING);
     });

@@ -26,11 +26,21 @@ export const newerQueue = (held: ConversationQueue | undefined, heard: Conversat
     heard === undefined || (held !== undefined && held.revision > heard.revision) ? held : heard;
 
 /** What a waiting message's change was refused for, in the words the error line uses. */
-export const queueRefusal = (refusal: SandboxHttpError): string => {
+const queueRefusal = (refusal: SandboxHttpError): string => {
     if (refusal.status === 412) {
         return t(`chat.turnClient.queueChangedElsewhere`);
     }
     return refusal.status === 404 ? t(`chat.turnClient.queueGone`) : refusal.message;
+};
+
+/** Takes in the queue a change left, or says why it was refused; whether it was taken. */
+export const heardQueue = (chat: Pick<Conversation, "error" | "queue">, left: ConversationQueue | SandboxHttpError): boolean => {
+    if (left instanceof SandboxHttpError) {
+        chat.error.value = queueRefusal(left);
+        return false;
+    }
+    chat.queue.value = newerQueue(chat.queue.value, left);
+    return true;
 };
 
 /**
@@ -50,11 +60,9 @@ export const bookContinue = async (
     const left = await orRefusal(
         sandboxRpc.agent.queueContinue({ conversationId: chat.conversationId, ...booking, routing, messageId: uuid() }, { context: { at: chat.box.value } }),
     );
-    if (left instanceof SandboxHttpError) {
-        chat.error.value = queueRefusal(left);
+    if (!heardQueue(chat, left) || left instanceof SandboxHttpError) {
         return false;
     }
-    chat.queue.value = newerQueue(chat.queue.value, left);
     if (!left.items.some((item) => item.continues === true)) {
         await followNow();
     }
@@ -137,7 +145,11 @@ export const chipOf = (file: ChatAttachment): PendingAttachment => ({ id: uuid()
 // again as finished chips, and, into a box that held nothing of its own, the booking it waited by, so pressing again
 // books it as it was rather than sending it now. Nothing typed is lost to a take-back: clearing the box is how words are
 // thrown away. Never the sandbox's or an agent's words, which were nobody's here to write.
-export const takeBackInto = (chat: Pick<Conversation, "draft" | "attachments" | "sendLater">, message: QueuedMessage, booking: SendLater | undefined): void => {
+export const takeBackInto = (
+    chat: Pick<Conversation, "draft" | "attachments" | "sendLater">,
+    message: Pick<QueuedMessage, "text" | "attachments">,
+    booking: SendLater | undefined,
+): void => {
     const { draft, attachments, sendLater } = chat;
     const own = draft.value.trim() !== `` || attachments.value.length > 0;
     if (message.text.trim() !== ``) {

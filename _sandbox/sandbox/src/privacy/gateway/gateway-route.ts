@@ -56,6 +56,9 @@ export interface GatewayRouteDeps {
     readonly credentials?: RelayCredentials;
     // Where each Messages request's prompt-cache reading goes (cache-breaks.ts); unwatched without one.
     readonly cacheBreaks?: CacheBreakWatch;
+    // Whether a turn's request may go, asked as it is about to: noted as the turn's leaving, and refused for one a stop
+    // called back (conversations/departure/departure.ts). Every request goes without it.
+    readonly leaves?: (conversationId: string, run: string) => boolean;
     readonly now?: () => number;
 }
 
@@ -171,7 +174,24 @@ const restOf = (c: Context<AppEnv>, token: string): string => {
     return `${path === "" ? "/" : path}${url.search}`;
 };
 
-export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, credentials, cacheBreaks, now = Date.now }: GatewayRouteDeps) => {
+// What a request goes out through. A turn's asks, in the very step it goes, whether it still may: one a stop called back
+// is on its way out, and hears a client gone.
+const senderOf = (
+    { fetch: send = fetch, credentials, warn, leaves }: GatewayRouteDeps,
+    { conversationId, run, relay: bound }: GatewaySession,
+    protocol: GatewayProtocol | undefined,
+    headers: Headers,
+): typeof fetch => {
+    const relay = standInFor(bound, headers, credentials);
+    const asked = ((input, init) =>
+        protocol === undefined || conversationId === undefined || run === undefined || leaves?.(conversationId, run) !== false
+            ? send(input, init)
+            : Promise.resolve(new Response(null, { status: 499 }))) as typeof fetch;
+    return relay === undefined || credentials === undefined ? asked : standingIn(asked, credentials, relay, warn);
+};
+
+export const createGatewayRoute = (deps: GatewayRouteDeps) => {
+    const { shield, warn, cacheBreaks, now = Date.now } = deps;
     const statefulGiven = new BoundedMap<string, Set<string>>(STATEFUL_CONVERSATIONS);
     const record = (
         session: GatewaySession,
@@ -274,11 +294,10 @@ export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, credenti
         const upstreamUrl = `${session.upstream.replace(/\/$/u, "")}${rest}`;
         const headers = forwardHeaders(c.req.raw.headers, REQUEST_REFRAMED);
         headers.set("accept-encoding", "identity");
-        const relay = standInFor(session.relay, headers, credentials);
         let upstream: Response;
         try {
             upstream = await watchedSend(
-                relay === undefined || credentials === undefined ? send : standingIn(send, credentials, relay, warn),
+                senderOf(deps, session, protocol, headers),
                 upstreamUrl,
                 { method: c.req.method, headers, ...(body !== undefined ? { body } : {}), signal: c.req.raw.signal },
                 cacheWatchOf(cacheBreaks, { protocol, method: c.req.method, rest, body, headers: c.req.raw.headers, conversationId: session.conversationId, at: now() }),

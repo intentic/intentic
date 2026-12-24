@@ -24,7 +24,7 @@ export interface SignIn {
 // What a pick reads of the chat, and the one thing it writes.
 export type PickingChat = {
     readonly selection: Pick<Conversation["selection"], "account" | "apply" | "auto" | "harness" | "model" | "provider">;
-    readonly turn: Pick<Conversation["turn"], "streaming" | "generating">;
+    readonly turn: Pick<Conversation["turn"], "streaming" | "generating" | "unspent">;
     readonly box: Conversation["box"];
 };
 
@@ -60,9 +60,9 @@ export const modelWith = (chat: PickingChat, signIn: SignIn): string | undefined
     return names && model !== `` ? modelLabelFor(signIn.provider, model) : undefined;
 };
 
-/** Why a chat cannot move to this provider now: a live turn's session is retired by the move, so it waits for the turn. */
+/** Why a chat cannot move to this provider now: a live turn's session is retired by the move, so it waits for the turn, unless nothing of it was sent. */
 export const providerLock = ({ selection, turn }: Pick<PickingChat, "selection" | "turn">, provider: AgentProvider): string | undefined =>
-    turn.streaming.value && provider !== selection.provider.value ? t(`chat.chatModelPicker.otherProviderAfterTurn`) : undefined;
+    turn.streaming.value && !turn.unspent.value && provider !== selection.provider.value ? t(`chat.chatModelPicker.otherProviderAfterTurn`) : undefined;
 
 /**
  * Why this sign-in cannot be picked now, in words; undefined when it can. An account moves while a turn is parked on a
@@ -73,6 +73,9 @@ export const signInLock = (chat: PickingChat, signIn: SignIn): string | undefine
     const { provider, account } = signIn;
     if (account === undefined ? providerWithheld(provider) : !mayRunOn(provider, account)) {
         return t(`common.access.short.notShared`);
+    }
+    if (chat.turn.unspent.value) {
+        return undefined;
     }
     const { streaming, generating } = chat.turn;
     const relooped = streaming.value && landingOf(chat, signIn).harness !== chat.selection.harness.value;

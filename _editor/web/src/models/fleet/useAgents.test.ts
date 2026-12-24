@@ -1427,7 +1427,7 @@ describe("draft cards", () => {
         const asDraft = [{ id: `booked`, status: `draft`, unsent: true }];
 
         // The press: the words are in the composer and the message is on its way out.
-        conversation.turn.takingBack.value = `m-1`;
+        conversation.turn.back.takingBack.value = `m-1`;
         conversation.draft.value = waiting.text;
         expect(standing()).toEqual(asDraft);
         // The sandbox's queue emptied: an idle row that has never run.
@@ -1449,7 +1449,7 @@ describe("draft cards", () => {
         const conversation = new Conversation(`booked`);
         useChat().conversations.value = [...useChat().conversations.value, conversation];
         setAgents([{ ...registered(`booked`), status: `idle`, queue: { items: [], revision: 2 } }], 1);
-        conversation.turn.takingBack.value = `m-1`;
+        conversation.turn.back.takingBack.value = `m-1`;
         conversation.draft.value = `write the release notes`;
         conversation.registered.value = false;
 
@@ -1460,7 +1460,7 @@ describe("draft cards", () => {
 
         daemon.archived.mockResolvedValueOnce(AgentsListSchema.parse({ agents: [], rev: 3 }));
         setAgents([], 3);
-        expect(conversation.turn.takingBack.value).toBeUndefined();
+        expect(conversation.turn.back.takingBack.value).toBeUndefined();
         expect(activeIds()).toEqual([`booked`]);
     });
 
@@ -1471,7 +1471,7 @@ describe("draft cards", () => {
         useChat().conversations.value = [...useChat().conversations.value, conversation];
         setAgents([{ ...registered(`ran`), status: `idle`, turns: 2, sessionId: `sess-1` }], 1);
 
-        conversation.turn.takingBack.value = `m-1`;
+        conversation.turn.back.takingBack.value = `m-1`;
         conversation.draft.value = `and the changelog`;
 
         expect(activeIds()).toEqual([]);

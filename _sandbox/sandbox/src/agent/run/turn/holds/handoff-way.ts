@@ -6,6 +6,7 @@ import type { Services } from "../../../../composition.js";
 import { type Routing, routingFor, sameLoop } from "../../../../conversations/registry/routing.js";
 import type { ConversationTurn, RoutedTurn } from "../../../../seams/turn-starter.js";
 import { opt } from "../../../../opt.js";
+import { liveRunOf } from "../../../../conversations/actor/conversation-holdings.js";
 import type { HeldTurn } from "./held-turn.js";
 
 /* HOW A TURN GOES ON FROM THE HELD TURN IT TAKES THE PLACE OF. Every turn that begins supersedes whatever this
@@ -100,10 +101,15 @@ export const handoffWayOf = (input: RoutedTurn, held: HeldTurn | undefined): Han
 
 /**
  * Supersedes every pending resume of the turn's conversation, as the turn begins: the hold it answers with is what the
- * turn goes on from (a fresh session gets what the dead turn's ledgers measured).
+ * turn goes on from (a fresh session gets what the dead turn's ledgers measured). A turn called back before it was sent
+ * replaced nothing, so the hold stands again.
  */
 export const replaceHeld = (services: Pick<Services, "conversations">, input: RoutedTurn): Replaced => {
-    const held: HeldTurn | undefined = services.conversations.send(input.conversationId, { kind: "resume-superseded" }).reply;
+    const { conversationId } = input;
+    const held = services.conversations.send(conversationId, { kind: "resume-superseded" }).reply;
+    if (held !== undefined) {
+        liveRunOf(services.conversations, conversationId)?.departure?.whenCalledBack(() => services.conversations.send(conversationId, { kind: "hold-restored", held }));
+    }
     return { held, way: handoffWayOf(input, held) };
 };
 

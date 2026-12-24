@@ -1,6 +1,7 @@
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { AgentEvent, AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { Departure } from "../departure/departure.js";
 import type { ConversationActors, ConversationObserver } from "./conversation-actors.js";
 import type { ClaimOutcome } from "./conversation-decide.js";
 
@@ -194,7 +195,7 @@ export interface LiveRun {
     readonly done: boolean;
     // Done and on the record (or its write over, landed or not): only then do its streams end. Absent on a stand-in.
     readonly onRecord?: boolean;
-    // Turned away at the door before anything ran, its words handed back to whoever keeps them rather than recorded.
+    // Turned away at the door, or called back unsent, before anything ran: its words handed back rather than recorded.
     readonly ranNothing: boolean;
     // Whose words set it going (schemas/speaker.ts), for whoever asks to stop it (home/home-role.ts stopRefusal).
     readonly speaker?: TurnSpeaker | undefined;
@@ -209,6 +210,8 @@ export interface LiveRun {
     // Ends its turn wherever it has got to: from the instant the run is claimed, before the turn has begun and lent the
     // actor an abort of its own (ConversationActors.abort). Absent on a stand-in.
     readonly cancel?: () => void;
+    // Whether its first request has left for the provider, and the way to call it back until then. Absent on a stand-in.
+    readonly departure?: Departure;
     // Resolves once the run has fully unwound.
     readonly waitUntilFinished: () => Promise<void>;
     // `signal` is the follower's connection: its abort lets the follower go.

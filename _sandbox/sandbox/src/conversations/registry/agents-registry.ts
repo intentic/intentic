@@ -25,7 +25,8 @@ import { turnComing } from "../actor/conversation-holdings.js";
 import { restoredLimitHold } from "../actor/limit-hold.js";
 import { nextOf } from "../actor/next/conversation-next.js";
 import { chatOf, pressOf } from "./projection/turn-ending.js";
-import { limitHold, reportedFailure, switchedEntry } from "./limit-ending.js";
+import { keptEnding, limitHold, reportedFailure, switchedEntry } from "./limit-ending.js";
+import { unsentEntry } from "../departure/unsent-entry.js";
 import { type WallAnswersSource, wallAnswersFollower } from "../actor/wall-answers.js";
 import { type AutoApproveSource, autoApproveMarks } from "./auto-approve-marks.js";
 import { MAX_NOTE_LENGTH, MAX_SUBJECT_LENGTH } from "../../git/ops/commit-message.js";
@@ -250,17 +251,11 @@ const bookInto =
 const settledEnding = (before: Ending, flush: SettleFlush): Ending =>
     flush.failure === undefined ? (flush.stopped === "stopped" ? { kind: "stopped" } : { kind: "idle" }) : repeatedFailure(before, flush.failure, flush);
 
-// The ending a land that says only where the work went leaves standing (SettleFlush.keepsEnding). Read as a finish, a
-// parent's `merge` of two children a spent quota had stopped filed both as Landed, though neither had finished and
-// their work had reached only the parent's checkout (2026-11-07, sub-calm-vale-caq9 and sub-kind-meadow-iqwe). The
-// settle dropped any re-run a spent allowance had booked, so a limit no longer waits on one, as a restart reads it.
 // The running count of turns filed with no price; absent while none was, so a row that never had one keeps its shape.
 const unpricedTurnsOf = (before: number | undefined, unpriced: boolean): number | undefined => {
     const count = (before ?? 0) + (unpriced ? 1 : 0);
     return count > 0 ? count : undefined;
 };
-
-const keptEnding = (before: Ending): Ending => (before.kind === "limited" ? { ...before, held: false } : before);
 
 // The window's fill the entry keeps: this turn's reading under the session it ran in, else the last one while the
 // session is still the one it measured. A session with no id has nothing to name its reading by, and keeps none.
@@ -279,6 +274,9 @@ const settledContext = (entry: PersistedAgent, flush: SettleFlush): PersistedAge
 // How the turn ended goes on the entry (settledEnding), unless the settle keeps the ending it had. The open work is
 // dropped and re-added only as this settle says.
 const settledEntry =(entry: PersistedAgent, flush: SettleFlush, now: number): PersistedAgent => {
+    if (flush.stopped === "unsent") {
+        return unsentEntry(entry, flush.before, now);
+    }
     const { unfinished: _open, reach: _reach, context: _context, ...carried } = entry;
     return {
         ...carried,

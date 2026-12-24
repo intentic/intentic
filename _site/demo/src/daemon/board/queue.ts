@@ -3,9 +3,9 @@ import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
-import { amendAgent, broadcastRoster, FEATURED_ID, roster } from "./roster";
+import { amendAgent, broadcastRoster, FEATURED_ID, patchAgent, roster } from "./roster";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
-import { startTurn } from "./turns";
+import { callBack, startTurn, stopTurn } from "./turns";
 
 // What waits for a conversation's next turn, as the daemon's queue holds it (conversation-queue.ts): messages booked to
 // go by themselves, each at its own time or once another agent's work has landed, and the doors that send them sooner,
@@ -264,6 +264,28 @@ const queueContinue = ({ conversationId, sendAt, sendAfter, sendAtReopen, routin
     }
     armBooking(conversationId, item.id, hold.until);
     return booked;
+};
+
+// A stop: one that comes before anything of the turn was sent calls it back whole, its words at the head of the queue
+// again, held (turn-doors.ts stopTurn).
+export const stopOrCallBack = (input: SandboxHandlerInput<`agent`, `stop`>, sandbox: HomeSandbox = `shop`): SandboxHandlerOutput<`agent`, `stop`> => {
+    const { conversationId } = input;
+    const back = callBack(conversationId, sandbox);
+    if (back === undefined) {
+        return stopTurn(input, sandbox);
+    }
+    const queue = queueOf(conversationId);
+    const item: QueuedMessage = { ...back, voice: `person`, queuedAt: Date.now(), revision: queue.revision + 1, serves: servingOf(conversationId, {}) };
+    return { stopped: true, unsent: { messages: [item.id], queue: writeQueue(conversationId, { ...queueFromMessages([item, ...queue.items], item.revision), paused: `stopped` }) } };
+};
+
+// A turn moved to another pick before anything of it was sent; refused once it has left, or for a run no longer live. The
+// pick is on the card for the turn to spend, so one called back after the move leaves it standing.
+export const rerouteTurn = ({ conversationId, run, routing }: SandboxHandlerInput<`agent`, `rerouteTurn`>, sandbox: HomeSandbox = `shop`): SandboxHandlerOutput<`agent`, `rerouteTurn`> => {
+    const back = callBack(conversationId, sandbox, run) ?? refuse(`That turn has already been sent.`, 409);
+    const { agent, harness, model, effort, account } = routing;
+    patchAgent(conversationId, { picked: { agent, harness, model, effort, account } });
+    return { run: startTurn({ agent, harness, model, effort, account, conversationId, prompt: back.text, messageId: back.id }, sandbox).run };
 };
 
 // The queue's four doors, each refused as the daemon refuses it: nothing waiting, a message named that has gone, or one

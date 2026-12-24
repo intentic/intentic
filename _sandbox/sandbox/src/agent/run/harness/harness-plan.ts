@@ -22,6 +22,7 @@ import {
     resolveHarnessCredentials,
 } from "../../providers/harness-credentials.js";
 import { withAttachmentNote } from "../../../sessions/vocabulary/attachment-note.js";
+import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { shieldHarnessCredential } from "../../../privacy/harness-route.js";
 import { LITERAL_SLASH_NOTE } from "../../prompt/turn-preamble.js";
 import { releasingMounts } from "../../tools/turn-mounts.js";
@@ -228,6 +229,11 @@ const jobSeedOf = (deps: HarnessPlanDeps, input: RoutedAgentTurn): BackgroundJob
               ...opt("news", jobNewsStarter(deps.conversations, input)),
           };
 
+// The run whose requests the gateway sees go (conversations/departure); a sealed request, naming a conversation or not,
+// is no turn of its.
+const runOf = ({ conversations }: HarnessPlanDeps, { conversationId }: RoutedAgentTurn, { base }: TurnContext): string | undefined =>
+    conversationId === undefined || base.policy.sealed === true ? undefined : liveRunOf(conversations, conversationId)?.id;
+
 export const planHarnessTurn = async (
     deps: HarnessPlanDeps,
     input: RoutedAgentTurn,
@@ -247,6 +253,7 @@ export const planHarnessTurn = async (
             provider: input.agent ?? "claude",
             conversationId: input.conversationId,
             account: resolved.credentials.account,
+            run: runOf(deps, input, context),
         });
     } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : "the privacy shield's policy could not be read" };

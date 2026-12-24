@@ -2,6 +2,7 @@ import type { AgentProvider, PermissionMode } from "@intentic/sandbox-contract/s
 import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, ref, watch } from "vue";
+import { useModelOpen } from "../../composer/unsent/composerModelOpen";
 import { boxNameOf, sandboxesElsewhere } from "../../../../models/fleet/fleetScope";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { runnerNameOf, useRunners } from "../../../../models/sandbox/devices/useRunners";
@@ -144,7 +145,7 @@ const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSitua
 export const useComposerControls = (host: ControlsHost) => {
     const { conversation, runThrough } = host;
     // One open flag per picker menu (desktop panel or mobile sheet), not one per surface: they drifted apart once.
-    const modelOpen = ref(false);
+    const modelOpen = useModelOpen(conversation);
     const modeOpen = ref(false);
     const roleOpen = ref(false);
     const placementOpen = ref(false);

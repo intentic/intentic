@@ -68,6 +68,7 @@ import ChatPaneStatus from "./ChatPaneStatus.vue";
 import ChatRoleMenu from "../roles/ChatRoleMenu.vue";
 import ChatSubagentBar from "./subagent/ChatSubagentBar.vue";
 import ComposerStrips from "../composer/strips/ComposerStrips.vue";
+import ChatUnsentNote from "../composer/unsent/ChatUnsentNote.vue";
 import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
 import { agentSeed } from "../../../models/fleet/useAgents-actions";
 import { summonChat } from "../../../models/conversations/run/summon";
@@ -558,15 +559,14 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                     <Notice v-if="denied" tone="danger">{{ t(`chat.chatPane.googleAccountNoAccess`) }}</Notice>
                     <Notice v-else-if="blocked" tone="info" icon="clock">{{ t(`chat.chatPane.chatAvailableAfterSandbox`) }}</Notice>
                     <template v-if="!blocked">
-                        <!-- THE STRIPS OVER THE BOX, one at a time by priority with a quiet "2 more" over it (ComposerStrips,
-                             composerStrips.ts): each strip still decides for itself whether it has anything to say. -->
+                        <!-- THE STRIPS OVER THE BOX, one at a time by priority with a quiet "2 more" over it (ComposerStrips, composerStrips.ts): each strip still decides for itself whether it has anything to say. -->
                         <ComposerStrips>
                             <!-- An armed edit, and the two ways out of it. -->
                             <template #edit><ChatEditNotice v-if="composing" /></template>
+                            <template #unsent><ChatUnsentNote v-if="composing" /></template>
                             <!-- What a `/` command the composer answered itself says back (ChatCommandResult). -->
                             <template #command><ChatCommandResult v-if="composing" /></template>
-                            <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on
-                                 (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
+                            <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
                             <template #dock>
                                 <ChatPaneDock :quick="strip" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()">
                                     <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
@@ -1010,8 +1010,8 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
              from the strip; its hints and refusals say nothing where the subagent bar or the read-only line stands in the composer's place. -->
         <ChatPaneStatus v-if="connected && !strip" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
 
-        <!-- The four composer menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. -->
-        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="modelPill?.el ?? morePill ?? composerForm" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
+        <!-- The four composer menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. Over the whole footer while it holds words a stop just handed back, so the picker covers neither them nor the note on them. -->
+        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="conversation.turn.back.calledBack.value?.here ? (footer ?? undefined) : (modelPill?.el ?? morePill ?? composerForm)" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
             <ChatModelPicker :conversation="conversation" @selected="modelOpen = false" />
         </ResponsiveOverlay>
         <ResponsiveOverlay v-model="modeOpen" :anchor="modeAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">

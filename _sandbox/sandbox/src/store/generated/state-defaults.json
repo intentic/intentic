@@ -41,7 +41,7 @@
     "tools": [
       {
         "value": [],
-        "since": "unreleased"
+        "since": "v1.471.0"
       }
     ]
   },
@@ -774,7 +774,7 @@
           "screenshotKeepDays": 30,
           "transcriptDays": 0
         },
-        "since": "unreleased"
+        "since": "v1.471.0"
       }
     ],
     "roleRouting": [
@@ -952,7 +952,7 @@
           "afterMinutes": 30,
           "carryOn": true
         },
-        "since": "unreleased"
+        "since": "v1.471.0"
       }
     ],
     "workspaceMap": [

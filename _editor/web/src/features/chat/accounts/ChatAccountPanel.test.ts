@@ -36,7 +36,7 @@ const provider = ref<AgentProvider>(`claude`);
 // The pane's conversation as a pick reaches it (paneModelPick.ts): its selection, and the stream a provider switch waits on.
 const apply = jest.fn();
 const streaming = ref(false);
-const conversation = shallowRef({ selection: { provider, apply }, turn: { streaming } });
+const conversation = shallowRef({ selection: { provider, apply }, turn: { streaming, unspent: ref(false) } });
 // A turn live here that a Stop ends, and the Stop itself, which ends this window's stream as the real one does.
 const turnStoppable = ref(false);
 const stop = jest.fn(() => {

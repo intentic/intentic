@@ -60,12 +60,14 @@ interface Standing {
     readonly sent?: number;
     readonly open?: boolean;
     readonly live?: boolean;
+    // The live turn is still being prepared: nothing of it has been sent.
+    readonly unspent?: boolean;
     readonly plan?: boolean;
     readonly ran?: string;
 }
 const conversationOf = (
     pair: { provider: AgentProvider; harness: AgentHarness },
-    { auto = false, sent = 0, open = true, live = false, plan = false, ran, thinking = false }: Standing = {},
+    { auto = false, sent = 0, open = true, live = false, unspent = false, plan = false, ran, thinking = false }: Standing = {},
 ): Conversation =>
     ({
         selection: {
@@ -86,7 +88,7 @@ const conversationOf = (
         box: ref(undefined),
         activeModel: ref(null),
         transcript: { messages: ref(Array.from({ length: sent }, () => ({}))), pendingPlanMessage: ref(plan ? {} : undefined) },
-        turn: { streaming: ref(live), generating: computed(() => live && !plan) },
+        turn: { streaming: ref(live), generating: computed(() => live && !plan), unspent: ref(unspent) },
     }) as unknown as Conversation;
 
 let app: App | undefined;
@@ -315,6 +317,16 @@ it(`says the running turn finishes on its own model, by name`, () => {
 });
 
 // The trap reported: Opus picked over a plan waiting for approval, the approval carried on with the planning model.
+// Nothing of the turn has been sent, so a pick is the turn's own: it moves there, and no other provider is refused.
+it(`takes a pick for the running turn itself while nothing of it was sent`, () => {
+    const { element } = mount(CEILING, { live: true, unspent: true, sent: 1, ran: MODEL });
+
+    expect(element.textContent).not.toContain(`Applies from your next message`);
+    // SAFETY: the stub keeps the attrs ChatModelPicker bound, and this one is the function its `unpickable` declares.
+    const refused = pickerProps.value[`unpickable`] as (entry: { provider: AgentProvider }) => string | false;
+    expect(refused({ provider: `codex` })).toBe(false);
+});
+
 it(`says an approval carries on with the model the plan was written on`, () => {
     const { element } = mount(CEILING, { live: true, plan: true, sent: 1, ran: MODEL });
 

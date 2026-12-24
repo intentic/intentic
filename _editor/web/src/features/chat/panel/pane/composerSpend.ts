@@ -104,7 +104,7 @@ export const useComposerSpend = (
             } else if (readings === undefined) {
                 void view.send(text, snapshot, context);
             } else {
-                void readings.then(() => view.send(text, snapshot, context));
+                view.conversation.value.turn.back.readFirst(readings, { text, attachments: snapshot }, () => void view.send(text, snapshot, context));
             }
             attachments.value = [];
             editorContext.include.value = false;

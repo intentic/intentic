@@ -37,7 +37,7 @@ const isGuest = ref(false);
 jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest }) }));
 
 // The one daemon read under test: the reading itself.
-const routeChat = jest.fn<(input: ProcedureInput<`agent.routeChat`>) => Promise<ChatRoute>>();
+const routeChat = jest.fn<(input: ProcedureInput<`agent.routeChat`>, options?: { readonly signal?: AbortSignal }) => Promise<ChatRoute>>();
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { routeChat } }) }));
 
 // Claude connected, nothing else: the backend role's setup resolves to its one pin.
@@ -48,7 +48,7 @@ jest.doMock(`../../../models/providers/roleModel`, () => ({
     openingPin: (chain: readonly unknown[]) => chain[0],
 }));
 
-const { SEND_WAIT_MS, chatRouteWait, useChatRoute } = await import("./chatRoute");
+const { SEND_WAIT_MS, chatRouteRead, chatRouteWait, useChatRoute } = await import("./chatRoute");
 type Chat = Parameters<typeof useChatRoute>[0] extends () => infer C ? C : never;
 
 // Only the fields routing reads and writes; a real Conversation drags a transcript and stream along. `notice` and
@@ -56,6 +56,7 @@ type Chat = Parameters<typeof useChatRoute>[0] extends () => infer C ? C : never
 const wearModel = jest.fn();
 const notice = jest.fn<(text: string, standing: string, extra?: { noticeWait?: string }) => number>(() => 7);
 const rewordNotice = jest.fn<(id: number, text: string, extra?: { noticeWait?: string }, standing?: string) => void>();
+const dropLocal = jest.fn<(id: number) => void>();
 const setAuto = jest.fn();
 // What a test sets apart from a fresh chat of this sandbox's, per part of the conversation it lives on.
 interface ChatOver {
@@ -93,7 +94,7 @@ const chatWith = (over: ChatOver = {}): Chat => {
         box: over.box ?? ref(undefined),
         attachments: over.attachments ?? ref([]),
         selection,
-        transcript: { messages: ref([]), notice, rewordNotice, ...over.transcript },
+        transcript: { messages: ref([]), notice, rewordNotice, dropLocal, ...over.transcript },
     } as unknown as Chat;
 };
 
@@ -127,6 +128,7 @@ afterEach(() => {
     setAuto.mockReset();
     notice.mockClear();
     rewordNotice.mockReset();
+    dropLocal.mockReset();
 });
 
 test("both questions open: one call asks for both, and nothing is read until the message is sent", async () => {
@@ -143,9 +145,9 @@ test("both questions open: one call asks for both, and nothing is read until the
     await advanceTimersByTimeAsync(60_000);
     expect(routeChat).not.toHaveBeenCalled();
 
-    await routing.beforeSend(text, false);
+    await routing.beforeSend(text, false)?.done;
     expect(routeChat).toHaveBeenCalledTimes(1);
-    expect(routeChat).toHaveBeenCalledWith({
+    expect(sent()).toEqual({
         prompt: text,
         paths: [`docs/spec.md`, `api/src/totals.ts`],
         editorContext: false,
@@ -169,7 +171,7 @@ test("a role on a model setup answers the model question itself, and the line sa
         role: { id: `backend`, reason: `The message reads like Backend's work.` },
         model: { pick: PICK, reason: `Read the opening message as work for Opus 5.` },
     });
-    await route(chat).beforeSend(WORK, false);
+    await route(chat).beforeSend(WORK, false)?.done;
     expect(chat.selection.actsAs.value).toBe(`backend`);
     expect(wearModel).toHaveBeenCalledTimes(1);
     expect(wearModel).toHaveBeenCalledWith({ provider: `claude`, model: `claude-opus-5`, effort: `max` });
@@ -185,7 +187,7 @@ test("auto model on, role matching off: only the model is asked for", async () =
     settings.value = { ...settings.value, roleRouting: false };
     const chat = chatWith();
     answer({ model: { pick: PICK, reason: `Read the opening message as work for Opus 5.` } });
-    await route(chat).beforeSend(WORK, false);
+    await route(chat).beforeSend(WORK, false)?.done;
     expect(sent()).toMatchObject({ model: true, role: false });
     expect(notice).toHaveBeenCalledWith(`Picking this chat's model…`, `upcoming`, { noticeWait: `chatRoute` });
     expect(chat.selection.actsAs.value).toBeUndefined();
@@ -197,7 +199,7 @@ test("auto model on, role matching off: only the model is asked for", async () =
 test("role matching on, auto model off: only the role is asked for, and Auto is left as the owner set it", async () => {
     const chat = chatWith({ selection: { auto: ref(false) } });
     answer({ role: { id: `backend`, reason: `The message reads like Backend's work.` } });
-    await route(chat).beforeSend(WORK, false);
+    await route(chat).beforeSend(WORK, false)?.done;
     expect(sent()).toMatchObject({ model: false, role: true });
     expect(notice).toHaveBeenCalledWith(`Picking this chat's role…`, `upcoming`, { noticeWait: `chatRoute` });
     expect(chat.selection.actsAs.value).toBe(`backend`);
@@ -227,7 +229,7 @@ test("the chat says the reading is running, and the row settles in place", async
         model: { reason: `Couldn't choose a model for this chat, so it keeps the one it had.` },
         judge: JUDGE,
     });
-    await wait;
+    await wait?.done;
     expect(chatRouteWait(chat)).toBeUndefined();
     expect(rewordNotice).toHaveBeenCalledWith(7, expect.any(String), { noticeWait: undefined }, `happened`);
 });
@@ -238,7 +240,7 @@ test("a half that named nothing is still reported: the call was paid for either 
         role: { reason: `No role fits this message.` },
         model: { reason: `Couldn't choose a model for this chat, so it keeps the one it had.` },
     });
-    await route(chat).beforeSend(`what is a closure exactly?`, false);
+    await route(chat).beforeSend(`what is a closure exactly?`, false)?.done;
     expect(chat.selection.actsAs.value).toBeUndefined();
     expect(wearModel).not.toHaveBeenCalled();
     expect(chat.selection.autoPicked.value).toBe(false);
@@ -249,8 +251,10 @@ test("a half that named nothing is still reported: the call was paid for either 
 
 test("a reading nothing was spent on names no model as having read it", async () => {
     routeChat.mockResolvedValueOnce({ role: { id: `backend`, reason: `Opened in api, which Backend works in.` } });
-    await route(chatWith({ selection: { auto: ref(false) } })).beforeSend(WORK, false);
+    const chat = chatWith({ selection: { auto: ref(false) } });
+    await route(chat).beforeSend(WORK, false)?.done;
     expect(verdict()).toBe(`Acting as Backend. Opened in api, which Backend works in.`);
+    expect(chatRouteRead(chat)).toBe(false);
 });
 
 test("a chat already under way disarms Auto instead of leaving a question nothing will answer", () => {
@@ -265,7 +269,7 @@ test("a chat already under way disarms Auto instead of leaving a question nothin
 
 test("each half has its own floor: a short message is still worth a model, and not yet worth a role", async () => {
     answer({ model: { pick: PICK, reason: `Read the opening message as work for Opus 5.` } });
-    await route(chatWith()).beforeSend(`fix it`, false);
+    await route(chatWith()).beforeSend(`fix it`, false)?.done;
     expect(sent()).toMatchObject({ model: true, role: false });
 
     // Two characters is not a description of work at all: nothing is read, and Auto disarms rather than standing armed.
@@ -278,7 +282,7 @@ test("each half has its own floor: a short message is still worth a model, and n
 test("a chat pointed at a role by hand asks only about the model, and a pick by hand overrules the reading", async () => {
     const pinned = chatWith({ selection: { actsAs: ref(`social`) } });
     answer({ model: { pick: PICK, reason: `Read the opening message as work for Opus 5.` } });
-    await route(pinned).beforeSend(WORK, false);
+    await route(pinned).beforeSend(WORK, false)?.done;
     expect(sent()).toMatchObject({ model: true, role: false });
 
     // The pill pressed before the send does the same for the rest of the chat's life.
@@ -286,7 +290,7 @@ test("a chat pointed at a role by hand asks only about the model, and a pick by 
     const routing = route(chat);
     routing.byHand();
     answer({ model: { pick: PICK, reason: `Read the opening message as work for Opus 5.` } });
-    await routing.beforeSend(WORK, false);
+    await routing.beforeSend(WORK, false)?.done;
     expect(sent(1)).toMatchObject({ model: true, role: false });
 });
 
@@ -301,7 +305,7 @@ test("a hand on either control while the reading ran is the last word", async ()
     // Exactly what selectModel and the role pill do while the call is out.
     chat.selection.apply({ kind: `set`, picks: { auto: false } });
     routing.byHand();
-    await pending;
+    await pending?.done;
     expect(wearModel).not.toHaveBeenCalled();
     expect(chat.selection.actsAs.value).toBeUndefined();
     expect(verdict()).toBe(
@@ -309,13 +313,40 @@ test("a hand on either control while the reading ran is the last word", async ()
     );
 });
 
+test("a reading dropped by a stop leaves the chat as it was, its answer unheard and its one reading unspent", async () => {
+    const chat = chatWith();
+    let resolve!: (value: ChatRoute) => void;
+    routeChat.mockReturnValueOnce(new Promise<ChatRoute>((done) => (resolve = done)));
+    const routing = route(chat);
+    expect(chatRouteRead(chat)).toBe(false);
+    const reading = routing.beforeSend(WORK, false);
+    reading?.drop();
+    expect(routeChat.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(dropLocal).toHaveBeenCalledWith(7);
+    expect(chatRouteWait(chat)).toBeUndefined();
+
+    resolve({ role: { id: `social`, reason: `because` }, model: { pick: PICK, reason: `because` }, judge: JUDGE });
+    await reading?.done;
+    expect(wearModel).not.toHaveBeenCalled();
+    expect(chat.selection.actsAs.value).toBeUndefined();
+    expect(rewordNotice).not.toHaveBeenCalled();
+    // It did go out, which a chat claiming that nothing was sent has to know.
+    expect(chatRouteRead(chat)).toBe(true);
+
+    answer({ model: { pick: PICK, reason: `because` } });
+    await routing.beforeSend(WORK, false)?.done;
+    expect(routeChat).toHaveBeenCalledTimes(2);
+});
+
 test("a second message never buys another reading", async () => {
     answer({ role: { id: `social`, reason: `because` }, model: { pick: PICK, reason: `because` } });
     const chat = chatWith();
     const routing = route(chat);
-    await routing.beforeSend(WORK, false);
+    await routing.beforeSend(WORK, false)?.done;
+    expect(chatRouteRead(chat)).toBe(true);
     expect(routing.beforeSend(`now do the same for the other file`, false)).toBeUndefined();
     expect(routeChat).toHaveBeenCalledTimes(1);
+    expect(chatRouteRead(chat)).toBe(false);
 });
 
 test("a send is not held past the wait, and each half says what the chat keeps instead", async () => {
@@ -323,7 +354,7 @@ test("a send is not held past the wait, and each half says what the chat keeps i
     const chat = chatWith();
     const pending = route(chat).beforeSend(WORK, false);
     await advanceTimersByTimeAsync(SEND_WAIT_MS + 1);
-    await pending;
+    await pending?.done;
     expect(wearModel).not.toHaveBeenCalled();
     expect(chatRouteWait(chat)).toBeUndefined();
     expect(verdict()).toBe(`Couldn't pick a role or model in time; nothing changed.`);
@@ -332,14 +363,14 @@ test("a send is not held past the wait, and each half says what the chat keeps i
     const alone = chatWith();
     const second = route(alone).beforeSend(WORK, false);
     await advanceTimersByTimeAsync(SEND_WAIT_MS + 1);
-    await second;
+    await second?.done;
     expect(verdict()).toBe(`Couldn't pick a model in time; it stays on the current one.`);
 });
 
 test("a failed call reads as no answer rather than an error", async () => {
     routeChat.mockRejectedValue(new Error(`offline`));
     const chat = chatWith();
-    await route(chat).beforeSend(WORK, false);
+    await route(chat).beforeSend(WORK, false)?.done;
     expect(wearModel).not.toHaveBeenCalled();
     expect(chat.selection.actsAs.value).toBeUndefined();
     expect(setAuto).toHaveBeenCalledWith(false);
@@ -348,12 +379,12 @@ test("a failed call reads as no answer rather than an error", async () => {
 test("a guest's chat is never asked about roles, whatever the setting says", async () => {
     isGuest.value = true;
     answer({ model: { pick: PICK, reason: `Read the opening message as work for Opus 5.` } });
-    await route(chatWith()).beforeSend(WORK, false);
+    await route(chatWith()).beforeSend(WORK, false)?.done;
     expect(sent()).toMatchObject({ model: true, role: false });
 });
 
 test("plan mode and the editor chip ride along: facts the words alone cannot carry", async () => {
     answer({ model: { pick: PICK, reason: `because` }, role: { reason: `No role fits this message.` } });
-    await route(chatWith({ selection: { modePick: ref(`plan`) } })).beforeSend(WORK, true);
+    await route(chatWith({ selection: { modePick: ref(`plan`) } })).beforeSend(WORK, true)?.done;
     expect(sent()).toMatchObject({ planMode: true, editorContext: true });
 });

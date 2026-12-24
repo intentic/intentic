@@ -32,7 +32,9 @@ const { conversation } = defineProps<{ conversation: Conversation }>();
 // Destructured once; every host remounts this component (v-if) rather than swapping the prop in place.
 const { provider, harness, model, thinking, fast, effort, account, auto } = conversation.selection;
 const { fastMode, box, activeModel } = conversation;
-const { streaming, generating } = conversation.turn;
+const { streaming, generating, unspent } = conversation.turn;
+// A live turn keeps what it runs on from the moment anything of it is sent; until then a pick here is that turn's own.
+const underway = computed(() => streaming.value && !unspent.value);
 const { messages, pendingPlanMessage } = conversation.transcript;
 const { autoOpen } = conversation.selection;
 
@@ -99,7 +101,7 @@ const unpickable = (entry: PickerEntry): string | false => {
 // on screen changes after it: the logo is the same for every model of a provider. Named by what this window sent the
 // turn on, else what the turn reported.
 const liveTurnNote = computed<string | undefined>(() => {
-    if (!streaming.value) {
+    if (!underway.value) {
         return undefined;
     }
     const running = conversation.selection.sentModel.value ?? activeModel.value ?? undefined;
@@ -203,8 +205,8 @@ const footerVisible = computed(() =>
                     :harness="harness"
                     :model="model"
                     :account="account"
-                    :accounts-locked="generating"
-                    :provider-locked="streaming"
+                    :accounts-locked="generating && underway"
+                    :provider-locked="underway"
                     @select-account="conversation.selection.apply({ kind: `selectAccount`, account: $event })"
                     @select-credential="(pick, named) => conversation.selection.apply({ kind: `selectModel`, pick, account: named })"
                 />
@@ -221,7 +223,7 @@ const footerVisible = computed(() =>
                     :fast="fast"
                     :effort-row="false"
                     :loop-choosable="loopChoosable"
-                    :loop-locked="streaming"
+                    :loop-locked="underway"
                     :fast-notice="fastSpeedNotice"
                     @update="applyRun($event)"
                     @select-harness="conversation.selection.apply({ kind: `selectHarness`, harness: $event })"

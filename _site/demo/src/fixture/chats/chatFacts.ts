@@ -8,8 +8,18 @@ import type { ChatOffer } from "@intentic/sandbox-contract/schemas/chat-state";
    the daemon states it over what its conversation holds (turn-ending.ts chatOf). Read each time a card goes out, so a
    press that moves a card moves its chat with it. */
 
-/** The id a conversation's turns go by here (turn.ts createRun). */
-export const runIdOf = (conversationId: string): string => `run_${conversationId}`;
+const started = new Map<string, number>();
+
+/** The id of the turn on a conversation, or of its last (turn.ts createRun). */
+export const runIdOf = (conversationId: string): string => {
+    const turns = started.get(conversationId);
+    return turns === undefined ? `run_${conversationId}` : `run_${conversationId}_${turns}`;
+};
+
+/** The turn starting now goes by an id of its own, as the daemon's do: a chat tells one turn's rows from another's by it. */
+export const startsRun = (conversationId: string): void => {
+    started.set(conversationId, (started.get(conversationId) ?? 0) + 1);
+};
 
 const rerunOf = ({ next }: AgentSummary): Pick<TurnEnding, "scheduled" | "nextAt"> => {
     if (next?.kind !== `rerun`) {

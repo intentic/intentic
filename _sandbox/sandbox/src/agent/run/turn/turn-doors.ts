@@ -1,13 +1,14 @@
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
-import type { StopResult, StopTurn } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { RerouteTurn, StopResult, StopTurn } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { expectTurn, type LiveRun, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
-import { holdOf, waitingOf } from "../../../conversations/actor/conversation-queue.js";
+import { holdOf, queueView, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { credentialsTravel } from "../../../runners/runner-scheduler.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
+import type { Admitted } from "./unsent/carried-words.js";
 import { applyReply, steerComposed } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
@@ -19,12 +20,15 @@ import { turnPulseOf } from "./turn-pulse.js";
 // The turn engine behind the TurnStarter port: every door a subsystem starts or drives a turn through, over one turn
 // body. Composition binds the body to streamAgent; a suite binds its own, and gets the real run, journal and card logic.
 
-// Whether a stop that names its turn names the live one: by the run's id, or by a message the run carries.
-const names = (target: Exclude<StopTurn, { readonly live: true }>, live: LiveRun | undefined): boolean => {
+// Whether a stop that names its turn names the live one: by the run's id, or by a message the run carries, which one
+// already called back no longer draws.
+const names = (target: Exclude<StopTurn, { readonly live: true }>, live: LiveRun | undefined, admitted: Admitted): boolean => {
     if (live === undefined) {
         return false;
     }
-    return "run" in target ? live.id === target.run : live.rows.some((row) => row.messageId === target.messageId);
+    return "run" in target
+        ? live.id === target.run
+        : live.rows.some((row) => row.messageId === target.messageId) || admitted.carries(target.conversationId, live)?.includes(target.messageId) === true;
 };
 
 // What a stop named: the run by id, a message the run carries, or whatever is live (a caller that cannot name one).
@@ -45,21 +49,31 @@ const phaseOf = (conversationId: string, live: LiveRun | undefined): string => {
     return pulse?.run === live.id && pulse.endedAt === undefined ? "running" : "setting-up";
 };
 
+// Calls the run back where nothing of it has left for its provider and its words are a person's, which the queue can take
+// again; the ids of those messages, or undefined for a turn that can only be stopped.
+const calledBack = (admitted: Admitted, conversationId: string, live: LiveRun | undefined): readonly string[] | undefined => {
+    const messages = live === undefined ? undefined : admitted.carries(conversationId, live);
+    return messages !== undefined && live?.departure?.callBack() === true ? messages : undefined;
+};
+
 // Hard-cancels the live turn, marks it stopped before the unwind, and joins the unwind, so a stop truly frees the lock.
 // A stop naming a turn that is not the live one cancels nothing: it was pressed at one that has ended, or not begun.
 // Each stop is one line, with what it named and how far the turn had got; the request id on the line says who pressed.
+// One that comes before anything of the turn was sent calls it back whole, its messages in the queue again.
 const stopTurn = async (
     daemon: Pick<Services, "conversations" | "logger">,
+    admitted: Admitted,
     target: StopTurn,
 ): Promise<StopResult> => {
     const { conversations } = daemon;
     const { conversationId } = target;
     const live = liveRunOf(conversations, conversationId);
     const said = { conversationId, ...namedBy(target), ...opt("run", live?.id), phase: phaseOf(conversationId, live) };
-    if (!("live" in target) && !names(target, live)) {
+    if (!("live" in target) && !names(target, live, admitted)) {
         daemon.logger.info(said, "turn stop requested: it named no live turn, so nothing was stopped");
         return { stopped: false, ...opt("running", live?.id) };
     }
+    const messages = calledBack(admitted, conversationId, live);
     // Both, since a turn still deciding what it runs on has lent the actor no abort yet: told only of the actor's, a stop
     // pressed right after the send cancelled nothing, waited the whole turn out and answered that it had stopped it.
     live?.cancel?.();
@@ -70,10 +84,32 @@ const stopTurn = async (
         return { stopped: false };
     }
     const askedAt = Date.now();
-    conversations.send(conversationId, { kind: "stop", ending: "stopped" });
+    conversations.send(conversationId, { kind: "stop", ending: messages === undefined ? "stopped" : "unsent" });
     await live?.waitUntilFinished();
-    daemon.logger.info({ ...said, unwoundMs: Date.now() - askedAt }, "turn stop requested: the turn stopped");
-    return { stopped: true };
+    const how = messages === undefined ? "the turn stopped" : "the turn was called back before anything of it was sent";
+    daemon.logger.info({ ...said, unwoundMs: Date.now() - askedAt }, `turn stop requested: ${how}`);
+    return messages === undefined ? { stopped: true } : { stopped: true, unsent: { messages: [...messages], queue: queueView(await admitted.returned(conversationId)) } };
+};
+
+// Moves a turn nothing of which has left yet: called back, its messages pointed at who `routing` names, and let go at once
+// as a turn of their own. The card reads as a turn on its way throughout. Undefined once its request has left, or when
+// it is not the live run: a stop would then end a turn already paid for. The pick stands either way (standing-pick.ts),
+// on the card before the turn comes off it and for the words waiting behind, so one refused here is the next turn's.
+const rerouteTurn = async (daemon: Services, admission: ReturnType<typeof createAdmission>, { conversationId, run, routing }: RerouteTurn): Promise<string | undefined> => {
+    const { agent, harness, model, effort, account } = routing;
+    await daemon.agents.pick(conversationId, { agent, harness, model, effort, account }, Date.now());
+    daemon.conversations.send(conversationId, { kind: "queue-rerouted", routing });
+    const live = liveRunOf(daemon.conversations, conversationId);
+    if (live?.id !== run || live.departure?.here !== true || admission.carries(conversationId, live) === undefined) {
+        return undefined;
+    }
+    const waited = expectTurn(daemon.conversations, conversationId, "rerouted");
+    try {
+        const { unsent } = await stopTurn(daemon, admission, { conversationId, run });
+        return unsent === undefined ? undefined : (await admission.release({ conversationId, routing, ids: unsent.messages })).run;
+    } finally {
+        waited();
+    }
 };
 
 // `services` is read per call, since the port is composed into the very object it reads. Every turn is routed as it comes
@@ -104,7 +140,8 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         steer: (conversationId, steer) => steerComposed(services(), conversationId, steer),
         // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a runner or a link.
         reply: async (reply) => (isNeedId(reply.requestId) ? "missing" : applyReply(services(), reply)),
-        stop: (target) => stopTurn(services(), target),
+        stop: (target) => stopTurn(services(), admission, target),
+        reroute: (move) => rerouteTurn(services(), admission, move),
         // A person's message, one at a time per conversation.
         ...admission,
         // A runner's own wake goes to the parent that owns the conversation, which dispatches its turn (runners/ownership/wake.ts).

@@ -27,6 +27,13 @@ test("a session bound to an account and its turn's token reads back with the bin
     expect(await sessionTokens(key).verify(await sessionTokens(key).sign(session))).toEqual(session);
 });
 
+// The run a session's requests are, which tells the turn's own leaving from any other request of its conversation.
+test("a session naming its run reads back with it", async () => {
+    const key = join(dir, "key");
+    const session = { provider: "claude", upstream: "https://api.anthropic.com", conversationId: "c-1", run: "run-1" };
+    expect(await sessionTokens(key).verify(await sessionTokens(key).sign(session))).toEqual(session);
+});
+
 test("an edited payload, a foreign key and a malformed token are all refused", async () => {
     const signer = sessionTokens(join(dir, "key"));
     const token = await signer.sign({ provider: "claude", upstream: "https://api.anthropic.com" });

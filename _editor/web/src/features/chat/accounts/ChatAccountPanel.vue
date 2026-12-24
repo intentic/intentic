@@ -2,14 +2,13 @@
 import { Button, ui } from "@intentic/ui";
 import { computed, inject, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { PROVIDER_VENDOR } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { modelsOnScreen } from "../../../models/conversations/run/signInOutcome";
 import { accessKnown, anyProviderReady, hasSignIn } from "../../../models/providers/access";
 import { providerWithheld } from "../../../models/providers/aiReach";
 import AccessAsk from "../../../components/access/AccessAsk.vue";
-import { providerDisplayLabel } from "../../../models/providers/providerCatalog";
+import { providerDisplayLabel, providerVendor } from "../../../models/providers/providerCatalog";
 import { turnDefaults } from "../../../models/conversations/run/turnDefaults";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
@@ -67,7 +66,7 @@ const mayConnect = computed(() => canShip.value || holds(`ownAccounts`));
 // sitting on a floor the app picked (turnDefaults.ts), and naming it would tell a first-run reader that some
 // particular vendor is missing from a sandbox where they never asked for one — the app is not any vendor's.
 const chosen = computed(() => turnDefaults.provider.value === provider.value);
-const providerName = computed(() => PROVIDER_VENDOR[provider.value as keyof typeof PROVIDER_VENDOR] ?? providerDisplayLabel(provider.value));
+const providerName = computed(() => providerVendor(provider.value));
 
 // Whether something else in this sandbox can run: then this chat's provider is named (it is a started chat's, or the
 // reader's own pick; a fresh one on the app's floor would already have been moved onto what runs, useChat-accounts.ts)

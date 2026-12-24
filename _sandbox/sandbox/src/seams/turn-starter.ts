@@ -19,6 +19,7 @@ import type {
     QueueSchedule,
     ResumeRouting,
     StopResult,
+    RerouteTurn,
     StopTurn,
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LimitPolicy, RetryPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -224,6 +225,11 @@ export interface TurnStarter {
     // An answer to a card some turn is parked on: `missing` for no such card, `refused` for one addressed elsewhere.
     readonly reply: (reply: AgentReply) => Promise<"settled" | "missing" | { readonly refused: string }>;
     // Hard-cancels the named run, or whatever is live for a caller that cannot name one, and returns once it has
-    // unwound; a named run that is no longer the live one is left alone, and the answer names the one running instead.
+    // unwound; a named run that is no longer the live one is left alone, and the answer names the one running instead. A
+    // person's turn nothing of which has left for its provider is called back whole (`unsent`): not recorded, not
+    // counted, its messages held in the queue.
     readonly stop: (target: StopTurn) => Promise<StopResult>;
+    // Moves such a turn to who `routing` names instead, and answers the run its messages started there; undefined once
+    // its request has left, or when it is not the live one.
+    readonly reroute: (move: RerouteTurn) => Promise<string | undefined>;
 }

@@ -247,11 +247,11 @@ export const taken = (queue: TurnQueue, ids: readonly string[]): TurnQueue =>
 
 /**
  * Puts back at the head what a refusal handed back, held until somebody says go, since sending it again as it is refuses
- * again. A booked message behind them keeps its time.
+ * again, or what a stop called back before it was sent. A booked message behind them keeps its time.
  */
-export const returned = (queue: TurnQueue, items: readonly Omit<QueuedItem, "revision">[]): TurnQueue => {
+export const returned = (queue: TurnQueue, items: readonly Omit<QueuedItem, "revision">[], reason: QueueHold = "refused"): TurnQueue => {
     const back = items.filter((item) => !queue.items.some((waiting) => waiting.id === item.id));
-    return next(queue, [...back.map((item) => rebooked({ ...item, revision: queue.revision + 1 }, undefined)), ...queue.items], "refused");
+    return next(queue, [...back.map((item) => rebooked({ ...item, revision: queue.revision + 1 }, undefined)), ...queue.items], reason);
 };
 
 /**

@@ -24,7 +24,8 @@ export const conversationStatus = (
     coming = false,
 ): AgentStatus => {
     if (state?.phase.kind === "running") {
-        return liveStatus(state.phase.stopping, state.phase.parked);
+        // Called back to go out again elsewhere (agent.rerouteTurn), it never stopped as far as anyone looking is concerned.
+        return coming && state.phase.stopping === "unsent" ? "resuming" : liveStatus(state.phase.stopping, state.phase.parked);
     }
     if (state?.turn.resuming === true) {
         return "resuming";

@@ -1,11 +1,11 @@
 import { clearingSentDraft } from "./drafts";
 import { homeSandboxOf } from "../../fixture/home/sandboxAt";
 import { demoRefusals } from "../account/accounts";
-import { pick, queueDoors, sayOrBook, switchAccount } from "./queue";
+import { pick, queueDoors, rerouteTurn, sayOrBook, stopOrCallBack, switchAccount } from "./queue";
 import { readQuestionDraft, writeQuestionDraft } from "./questionDrafts";
 import { routeChat } from "./chatRoute";
 import { rewindRecord } from "./transcriptEdits";
-import { attach, chooseHandoff, reply, resumeTurn, stopTurn } from "./turns";
+import { attach, chooseHandoff, reply, resumeTurn } from "./turns";
 import type { Doors } from "../doors";
 
 const DEMO_COMMANDS = [
@@ -25,7 +25,8 @@ export const agentDoors = {
     questionDraft: ({ requestId }) => readQuestionDraft(requestId),
     writeQuestionDraft: ({ requestId, base, draft }) => writeQuestionDraft(requestId, base, draft),
     steer: () => ({ delivered: `steered` as const }),
-    stop: (input, call) => stopTurn(input, homeSandboxOf(call.url)),
+    stop: (input, call) => stopOrCallBack(input, homeSandboxOf(call.url)),
+    rerouteTurn: (input, call) => rerouteTurn(input, homeSandboxOf(call.url)),
     resume: (input, call) => resumeTurn(input, homeSandboxOf(call.url)),
     chooseHandoff,
     rewind: (input, call) => rewindRecord(input, homeSandboxOf(call.url)),

@@ -338,8 +338,13 @@ It comes out about half the length. Nothing you wanted said is dropped.`,
     { after: 200, event: { kind: `done` } },
 ];
 
+// How long a turn the visitor sends is prepared before its request leaves, a real one's few seconds cut short: long
+// enough to stop it, or to pick another account, with nothing sent.
+const PREPARING_MS = 2_500;
+
 // Reply to anything the visitor sends; kept short, since a long canned monologue would read as an advert.
 const replyScript = (prompt: string): Beat[] => [
+    { after: PREPARING_MS, event: { kind: `sent` } },
     { after: 250, event: { kind: `init`, model: `claude-sonnet-5` } },
     {
         after: 350,
@@ -386,10 +391,13 @@ export interface Run {
     readonly id: string;
     readonly conversationId: string;
     readonly prompt: string;
+    readonly messageId: string | undefined;
     readonly startedAt: number;
     resolve: (requestId: string, reply: AgentReply) => void;
     /** Attach a consumer: rows so far, then live until the run ends or it goes away. */
     attach: (sink: StreamSink<AttachFrame>) => void;
+    /** Whether nothing of it has been sent yet: a stop then takes every row it drew with it. */
+    unsent: () => boolean;
     stop: () => void;
 }
 
@@ -466,16 +474,18 @@ const play = async (beats: readonly Beat[], publish: (event: AgentEvent) => void
 
 // Entries are numbered as the daemon numbers them: 1-based `seq`.
 /** Build a run from a beat script; `watch` hears every event it plays, as the daemon's registry does. */
-export const createRun = (conversationId: string, prompt: string, beats: readonly Beat[], now: number, watch?: (event: AgentEvent) => void): Run => {
+export const createRun = (conversationId: string, prompt: string, beats: readonly Beat[], now: number, watch?: (event: AgentEvent) => void, messageId?: string): Run => {
     const parks = new Parks();
     const signal = { stopped: false };
-    const fold = new TranscriptFold(prompt.length > 0 ? [userRow(prompt, now, [])] : []);
+    const fold = new TranscriptFold(prompt.length > 0 ? [userRow(prompt, now, [], messageId)] : []);
     // Facts replayed to every attach, so a late-joining window still learns model and spend.
     const facts: Entry[] = [];
     let seq = 0;
     const sinks = new Set<StreamSink<AttachFrame>>();
     let ended = false;
     const id = runIdOf(conversationId);
+    // A script that names the moment its request leaves is being prepared until then; one that names none has left.
+    let unsent = beats.some(({ event }) => event.kind === `sent`);
 
     const deliver = (entry: Entry): void => {
         for (const sink of sinks) {
@@ -489,6 +499,7 @@ export const createRun = (conversationId: string, prompt: string, beats: readonl
 
     const publish = (event: AgentEvent): void => {
         watch?.(event);
+        unsent &&= event.kind !== `sent`;
         for (const patch of fold.apply(event)) {
             deliver({ kind: `patch`, seq: ++seq, patch });
         }
@@ -499,9 +510,12 @@ export const createRun = (conversationId: string, prompt: string, beats: readonl
         }
     };
 
-    const finish = (ending: `settled` | `stopped`): void => {
+    const finish = (ending: `settled` | `stopped` | `unsent`): void => {
         for (const patch of fold.finish(ending)) {
             deliver({ kind: `patch`, seq: ++seq, patch });
+        }
+        if (ending === `unsent`) {
+            publish({ kind: `unsent` });
         }
         ended = true;
         for (const sink of sinks) {
@@ -528,20 +542,22 @@ export const createRun = (conversationId: string, prompt: string, beats: readonl
         id,
         conversationId,
         prompt,
+        messageId,
         startedAt: now,
         resolve: (requestId, reply) => parks.settle(requestId, reply),
         stop: () => {
             signal.stopped = true;
             parks.drop();
-            finish(`stopped`);
+            finish(unsent ? `unsent` : `stopped`);
         },
+        unsent: () => unsent && !ended,
         attach: (sink) => {
             // Head carries the story so far; facts replay next, then live entries. Each row is stamped with the run that
             // made it, as the daemon stamps them (turn-runs.ts `rows`): it is how the chat finds this run's rows on a
             // re-attach and draws the head over them. Unstamped, every re-attach (the client's 30 s silence watchdog
             // re-attaches a run parked on its plan) landed below them, and the hero's chat told its prompt again each time.
             const rows: TranscriptRow[] = fold.rows.map((row) => ({ ...structuredClone(row), run: id }));
-            sink.emit({ kind: `attached`, run: id, startedAt: now, seq, rows });
+            sink.emit({ kind: `attached`, run: id, startedAt: now, seq, rows, ...(unsent && !ended ? { unsent: true } : {}) });
             for (const fact of facts) {
                 sink.emit(fact);
             }
@@ -580,5 +596,5 @@ export const featuredRun = (conversationId: string, now: number, watch?: (event:
               watch,
           );
 
-export const visitorRun = (conversationId: string, prompt: string, now: number, watch?: (event: AgentEvent) => void): Run =>
-    createRun(conversationId, prompt, replyScript(prompt), now, watch);
+export const visitorRun = (conversationId: string, prompt: string, now: number, watch?: (event: AgentEvent) => void, messageId?: string): Run =>
+    createRun(conversationId, prompt, replyScript(prompt), now, watch, messageId);

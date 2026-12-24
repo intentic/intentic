@@ -15,7 +15,8 @@ import { FreshStartSchema, HandedOffSchema, HandoffOfferSchema } from "../schema
 import { ContextPruneSchema, OutputRepairsSchema } from "../schemas/providers/usage.js";
 import { SwitchedSchema } from "../schemas/providers/switched.js";
 import { AgentCommandSchema, browserHelpRequest, capabilityOfferRequest, CapabilityOutcomeSchema, ContextUsageSchema, credentialOfferRequest, CredentialReceiptSchema, pageAskRequest, PageSchema, PermissionRequestSchema, PlanRequestSchema, QuestionRequestSchema, terminalHelpRequest, TodoItemSchema, ToolCallContentSchema, ToolCallLocationSchema, ToolCallStatusSchema, ToolKindSchema, walletEvents } from "./requests.js";
-import { TranscriptPatchSchema, TranscriptRowSchema, TurnNoteSchema } from "./transcript.js";
+import { AttachHeadSchema } from "./attach/attach-head.js";
+import { TranscriptPatchSchema, TurnNoteSchema } from "./transcript.js";
 import { TranscriptEditorContextSchema } from "./prompt-origins.js";
 import { ReviewFindingsSchema } from "./review.js";
 import { agentNoticeEvent, agentStatusEvent } from "./agent-ui.js";
@@ -187,6 +188,11 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
     // The SDK's init handshake; carries the model it actually resolved for the turn.
     // `prompt` names the parts the cache is keyed on, so a later turn can say which of them changed.
     z.object({ kind: z.literal("init"), model: z.string(), prompt: PromptFingerprintSchema.optional() }),
+    // The turn's first request has left for its provider. Until then nothing of it was sent anywhere, and a stop calls it
+    // back whole (AttachFrame `unsent`, StopResult `unsent`).
+    z.object({ kind: z.literal("sent") }),
+    // The turn was called back before then: its rows are gone, and nothing of it will be sent. It may be a while unwinding.
+    z.object({ kind: z.literal("unsent") }),
     // The pre-turn snapshot id, emitted once before the provider stream so the client can offer
     // restore-to-before-this-message. Absent on an isolated turn or when the tree was already clean.
     // `index` is the message's position in the transcript, which the rewind route addresses by; absent on a turn with
@@ -540,6 +546,8 @@ export const TURN_FACT_KINDS = [
     "session",
     "worktree",
     "init",
+    "sent",
+    "unsent",
     "terminal",
     "browser",
     "commands",
@@ -570,15 +578,7 @@ export const TurnFactSchema = z.discriminatedUnion("kind", factMembers) as unkno
 // The /agent/attach stream: a head with rows so far, then patches and facts as they land, then `end`. Facts replay on
 // every attach so a late joiner learns the turn's standing; patches never do.
 export const AttachFrameSchema = z.discriminatedUnion("kind", [
-    z.object({
-        kind: z.literal("attached").describe("The first frame, identifying the run you have joined and handing you its transcript so far."),
-        run: z.string().describe("The run's id."),
-        startedAt: z.number().describe("When it started, in milliseconds, so a window joining late can show how long it has been going."),
-        seq: z.number().describe("How many frames the run has produced so far. A fact at or below this number is being replayed; a patch is never."),
-        rows: z
-            .array(TranscriptRowSchema)
-            .describe("The turn's rows as they stand: what was asked, and everything the agent has said and done since. Draw these, then apply the patches that follow."),
-    }),
+    AttachHeadSchema,
     z.object({
         kind: z.literal("patch").describe("One change to the run's rows."),
         seq: z.number().describe("Its position in the run, counting from one."),

@@ -50,7 +50,7 @@ const selectionOf = () => {
         transcript,
         box: ref<string | undefined>(),
         queue: shallowRef<ConversationQueue | undefined>(),
-        turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating) },
+        turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating), unspent: computed(() => false), moveTurn: () => false },
         peek: ref(true),
     };
     const notices = (): string[] => transcript.messages.value.filter((message) => message.role === `notice`).map((message) => message.text);

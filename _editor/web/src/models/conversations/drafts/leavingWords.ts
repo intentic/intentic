@@ -10,6 +10,9 @@ export class LeavingWords {
     // unchanged they keep it, so a daemon that took them after all answers the resend rather than delivering it twice.
     private unanswered: { readonly id: string; readonly text: string } | undefined;
 
+    // Whether the last words to leave asked for a fresh session (takeFresh).
+    private wentFresh = false;
+
     constructor(private readonly composer: Pick<Conversation, "draft" | "attachments" | "startFresh">) {}
 
     /** The id a message goes out under: the one it was sent with before, when these are the same words handed back unanswered. */
@@ -27,15 +30,21 @@ export class LeavingWords {
         const { startFresh } = this.composer;
         const asked = startFresh.value;
         startFresh.value = false;
+        this.wentFresh = asked;
         return asked ? true : undefined;
     }
 
-    /** Words the daemon never took go back where they were typed, ahead of anything typed since, under the id they went out with. */
-    giveBack(sent: SentMessage, messageId: string): void {
+    /** The last words to leave came back unsent: the Start fresh they carried is asked for again with them. */
+    freshAgain(): void {
+        this.composer.startFresh.value ||= this.wentFresh;
+    }
+
+    /** Words the daemon never took go back where they were typed, ahead of anything typed since, under the id they went out with, if any. */
+    giveBack(sent: Pick<SentMessage, "text" | "attachments"> & Partial<SentMessage>, messageId?: string): void {
         const { draft, attachments, startFresh } = this.composer;
         draft.value = draft.value.trim() === `` ? sent.text : `${sent.text}\n\n${draft.value}`;
         startFresh.value ||= sent.startFresh === true;
         attachments.value = [...sent.attachments.map(chipOf), ...attachments.value];
-        this.unanswered = { id: messageId, text: draft.value.trim() };
+        this.unanswered = messageId === undefined ? undefined : { id: messageId, text: draft.value.trim() };
     }
 }

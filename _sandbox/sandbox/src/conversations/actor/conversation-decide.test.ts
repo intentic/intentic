@@ -6,9 +6,9 @@ import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import { opt } from "../../opt.js";
 import type { Ending, FailedEnding, PersistedAgent } from "../registry/agents-store.js";
 import { ASK_MAX_CHARS, type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type SettleFlush } from "./conversation-decide.js";
-import { hold, joined, NO_QUEUE, released, rescheduled, scheduled } from "./conversation-queue.js";
+import { hold, joined, NO_QUEUE, released, rescheduled, returned, scheduled } from "./conversation-queue.js";
 import { answers, repeatedFailure } from "./turn-failure.js";
-import { type ConversationState, freshRuntime, idleConversation, NO_USAGE, type ParkedCard, type StopEnding } from "./conversation-state.js";
+import { type ConversationState, type EntryBefore, freshRuntime, idleConversation, NO_USAGE, type ParkedCard, type StopEnding } from "./conversation-state.js";
 
 // Every transition the conversation's one writer makes, as a table: the state an event meets, what it leaves, the
 // effects in the order they must run, and the answer. Pure, so each row is the whole story of one event.
@@ -21,6 +21,8 @@ const UNATTENDED: BeginTurn = { ...OPENING, prompt: "Picking this back up." };
 const ENTRY: PersistedAgent = isolatedAgent([]);
 const ARCHIVED: PersistedAgent = { ...ENTRY, archivedAt: 2_000 };
 const SESSIONED: PersistedAgent = { ...ENTRY, sessionId: "s-0" };
+// What a turn's begin keeps of the entry, for a call back to leave it as it was.
+const standing = ({ ending, sessionId, profile, pick }: PersistedAgent): EntryBefore => ({ ending, sessionId, profile, pick });
 // The in-flight record a journalled run files for its turn.
 const IN_FLIGHT: JournalledTurn = { kind: "turn", turn: { conversationId: "c1", prompt: "go" }, startedAt: 900, attempts: 0 };
 
@@ -89,7 +91,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, promptToFile: OPENING.prompt },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(ENTRY), promptToFile: OPENING.prompt },
             land: { held: 2 },
         },
         effects: [
@@ -108,7 +110,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" } },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(SESSIONED) },
         },
         effects: [
             { kind: "entry-opened", turn: OPENING },
@@ -127,7 +129,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" } },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(SESSIONED) },
             journal: { run: "run-1", entry: IN_FLIGHT, written: true },
         },
         effects: [
@@ -244,7 +246,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, promptToFile: UNATTENDED.prompt },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(ENTRY), promptToFile: UNATTENDED.prompt },
         },
         effects: [
             { kind: "entry-opened", turn: UNATTENDED },
@@ -607,7 +609,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" } },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(SESSIONED) },
         },
         effects: [
             { kind: "entry-opened", turn: OPENING },
@@ -965,6 +967,13 @@ const rows: readonly Row[] = [
         effects: [{ kind: "queue-written", queue: hold(WAITING, "stopped") }, { kind: "persist" }, { kind: "broadcast" }],
     },
     {
+        name: "words a stop called back go to the head of the queue, held as the stop holds what waits behind them",
+        from: { ...idle(), queue: joined(NO_QUEUE, LATER) },
+        event: { kind: "queue-returned", items: [QUEUED], hold: "stopped" },
+        to: { ...idle(), queue: returned(joined(NO_QUEUE, LATER), [QUEUED], "stopped") },
+        effects: [{ kind: "queue-written", queue: returned(joined(NO_QUEUE, LATER), [QUEUED], "stopped") }, { kind: "persist" }, { kind: "broadcast" }],
+    },
+    {
         name: "a stop leaves a scheduled send booked: it goes at its time, not never",
         from: { ...running(), queue: BOOKED },
         event: { kind: "stop", ending: "stopped" },
@@ -1035,7 +1044,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, promptToFile: OPENING.prompt, keptWarm: { forMs: NOW - 1_000, refreshes: 3 } },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(ENTRY), promptToFile: OPENING.prompt, keptWarm: { forMs: NOW - 1_000, refreshes: 3 } },
         },
         effects: [
             { kind: "entry-opened", turn: OPENING },
@@ -1053,7 +1062,7 @@ const rows: readonly Row[] = [
         to: {
             ...idleConversation(),
             phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, promptToFile: OPENING.prompt },
+            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(ENTRY), promptToFile: OPENING.prompt },
         },
         effects: [
             { kind: "entry-opened", turn: OPENING },
@@ -1178,6 +1187,15 @@ describe("the settle", () => {
     test("a stopped turn is cut short, and says which ending it chose", () => {
         const decision = decide(running({ stopping: "stopped" }), { kind: "settle" }, NOW, ENTRY);
         expect(flushOf(decision)).toMatchObject({ ranTurn: true, stopped: "stopped", ending: "cut" });
+    });
+
+    test("a turn called back unsent hands back what its begin found, and forgets the ending it set aside", () => {
+        const before = standing(SESSIONED);
+        const decision = decide(running({ stopping: "unsent" }, { entryBefore: before, endingBefore: { kind: "idle" } }), { kind: "settle" }, NOW, ENTRY);
+        expect(flushOf(decision)).toMatchObject({ stopped: "unsent", before });
+        expect(decision.state.turn).toMatchObject({ entryBefore: undefined, endingBefore: undefined });
+        // Any other ending keeps no copy of the entry.
+        expect(flushOf(decide(running({ stopping: "stopped" }, { entryBefore: before }), { kind: "settle" }, NOW, ENTRY))).not.toHaveProperty("before");
     });
 
     test("a failed turn is cut short, and carries its failure", () => {

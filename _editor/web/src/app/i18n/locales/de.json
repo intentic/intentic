@@ -4719,6 +4719,8 @@
         },
         "chatTurnStatus": {
             "attemptNothingLost": "(Versuch {attempt}, nichts verloren)",
+            "preparing": "Bereitet vor",
+            "preparingUnsent": "Bereitet vor, noch nichts gesendet",
             "providerAtCapacity": "Der Modellanbieter ist an der Kapazitätsgrenze: {retry}",
             "providerNotResponding": "Der Modellanbieter antwortet nicht: {retry}",
             "providerRateLimiting": "Der Modellanbieter drosselt: {retry}",
@@ -4727,6 +4729,10 @@
             "retryingIn": "versucht es erneut in {wait}",
             "thinking": "Denkt",
             "waitingOnSubagents": "Wartet auf {count} Subagenten | Wartet auf {count} Subagenten"
+        },
+        "chatUnsentNote": {
+            "nothingSent": "An {provider} wurde nichts gesendet",
+            "onlyRead": "Nur gesendet, um Rolle oder Modell zu wählen"
         },
         "sendAvailability": {
             "spent": "Kontingent aufgebraucht; der Zeitpunkt der Zurücksetzung ist unbekannt. Wähle ein anderes Konto oder Modell oder warte, bis wieder Kontingent verfügbar ist.",

@@ -4719,6 +4719,8 @@
         },
         "chatTurnStatus": {
             "attemptNothingLost": "(próba {attempt}, nic nie przepadło)",
+            "preparing": "Przygotowuje",
+            "preparingUnsent": "Przygotowuje, nic jeszcze nie wysłano",
             "providerAtCapacity": "Dostawca modelu jest przeciążony: {retry}",
             "providerNotResponding": "Dostawca modelu nie odpowiada: {retry}",
             "providerRateLimiting": "Dostawca modelu ogranicza liczbę zapytań: {retry}",
@@ -4727,6 +4729,10 @@
             "retryingIn": "ponawia za {wait}",
             "thinking": "Myśli",
             "waitingOnSubagents": "Czeka na {count} podagenta | Czeka na {count} podagenty | Czeka na {count} podagentów"
+        },
+        "chatUnsentNote": {
+            "nothingSent": "Nic nie wysłano do {provider}",
+            "onlyRead": "Wysłano tylko po to, by wybrać rolę lub model"
         },
         "sendAvailability": {
             "spent": "Limit wyczerpany; czas odnowienia jest nieznany. Wybierz inne konto lub model albo poczekaj na odnowienie limitu.",

@@ -4719,6 +4719,8 @@
         },
         "chatTurnStatus": {
             "attemptNothingLost": "(tentative {attempt}, rien de perdu)",
+            "preparing": "Prépare",
+            "preparingUnsent": "Prépare, rien n’est encore envoyé",
             "providerAtCapacity": "Le fournisseur du modèle est à pleine capacité : {retry}",
             "providerNotResponding": "Le fournisseur du modèle ne répond pas : {retry}",
             "providerRateLimiting": "Le fournisseur du modèle limite le débit : {retry}",
@@ -4727,6 +4729,10 @@
             "retryingIn": "nouvelle tentative dans {wait}",
             "thinking": "Réfléchit",
             "waitingOnSubagents": "En attente de {count} sous-agent | En attente de {count} sous-agents"
+        },
+        "chatUnsentNote": {
+            "nothingSent": "Rien n’a été envoyé à {provider}",
+            "onlyRead": "Envoyé seulement pour choisir le rôle ou le modèle"
         },
         "sendAvailability": {
             "spent": "Quota épuisé ; la date de réinitialisation est inconnue. Choisissez un autre compte ou modèle, ou attendez que le quota soit à nouveau disponible.",

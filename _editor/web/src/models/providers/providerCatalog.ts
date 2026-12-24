@@ -8,6 +8,7 @@ import {
     isEndpointProvider,
     isTrialProvider,
     modelsFor,
+    PROVIDER_VENDOR,
     providerLabel,
 } from "@intentic/sandbox-contract/models/agent-catalog";
 import { KEY_PROVIDERS, keyBeside, keyNamedByDefault } from "@intentic/sandbox-contract/models/key-providers";
@@ -247,6 +248,9 @@ export const providerDisplayLabel = (provider: AgentProvider): string =>
     goneKeyLabel(provider) ??
     endpointIdOf(provider) ??
     providerLabel(provider);
+
+/** Who a turn on this provider is sent to, as the subject of a sentence ("Claude", not "Claude Code"). */
+export const providerVendor = (provider: AgentProvider): string => PROVIDER_VENDOR[provider as NativeProvider] ?? providerDisplayLabel(provider);
 
 // The name of the API key a provider id runs on, as the reader knows it (providerDisplayLabel), or nothing for a login, a
 // local model, or a key since removed: a session card names it where it would name the account that paid.

@@ -8,6 +8,7 @@ import { accountOf, type HeldPick, type PickAction, type PickWorld, reduceSelect
 const WORLD: PickWorld = {
     streaming: false,
     generating: false,
+    unspent: false,
     session: undefined,
     local: true,
     rememberedModel: (provider) => `${provider}-model`,
@@ -19,6 +20,7 @@ const WORLD: PickWorld = {
     // An Anthropic key is filed under Claude, whose catalog spells Opus 5.5 with its date.
     modelOnKeySignIn: (from, to, model) => (from === `endpoint/anthropic` && to === `claude` && model === `claude-opus-5-5` ? `claude-opus-5-5-20261201` : undefined),
 };
+const AUTO_PICK = { provider: AUTO_PROVIDER, value: `` };
 const LIVE: PickWorld = { ...WORLD, streaming: true, generating: true };
 // A turn parked on a card: live, and not generating.
 const PARKED: PickWorld = { ...WORLD, streaming: true };
@@ -487,6 +489,44 @@ describe(`what a fork and a restore write`, () => {
             selection: { ...SEEDED, actsAs: `maya`, modePick: `plan` },
             effects: {},
         });
+    });
+});
+
+// The live turn is still being prepared: the reader's own pick lands on it (TurnClient.moveTurn), as on an idle chat.
+describe(`a live turn nothing of which was sent`, () => {
+    const UNSPENT: PickWorld = { ...LIVE, unspent: true, session: CLAUDE_SESSION };
+
+    it(`holds none of the reader's picks back, and owes each a divider should the turn stay where it is`, () => {
+        const provider = reduceSelection(SENT, { kind: `selectProvider`, provider: `codex` }, UNSPENT);
+        expect(provider.selection).toMatchObject({ provider: `codex`, model: `codex-model`, switchedMidTurn: true });
+        expect(provider.effects.tell).toBe(true);
+        const model = reduceSelection(SENT, { kind: `selectModel`, pick: { provider: `codex`, value: `gpt` }, account: `c-1` }, UNSPENT);
+        expect(model.selection).toMatchObject({ provider: `codex`, model: `gpt`, pickedAccount: `c-1`, switchedMidTurn: true });
+        const account = reduceSelection(SENT, { kind: `selectAccount`, account: `second` }, UNSPENT);
+        expect(account.selection).toMatchObject({ pickedAccount: `second`, switchedMidTurn: true });
+        expect(account.effects.tell).toBe(true);
+        expect(reduceSelection(SENT, { kind: `selectHarness`, harness: `claude-code` }, UNSPENT).selection).toMatchObject({ harness: `claude-code`, switchedMidTurn: true });
+    });
+
+    it(`keeps the app's own moves and Auto waiting, which no turn follows`, () => {
+        for (const action of [{ kind: `repointProvider`, provider: `codex` }, { kind: `setAuto`, auto: true }, { kind: `selectModel`, pick: AUTO_PICK }] satisfies PickAction[]) {
+            expect(reduceSelection(SENT, action, UNSPENT).selection).toBe(SENT);
+        }
+    });
+
+    it(`measures the next swap from the pick the turn moved onto, or from where it stood once the turn is called back`, () => {
+        const picked: Selection = { ...SENT, model: `other`, switchedMidTurn: true };
+        const moved = reduceSelection(picked, { kind: `moved` }, UNSPENT).selection;
+        expect(moved).toEqual({ ...picked, sent: { ...SENT_ON_CLAUDE, model: `other`, over: CLAUDE_SESSION }, switchedMidTurn: false });
+        expect(reduceSelection(moved, { kind: `calledBack`, sent: SENT_ON_CLAUDE, spent: undefined }, UNSPENT).selection).toEqual({ ...moved, sent: SENT_ON_CLAUDE });
+    });
+
+    it(`has the account pick the turn spent stand again, but for one made since or for another account`, () => {
+        const calledBack = (selection: Selection): string | undefined =>
+            reduceSelection(selection, { kind: `calledBack`, sent: undefined, spent: `second` }, UNSPENT).selection.pickedAccount;
+        expect(calledBack({ ...SENT, account: `second` })).toBe(`second`);
+        expect(calledBack({ ...SENT, account: `second`, pickedAccount: `third` })).toBe(`third`);
+        expect(calledBack({ ...SENT, provider: `codex`, account: undefined })).toBeUndefined();
     });
 });
 

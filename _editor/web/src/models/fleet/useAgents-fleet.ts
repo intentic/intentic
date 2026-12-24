@@ -223,7 +223,7 @@ export const forgetFleet = (): void => {
 // its composer: from the press its card is that composer's draft, where it stood (Active), and never the sandbox's row
 // on its way out. That row goes idle with an empty queue first and is forgotten only once the conversation's records
 // are gone, seconds later, and read alone it stood in Finished for them, then vanished, then came back as a draft.
-// Also after the answer, for a row a roster frame still lists (TurnClient.takingBack). A conversation that has run, or
+// Also after the answer, for a row a roster frame still lists (TakeBack.takingBack). A conversation that has run, or
 // that keeps anything else waiting, is more than the message, and its row is the card.
 export const leavesWithItsMessage = (
     tab: Pick<TabFacts, "standing" | "takingBack">,

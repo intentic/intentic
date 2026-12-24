@@ -34,10 +34,10 @@ const account = (id: string, over: Partial<OauthAccount> = {}): OauthAccount => 
 const CLAUDE_SESSION: SessionRef = { id: `s-1`, provider: `claude`, account: `a1`, harness: `native` };
 
 const chatOf = () => {
-    const live = reactive({ streaming: false, generating: false });
+    const live = reactive({ streaming: false, generating: false, unspent: false });
     const transcript = new TranscriptView(() => undefined, unstubbed<TranscriptHost>(`transcriptHost`, {}));
     const box = ref<string | undefined>();
-    const turn = { streaming: computed(() => live.streaming), generating: computed(() => live.generating) };
+    const turn = { streaming: computed(() => live.streaming), generating: computed(() => live.generating), unspent: computed(() => live.unspent), moveTurn: () => false };
     const host = {
         conversationId: `c-1`,
         error: ref<string | null>(null),
@@ -213,4 +213,16 @@ it(`names no account for another sandbox's chat, which spends none of these`, ()
     const { chat } = chatOf();
     chat.box.value = `sb-elsewhere`;
     expect(signInOn(chat)).toBeUndefined();
+});
+
+// Nothing of the turn has gone to its provider: the pick is that turn's own (TurnClient.moveTurn), so no row waits for it.
+it(`waits for no turn nothing of which was sent`, async () => {
+    const { chat, live } = chatOf();
+    Object.assign(live, { streaming: true, generating: true });
+    expect(signInLock(chat, { provider: `claude`, account: `a2` })).toBe(`Pick another account once this turn ends`);
+    expect(signInLock(chat, { provider: `codex`, account: undefined })).toBe(`Pick another provider once this turn ends`);
+    live.unspent = true;
+    expect(signInLock(chat, { provider: `claude`, account: `a2` })).toBeUndefined();
+    await pickSignIn(chat, { provider: `codex`, account: undefined });
+    expect(chat.selection.provider.value).toBe(`codex`);
 });

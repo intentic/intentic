@@ -340,3 +340,44 @@ describe("a token the model made up", () => {
         expect(takeCoinedCall(id)).toEqual([tokenOf("PERSON", 1)]);
     });
 });
+
+// What a stop pressed while a turn is still being prepared relies on: the gateway is where its first request is seen going.
+describe("a turn's request, asked about as it goes", () => {
+    const asking = async (may: boolean, session: { readonly run?: string }) => {
+        const fake = privacySliceFake({ policy: { mode: "on" } });
+        const provider = upstream(echoTokens);
+        const asked: string[] = [];
+        const app = new Hono<AppEnv>();
+        app.all(
+            "/privacy/gateway/:session/*",
+            createGatewayRoute({
+                shield: fake.privacyShield,
+                warn: () => undefined,
+                fetch: provider.fetch,
+                leaves: (conversationId, run) => {
+                    asked.push(`${conversationId} ${run} ${provider.seen.length}`);
+                    return may;
+                },
+            }),
+        );
+        const base = await fake.privacyShield.baseUrlFor({ provider: "claude", upstream: "https://api.anthropic.com", conversationId: "c-1", ...session });
+        const answer = await app.request(`${new URL(base ?? "").pathname}/v1/messages`, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: "Bearer sk-oauth" },
+            body: JSON.stringify(request("nothing private")),
+        });
+        return { asked, sent: provider.seen.length, status: answer.status };
+    };
+
+    test("goes once its run may leave, and the run hears before the provider does", async () => {
+        expect(await asking(true, { run: "run-1" })).toEqual({ asked: ["c-1 run-1 0"], sent: 1, status: 200 });
+    });
+
+    test("never reaches the provider when its run was called back", async () => {
+        expect(await asking(false, { run: "run-1" })).toEqual({ asked: ["c-1 run-1 0"], sent: 0, status: 499 });
+    });
+
+    test("is nobody's turn when the session names no run, and goes", async () => {
+        expect(await asking(false, {})).toEqual({ asked: [], sent: 1, status: 200 });
+    });
+});

@@ -11,14 +11,16 @@ import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { type AttachedRun, type AttachEntry, type AttachHead, claimRun, freeRun, type LiveRun, RUN_RETAINED_MS, RUNS } from "../../../conversations/actor/conversation-holdings.js";
 import type { BeginRefusal } from "../../../conversations/actor/conversation-decide.js";
+import { Departure } from "../../../conversations/departure/departure.js";
 import type { DomainEvents } from "../../../seams/domain-events.js";
-import type { ConversationTurn, RoutedTurn, TurnInput, TurnStarter } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, RoutedTurn, TurnStarter } from "../../../seams/turn-starter.js";
 import type { JournalledTurn } from "../../../store/journals/turn-journal.js";
 import { opt } from "../../../opt.js";
 import { commandListOf, recordCommands } from "../../providers/agent-commands.js";
 import { Mailbox } from "../../../seams/frame-backlog.js";
 import { turnPulseOf } from "./turn-pulse.js";
 import { notedArtifacts, type RecordPorts, settleRecord, type TurnArtifacts } from "./settle/settle-record.js";
+import { ENDED_FAILURE_CHARS, endingOf, startedByOf } from "./settle/run-lines.js";
 import { settledOf } from "./settle/turn-closing.js";
 import { StandingFacts } from "./attach/standing-facts.js";
 import { planAnswerRows } from "./plan-answer.js";
@@ -69,6 +71,7 @@ export class TurnRun implements LiveRun {
     });
     // Aborted by a stop, whatever the turn has got to; the turn runs under its signal.
     private readonly cancelling = new AbortController();
+    readonly departure: Departure;
 
     constructor(
         // The user's message the turn opens with, or the notice standing in for a repeated one; for a run carried on
@@ -83,6 +86,7 @@ export class TurnRun implements LiveRun {
         this.fold = new TranscriptFold(opening, Date.now);
         // A run carried on after a restart keeps the ids its rows were drawn under, which the windows showing it hold.
         this.rowIds = new RunRowIds(opening);
+        this.departure = new Departure(id, (gone) => (gone ? this.push({ kind: "sent" }) : this.publish(this.fold.finish("unsent"), { kind: "unsent" })));
     }
 
     // Whose words it answers, and whether the journal holds it: said once, as it starts.
@@ -140,12 +144,19 @@ export class TurnRun implements LiveRun {
     }
 
     push(event: AgentEvent): void {
-        const notes = planAnswerRows(this.fold.rows, event);
-        this.publish([...this.fold.apply(event), ...notes.flatMap((row) => this.fold.note(row))], isTurnFact(event) ? event : undefined);
+        // One called back took its rows with it: what it says while it unwinds is drawn nowhere.
+        if (!this.departure.calledBack) {
+            const notes = planAnswerRows(this.fold.rows, event);
+            this.publish([...this.fold.apply(event), ...notes.flatMap((row) => this.fold.note(row))], isTurnFact(event) ? event : undefined);
+        }
         for (const listener of this.listeners) {
             listener.push(event);
         }
         this.watch?.(event);
+        // An answer is proof its request left, however it went.
+        if (this.departure.here && this.fold.rows.some((row) => row.role === "assistant")) {
+            this.departure.left();
+        }
     }
 
     // A row the daemon writes on the turn's behalf (a decision's notice, feedback answering a card).
@@ -155,8 +166,10 @@ export class TurnRun implements LiveRun {
 
     // The run's last rows, and the end of its hold on the conversation. Its followers' streams stay open until it is on
     // the record too (recordedNow): a reader that asks the record for the run once its stream ends then finds it there.
+    // One called back before its request left ends unsent, however its unwinding went.
     finish(ending: TurnEnding = "settled"): void {
-        this.publish(this.fold.finish(ending));
+        this.departure.over();
+        this.publish(this.fold.finish(this.departure.calledBack ? "unsent" : ending));
         this.finishedAt = Date.now();
         this.wake();
     }
@@ -216,6 +229,7 @@ export class TurnRun implements LiveRun {
             startedAt: this.startedAt,
             seq: this.seq,
             rows: this.rows.map((row) => structuredClone(row)),
+            ...opt("unsent", this.departure.here ? (true as const) : undefined),
         };
         // A run finished but not yet recorded keeps a late follower too: its head is the whole run, and its end comes with
         // the record.
@@ -316,49 +330,8 @@ export interface RunDeps {
     readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state">;
     readonly events: Pick<DomainEvents, "publish">;
     // Where the run's accepted and ended lines go; a suite with no logger writes none.
-    readonly logger?: Pick<Logger, "info">;
+    readonly logger?: Pick<Logger, "info" | "warn">;
 }
-
-// How much of a failure's sentence the ended line keeps: the failure's own line has it whole.
-const ENDED_FAILURE_CHARS = 200;
-
-/**
- * Who or what started a turn, as one word a log line is filtered on: a run carried on after a restart, a re-run (of a
- * restart's cut turn, a parked card's answer, a person's Continue, a held turn), else whoever is speaking.
- */
-export const startedByOf = (turn: Pick<TurnInput, "resume" | "speaker">, carried: boolean): string => {
-    if (carried) {
-        return "rehydrate";
-    }
-    switch (turn.resume) {
-        case undefined:
-            break;
-        case "restart":
-            return "auto-resume";
-        case "answered":
-            return "answer";
-        case "continued":
-            return "continue";
-        default:
-            return `rerun:${turn.resume}`;
-    }
-    const { speaker } = turn;
-    if (speaker === undefined) {
-        return "sandbox";
-    }
-    return speaker.kind === "sandbox" && speaker.source !== undefined ? `sandbox:${speaker.source}` : speaker.kind;
-};
-
-// How a run ended, in the word its ended line carries.
-const endingOf = (run: TurnRun, stopped: boolean, failure: string | undefined): string => {
-    if (stopped) {
-        return "stopped";
-    }
-    if (run.ranNothing) {
-        return "turned-away";
-    }
-    return failure === undefined ? "ok" : "failed";
-};
 
 // What an error frame says of a re-run of this same turn the sandbox booked for itself: when it fires, where known.
 const bookedRerun = (event: Extract<AgentEvent, { kind: "error" }>): { readonly at?: number } | undefined => {
@@ -379,10 +352,16 @@ const expireRetained = (deps: RunDeps, conversationId: string, run: TurnRun): vo
     expiry.unref();
 };
 
-// A run of its own, opening on what `opening` builds for the instant it starts.
-const newRun = (opening: RunOptions["opening"]): TurnRun => {
-    const startedAt = Date.now();
-    return new TurnRun(opening?.(startedAt) ?? [], startedAt);
+// A run of its own, opening on what `opening` builds for the instant it starts, or the one a restart cut, carried on.
+const newRun = (opening: RunOptions["opening"], continues: RunOptions["continues"], ...begun: Parameters<TurnRun["begunBy"]>): TurnRun => {
+    const startedAt = continues?.startedAt ?? Date.now();
+    const run = new TurnRun(continues?.rows ?? opening?.(startedAt) ?? [], startedAt, continues?.id);
+    if (continues !== undefined) {
+        // The part a restart cut had been sent, so there is nothing whole left to call back.
+        run.departure.left();
+    }
+    run.begunBy(...begun);
+    return run;
 };
 
 // The conversation's pulse while it is still this run's: a turn started since keeps its own.
@@ -401,8 +380,7 @@ export function startTurnRun(
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
-    const run = continues === undefined ? newRun(opening) : new TurnRun(continues.rows, continues.startedAt, continues.id);
-    run.begunBy(sent.speaker, journalled);
+    const run = newRun(opening, continues, sent.speaker, journalled);
     const claimed = claimRun(deps.conversations, input.conversationId, run);
     if (claimed !== "claimed") {
         return claimed;
@@ -561,6 +539,7 @@ export function startTurnRun(
             }
             run.push({ kind: "done" });
         } finally {
+            await run.departure.undo((error) => deps.logger?.warn({ err: error, conversationId: input.conversationId, run: run.id }, "turn called back: something it had changed was not put back"));
             run.finish(stopped ? "stopped" : "settled");
             freeRun(deps.conversations, input.conversationId, run);
             expireRetained(deps, input.conversationId, run);

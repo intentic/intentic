@@ -1,3 +1,4 @@
+import { empty, restates } from "./fold/transcript-bubbles.js";
 import { interruptAssistant } from "./transcript-interruption.js";
 import { settledRequests } from "../policy/request-status.js";
 import type { AgentEvent } from "../events/agent-events.js";
@@ -5,7 +6,6 @@ import { type CardPlace, cardOf, ended, ownFields, resultWords } from "./transcr
 import { drawInline, type InlineEvent, supersedeEarlier } from "./transcript-inline.js";
 import {
     REQUEST_FIELDS,
-    holdsRequest,
     type TranscriptRequests,
     type TranscriptPatch,
     type TranscriptRow,
@@ -38,7 +38,8 @@ import { installRow, landedRow, type SyncFacts, syncLine } from "./land-rows.js"
 // row, above. What the turn does next is drawn beneath the message (2026-12-23: replies were cut mid-word, and the rest
 // of the sentence read as the answer to words the model had not seen).
 
-export type TurnEnding = "settled" | "stopped";
+// `unsent`: called back before its request left for a provider, so nothing of it happened (finish).
+export type TurnEnding = "settled" | "stopped" | "unsent";
 
 // A compaction's row, live and restored from the provider's store alike.
 export const COMPACTED_NOTICE = "Context compacted to free up space.";
@@ -47,20 +48,6 @@ export const compactedRow = (): TranscriptRow => ({ role: "notice", text: COMPAC
 // Strips undefined fields, so spreading a partial frame never overwrites a field an earlier frame already set.
 const defined = <T extends object>(value: T): Partial<T> =>
     Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
-
-// Whether a just-retired prose bubble says exactly what the plan about to be drawn says, so the request can take its
-// place instead of the same markdown appearing twice in a row.
-const restates = (row: TranscriptRow | undefined, text: string): boolean =>
-    row?.role === "assistant" && !holdsRequest(row) && row.text.trim() !== "" && row.text.trim() === text.trim();
-
-// Whether a bubble has any content: text, thinking, tools, todos, usage or a card; empty otherwise.
-const empty = (row: TranscriptRow): boolean =>
-    row.text.length === 0 &&
-    (row.thinking?.length ?? 0) === 0 &&
-    (row.tools?.length ?? 0) === 0 &&
-    (row.todos?.length ?? 0) === 0 &&
-    row.usage === undefined &&
-    !holdsRequest(row);
 
 // The turn's opening user row: text, timestamp, attachments, the message's id, and whatever the daemon later stamps onto
 // it (checkpoint, notes).
@@ -73,7 +60,7 @@ export const userRow = (text: string, sentAt: number, attachments: readonly stri
 
 // These carry facts about the turn, not rows in it; the run relays them as themselves.
 const TURN_FACT_KINDS = [
-    "session", "init", "terminal", "browser", "commands", "rate_limit_info", "fast_mode", "provider_retry", "allowance_usage",
+    "session", "init", "sent", "unsent", "terminal", "browser", "commands", "rate_limit_info", "fast_mode", "provider_retry", "allowance_usage",
     "account_usage", "context_usage", "mode", "agent_status", "page_draft", "file_draft", "spend", "done",
 ] as const satisfies readonly AgentEvent["kind"][];
 const TURN_FACTS: ReadonlySet<string> = new Set(TURN_FACT_KINDS);
@@ -101,7 +88,7 @@ export class TranscriptFold {
     private readonly parked = new Map<string, number>();
     // The turn's opening user row, where the checkpoint and daemon notes land; cleared once `retract` takes it back.
     private opener: number | undefined;
-    // Set by `retract`: this turn was refused before it ran, and its message went back to the conversation's queue.
+    // Set by `retract` and by an `unsent` finish: this turn never ran, and its message went back to the conversation's queue.
     private unrun = false;
 
     // `now`, when given, stamps each card's start and end and each assistant or notice row's opening as the frame that
@@ -389,7 +376,7 @@ export class TranscriptFold {
     }
 
     /**
-     * Whether the turn ran nothing: refused before the model saw it, message handed back; never recorded (turn-runs).
+     * Whether the turn ran nothing: refused before the model saw it, or called back unsent; never recorded (turn-runs).
      * Re-derived rather than latched, so a stream that spoke after its refusal still keeps what it said.
      */
     get ranNothing(): boolean {
@@ -453,9 +440,12 @@ export class TranscriptFold {
 
     /**
      * Ends the turn: closes the open bubble, freezes every still-pending card as nobody's decision, and notes a user
-     * stop.
+     * stop. One called back unsent takes every row it drew with it: the conversation's queue holds its words again.
      */
     finish(ending: TurnEnding): TranscriptPatch[] {
+        if (ending === "unsent") {
+            return this.callBack();
+        }
         const patches = this.closeBubble();
         for (const [index, row] of this.rows.entries()) {
             if (interruptAssistant(row, this.now?.())) {
@@ -465,6 +455,16 @@ export class TranscriptFold {
         if (ending === "stopped") {
             patches.push(...this.pushRow({ role: "notice", text: `Stopped.`, noticeCode: noticeCode({ code: "stopped" }) }));
         }
+        return patches;
+    }
+
+    private callBack(): TranscriptPatch[] {
+        const patches = this.rows.map((_row, index): TranscriptPatch => ({ op: "drop", index })).toReversed();
+        this.rows.length = 0;
+        this.steerRows.length = 0;
+        this.opener = undefined;
+        this.bubble = undefined;
+        this.unrun = true;
         return patches;
     }
 

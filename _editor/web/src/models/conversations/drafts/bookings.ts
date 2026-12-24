@@ -57,7 +57,7 @@ export interface BookedGroup {
 const sameLater = (a: SendLater, b: SendLater): boolean =>
     a.kind === `at` ? b.kind === `at` && a.at === b.at : b.kind === `after` && a.conversationId === b.conversationId && a.turn === b.turn;
 
-// The queue without one message, as this window shows it while that message is being taken back (TurnClient.takingBack):
+// The queue without one message, as this window shows it while that message is being taken back (TakeBack.takingBack):
 // what is left is read again, so a booking that went with the message stops holding the rest. A queue an older sandbox
 // booked whole keeps its booking on what remains; nothing left is nothing waiting.
 export const withoutMessage = (queue: ConversationQueue | undefined, id: string | undefined): ConversationQueue | undefined => {

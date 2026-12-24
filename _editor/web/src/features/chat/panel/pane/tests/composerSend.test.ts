@@ -12,6 +12,7 @@ import { providerAccounts, translatorAccounts, providerRefusals } from "../../..
 import { inputHistoryFor } from "../../../drafts/inputHistory";
 import type { PendingAttachment } from "../../../drafts/useChatAttachments";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
+import type { OpeningRead } from "../../../../../models/conversations/session/unsent/takeBack";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { useComposerSend } from "../composerSend";
@@ -49,7 +50,7 @@ const composerOf = (spentReopensAt?: number) => {
         staging: { snapshot: () => view.attachments.value.map(({ name, path }) => ({ name, path })) },
         editorContext: { include: ref(true), forSend: () => undefined },
         runThrough: { clearFailures: jest.fn(), claimSend: jest.fn(() => false) },
-        route: { beforeSend: jest.fn<(text: string, editorContext: boolean) => Promise<void> | undefined>(() => undefined) },
+        route: { beforeSend: jest.fn<(text: string, editorContext: boolean) => OpeningRead | undefined>(() => undefined) },
         history: shallowRef(inputHistoryFor(`sb-send`)),
         reachable: ref(true),
         canDrive: ref(true),
@@ -363,12 +364,10 @@ describe(`a message`, () => {
     it(`waits for a routed chat's one reading before it goes`, async () => {
         const { chat, host, say, send } = composerOf();
         let read = (): void => undefined;
-        host.route.beforeSend.mockImplementationOnce(
-            () =>
-                new Promise<void>((resolve) => {
-                    read = resolve;
-                }),
-        );
+        const done = new Promise<void>((resolve) => {
+            read = resolve;
+        });
+        host.route.beforeSend.mockReturnValueOnce({ done, drop: jest.fn() });
         chat.draft.value = `the invoice totals are off`;
 
         send.submit();
@@ -378,6 +377,33 @@ describe(`a message`, () => {
         read();
         await Promise.resolve();
         expect(say.mock.calls).toEqual([[`the invoice totals are off`, [], undefined]]);
+    });
+
+    it(`gives the words back when a stop lands while they are still being read, and sends nothing`, async () => {
+        const { chat, view, host, say, send } = composerOf();
+        const drop = jest.fn();
+        let read = (): void => undefined;
+        const done = new Promise<void>((resolve) => {
+            read = resolve;
+        });
+        host.route.beforeSend.mockReturnValueOnce({ done, drop });
+        chat.draft.value = `the invoice totals are off`;
+        chat.attachments.value = [CHIP];
+        expect(view.turnStoppable.value).toBe(false);
+
+        send.submit();
+        expect(chat.draft.value).toBe(``);
+        expect(view.turnStoppable.value).toBe(true);
+        view.stop();
+
+        expect(drop).toHaveBeenCalledTimes(1);
+        expect(chat.draft.value).toBe(`the invoice totals are off`);
+        expect(chat.attachments.value.map(({ name, path }) => ({ name, path }))).toEqual([{ name: CHIP.name, path: CHIP.path }]);
+        expect(chat.turn.back.calledBack.value).toMatchObject({ here: true });
+        expect(view.turnStoppable.value).toBe(false);
+        read();
+        await Promise.resolve();
+        expect(say).not.toHaveBeenCalled();
     });
 
     it(`rejects a pending plan with the words as its feedback, files as @-paths`, () => {

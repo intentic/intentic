@@ -42,7 +42,7 @@ export interface TabFacts {
     // the press until the turn's stream closes. The daemon's own `stopping` is a round trip behind the press, and the
     // stream a few seconds behind that: this is what every card and this chat read in the press's own frame.
     readonly ending?: EndingByHand;
-    // The waiting message this chat is taking back, from the press until the sandbox answers (TurnClient.takingBack):
+    // The waiting message this chat is taking back, from the press until the sandbox answers (TakeBack.takingBack):
     // when it is the last thing in a conversation that never ran, the conversation goes with it, and the board draws
     // the card as this composer's draft (useAgents-fleet.leavesWithItsMessage) instead of the row on its way out.
     readonly takingBack?: string;
@@ -156,7 +156,7 @@ export const tabFacts = (conversation: Conversation): TabFacts => {
         leftAt: conversation.leftAt.value,
         turn: standing === `starting` ? turnFacts(conversation) : undefined,
         ending: endedHere(conversation),
-        takingBack: conversation.turn.takingBack.value,
+        takingBack: conversation.turn.back.takingBack.value,
         freshOf: conversation.pendingFreshOf.value,
         fromBranch: conversation.pendingFromBranch.value,
     };

@@ -23,6 +23,7 @@ import {
     QueueRerouteSchema,
     QueueResumeSchema,
     QueueScheduleSchema,
+    RerouteTurnSchema,
     ResumeTurnSchema,
     AccountSwitchedSchema,
     SteerSchema,
@@ -110,11 +111,23 @@ export const agentContract = {
             path: "/agent/stop",
             summary: "Stop a turn now",
             description:
-                "Cancels the running turn inside the sandbox. Whatever it had already written to disk stays written, and whatever waits in the conversation's queue is held there, for everyone, until somebody resumes it. Name the run you mean: a stop that arrives after that run has ended cancels nothing, rather than whatever turn started next.",
+                "Cancels the running turn inside the sandbox. Whatever it had already written to disk stays written, and whatever waits in the conversation's queue is held there, for everyone, until somebody resumes it. A turn stopped before anything of it left for its model provider is called back whole, its messages waiting in that queue again (`unsent`). Name the run you mean: a stop that arrives after that run has ended cancels nothing, rather than whatever turn started next.",
         })
         .meta({ floor: "collaborator", guest: true })
         .input(StopTurnSchema)
         .output(StopResultSchema),
+    // CONFLICT once the turn's request has left for its provider, or when that run is no longer the live one.
+    rerouteTurn: procedure
+        .route({
+            method: "POST",
+            path: "/agent/reroute",
+            summary: "Move a turn before it is sent",
+            description:
+                "Moves a turn the sandbox is still preparing to another provider, loop, model or account: it is called back before anything of it leaves, and its messages start a new turn there at once, which the answer names. Refused once the turn's first request has left for its provider: that one is stopped, or left to finish.",
+        })
+        .meta({ floor: "collaborator", guest: true })
+        .input(RerouteTurnSchema)
+        .output(StartedTurnSchema),
     // PRECONDITION_FAILED when the message changed since it was read; NOT_FOUND when it is no longer waiting.
     queueEdit: procedure
         .route({

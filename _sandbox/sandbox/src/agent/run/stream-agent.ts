@@ -43,7 +43,7 @@ import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/conte
 import { promptDisclosure } from "../prompt/prompt-disclosure.js";
 import type { TurnBriefing } from "../prompt/turn-briefing.js";
 import type { ConversationTurn, RoutedTurn } from "../../seams/turn-starter.js";
-import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { type AskServices, askDepsOf, toolGrantsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
 import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
@@ -56,7 +56,7 @@ import { stopResumeAt } from "./turn/turn-resume.js";
 import { withSwitchTold } from "./turn/turn-switch.js";
 import type { HeldTurn } from "./turn/holds/held-turn.js";
 import { keepableOf, keptWarmOf, noteKeepable } from "./turn/keepable-request.js";
-import { beginPulse, endPulse, pulseFrame } from "./turn/turn-pulse.js";
+import { endPulse, pulseFrame } from "./turn/turn-pulse.js";
 import { unbooked } from "../../runners/held-turns/remote-failure.js";
 import { mirrorOpensOnParent } from "./placement/runner-child-note.js";
 import { dispatchAccountRouted } from "./placement/runner-account.js";
@@ -64,6 +64,7 @@ import { editorContextNote } from "./turn/turn-interactions.js";
 import { withRuntimeHistory } from "../../sessions/vocabulary/runtime-history.js";
 import { handoffStateNote } from "../prompt/handoff-state.js";
 import { nameAgentTitle } from "../models/title-namer.js";
+import { announceRuntime, earlyStopOf, goesOut, onceSent, setOut } from "./turn/unsent/setting-out.js";
 import { sessionToResume, handoffOf, attachmentsOf } from "./turn/turn-preflight-input.js";
 import { trimDelivery, type ColdTrimBasis } from "./turn/cold-trim.js";
 import { carriedOffOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
@@ -198,7 +199,10 @@ const placementOf = (
                     ensureComposedWorktree(services, input, id, input.worktreeBase, entersNamespace(input), { mirror: true, fromParent: mirrorOpensOnParent(services, id, runner) }),
                 // On the account its route lands on (runner-account.ts). A failed turn is carried on by this sandbox, never the
                 // runner, and the turn is settled here too (runner-settlement.ts).
-                dispatch: (worktree) => dispatchAccountRouted(services, input, runner, worktree, signal),
+                dispatch: (worktree) => {
+                    goesOut(liveRunOf(services.conversations, id), signal);
+                    return dispatchAccountRouted(services, input, runner, worktree, signal);
+                },
             },
         );
     }
@@ -284,18 +288,19 @@ async function* runConversationTurn(
         yield* refusedBegin(began);
         return;
     }
+    const run = liveRunOf(services.conversations, conversationId);
     const stoppedEarly = signal?.aborted === true;
     if (stoppedEarly) {
         // The stop was said to a conversation with no turn to mark, so its card and queue are told of it now.
-        services.conversations.send(conversationId, { kind: "stop", ending: "stopped" });
+        services.conversations.send(conversationId, { kind: "stop", ending: earlyStopOf(run) });
     }
     // Acquire before dispatch and worktree composition, not after the helper's asynchronous gates: the title owns
     // its view independently until its whole detached call settles, even if this turn closes admission first.
     // A plain workspace placement refuses unprivileged execution until a helper-domain placement exists.
     // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01),
-    // nor a turn stopped before it began.
+    // nor a turn stopped before it began. Asked once the turn's own request has left: its words go nowhere before that.
     (stoppedEarly || spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
-        (execution) => nameAgentTitle(services, execution, conversationId, input.prompt),
+        (execution) => onceSent(run, () => nameAgentTitle(services, execution, conversationId, input.prompt)),
     )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
     // Read once above the placement, so every placement checkpoints under the same index.
     const snapshot: SnapshotTurn = { conversationId, index: await turnStartIndex(services, input) };
@@ -675,7 +680,9 @@ async function* prepareTurn(
     const rollover = await freshContinuationOf(services, input, coldTrimBasis, replaced.way !== undefined);
     // A summary hand-off asks a model before the turn's own does, which takes a while on a long conversation: said.
     const summarizing = replaced.way === "summary" || rollover?.summarize === true;
+    const run = liveRunOf(services.conversations, input.conversationId);
     if (summarizing) {
+        goesOut(run, signal);
         yield {
             kind: "agent_status",
             key: HANDOFF_STATUS,
@@ -717,11 +724,12 @@ async function* prepareTurn(
     const advisory = ready.repoSync === undefined ? undefined : syncAdvisory(await ready.repoSync);
     clock.mark("repoSync");
     // Taken here, after placement anchored the turn: the capture that anchor just made is told in this very prompt.
-    const checkpoint = takeCheckpointNote(input.conversationId);
+    const checkpoint = takeCheckpointNote(input.conversationId, run?.departure);
     const wire = wireOf(plan, advisory, checkpoint, ready.handoffNotes);
     yield* preambleDisclosure([...wire.notes, ...(ready.freshStart?.carried ?? [])], wire.trim);
     recordSystemPrompt(services, input, wire.request);
-    recordSurroundingsSaid(services.conversations, input.conversationId, { notes: wire.request.spec.notes, fresh: wire.request.spec.sessionId === undefined });
+    const { notes, sessionId } = wire.request.spec;
+    void onceSent(run, () => recordSurroundingsSaid(services.conversations, input.conversationId, { notes, fresh: sessionId === undefined }));
     // An isolated turn takes no history capture: history covers only the main tree, which it never touches.
     if (worktree === undefined) {
         yield* inGitCallerPart("turn.checkpoint", mainTreeCheckpoint(services, turn));
@@ -809,31 +817,6 @@ const classified = async (services: Services, raw: ErrorFrame, turn: TurnState):
     return turn.account === undefined || frame.account !== undefined ? frame : { ...frame, account: turn.account };
 };
 
-// The line joining a turn's two ids (its run, which the transcript carries, and the turn id the activity log and the
-// failure lines carry), said as its runtime starts, with how long the run took to get here: worktree, preflight, plan.
-const announceRuntime = (services: Services, turn: TurnState, run: LiveRun | undefined, startedAt: number): void => {
-    const { input } = turn;
-    const said = {
-        conversationId: input.conversationId,
-        turnId: turn.turnId,
-        ...opt("run", run?.id),
-        provider: turn.provider,
-        harness: input.harness,
-        ...opt("model", turn.request.spec.model),
-        ...opt("account", turn.account),
-    };
-    beginPulse({ ...said, startedAt });
-    services.logger.info(
-        {
-            ...said,
-            ...opt("sessionId", input.sessionId),
-            ...opt("resume", input.resume),
-            ...opt("setupMs", run === undefined ? undefined : Math.max(0, startedAt - run.startedAt)),
-        },
-        "turn running: its runtime started",
-    );
-};
-
 // A stored Claude account's token is stood in for by the account's current one while the turn runs
 // (privacy/gateway/current-credential.ts). Execution ownership lives in the outer preparation scope, not here: that
 // scope also closes on preflight/planning failure and generator return before a runtime ever starts.
@@ -862,7 +845,6 @@ async function* runTurn(
         if (prepared === undefined) {
             return;
         }
-        dropIfStopped(prepared.plan, signal);
         yield* runPreparedTurn(services, prepared.asked, signal, worktree, prepared, reach);
     } catch (error) {
         if (!(error instanceof AgentDomainRefusedError)) { throw error; }
@@ -910,6 +892,8 @@ async function* runPreparedTurn(
     };
     const aborted = (): boolean => signal?.aborted === true;
     const silent = (): string | undefined => silentEnding(silenceOf(frames, aborted()));
+    await setOut(run, request, () => frames.readings().sessionId);
+    dropIfStopped(plan, signal);
     record({ type: "turn.started", content: input.prompt.slice(0, 2_000) });
     const startedAt = Date.now();
     announceRuntime(services, state, run, startedAt);

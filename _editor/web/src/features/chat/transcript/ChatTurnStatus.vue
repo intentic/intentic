@@ -8,6 +8,7 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useAudience } from "../../../app/useAudience";
+import { departureOf } from "../../../models/conversations/session/runPhase";
 import { type LiveStep, liveStepOf } from "./liveStep/liveStep";
 import { useLiveStepPeek } from "./liveStep/useLiveStepPeek";
 import ThinkingRosette from "./ThinkingRosette.vue";
@@ -50,17 +51,30 @@ const liveSubagents = computed(() => agent.value?.subagents?.running ?? 0);
 // Replaces the loader word during a provider outage, so a silent turn reads as waiting, not hung.
 const providerRetry = computed(() => conversation.value.turn.providerRetry.value);
 
+// What the line says until the turn's request has left; the roster's step is still the last turn's then.
+const preparing = computed(() => {
+    const phase = conversation.value.turn.phase.value;
+    const departure = departureOf(phase);
+    if (departure === `waiting`) {
+        return t(`chat.chatTurnStatus.preparingUnsent`);
+    }
+    return phase.kind === `composing` || phase.kind === `sending` || departure === `unheard` ? t(`chat.chatTurnStatus.preparing`) : undefined;
+});
+
 // The step in hand while it is what the line says. Read off its two words, not the roster's object, which is a new one
 // on every broadcast. A maker is told the act instead (currentAction), and has no command to open.
 const tool = computed(() => agent.value?.activity?.tool);
 const target = computed(() => agent.value?.activity?.target);
 const step = computed(() =>
-    maker.value || liveSubagents.value > 0 || ending.value !== undefined || providerRetry.value !== undefined
+    maker.value || preparing.value !== undefined || liveSubagents.value > 0 || ending.value !== undefined || providerRetry.value !== undefined
         ? undefined
         : liveStepOf(tool.value, target.value),
 );
 // The step the roster reports (tool and target, or the checklist item), so the line says what the agent is doing.
 const loaderWord = computed(() => {
+    if (preparing.value !== undefined) {
+        return preparing.value;
+    }
     if (liveSubagents.value > 0) {
         return t(`chat.chatTurnStatus.waitingOnSubagents`, { count: liveSubagents.value }, liveSubagents.value);
     }

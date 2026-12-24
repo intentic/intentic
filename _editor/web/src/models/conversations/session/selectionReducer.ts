@@ -135,6 +135,8 @@ export interface PickWorld {
     // Most picks wait out a live turn; an account waits only while the model is generating (not parked on a card).
     readonly streaming: boolean;
     readonly generating: boolean;
+    // Nothing of that live turn was sent: the reader's own pick waits for it no longer, and moves it (TurnClient.moveTurn).
+    readonly unspent: boolean;
     // The session the daemon last reported for this chat, and whether this chat runs in this browser's own box.
     readonly session: SessionRef | undefined;
     readonly local: boolean;
@@ -200,7 +202,12 @@ export type PickAction =
     | { readonly kind: `sent` }
     | { readonly kind: `rerun` }
     | { readonly kind: `settled` }
-    | { readonly kind: `settingsTaken` };
+    | { readonly kind: `settingsTaken` }
+    // A pick moved the turn that went out onto itself before anything of it was sent.
+    | { readonly kind: `moved` }
+    // The turn that went out was called back unsent: a switch is measured from where it was before (`sent`), and the
+    // account pick the turn spent (`spent`) stands again.
+    | { readonly kind: `calledBack`; readonly sent: SentTurn | undefined; readonly spent: string | undefined };
 
 // What a pick asks of the world beyond the selection, carried out by ComposerSelection.
 export interface PickEffects {
@@ -261,6 +268,9 @@ const unchanged = (selection: Selection): PickOutcome => ({ selection, effects: 
 // The picks a "switched" divider is measured by (ComposerSelection.switchPoint): where the next turn runs, and on what.
 const ROUTING_PICKS = [`provider`, `account`, `harness`, `model`] as const satisfies readonly (keyof Picks)[];
 
+// The world as the reader's own pick finds it: a live turn nothing of which was sent holds none of them back.
+const forReader = (world: PickWorld): PickWorld => (world.unspent ? { ...world, streaming: false, generating: false } : world);
+
 // Points the selection at `next`, re-scoping what belonged to the provider being left; undefined when refused (a live
 // turn, or already there). The owed model was the old provider's, so it does not survive.
 const pointAt = (selection: Selection, next: AgentProvider, world: PickWorld): Selection | undefined => {
@@ -269,6 +279,7 @@ const pointAt = (selection: Selection, next: AgentProvider, world: PickWorld): S
     }
     return {
         ...selection,
+        switchedMidTurn: selection.switchedMidTurn || world.unspent,
         provider: next,
         // Switching back to the session's own runtime shows its account again, the one the daemon runs it on. A pick
         // made on the provider being left names none of the next one's accounts: another provider starts on auto.
@@ -333,7 +344,7 @@ const REDUCERS: Reducers = {
         };
     },
     selectProvider: (selection, { provider }, world) => {
-        const moved = pointAt(selection, provider, world);
+        const moved = pointAt(selection, provider, forReader(world));
         if (moved === undefined) {
             return unchanged(selection);
         }
@@ -360,10 +371,11 @@ const REDUCERS: Reducers = {
         // The model it was displaced FROM, not the provider's remembered one: each displaced chat is owed its own back.
         return { selection: { ...back.selection, model: from.value, modelSeeded: false, movedFrom: undefined }, effects: back.effects };
     },
-    selectModel: (selection, { pick, account }, world) => {
+    selectModel: (selection, { pick, account }, live) => {
         if (isAutoPick(pick)) {
-            return setAuto(selection, true, world);
+            return setAuto(selection, true, live);
         }
+        const world = forReader(live);
         if (world.streaming && pick.provider !== selection.provider) {
             return unchanged(selection);
         }
@@ -435,7 +447,7 @@ const REDUCERS: Reducers = {
     setAuto: (selection, { auto }, world) => setAuto(selection, auto, world),
     // Allowed while a card waits on the user: the parked turn keeps its credential, and the divider waits for its settle.
     selectAccount: (selection, { account }, world) =>
-        world.generating
+        forReader(world).generating
             ? unchanged(selection)
             : {
                   selection: { ...selection, pickedAccount: account, switchedMidTurn: selection.switchedMidTurn || world.streaming },
@@ -468,10 +480,10 @@ const REDUCERS: Reducers = {
     // Meaningful only where the provider offers a choice of loop (harnessChoosable). A retired session takes its prompt
     // cache with it, as a provider switch does.
     selectHarness: (selection, { harness }, world) =>
-        world.streaming || harness === selection.harness || harness === world.runningHarness(selection.provider, selection.harness)
+        forReader(world).streaming || harness === selection.harness || harness === world.runningHarness(selection.provider, selection.harness)
             ? unchanged(selection)
             : {
-                  selection: { ...selection, harness },
+                  selection: { ...selection, harness, switchedMidTurn: selection.switchedMidTurn || world.unspent },
                   effects: {
                       kept: true,
                       defaults: { harness: { provider: selection.provider, harness } },
@@ -573,6 +585,12 @@ const REDUCERS: Reducers = {
     // Which model a held turn runs again on is the daemon's to say, so a swap is still measured from the last one sent.
     rerun: (selection, _action, world) => ({ selection: { ...selection, sent: sentOn(selection, sentModelOf(selection), world) }, effects: { divider: `freeze` } }),
     settled: (selection) => ({ selection: { ...selection, switchedMidTurn: false }, effects: { divider: { settle: selection.switchedMidTurn } } }),
+    moved: (selection, _action, world) => ({ selection: { ...selection, sent: sentOn(selection, selection.model, world), switchedMidTurn: false }, effects: {} }),
+    // A pick made since the turn spent one stands instead.
+    calledBack: (selection, { sent, spent }) => ({
+        selection: { ...selection, sent, pickedAccount: selection.pickedAccount ?? (spent === selection.account ? spent : undefined) },
+        effects: {},
+    }),
     // Spends Auto's one-turn mark. Not the account pick: settings taken are not a turn run (words queued behind a card go
     // into the parked turn, on its account), so the pick waits for `accountTaken`.
     // The loop the turn goes out on is the chat's from here: a sign-in made later for another of its loops moves chats

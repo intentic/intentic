@@ -863,6 +863,20 @@ describe("foldTurn", () => {
             { role: "notice", text: "Stopped.", noticeCode: { code: "stopped" } },
         ]);
     });
+
+    it("takes every row back when the turn was called back before it was sent, and says it ran nothing", () => {
+        const fold = new TranscriptFold(openingOf("on the wrong account"));
+        const drawn = [...fold.rows];
+        fold.apply({ kind: "sent" });
+        fold.note({ role: "notice", text: "Setting up." });
+        const rows = [...fold.rows];
+        const patches = fold.finish("unsent");
+        expect(rows.length).toBeGreaterThan(drawn.length);
+        expect(fold.rows).toEqual([]);
+        expect(fold.ranNothing).toBe(true);
+        // A window that drew them ends as empty as the fold does.
+        expect(patches.reduce(applyTranscriptPatch, rows)).toEqual([]);
+    });
 });
 
 // Patches applied to a window's rows must reproduce the fold's own rows exactly, or live and reopened chats drift.

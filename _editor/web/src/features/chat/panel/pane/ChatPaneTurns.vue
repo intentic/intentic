@@ -363,8 +363,8 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
         <slot v-else-if="!waiting && !queued" name="empty" />
         <!-- Pages the live turn is still writing, drawn as their markup streams in, just above where the turn says it is working. -->
         <ChatPageDrafts v-if="drafting" />
-        <!-- The live turn before it's written anything, or with rows under its bubble (showTurnStatus); outside the turn sections so it is always the last thing the transcript says. -->
-        <ChatTurnStatus v-if="showTurnStatus" />
+        <!-- The live turn before it's written anything, or with rows under its bubble (showTurnStatus); outside the turn sections so it is always the last thing the transcript says. A turn called back before it was sent left the transcript whole, and is told over the box (ChatUnsentNote). -->
+        <ChatTurnStatus v-if="showTurnStatus && conversation.turn.back.calledBack.value === undefined" />
         <!-- What the queue holds, where the message the reader just sent would have been: after everything that ran, above the error line a press on it may leave. -->
         <ChatHeldMessages />
         <!-- Words just sent that neither the transcript nor the queue above shows yet: after it, since they join its end. -->

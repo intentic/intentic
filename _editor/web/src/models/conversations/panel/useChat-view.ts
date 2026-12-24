@@ -104,8 +104,12 @@ const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | unde
     const cardLive = computed(() => chat.value !== undefined && wordsWait(chat.value));
     // What a Stop can end: a turn this window follows, or a run the sandbox says it takes a Stop for. Never a resume, which
     // runs nothing until its re-run starts: a Stop there found no run (turn-doors.ts stopTurn answers `stopped: false`), the
-    // card flashed "stopping" and went back to resuming. Its way off is the strip's answer to how it ended.
-    const turnStoppable = computed(() => streaming.value || chat.value?.situation === `ending` || offerOf(chat.value, `stop`) !== undefined);
+    // card flashed "stopping" and went back to resuming. Its way off is the strip's answer to how it ended. And a send whose
+    // words are still being read, which has no turn yet.
+    const reading = computed(() => conversation.value.turn.back.reading.value !== undefined);
+    const turnStoppable = computed(
+        () => streaming.value || reading.value || chat.value?.situation === `ending` || offerOf(chat.value, `stop`) !== undefined,
+    );
     // How the turn stopped short, where the sandbox takes a Continue for it. Nothing while this window follows a turn, whose
     // card may not say so yet. With no card to read (an archived chat not loaded, one that has yet to reach this window's
     // roster) it is what the conversation's record said when this window last read it.
@@ -144,6 +148,11 @@ const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | unde
         // turn ended cannot cancel the next.
         stop: (): void => {
             const { value: followed } = conversation;
+            const letGo = followed.turn.back.reading.value;
+            if (letGo !== undefined) {
+                letGo();
+                return;
+            }
             if (streaming.value || !turnStoppable.value || stopCard === undefined) {
                 followed.turn.stop();
                 return;
@@ -180,7 +189,7 @@ const waitingView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | u
 // taking back (its words are already in the composer), and why it is held if it is. `queued` is all of it; `waiting` what no booking holds back, which `queuePaused` holds (a Stop, a refusal; `scheduled`
 // only from a sandbox that books the whole queue); `bookedGroups` the messages booked for later, each group on its own
 // time (bookings.ts).
-const shownQueue = (conversation: Conversation) => withoutMessage(conversation.queue.value, conversation.turn.takingBack.value);
+const shownQueue = ({ queue, turn }: Conversation) => withoutMessage(withoutMessage(queue.value, turn.back.takingBack.value), turn.moves.carrying.value);
 const queueReadings = (conversation: ComputedRef<Conversation>) => ({
     queued: computed<readonly QueuedMessage[]>(() => shownQueue(conversation.value)?.items ?? []),
     waiting: computed(() => unbookedOf(shownQueue(conversation.value))),
@@ -366,9 +375,9 @@ export const conversationView = (conversation: ComputedRef<Conversation>, cardOf
         return conversation.value.turn.say(prompt, staged, editorContext);
     },
     // The queue's door, acting on the message as this window read it, and letting a held queue go. A person's message is
-    // edited in the composer: its words are there from the press (TurnClient.unqueue), so the caret goes there with them.
+    // edited in the composer: its words are there from the press (TakeBack.unqueue), so the caret goes there with them.
     unqueue: (message: QueuedMessage): Promise<boolean> => {
-        const taken = conversation.value.turn.unqueue(message);
+        const taken = conversation.value.turn.back.unqueue(message);
         if (message.voice === `person`) {
             focusComposer();
         }

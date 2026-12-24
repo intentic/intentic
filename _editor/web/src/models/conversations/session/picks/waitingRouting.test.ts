@@ -123,7 +123,7 @@ describe(`a pick moves the words already waiting`, () => {
             contextUsage: ref<ContextUsage | undefined>(),
             fastMode: ref<Extract<TurnFact, { kind: `fast_mode` }> | undefined>(),
             transcript: new TranscriptView(() => undefined, unstubbed(`transcriptHost`, {})),
-            turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating) },
+            turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating), unspent: computed(() => false), moveTurn: () => false },
             peek: ref(false),
         };
         return { host, selection: new ComposerSelection(host, rpc) };

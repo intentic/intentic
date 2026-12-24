@@ -69,3 +69,9 @@ export const switchedEntry = (
     const { failure, held } = entry.ending;
     return { ...moved, ending: { kind: "limited", ...opt("failure", failure), ...opt("resetsAt", limit.resetsAt), held } };
 };
+
+// The ending a land that says only where the work went leaves standing (SettleFlush.keepsEnding). Read as a finish, a
+// parent's `merge` of two children a spent quota had stopped filed both as Landed, though neither had finished and
+// their work had reached only the parent's checkout (2026-11-07, sub-calm-vale-caq9 and sub-kind-meadow-iqwe). The
+// settle dropped any re-run a spent allowance had booked, so a limit no longer waits on one, as a restart reads it.
+export const keptEnding = (before: Ending): Ending => (before.kind === "limited" ? { ...before, held: false } : before);

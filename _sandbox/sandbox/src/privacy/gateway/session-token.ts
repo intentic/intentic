@@ -16,6 +16,9 @@ export interface GatewaySession {
     // was given, and that token's digest (current-credential.ts), so only a request carrying that very token is stood
     // in for. Absent, the runtime's credential travels as it came.
     readonly relay?: RelayBinding | undefined;
+    // The conversation's run these requests are, whose first one going is that turn's leaving (conversations/departure).
+    // Absent for a request that is no turn (a sealed one, a cache refresh).
+    readonly run?: string | undefined;
 }
 
 export interface RelayBinding {
@@ -29,6 +32,7 @@ const PayloadSchema = z.object({
     u: z.string().url(),
     c: z.string().optional(),
     a: z.object({ i: z.string().min(1), h: z.string().min(1) }).optional(),
+    r: z.string().optional(),
 });
 
 export interface SessionTokens {
@@ -45,19 +49,20 @@ export const sessionTokens = (keyPath: string): SessionTokens => sessionTokensFr
 export const sessionTokensFrom = (readKey: () => Promise<Buffer>): SessionTokens => {
     const payloads = signedPayloads(readKey, PayloadSchema);
     return {
-        sign: ({ provider, upstream, conversationId, relay }) =>
+        sign: ({ provider, upstream, conversationId, relay, run }) =>
             payloads.sign({
                 p: provider,
                 u: upstream,
                 ...(conversationId !== undefined ? { c: conversationId } : {}),
                 ...opt("a", relay === undefined ? undefined : { i: relay.account, h: relay.held }),
+                ...opt("r", run),
             }),
         verify: async (token) => {
             const wire = await payloads.verify(token);
             if (wire === undefined) {
                 return undefined;
             }
-            const session = { provider: wire.p, upstream: wire.u, conversationId: wire.c };
+            const session = { provider: wire.p, upstream: wire.u, conversationId: wire.c, ...opt("run", wire.r) };
             return wire.a === undefined ? session : { ...session, relay: { account: wire.a.i, held: wire.a.h } };
         },
     };

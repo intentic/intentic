@@ -132,6 +132,9 @@ const FACTS: { readonly [K in TurnFact["kind"]]: FactConsequence<K> } = {
     init: (conversation, fact) => {
         conversation.activeModel.value = fact.model;
     },
+    // Whether the turn's first request has gone to its provider: the status line, Stop and a pick all read it (TurnClient).
+    sent: (conversation) => conversation.turn.departed(undefined),
+    unsent: (conversation) => conversation.turn.departed(`calledBack`),
     // Per-conversation context-window fill, held here so the composer shows the active chat's own meter.
     context_usage: (conversation, fact) => {
         conversation.contextUsage.value = { tokens: fact.tokens, contextWindow: fact.contextWindow };
@@ -209,6 +212,10 @@ export const applyTurnEntry = (conversation: Conversation, entry: AttachEntry, t
         conversation.turn.providerRetry.value = undefined;
     }
     if (entry.kind === `patch`) {
+        // An answer is proof its request left; the sandbox says so no other way then.
+        if (entry.patch.op === `append` && entry.patch.row.role === `assistant`) {
+            conversation.turn.departed(undefined);
+        }
         applyPatchConsequence(conversation, entry.patch);
         return;
     }

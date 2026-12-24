@@ -238,7 +238,7 @@ describe(`a message the sandbox held for low memory`, () => {
     // TurnClient.takenBack puts its words, files and booking back where they were written.
     it(`gives each held message one door, Edit, which takes it back into the composer`, async () => {
         const chat = chatHolding({ items: [held()], paused: `refused` });
-        const unqueue = jest.spyOn(chat.turn, `unqueue`).mockResolvedValue(true);
+        const unqueue = jest.spyOn(chat.turn.back, `unqueue`).mockResolvedValue(true);
         const element = mount(chat);
         await nextTick();
 

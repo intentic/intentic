@@ -19,6 +19,8 @@ import type { HeldReading } from "./limit-booking.js";
 import { answers, comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
 import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./decide/decision-parts.js";
 import { onClaim, onRewindLeased, onRewindReleased, onRunEnded, refusesArchived, settledPhase } from "./decide/holder-decide.js";
+import { onGrantTaken } from "./decide/grant-decide.js";
+import { onSteerCaptured, onSteerReserved } from "./decide/steer-decide.js";
 import { onDropped, onHandoffChosen, onHeldFired, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./decide/held-decide.js";
 import {
     type Booking,
@@ -27,6 +29,7 @@ import {
     joined,
     type QueueChange,
     type QueuedItem,
+    type QueueHold,
     released,
     removed,
     rerouted,
@@ -40,6 +43,7 @@ import {
     claimedRun,
     type ConversationState,
     counted,
+    type EntryBefore,
     freshRuntime,
     type HeldRecord,
     NO_USAGE,
@@ -110,6 +114,8 @@ export interface SettleFlush {
     // a turn the provider never answered, which leaves the entry's own standing.
     readonly answeredAt: number | undefined;
     readonly stopped: StopEnding | undefined;
+    // How the entry stood before a turn called back unsent, which it goes back to; absent for any other settle.
+    readonly before?: EntryBefore | undefined;
     readonly ending: TurnCompletion;
     readonly failure: FailedEnding | undefined;
     readonly usage: TurnUsage;
@@ -172,7 +178,8 @@ export type ConversationEvent =
     // The held turn's one dispatch, a limit's appointment or a stop-ladder rung; answers whether it may go. `judged` is
     // the record the dispatcher decided on, as it read it: only that very record fires (onHeldFired).
     | { readonly kind: "held-fired"; readonly ladder: boolean; readonly judged: HeldRecord }
-    // A hold the entry kept across a restart (limit-hold.ts), put back at boot; nothing for one already holding or running a turn.
+    // A hold the entry kept across a restart (limit-hold.ts), put back at boot, or one a turn superseded before it was
+    // called back; nothing for a conversation already holding or running a turn.
     | { readonly kind: "hold-restored"; readonly held: HeldRecord }
     // A spent stop ladder stands down: the hold stays for a press, never fired by the pass again; the count restarts.
     | { readonly kind: "ladder-spent" }
@@ -223,7 +230,8 @@ export type ConversationEvent =
     // A turn delivered these waiting messages: it started with them, or they were said into it.
     | { readonly kind: "queue-taken"; readonly ids: readonly string[] }
     // A refusal at the door handed these back: at the head again, held.
-    | { readonly kind: "queue-returned"; readonly items: readonly Omit<QueuedItem, "revision">[] }
+    // `hold` says why they wait: the door refused them (absent), or a stop called their turn back.
+    | { readonly kind: "queue-returned"; readonly items: readonly Omit<QueuedItem, "revision">[]; readonly hold?: QueueHold }
     // Somebody took one back, or reworded it, as it read at `revision`; answers what the change found.
     | { readonly kind: "queue-removed"; readonly id: string; readonly revision: number }
     | { readonly kind: "queue-edited"; readonly id: string; readonly revision: number; readonly text: string }
@@ -485,6 +493,7 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
                 lastAt: now,
                 promptToFile: session === undefined ? turn.prompt : undefined,
                 endingBefore: endingSetAside(entry?.ending),
+                entryBefore: entry === undefined ? undefined : { ending: entry.ending, sessionId: entry.sessionId, profile: entry.profile, pick: entry.pick },
                 keptWarm: kept === undefined || kept.ended !== undefined ? undefined : { forMs: now - kept.since, refreshes: kept.refreshes },
             },
             journal: staged === undefined ? state.journal : { ...staged, written: true },
@@ -543,6 +552,7 @@ const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, k
         ...opt("keepsEnding", keepsEnding && running === undefined ? (true as const) : undefined),
         answeredAt: running === undefined ? undefined : turn.answeredAt,
         stopped: running?.stopping,
+        ...opt("before", running?.stopping === "unsent" ? turn.entryBefore : undefined),
         ending: running === undefined ? "none" : turn.failure !== undefined || running.stopping !== undefined ? "cut" : "clean",
         failure: turn.failure,
         usage: turn.usage,
@@ -557,7 +567,18 @@ const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, k
         state: {
             ...settledResume(state, flush.ranTurn),
             phase,
-            turn: { ...turn, usage: NO_USAGE, sessionId: undefined, failure: undefined, proof: undefined, reach: undefined, review: undefined },
+            turn: {
+                ...turn,
+                usage: NO_USAGE,
+                sessionId: undefined,
+                failure: undefined,
+                proof: undefined,
+                reach: undefined,
+                review: undefined,
+                entryBefore: undefined,
+                // Called back, it is on the ending it found already: its words coming back to the queue change nothing.
+                endingBefore: running?.stopping === "unsent" ? undefined : turn.endingBefore,
+            },
         },
         effects: [{ kind: "entry-settled", flush }, { kind: "persist" }, { kind: "reprobe" }, { kind: "broadcast" }],
         reply: undefined,
@@ -633,35 +654,6 @@ const onHeld = (state: ConversationState, held: HeldTurn, now: number): Decision
     );
 };
 
-// Bounds runaway steering per conversation; a settling turn empties the boxes, this guards one that never does. Only
-// ever bites at the tail, so it can't shift an earlier message's position.
-const MAX_STEER_SLOTS = 200;
-
-const onSteerReserved = (state: ConversationState): Decision<number | undefined> => {
-    const { next, slots } = state.steers;
-    if (slots.length >= MAX_STEER_SLOTS) {
-        return unchanged(state, undefined);
-    }
-    return unchanged({ ...state, steers: { next: next + 1, slots: [...slots, { id: next, checkpoint: undefined }] } }, next);
-};
-
-const onSteerCaptured = (state: ConversationState, slot: number, checkpoint: TurnCheckpoint): Decision<undefined> => {
-    const slots = state.steers.slots.map((box) => (box.id === slot ? { id: slot, checkpoint } : box));
-    return unchanged({ ...state, steers: { ...state.steers, slots } }, undefined);
-};
-
-// How long a restored grant waits for the re-run it was given for; past it, the gate asks again.
-const RESTORED_GRANT_TTL_MS = 10 * 60_000;
-
-// Only the tool it was granted for takes it, and only fresh; a stale one stays until the next grant replaces it.
-const onGrantTaken = (state: ConversationState, tool: string, now: number): Decision<{ readonly always: boolean } | undefined> => {
-    const { grant } = state;
-    if (grant === undefined || grant.tool !== tool || now - grant.grantedAt > RESTORED_GRANT_TTL_MS) {
-        return unchanged(state, undefined);
-    }
-    return unchanged({ ...state, grant: undefined }, { always: grant.always });
-};
-
 // Both halves go, the live turn's pending id and the entry's, or the next turn would resume through whichever survived.
 const onSessionCleared = (state: ConversationState, entry: PersistedAgent | undefined): Decision<undefined> =>
     entry === undefined
@@ -704,7 +696,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "resume-dropped": (state, event, _now, entry) => onDropped(state, event.cancelled === true, entry),
     "held-fired": (state, event) => onHeldFired(state, event.ladder, event.judged),
     "hold-restored": (state, event) =>
-        state.resume.held === undefined && state.phase.kind === "idle"
+        state.resume.held === undefined && (state.phase.kind === "idle" || state.phase.kind === "closing")
             ? { state: withResume(state, { held: event.held }), effects: BROADCAST, reply: undefined }
             : unchanged(state, undefined),
     "held-repointed": (state, event) => onHeldRepointed(state, event),
@@ -742,7 +734,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
         return withQueue(state, queue, queue.items.length > 0);
     },
     "queue-taken": (state, event) => withQueue(state, taken(state.queue, event.ids), undefined),
-    "queue-returned": (state, event) => onReturned(state, event.items),
+    "queue-returned": (state, event) => onReturned(state, event.items, event.hold),
     "queue-removed": (state, event) => {
         const { queue, change } = removed(state.queue, event.id, event.revision);
         return withQueue(state, queue, change);

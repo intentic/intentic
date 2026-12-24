@@ -3,7 +3,7 @@ import { failureFingerprint, repeatsUntilRepaired, turnedAwayCode } from "@inten
 import { opt } from "../../opt.js";
 import type { Ending, FailedEnding, PersistedAgent, PriorEnding } from "../registry/agents-store.js";
 import type { ConversationEffect, ConversationEvent, Decision } from "./conversation-decide.js";
-import { returned, waitingOf } from "./conversation-queue.js";
+import { type QueueHold, returned, waitingOf } from "./conversation-queue.js";
 import type { ConversationState } from "./conversation-state.js";
 import { BROADCAST, withQueue } from "./decide/decision-parts.js";
 
@@ -151,12 +151,12 @@ const held = ({ phase }: ConversationState): boolean => phase.kind === "running"
 // change that leaves none of them waiting withdraws it.
 
 /**
- * Words a refusal at the door handed back, at the queue's head and held. Only a turn that ran nothing hands words back,
+ * Words a refusal at the door or a call back handed back, at the queue's head and held. Only a turn that ran nothing hands words back,
  * so the settled turn was no turn at all: its refusal keeps the ending its `begin` set aside, and it is not counted. Once
  * only, and never under a turn begun since, whose `begin` set aside its own.
  */
-export const onReturned = (state: ConversationState, items: Extract<ConversationEvent, { kind: "queue-returned" }>["items"]): Decision<undefined> => {
-    const back = withQueue(state, returned(state.queue, items), undefined);
+export const onReturned = (state: ConversationState, items: Extract<ConversationEvent, { kind: "queue-returned" }>["items"], hold?: QueueHold): Decision<undefined> => {
+    const back = withQueue(state, returned(state.queue, items, hold), undefined);
     const over = state.turn.endingBefore;
     if (over === undefined || held(state)) {
         return back;
