@@ -18,7 +18,7 @@
     },
     "scripts": {
         "build": "vite build && vite build --config vite.frame.config.ts",
-        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && node --import ../../_tools/scripts/verify/own-files.mjs ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit --incremental false --tsBuildInfoFile null",
         "test": "suites",
         "test:watch": "suites --watch"
     },

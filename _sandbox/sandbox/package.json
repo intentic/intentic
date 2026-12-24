@@ -116,7 +116,6 @@
         "typescript": "catalog:",
         "pino-pretty": "catalog:",
         "testcontainers": "catalog:",
-        "tsx": "catalog:",
-        "vitest": "catalog:"
+        "tsx": "catalog:"
     }
 }

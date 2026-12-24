@@ -14,13 +14,17 @@ const ACCESS_MOVED =
     "tighter one that locks callers out) lands as a `type!:` commit with a `Breaking-Note:` trailer saying who can now reach " +
     "what, or who no longer can.";
 
+// Serializing every schema takes seconds, so the tests that compare against the lock as it stands share one.
+let standing: ReturnType<typeof currentLock> | undefined;
+const lockNow = (): ReturnType<typeof currentLock> => (standing ??= currentLock());
+
 // contract.lock.json must match the exported schemas; the git-aware half of this check lives in contract-shrink.mjs.
 // Needs 30s: serializing ~500 schemas can run past the unit hang detector under load.
 test(
     "contract.lock.json matches the schemas this package exports",
     async () => {
         const committed = committedText();
-        const current = await currentLock();
+        const current = await lockNow();
         // Named first, so a reach change says which route before the whole-lock diff does.
         expect(accessChanges(committed, serializeLock(current)), ACCESS_MOVED).toEqual([]);
         expect(
@@ -36,7 +40,7 @@ test(
 // The wire outside oRPC is pinned the same way: a changed tunnel path, a gone control message or a renamed verdict is a
 // shrink the push gate and the landing draft both flag, where before nothing could see it.
 test("the lock flags a change to the wire no oRPC route carries", async () => {
-    const base = (await currentLock()) as Record<string, Record<string, unknown>>;
+    const base = (await lockNow()) as Record<string, Record<string, unknown>>;
     const moved = structuredClone(base);
     (moved["wire:tunnel"] as { path: string }).path = "/tunnel/v3";
     delete (moved["wire:browser-wire"] as { webTransport?: unknown }).webTransport;
@@ -64,7 +68,7 @@ const ROUTE = "POST /system/sync/report";
 // A lowered floor on any route, not only the ones route-reach.test.ts pins: the lock check names it, and the push gate and
 // the landing draft read it as a shrink that needs a declared break.
 test("lowering one route's floor fails the lock check, naming the route", async () => {
-    const committed = await currentLock();
+    const committed = await lockNow();
     const lowered = await lockWith(ROUTE, (declared) => ({ ...declared, floor: "viewer" }));
     expect(accessChanges(serializeLock(committed), serializeLock(lowered))).toEqual([`${ROUTE}: floor "maintainer" → "viewer"`]);
     expect(shrunkSurfaces(committed, lowered)).toEqual([`access:${ROUTE}.floor`]);
@@ -73,7 +77,7 @@ test("lowering one route's floor fails the lock check, naming the route", async 
 // A grant a route never declared still has a value in the lock, so granting it is a changed value, not growth that
 // passes; taking one away reads the same way, since it locks out a caller that relied on it.
 test("granting guest or agent reach reads as a shrink, and so does taking it back", async () => {
-    const committed = await currentLock();
+    const committed = await lockNow();
     const granted = await lockWith(ROUTE, (declared) => ({ ...declared, guest: true, agent: true }));
     expect(accessChanges(serializeLock(committed), serializeLock(granted))).toEqual([`${ROUTE}: agent false → true, guest false → true`]);
     expect(shrunkSurfaces(committed, granted)).toEqual([`access:${ROUTE}.agent`, `access:${ROUTE}.guest`]);

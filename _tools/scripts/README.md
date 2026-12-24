@@ -4,7 +4,7 @@ Repository maintainer scripts: verify checks, builds, releases, image and platfo
 
 ## Rules
 
-- `verify` (whole repository, by hand), `verify:push` (CI's quick job) and the turn check never block a turn or a land.
+- `verify` (whole repository, by hand), `verify:push` (part of CI's preflight job) and the turn check never block a turn or a land.
 - From an agent's shell, root `test`, `typecheck` and `verify` refuse to run. Use `pnpm --filter <pkg> test <path>` or `typecheck`, or set `INTENTIC_FULL_RUN=1`.
 - Prettier is not enforced and many files are not prettier-clean. Do not run it over folders.
 - Versions are set in CI only; the repository keeps `0.0.0`.

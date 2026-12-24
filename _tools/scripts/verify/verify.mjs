@@ -54,8 +54,8 @@ step("script self-tests", process.execPath, ["--test", "_tools/scripts/**/*.test
 const junitDir = mkdtempSync(join(tmpdir(), "verify-junit-"));
 
 // TEST_WORKERS bounds a repo-wide run's memory, sized to what is free when the tests start (test-workers.mjs), not when
-// this script did; INDEXNOW_ENABLED=0 stops the site build from polling live.
-const suiteEnv = () => ({ TEST_WORKERS: testWorkers(), INDEXNOW_ENABLED: "0", SUITES_JUNIT_DIR: junitDir });
+// this script did.
+const suiteEnv = () => ({ TEST_WORKERS: testWorkers(), SUITES_JUNIT_DIR: junitDir });
 
 // A failed task's units are re-run alone first: what passes then is logged as a flake and fails nothing.
 const turbo = (label, args, env) => {

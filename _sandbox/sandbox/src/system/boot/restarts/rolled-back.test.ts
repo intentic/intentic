@@ -1,4 +1,3 @@
-import { expect, test } from "vitest";
 import { rolledBackOf, rolledBackProblem } from "./rolled-back.js";
 
 const told = JSON.stringify({

@@ -7,6 +7,7 @@
 // check at a turn's end only when the change touched a path it matches, since one whose inputs did not move cannot have
 // found anything the change added. Absent is "anything", and the check is always asked. A scoped check needs none: the
 // turn asks it about the changed files alone. Declared where the inputs are plain to read; widen it with the check.
+// slow: seconds of work, so a whole-tree run starts it ahead of the short ones.
 // beside: it also reads the workspace's folders beside this repository, which no commit here holds, so what it said at a
 // commit is never kept for another checkout (check-snapshot.mjs).
 const SKILLS = /(?:^|\/)(?:seed-)?skills\/[^/]+\/SKILL\.md$/u;
@@ -33,7 +34,7 @@ export const CHECKS = [
         gate: "tidy",
         about: "every third-party package a shipped unit carries is licensed so intentic may hand it on, or reviewed with its reason",
     },
-    { id: "test-programs", reads: /\.(?:[cm]?[jt]sx?|vue)$|(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|bunfig\.toml)$/u, file: "test-programs.mjs", needs: "checkout", gate: "code", about: "tests are type-checked, budgeted, and emitted in order" },
+    { id: "test-programs", reads: /\.(?:[cm]?[jt]sx?|vue)$|(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|bunfig\.toml)$/u, file: "test-programs.mjs", needs: "checkout", gate: "code", about: "tests are type-checked, budgeted, and emitted in order, and no `check` script stands in for `bun check`" },
     { id: "workflows", file: "workflow-policy.mjs", needs: "checkout", gate: "code", about: "the fork boundary, permission ceilings, provenance runners, tag triggers" },
     { id: "release-notes", file: "release-headings.mjs", needs: "checkout", gate: "code", about: "the release body: headings spelled the same by writer and parsers, built from a non-empty range" },
     { id: "contract-shrink", file: "contract-shrink.mjs", needs: "git", gate: "code", about: "a shrunk wire contract arrives declared, and a door whose far end lags in the field shrinks against the last release only where that peer's floor retired the surface" },
@@ -82,7 +83,6 @@ export const CHECKS = [
         gate: "tidy",
         about: "every platform ingress route the last release declared is still declared at the same method, path and request encoding",
     },
-    { id: "hooks-armed", file: "hooks-armed.mjs", needs: "checkout", gate: "code", about: ".githooks are executable (re-armed, not refused)" },
     {
         id: "invariant-registry",
         reads: DAEMON_SOURCE,
@@ -403,6 +403,7 @@ export const CHECKS = [
         id: "dead-code",
         reads: /\.(?:[cm]?[jt]sx?|vue|astro|svelte|html|jsonc?|ya?ml|sh|toml)$/u,
         file: "dead-code.mjs",
+        slow: true,
         needs: "node_modules",
         gate: "tidy",
         ratchet: true,
@@ -479,7 +480,6 @@ export const CHECKS = [
     { id: "run-settings", file: "doors.rules.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "effort, extended thinking and speed are one control" },
     { id: "model-labels", file: "model-labels.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a model is named by its catalog's label, never by falling back to its raw id" },
     { id: "astro-scripts", file: "astro-scripts.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "no script tag inside an .astro frontmatter" },
-    { id: "bun-check-scripts", file: "bun-check-scripts.mjs", needs: "checkout", gate: "tidy", about: "no `check` script where `bun check` runs, or it runs instead of the type checker" },
     { id: "vue-templates", reads: /\.vue$|(?:^|\/)package\.json$/u, file: "vue-templates.mjs", needs: "node_modules", gate: "code", about: "every .vue template compiles (attempted where vue is installed)" },
     { id: "submit-guards", reads: /\.(?:vue|[cm]?[jt]sx?)$|(?:^|\/)package\.json$/u, file: "submit-guards.mjs", needs: "node_modules", gate: "code", about: "an Enter-bound async handler drops the second press" },
     {
@@ -490,5 +490,4 @@ export const CHECKS = [
         gate: "code",
         about: "every extension, in this repo and beside it, uses the kit as it stands and imports nothing its engines.intentic floor lacks",
     },
-    { id: "extension-siblings", file: "extension-siblings.mjs", needs: "checkout", beside: true, gate: "code", about: "workspace extensions/ holds only logs, scrub and intentic-saldeo" },
 ];

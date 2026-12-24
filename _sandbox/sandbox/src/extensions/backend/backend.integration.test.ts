@@ -81,6 +81,7 @@ const writeExtension = async (root: string, name: string, server: string, approv
 const harness = (
     root: string,
     capabilities: readonly Capability[] = [],
+    options?: Parameters<typeof createExtensionBackend>[3],
 ): { svc: Services; backend: ExtensionBackend } => {
     const holder: { current?: Services } = {};
     const backend = createExtensionBackend(
@@ -88,6 +89,7 @@ const harness = (
         0,
         // the test host's forwarded lines are noise unless it fails
         { info: () => {}, warn: console.warn, error: console.error } as unknown as Services["logger"],
+        options,
     );
     const svc = services({
         workspace: workspacePaths(root),
@@ -421,8 +423,8 @@ test("a host that never answers /health is killed and retried, and comes up once
     const root = mkdtempSync(join(tmpdir(), "ext-backend-hang-"));
     const pidFile = join(root, "host.pid");
     await writeExtension(root, "echo", hangingServer(pidFile));
-    // Use the real startup deadline so the child has time to reach activation on a busy runner.
-    const { backend } = harness(root);
+    // A third of the daemon's deadline, still long enough for the child to reach activation on a busy runner.
+    const { backend } = harness(root, [], { healthTimeoutMs: 5_000 });
     await backend.start();
 
     expect(backend.status()).toMatchObject({ state: "error", detail: expect.stringContaining("did not become healthy") });

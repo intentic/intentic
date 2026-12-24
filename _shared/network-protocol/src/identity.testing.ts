@@ -35,11 +35,19 @@ const seeded = (seed: string) => {
 export const keySetFor = (name: string): S2sKeySetV2 => generateKeySet(seeded(`network key set ${name}`));
 export const recoveryKeyFor = (name: string): S2sRecoveryKeyV2 => generateRecoveryKey(seeded(`network recovery ${name}`));
 
-// The host's suite verify, over the contract's hsig.
+// The host's suite verify, over the contract's hsig. It is a pure function and the tests read the same statements over and
+// over (every order, every page), so each verdict is worked out once a file.
+const verdicts = new Map<string, boolean>();
 export const verify: SuiteVerifier = ({ suite, domain, message, signature, publicKey }) => {
-    const key = hsigPublicFromBytes(suite, publicKey);
-    const sig = hsigSigFromBytes(suite, signature);
-    return key !== undefined && sig !== undefined && hsigVerify(suite, domain, message, sig, key);
+    const asked = `${suite} ${domain} ${message.length} ${signature.length} ${toBase64Url(sha256(concatBytes(message, signature, publicKey)))}`;
+    let verdict = verdicts.get(asked);
+    if (verdict === undefined) {
+        const key = hsigPublicFromBytes(suite, publicKey);
+        const sig = hsigSigFromBytes(suite, signature);
+        verdict = key !== undefined && sig !== undefined && hsigVerify(suite, domain, message, sig, key);
+        verdicts.set(asked, verdict);
+    }
+    return verdict;
 };
 
 // What `api.identity.sign(purpose, payload)` answers in a sandbox holding this key set: its `sig.hsig`.

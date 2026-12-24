@@ -96,6 +96,8 @@ test("the reserved band, the priority, the cap and the wait are read from the jo
     assert.equal(poolOf({ ...base, TEST_SLOTS_CAP: "0" })?.cap, undefined);
     assert.equal(poolOf({ ...base, TEST_SLOTS_PRIORITY: "high" })?.gate, false);
     assert.equal(poolOf({ ...base, TEST_SLOTS_WAIT: "soon" })?.waitMs, 0);
+    assert.equal(poolOf({ ...base, TEST_SLOTS_RESERVED: "6", TEST_SLOTS_WAIT: "90" })?.waitMs, 0);
+    assert.equal(poolOf({ ...base, TEST_SLOTS_WAIT: "90" })?.waitMs, 90_000);
 });
 
 test("a run that is not a gate never takes the reserved band, and a gate run takes it first", async () => {

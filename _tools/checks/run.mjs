@@ -10,7 +10,7 @@
 //
 // `--base <commit>` charges a file rule only with what the tree added to that commit; a whole-tree check has no such
 // reading, and its caller compares two runs (_tools/scripts/verify/). Without a base, a rule main holds findings of
-// counts them and passes, and `--standing` lists them instead. `--paths a,b,c` asks the file rules alone, about those
+// is not asked, and `--standing` lists every finding instead. `--paths a,b,c` asks the file rules alone, about those
 // files: the turn check's question, narrower rather than cheaper, since it vouches for nothing it did not read.
 //
 // `--within <seconds>` bounds a whole-tree run, counted from the runner's own start: a check not done by then is stopped and answered as one that could not
@@ -45,7 +45,7 @@ const USAGE = `node _tools/checks/run.mjs [options]     every check over the who
   --paths a,b            only the per-file checks, about these files
   --base <commit>        charge a per-file check only with what the tree added to that commit
   --within <seconds>     stop the whole-tree checks still running after this long; the rest keep their verdicts
-  --standing             list the findings main already holds instead of counting them
+  --standing             list the findings main already holds, which a run otherwise leaves out
   --gate=code|tidy       only the checks of that gate
   --tidy=warn            a tidy finding is printed without failing the run
   --report               as CI runs it: only a check CI blocks on fails the run
@@ -177,9 +177,19 @@ const runRules = async (checks, slot) => {
     }
 };
 
+// The checkout-only rules are the longest job, so without a base (every file read) they are split over two children.
+const RULE_SHARDS = 2;
+const sharded = (checks) => {
+    const shards = base === undefined && checks.length > RULE_SHARDS * 4 ? RULE_SHARDS : 1;
+    return Array.from({ length: shards }, (_, shard) => checks.filter((_check, at) => at % shards === shard));
+};
+
 const wholeTree = async () => {
-    const rules = [...Map.groupBy(selected.filter((check) => check.scoped === true), ({ needs }) => needs).values()];
-    const others = selected.filter((check) => check.scoped !== true).map((check) => (slot) => run(check, slot));
+    const rules = [...Map.groupBy(selected.filter((check) => check.scoped === true), ({ needs }) => needs).values()].flatMap(sharded);
+    const others = selected
+        .filter((check) => check.scoped !== true)
+        .toSorted((a, b) => Number(b.slow === true) - Number(a.slow === true))
+        .map((check) => (slot) => run(check, slot));
     const jobs = [...rules.map((group) => (slot) => runRules(group, slot)), ...others];
     const verdicts = (await pooledMap(jobs, pool.size, (job, slot) => job(slot))).flat();
     const place = new Map(selected.map(({ id }, at) => [id, at]));

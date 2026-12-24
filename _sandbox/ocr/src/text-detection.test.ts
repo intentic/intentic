@@ -45,15 +45,19 @@ test("a blob of text-probability becomes one box, grown back out and scaled to t
     ]);
 });
 
-test("a faint blob, or one too thin to be text, is no box", () => {
+test("a faint blob, or one too thin to be text, is no box, and one a mottled photo scores is", () => {
     const width = 64;
     const map = new Float32Array(width * width);
     for (let x = 10; x <= 40; x += 1) {
-        // Above the pixel threshold, below the box threshold.
-        map[20 * width + x] = 0.5;
+        for (let y = 8; y <= 15; y += 1) {
+            // Above the pixel threshold, below the box threshold.
+            map[y * width + x] = 0.45;
+            // What a line on a mottled 4000 x 3000 photo scored: PaddleOCR's own 0.6 would drop it.
+            map[(y + 40) * width + x] = 0.583;
+        }
         map[30 * width + x] = 0.95;
     }
-    expect(boxesFromMap(map, { width, height: width }, { width, height: width })).toEqual([]);
+    expect(boxesFromMap(map, { width, height: width }, { width, height: width }).map((box) => box.score)).toEqual([expect.closeTo(0.583, 5)]);
 });
 
 test("boxes are read top to bottom, and left to right where their tops are within ten pixels", () => {

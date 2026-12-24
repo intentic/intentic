@@ -112,8 +112,10 @@
         "_editor/desktop-app": {
             "entry": [
                 "src/main.ts",
+                // The scripts of its other pages: browser.html, copy.html, local.html and sandbox.html.
+                "local/{browser,copy,main,sandbox}.ts",
                 "index.html",
-                "vite.config.ts",
+                "vite*.config.ts",
                 "scripts/*.sh",
                 "scripts/*.mjs",
                 "src/**/*.test.{ts,mts,mjs}",
@@ -121,8 +123,11 @@
                 // Read into the app by include_str!, to run in an extension's panel (browser/extensions/popup.rs).
                 "src-tauri/src/browser/extensions/*.js"
             ],
-            // Orders the local-files build before the app's, which bundles its binary.
-            "ignoreDependencies": ["@intentic/local-files"]
+            // Listed above instead of run by the plugin: a config that imports a workspace package needs its build.
+            "vite": false,
+            // local-files orders its build before the app's, which bundles its binary. The rest are packages of the editor's
+            // that vite.local.config.ts has Vite bundle ahead, by name (`optimizeDeps` in ../web/vite.shared.ts).
+            "ignoreDependencies": ["@intentic/local-files", "@dagrejs/dagre", "@shikijs/*", "@vue-flow/core", "mermaid", "shiki"]
         },
         // The page a shared link opens: the suite and its preload (vite finds both documents' scripts). The app's
         // chat code comes in compiled, through an alias.
@@ -145,7 +150,7 @@
                 "src/**/*-worker.ts",
                 "src/extensions/backend/backend-host-main.ts",
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
-                "src/**/*.test.{ts,mts,mjs}",
+                "{src,bench}/**/*.test.{ts,mts,mjs}",
                 "src/fences/*.ts",
                 // Stubs the invariant check reads as text, generators run by hand, and hooks Claude Code runs by path.
                 "src/**/invariant.ts",
@@ -162,7 +167,6 @@
             // name (logger.ts).
             "ignoreDependencies": [
                 "@intentic/webq",
-                "vitest",
                 "@playwright/mcp",
                 "pino-pretty"
             ]
@@ -369,24 +373,24 @@
         },
         "_tools/e2e": {
             "entry": [
-                "playwright.config.ts",
+                "{,*/}*playwright.config.ts",
                 "specs/**/*.ts",
                 "global-setup.ts",
                 "global-teardown.ts",
                 "promo/*.{mjs,js}",
                 "shots/*.mts",
-                "signin/*.spec.ts",
+                "*/*.spec.ts",
                 "signin/boot.ts",
                 "accessibility/*.mts",
                 "local-face/*.ts",
                 "compat/compat-boot.ts",
                 "window-sync/fixture.js",
-                "window-sync/*.playwright.config.ts",
                 // The window-sync page is served by its own vite config from _editor/web, which no import reaches.
                 "window-sync/vite.config.ts",
                 "window-sync/index.html"
             ],
-            "playwright": { "config": ["playwright.config.ts", "*/*.playwright.config.ts"] }
+            // As the desktop app's `vite`: running these configs needs builds, up to the database client.
+            "playwright": false
         }
     }
 }

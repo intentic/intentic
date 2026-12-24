@@ -1,5 +1,4 @@
-#!/usr/bin/env node
-// THE PUSH CHECK: what a range of commits broke that a checkout can tell in seconds. CI's `quick` job runs it on every
+// THE PUSH CHECK: what a range of commits broke that a checkout can tell in seconds. CI's `preflight` job runs it on every
 // push (`--base <sha>`, the commit that push is measured against), and `pnpm verify:push` runs it by hand, the branch
 // against where it left its upstream. Nothing runs it on the way out: no check holds back a land, a commit or a push in
 // this repository, and when main's CI fails the sandbox's one CI fix agent takes the failed job's log
@@ -13,13 +12,9 @@
 // Exits 1 on a finding. Typecheck, build and test are not its to run: the verify groups measure them in CI, and
 // `pnpm verify` runs them all here.
 //
-// IN CI IT RUNS WITH `--report`, and then only a check ci-gates.mjs lists in CI_BLOCKING (the lockfile, the workflow
-// policy, the release's inputs, the wire contract, shell quoting and the rest of that list, each with its reason) fails
-// it. Everything else it finds is reported: a tidy or non-blocking check's findings the range added, the assertion
-// ratchet, the linter. Each prints as before and also becomes warning annotations on the lines it names and a block in
-// the job's step summary (lib/steps.mjs's `warn`), and the job passes. Over main's pushes 2026-10-23..11-05 this job was
-// the first to fail in 27 of 134 failed runs, every one of them on a finding of that second kind: lint 11, the ratchet
-// 9, i18n-keys 6, the tidy rules the rest.
+// IN CI IT RUNS WITH `--report`: the manifest's checks are left to the `checks/run.mjs --report` step before it, and the
+// assertion ratchet and the linter print as before, become warning annotations on the lines they name and a block in the
+// job's step summary (lib/steps.mjs's `warn`), and pass.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -27,7 +22,6 @@ import { repoRoot } from "../../constants/src/node.mjs";
 import { LINTABLE } from "../../oxlint/added.mjs";
 import { changedPaths as treeChangedPaths, git as gitIn } from "../lib/git.mjs";
 import { createSteps } from "../lib/steps.mjs";
-import { blocksCi } from "../../checks/ci-gates.mjs";
 import { checkVerdicts } from "./check-snapshot.mjs";
 import { rustfmtAvailable, touchedCrates } from "./fixers.mjs";
 import { judgeTidy, LINT_COMMAND, runLint } from "./measure-change.mjs";
@@ -36,7 +30,7 @@ const root = repoRoot(import.meta.url);
 const argv = process.argv.slice(2);
 // The commit CI measures the push against. Absent, the range is the branch since it left its upstream.
 const baseArg = argv.includes("--base") ? (argv[argv.indexOf("--base") + 1] ?? "") : undefined;
-// CI's switch: fail on a blocking check alone and report the rest (the header says which is which).
+// CI's switch: no manifest checks, and report what the rest finds (the header says why).
 const reportOnly = argv.includes("--report");
 
 const { say, step, fail, warn, finish } = createSteps("verify-push", root);
@@ -123,7 +117,7 @@ const lockfileRewriteOnly = () => {
 // Judge the combined pushed range against its base: code failures fail outright, while tidy findings fail only for added lines.
 // Measuring the merged result catches limits exceeded by individually valid branches without charging existing problems to the push.
 // turn-findings.mjs and measure-change.mjs share attribution; honor Allow: trailers from the pushed range.
-{
+if (!reportOnly) {
     const verdicts = checkVerdicts(root, undefined, { base });
     if (verdicts === undefined) {
         fail("checkout gates", "could not be measured · node _tools/checks/run.mjs");
@@ -136,8 +130,8 @@ const lockfileRewriteOnly = () => {
         }
         const failed = verdicts.filter((verdict) => !verdict.ok && verdict.measured);
         const show = (mark, verdict, body) => process.stderr.write(`\n${mark} ${verdict.id} (${verdict.file})\n${body}\n`);
-        // What fails outright: a `code` check by hand, a blocking one under `--report`. The rest is judged against the base.
-        const broken = failed.filter((verdict) => (reportOnly ? blocksCi(verdict.id) : verdict.gate === "code"));
+        // What fails outright: a `code` check. The rest is judged against the base.
+        const broken = failed.filter((verdict) => verdict.gate === "code");
         for (const verdict of broken) {
             show("✗", verdict, `${verdict.stderr}${verdict.stdout}`.trimEnd());
         }
@@ -172,12 +166,9 @@ const lockfileRewriteOnly = () => {
                 );
             }
             for (const { verdict, added } of mine) {
-                show(reportOnly ? "⚠" : "✗", verdict, `${added.length} problem(s) this range introduces\n${added.join("\n")}`);
-                if (reportOnly) {
-                    warn(verdict.id, `${added.length} problem(s) this range introduces · node _tools/checks/run.mjs --only ${verdict.id}`, added);
-                }
+                show("✗", verdict, `${added.length} problem(s) this range introduces\n${added.join("\n")}`);
             }
-            if (mine.length > 0 && !reportOnly) {
+            if (mine.length > 0) {
                 const ids = mine.map(({ verdict }) => verdict.id);
                 fail("tidiness", `${ids.length} tidy check(s) this range breaks: ${ids.join(", ")} · node _tools/checks/run.mjs --only ${ids.join(",")}`);
             }
@@ -212,7 +203,7 @@ if (range === undefined) {
     const files = changed?.filter((path) => LINTABLE.has(extname(path)) && existsSync(join(root, path)));
     const lint = files === undefined ? undefined : runLint(root, files);
     if (lint === undefined) {
-        say("lint: no range to measure, so no file is linted (CI's quick job lints what a push changed)");
+        say("lint: no range to measure, so no file is linted (CI's preflight job lints what a push changed)");
     } else if (!lint.ran) {
         refuse("lint", `could not run: ${lint.why ?? "it did not start"}`, [], { spelling: LINT_COMMAND });
     } else if (lint.findings.length > 0) {
@@ -254,8 +245,11 @@ if (baseArg === undefined) {
     }
 }
 
-finish(() =>
-    baseArg === undefined
+finish(() => {
+    if (reportOnly) {
+        return "the assertion ratchet and the linter";
+    }
+    return baseArg === undefined
         ? "the checkout gates, the assertion ratchet, the linter, the manifest/lockfile lockstep and rustfmt"
-        : "the checkout gates, the assertion ratchet and the linter",
-);
+        : "the checkout gates, the assertion ratchet and the linter";
+});

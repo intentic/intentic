@@ -321,14 +321,14 @@ const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
             `${unread.join(", ")} could not be asked which folders ${unread.length === 1 ? "it syncs" : "they sync"}, so ${folder} was not checked against ${unread.length === 1 ? "it" : "them"}.`,
         );
     }
-    const publicKey = await ensureSshKey();
+    const [publicKey, wsl] = await Promise.all([ensureSshKey(), wslEnvironment()]);
     // Enrollment can retry for ~30s while the sandbox tunnel warms; overlapped with the two binary downloads
     // (independent: distinct endpoints, distinct install paths).
     const [{ syncToken, mode, hostKey }, mutagen] = await Promise.all([
         enrollKey(flags.url, flags.pair, publicKey, {
             takeover: flags.takeover,
             say: out,
-            identity: { machineId: machineId(), environment: environmentKeyOf({ wsl: await wslEnvironment() }) },
+            identity: { machineId: machineId(), environment: environmentKeyOf({ wsl }) },
             connected: (device) => addLink(flags.url, device, flags.pair),
         }),
         ensureMutagen(),

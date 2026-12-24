@@ -192,10 +192,15 @@ class Scanner {
     }
 }
 
+// The last text's literals are kept: more than one rule asks them of each file in turn.
+let scanned = [];
 export const scan = (text) => {
-    const scanner = new Scanner(text);
-    scanner.code(false);
-    return scanner.found;
+    if (scanned[0] !== text) {
+        const scanner = new Scanner(text);
+        scanner.code(false);
+        scanned = [text, scanner.found];
+    }
+    return scanned[1];
 };
 
 // The code of a file: a Vue component's script blocks on their own lines, whose template attributes are markup rather

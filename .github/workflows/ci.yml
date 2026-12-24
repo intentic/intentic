@@ -71,9 +71,6 @@ env:
   # after 10 s and on an artifact upload after 30 s (turbo times uploads separately), then carries on without it.
   TURBO_REMOTE_CACHE_TIMEOUT: "10"
   TURBO_REMOTE_CACHE_UPLOAD_TIMEOUT: "30"
-  # CI builds the site but never deploys it, so IndexNow submission is pure waste here — it polls the LIVE site
-  # for the key file (90s timeout) and then retries a 403 five times, ~2 min per build.
-  INDEXNOW_ENABLED: "0"
   # SIX RUNNER PROCESSES SHARE ONE BOX (docs/ops/ci-runner.md), and nothing in a container can discover that: these
   # jobs are started without `--memory`, so each reads the whole machine's RAM and no cgroup ceiling. test-workers.mjs
   # divides the memory budget by this before sizing a `bun test` fan-out. Kept at workflow level so a job added later
@@ -88,8 +85,8 @@ env:
   TEST_SLOTS: "16"
   # The first six slots are the gates' alone (verify-providers, verify-machine and netd-check set
   # TEST_SLOTS_PRIORITY=gate), so a job that gates nothing cannot leave one of them a single worker.
-  # A suite that would spread over three workers or more and finds less than half of them free waits up to 90 s for
-  # room, holding what it got (test-memory-pool.mjs).
+  # A gate's suite that would spread over three workers or more and finds less than half of them free waits up to 90 s
+  # for room, holding what it got; any other job takes what is free and starts (test-memory-pool.mjs).
   TEST_SLOTS_RESERVED: "6"
   TEST_SLOTS_WAIT: "90"
   # Where a passing vue-tsc check leaves its build info for the next one on any runner (seed-buildinfo.mjs).
@@ -201,9 +198,9 @@ jobs:
           echo "ci-base=$(any "$changed_ci_base" "$(missing ghcr.io/intentic/ci-base:latest)")" >> "$GITHUB_OUTPUT"
           echo "ci-desktop=$(any "$changed_ci_desktop" "$(missing ghcr.io/intentic/ci-desktop:latest)")" >> "$GITHUB_OUTPUT"
 
-  # Checkout-only invariants run without an install; their verdict gates publication, while independent verification still reports failures.
+  # The invariants that need no build: the checks manifest, the workflow lint, the scripts' own suites, and what the push
+  # changed (verify-push.mjs). Their verdict gates publication, while independent verification still reports failures.
   # Every publisher must explicitly require preflight success; verify groups no longer propagate that verdict.
-  # Workflow lint shares this job to avoid another root slot; its cached, pinned binaries are the only network dependency here.
   preflight:
     # The second DAG root, with its own fork guard as every root has: see `changes`.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -217,22 +214,66 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    # EVERY STEP AFTER THE CHECKOUT RUNS WHATEVER THE ONE BEFORE IT SAID. They are four separate questions about the
-    # same checkout, and a failed step used to skip the rest: across September 2026 the checks failing hid the
-    # workflow lint and the scripts' own suites 31 times. Each now needs the checkout and nothing else, so one run
-    # names every failure here and the job still fails on any of them.
+    env:
+      # Where the hosted runner's pnpm store is restored to, as verify.yml says.
+      PNPM_STORE: /__w/_cache/pnpm-store
+      PNPM_METADATA: /__w/_cache/pnpm-metadata
+    # EVERY STEP AFTER THE CHECKOUT RUNS WHATEVER THE ONE BEFORE IT SAID. They are separate questions about the same
+    # checkout, and a failed step used to skip the rest: across September 2026 the checks failing hid the workflow lint
+    # and the scripts' own suites 31 times. So one run names every failure here and the job still fails on any of them.
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Fetch the history back to the base
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && '--merged-into' || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
+      # THROUGH THE ENVIRONMENT, for the reason the `changes` job's filter step spells out. A first push names the
+      # all-zero sha, a force push can name a commit this clone no longer holds, and a dispatch names none: each of
+      # those measures what the checked-out commit adds over main instead (its merge base with origin/main, or on
+      # main itself the commit before it). With no base at all the step says so and the push check is skipped.
+      - id: base
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_PUSH: ${{ github.event.before || inputs.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request) base="$(git rev-parse 'HEAD^1')" ;;
+            push | workflow_dispatch) base="$BASE_PUSH" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+            if [ -n "$base" ] && [ "$base" = "$(git rev-parse HEAD)" ]; then
+              base="$(git rev-parse --verify --quiet 'HEAD^' || true)"
+            fi
+          fi
+          if [ -z "$base" ]; then
+            echo "nothing to measure this commit against, so the push check is skipped"
+          else
+            echo "measuring what $(git rev-parse --short HEAD) changed since $(git rev-parse --short "$base")"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      # Before the checks, so the ones that read templates or run knip measure too. The checks still run if it fails.
+      - id: setup
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
       # EVERY CHECK THE MANIFEST LISTS, side by side (_tools/checks/manifest.mjs says what each is for): the
       # lockfile against the manifests, every test file in a type-check program and under a budget, the workflow
       # policy (fork boundary, permission ceilings, provenance runners, tag triggers), the byte scan, the
-      # daemon's structural gates, the publish set, the UI tiers and the rest. One list, read by this job, by the
-      # `quick` job's push check and by the sandbox after each file an agent writes, so a check cannot again be right
-      # and unrun: five of these had been failing for weeks inside a `pnpm check` chain that no job and no hook ran. Checkout
-      # only, no node_modules, no network, under two seconds.
+      # daemon's structural gates, the publish set, the UI tiers and the rest. One list, read by this job and
+      # by the sandbox after each file an agent writes, so a check cannot again be right
+      # and unrun: five of these had been failing for weeks inside a `pnpm check` chain that no job and no hook ran. Run after the
+      # install: the checks that need node_modules say "not measured" without one.
       #
       # `--report`: ONLY A BLOCKING CHECK FAILS THIS STEP. manifest.mjs's CI_BLOCKING names them, each with its reason
       # (the lockfile, the workflow policy, the release's inputs, the wire contract, generated files against their
@@ -259,76 +300,8 @@ jobs:
       # reads `**` as `*` and would skip the suites at the top of _tools/checks.
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: node --test "_tools/scripts/**/*.test.mjs" "_tools/checks/**/*.test.mjs"
-
-  # Independently report range-based push checks: introduced tidy violations, assertion strength, changed-file lint and install-aware checks.
-  # `--report`: only a check manifest.mjs lists in CI_BLOCKING fails it; the rest are annotations and a step summary (verify-push.mjs's header).
-  # Share the changes job's event/base decision; this job gates nothing and main's fix agent hears only its blocking failures.
-  # Leave typechecking to the verify groups; duplicating their package closures here consumed shared-runner memory without earlier feedback.
-  quick:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, intentic]
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-quick
-      cancel-in-progress: true
-    timeout-minutes: 20
-    container:
-      image: ghcr.io/intentic/ci-base:latest
-      volumes:
-        - /ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    env:
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-      PNPM_STORE: /ci-cache/pnpm-store
-      TURBO_CACHE_DIR: /ci-cache/turbo
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          clean: false
-      - name: Fetch the history back to the base
-        shell: bash
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && '--merged-into' || github.event.before || inputs.before }}
-        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
-      # THROUGH THE ENVIRONMENT, for the reason the `changes` job's filter step spells out. A first push names the
-      # all-zero sha, a force push can name a commit this clone no longer holds, and a dispatch names none: each of
-      # those measures what the checked-out commit adds over main instead (its merge base with origin/main, or on
-      # main itself the commit before it). With no base at all the job says so and checks nothing.
-      - id: base
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_PUSH: ${{ github.event.before || inputs.before }}
-        run: |
-          set -euo pipefail
-          case "$EVENT_NAME" in
-            pull_request) base="$(git rev-parse 'HEAD^1')" ;;
-            push | workflow_dispatch) base="$BASE_PUSH" ;;
-            *) base="" ;;
-          esac
-          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
-            if [ -n "$base" ] && [ "$base" = "$(git rev-parse HEAD)" ]; then
-              base="$(git rev-parse --verify --quiet 'HEAD^' || true)"
-            fi
-          fi
-          if [ -z "$base" ]; then
-            echo "nothing to measure this commit against, so this job checks nothing"
-          else
-            echo "measuring what $(git rev-parse --short HEAD) changed since $(git rev-parse --short "$base")"
-          fi
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-      - id: setup
-        if: steps.base.outputs.sha != ''
-        uses: ./.github/actions/pnpm-setup
-        with:
-          lockfile-drift: measure
-      # After the install: the linter and the checks that read templates need it, and so does the tidy checks' run at
-      # the base, in a throwaway worktree lent this one's node_modules (check-snapshot.mjs).
-      - name: Check what the push changed
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      # What the push itself brought: a weakened assertion and lint findings on the files it changed, both reported.
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.base.outputs.sha != '' }}
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: node _tools/scripts/verify/verify-push.mjs --report --base "$BASE"
@@ -635,7 +608,7 @@ jobs:
   # Verify one release group per job, in lanes side by side (verify.yml says what a lane is and why they are hosted).
   # Compare turbo --dry=json closures when changing groups or lanes so every package's typecheck/build/test remains
   # covered: verify-lanes.test.mjs does, for the lanes below.
-  # Desktop owns its two packages; platform owns web tests. share-viewer still requires web#build, so subtract only web's own tasks here.
+  # Desktop owns its two packages, verify-platform the web's own tasks, and verify-shared the packages both groups ship.
   # Wait for this push's ci-base build, but run even if it skips/fails; otherwise newly added tools are tested against an older image.
   #
   # THE DAEMON'S SUITE HAS THREE LANES OF ITS OWN. Its 2,000 files were 8.5 minutes of this group's 10 at the median and
@@ -653,10 +626,28 @@ jobs:
       lanes: >-
         [
           {"name": "core", "tasks": "typecheck build test", "concurrency": 3,
-           "filters": "--filter=@intentic/*... --filter=!@intentic/desktop-app --filter=!@intentic/desktop-smoke --filter=!@intentic/web --filter=!@intentic/sandbox"},
+           "filters": "--filter=@intentic/*... --filter=!@intentic/desktop-app --filter=!@intentic/desktop-smoke --filter=!@intentic/sandbox --filter=!./_platform/*... --filter=!@intentic/web... --filter=!@intentic/api-contract... --filter=!@intentic/capability-catalog... --filter=!@intentic/e2e... --filter=!@intentic/localhost-https... --filter=!@intentic/onboarding..."},
           {"name": "daemon-1", "tasks": "typecheck build test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "1/3"},
           {"name": "daemon-2", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "2/3"},
           {"name": "daemon-3", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "3/3"}
+        ]
+    secrets: inherit
+
+  # The packages both release groups ship: the platform's closure without the web itself, which is also part of what the
+  # sandbox image carries. Until 2026-12-24 verify-core and verify-platform each ran all of it, ten minutes of machine time
+  # twice a push. A group of its own, so that a gate can ask for these packages without waiting on the other product's.
+  verify-shared:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-verify-shared
+      cancel-in-progress: true
+    uses: ./.github/workflows/verify.yml
+    with:
+      # @intentic/ingress is among them because this group gates the production roll, and the edge is part of what rolls.
+      lanes: >-
+        [
+          {"name": "shared", "tasks": "typecheck build test", "concurrency": 3,
+           "filters": "--filter=./_platform/*... --filter=@intentic/web... --filter=@intentic/api-contract... --filter=@intentic/capability-catalog... --filter=@intentic/e2e... --filter=@intentic/localhost-https... --filter=@intentic/onboarding... --filter=!@intentic/web"}
         ]
     secrets: inherit
 
@@ -676,13 +667,8 @@ jobs:
       cancel-in-progress: true
     uses: ./.github/workflows/verify.yml
     with:
-      # @intentic/ingress rides this gate rather than only verify-core's, because this job is the one thing
-      # that decides whether production rolls — and the edge is now part of what rolls. A package shipped by a
-      # pipeline it is not verified by is a package that can ship broken.
       lanes: >-
         [
-          {"name": "platform", "tasks": "typecheck build test", "concurrency": 3,
-           "filters": "--filter=./_platform/*... --filter=@intentic/web... --filter=@intentic/api-contract... --filter=@intentic/capability-catalog... --filter=@intentic/e2e... --filter=@intentic/localhost-https... --filter=@intentic/onboarding... --filter=!@intentic/web"},
           {"name": "web-1", "tasks": "typecheck build test", "concurrency": 2, "filters": "--filter=@intentic/web", "shard": "1/2"},
           {"name": "web-2", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/web", "shard": "2/2"}
         ]
@@ -1567,11 +1553,12 @@ jobs:
   # version-stamped inside release.yml (`images` there) so a released manifest's halves never skew.
   images:
     name: images (${{ matrix.arch }})
-    needs: [changes, preflight, verify-core, verify-machine, netd-check, release]
+    needs: [changes, preflight, verify-core, verify-shared, verify-machine, netd-check, release]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
       && needs.changes.outputs.images == 'true'
       && needs.preflight.result == 'success'
+      && needs.verify-shared.result == 'success'
       && needs.verify-core.result == 'success'
       && needs.verify-machine.result == 'success'
       && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
@@ -1733,12 +1720,13 @@ jobs:
   # Require the billing/sign-in/compat end-to-end proofs (e2e-platform), append-only/replayable migrations and preflight.
   # All proof triggers must cover this deploy trigger, or a missing/skipped gate could withhold or accidentally permit production changes.
   images-platform:
-    needs: [changes, preflight, migrations, verify-platform, e2e-platform, netd-check]
+    needs: [changes, preflight, migrations, verify-shared, verify-platform, e2e-platform, netd-check]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
       && needs.changes.outputs.platform == 'true'
       && needs.preflight.result == 'success'
       && needs.migrations.result == 'success'
+      && needs.verify-shared.result == 'success'
       && needs.verify-platform.result == 'success'
       && needs.e2e-platform.result == 'success'
       && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
@@ -1871,10 +1859,11 @@ jobs:
   # verify-platform alone (verify-core subtracts web). Before this, 21 of main's pushes 2026-10-16..11-23 had
   # verify-platform as their only failing gate, and every one of those could cut a release carrying that editor.
   release:
-    needs: [preflight, verify-core, verify-platform, verify-providers, verify-machine, netd-check, ci-base, ci-desktop]
+    needs: [preflight, verify-core, verify-shared, verify-platform, verify-providers, verify-machine, netd-check, ci-base, ci-desktop]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
       && needs.preflight.result == 'success'
+      && needs.verify-shared.result == 'success'
       && needs.verify-core.result == 'success'
       && needs.verify-platform.result == 'success'
       && needs.verify-providers.result == 'success'

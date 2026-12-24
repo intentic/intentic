@@ -67,12 +67,12 @@ const added = async (root, id, asked) => (await judge(root, id, asked)).added;
 
 const LINES = "const a = 1;\nconst b = 2;\nconst c = 3;\n";
 
-test("without a base every finding fails, except one of a rule main holds findings of, which is counted", async () => {
+test("without a base every finding fails, except of a rule main holds findings of, which is not asked", async () => {
     const { root } = repo({ "a.js": `${LINES}BAD;\n`, "b.js": LINES });
     const smell = await judge(root, "smell");
     assert.deepEqual([smell.ok, smell.stderr], [false, "a smell:\n  - a.js:4  smells\n"]);
     const standing = await judge(root, "standing");
-    assert.deepEqual([standing.ok, standing.stdout], [true, "standing: 2 files read, 1 standing in 1 file (--only standing --standing lists them)\n"]);
+    assert.deepEqual([standing.ok, standing.stdout], [true, "standing: main holds findings of this rule, so it is judged only against --base (--standing lists them all)\n"]);
     assert.equal((await judge(root, "standing", { every: true })).ok, false);
 });
 

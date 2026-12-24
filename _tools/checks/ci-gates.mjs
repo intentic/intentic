@@ -1,6 +1,6 @@
 // WHAT FAILS CI, as distinct from what a check is about. A check's `gate` in manifest.mjs says whether a finding means
 // the tree is broken (`code`) or costs its readers (`tidy`), and every hand-run and per-edit caller keeps reading it.
-// CI asks a narrower question with `--report` (run.mjs, verify-push.mjs): does this finding stop a product from
+// CI asks a narrower question with `--report` (run.mjs): does this finding stop a product from
 // working, being built the same way twice, being released correctly, or being safe? Only the checks below answer yes,
 // and only they fail a CI job. Every other check is REPORTED: its findings become warning annotations on the lines they
 // name and a block in the job's summary, and the job passes. Measured over main's pushes 2026-10-23..11-05 (222 runs,
@@ -38,8 +38,7 @@ export const CI_REPORTED = {
     "skill-descriptions": "a prompt-budget cost, not a break",
     "peer-deps": "an unmet peer is a warning pnpm itself prints and installs past",
     licences: "a review queue for third-party licences; the reviewed list grows by hand, so it reports until it is clean",
-    "test-programs": "a test file's name and budget tier: suite hygiene, and the tests themselves still run and gate",
-    "hooks-armed": "local git hooks, which nothing in CI or the product runs",
+    "test-programs": "a test file's name and budget tier, or a script named over the type checker: hygiene, and the tests themselves still run and gate",
     "ingress-shrink": "reports while it proves itself; the platform's own tests of what older machines send still gate",
     "stored-history": "reports while it proves itself; a released shape that no conversion brings to today's schema already fails the daemon's typecheck",
     "compat-tags": "a dead fallback is code nobody reaches; raising the floor is the change that should delete it, and it says so on that change",
@@ -59,7 +58,6 @@ export const CI_REPORTED = {
     "i18n-keys": "i18n key hygiene: a missing key renders its own path, a wording bug rather than a broken product",
     "reduced-motion": "an accessibility style rule",
     "submit-guards": "a UI pattern rule",
-    "extension-siblings": "the shape of the workspace beside this repository, which CI does not have",
     "layer-tables": "a generated README table",
     paths: "how a root is spelled",
     vocabulary: "wording",
@@ -108,7 +106,6 @@ export const CI_REPORTED = {
     "run-settings": "control layout",
     "model-labels": "how a model is named in the UI",
     "astro-scripts": "page script placement",
-    "bun-check-scripts": "package script naming",
 };
 
 /** Whether a failure of check `id` fails a CI job run with `--report`. */

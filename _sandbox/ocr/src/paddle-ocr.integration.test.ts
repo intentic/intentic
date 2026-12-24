@@ -5,7 +5,7 @@ import { type LoadedTextReader, loadTextReader, pageText } from "./paddle-ocr.js
 import { decodeImage } from "./raster.js";
 
 // The reader against the real PP-OCRv6 models, where they are (the privacy pack, and the CI image): what it costs the
-// process that asks, and what it reads off pictures drawn here.
+// thread that asks, and what it reads off pictures drawn here.
 
 const ocr = requires(ocrInstalled(), `the PP-OCRv6 models at ${ocrModelDir()} (the privacy image pack)`);
 
@@ -27,23 +27,6 @@ const photo = async (width: number, height: number): Promise<Buffer> => {
         .toBuffer();
 };
 
-// The longest the event loop went without turning while `work` ran, measured by a 10 ms timer.
-const longestStall = async <T>(work: () => Promise<T>): Promise<{ readonly stallMs: number; readonly value: T }> => {
-    let last = performance.now();
-    let longest = 0;
-    const timer = setInterval(() => {
-        const now = performance.now();
-        longest = Math.max(longest, now - last);
-        last = now;
-    }, 10);
-    try {
-        const value = await work();
-        return { stallMs: Math.max(longest, performance.now() - last), value };
-    } finally {
-        clearInterval(timer);
-    }
-};
-
 let reader: LoadedTextReader | undefined;
 beforeAll(async () => {
     reader = ocr.runs ? await loadTextReader() : undefined;
@@ -53,20 +36,21 @@ afterAll(async () => {
     await reader?.release();
 });
 
-// Measured before the reader ran on a thread of its own: a 4000 x 3000 photo held the caller's event loop for 32 s, a
-// 1920 x 1080 screenshot for 2 s, and in the daemon that is every conversation, the editor and its sockets at once.
-test.skipIf(!ocr.runs)(ocr.title("reading a phone photo never holds the caller's event loop for more than a moment"), async () => {
-    const image = await decodeImage(await photo(4000, 3000));
+// Read on the caller's thread, a 4000 x 3000 photo held its event loop for 32 s, and in the daemon that is every
+// conversation, the editor and its sockets at once. The caller's own CPU time says where a picture was read, however
+// loaded the machine: measured 8 ms with the reader on its thread, 1.6 s without.
+test.skipIf(!ocr.runs)(ocr.title("a photo is read off the caller's thread"), async () => {
+    const image = await decodeImage(await photo(1280, 960));
     const loaded = reader;
     if (image === undefined || loaded === undefined) {
         throw new Error("the photo did not decode, or the reader did not load");
     }
-    const { stallMs, value: lines } = await longestStall(() => loaded.read(image.rgba));
+    const before = process.threadCpuUsage();
+    const lines = await loaded.read(image.rgba);
+    const spent = process.threadCpuUsage(before);
     // The text is still read where it is: running elsewhere must not cost what is found.
     expect(pageText(lines)).toContain("4815162342");
-    // A copy of the pixels and a message each way is all the caller pays. Measured with the reader on its own thread,
-    // node (the daemon) paused 0.2 s at most; bun, which runs this suite, up to 2 s on a machine loaded past its cores.
-    expect(stallMs).toBeLessThan(5000);
+    expect((spent.user + spent.system) / 1000).toBeLessThan(500);
 }, 180_000);
 
 // A page on its head with no orientation tag to say so, as a scanner or a phone can leave it: read the right way up,

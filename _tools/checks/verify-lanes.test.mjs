@@ -80,35 +80,47 @@ const missing = (names, run) =>
     );
 
 const core = lanesOf("verify-core");
+const shared = lanesOf("verify-shared");
 const platform = lanesOf("verify-platform");
+const every = [...core, ...shared, ...platform];
 
 test("every package's typecheck, build and test runs in a lane, but for the two desktop-check owns", () => {
     const owned = new Set(["@intentic/desktop-app", "@intentic/desktop-smoke"]);
     assert.deepEqual(
         missing(
             [...packages.keys()].filter((name) => !owned.has(name)),
-            tasksOf([...core, ...platform]),
+            tasksOf(every),
         ),
         [],
     );
 });
 
-test("each group proves what waits on it", () => {
-    // What the images and the release ship from core: everything but the editor and the desktop app.
+test("no typecheck and no whole suite runs in two lanes", () => {
+    const run = every.flatMap(({ filters, tasks, shard }) =>
+        [...selected(filters)].flatMap((name) => tasks.split(" ").flatMap((task) => (task === "build" ? [] : [task === "test" ? `${name}#test ${shard ?? ""}` : `${name}#${task}`]))),
+    );
+    assert.deepEqual(
+        run.filter((task, at) => run.indexOf(task) !== at),
+        [],
+    );
+});
+
+test("the groups a gate asks for prove what it lets out", () => {
+    // What the sandbox images carry (ci.yml's `images`): everything but the editor and the desktop app.
     assert.deepEqual(
         missing(
             [...selected("--filter=@intentic/*...")].filter((name) => !["@intentic/web", "@intentic/desktop-app", "@intentic/desktop-smoke"].includes(name)),
-            tasksOf(core),
+            tasksOf([...core, ...shared]),
         ),
         [],
     );
     // What a platform deploy ships, with everything it is built from.
     const deployed = "--filter=@intentic/api... --filter=@intentic/web... --filter=@intentic/ingress... --filter=@intentic/e2e...";
-    assert.deepEqual(missing([...selected(deployed)], tasksOf(platform)), []);
+    assert.deepEqual(missing([...selected(deployed)], tasksOf([...shared, ...platform])), []);
 });
 
 test("a lane's name is its own, since it names the lane's caches and reports, and the nightly re-runs every lane's flakes", () => {
-    const names = [...core, ...platform].map(({ name }) => name);
+    const names = every.map(({ name }) => name);
     assert.equal(new Set(names).size, names.length);
     const nightly = /^ {8}lane: \[(.+)\]$/mu.exec(workflow("nightly.yml"))?.[1].split(", ");
     assert.deepEqual(nightly, names);

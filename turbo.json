@@ -58,6 +58,13 @@
             "dependsOn": ["^build"],
             "outputs": ["dist/**", ".cache/**", "generated/**", ".astro/**"]
         },
+        // The shared-conversation page compiles the editor and the UI kit from source (its vite config aliases them), so it
+        // waits for no build: `^build` had every test of the daemon, which serves the page, wait for the whole editor's
+        // bundle. The carrier keeps the hash over the same source (see `typecheck:inputs`).
+        "@intentic/share-viewer#build": {
+            "dependsOn": ["^typecheck:inputs"],
+            "outputs": ["dist/**"]
+        },
         // A suite imports its dependencies' dist, so CI runs this graph as `turbo run build test` and the edge
         // below is what lets each package's tests start the moment its own deps are built.
         //

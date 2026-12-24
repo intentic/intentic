@@ -35,7 +35,7 @@ Workspaces persist between jobs. Every checkout sets `persist-credentials: false
 
 ## Shared box
 
-Containers cannot see each other, so test runs share a memory pool: `TEST_SLOTS: "16"`, sized for 26 GB. A smaller host sets `slots.usable` in `/etc/intentic-ci/fleet.json` (omen 8).
+Containers cannot see each other, so test runs share a memory pool: `TEST_SLOTS: "16"`, sized for 26 GB. A smaller host sets `slots.usable` in `/etc/intentic-ci/fleet.json` (omen 8). On the fleet only a gate job waits for slots.
 
 ## Registering a runner
 

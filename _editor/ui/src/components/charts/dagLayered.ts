@@ -250,7 +250,10 @@ const sweepOrder = (seed: readonly (readonly string[])[], layers: Layers): strin
 // The least-squares fit of each slot to where it wants to be, under the rule that neighbours keep their gaps:
 // pool-adjacent-violators on the positions less the gaps before them, which is exact.
 const fitInOrder = (wanted: readonly number[], weights: readonly number[], gaps: readonly number[]): number[] => {
-    const offsets = gaps.reduce<number[]>((all, gap, index) => [...all, (all[index] ?? 0) + gap], [0]);
+    const offsets = [0];
+    for (const gap of gaps) {
+        offsets.push((offsets.at(-1) ?? 0) + gap);
+    }
     const blocks: { value: number; weight: number; size: number }[] = [];
     wanted.forEach((want, index) => {
         blocks.push({ value: want - (offsets[index] ?? 0), weight: weights[index] ?? 1, size: 1 });

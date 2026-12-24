@@ -72,7 +72,7 @@ runs:
       shell: bash
       run: |
         # The checkouts here are `clean: false`, so a file one job staged and git does not ignore is still there for
-        # the next, and the checks read untracked files as new work: `quick` failed a version bump on the Windows
+        # the next, and the checks read untracked files as new work: a push check failed a version bump on the Windows
         # installer desktop-windows-build had left in `windows-artifacts/` (run 51202126319). No `-x`: everything
         # ignored stays, which is every cache and install; prepare-workspace is what clears those.
         git clean -ffd

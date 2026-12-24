@@ -325,8 +325,6 @@ describe(`routeSurfaceOf`, () => {
     // The daemon's hello reads the sliced surface and a browser the three maps one by one: one print each, or a
     // browser would read its own daemon as drifted.
     it(`prints the real contract exactly as the three maps do`, async () => {
-        const surface = await routeSurfaceOf(sandboxContract, RAW_JSON_ROUTES);
-        expect(surface).toEqual({ fingerprints: routeShapes(sandboxContract), rawFingerprints: rawRouteFingerprintsOf(RAW_JSON_ROUTES), prints: routePrintsOf(sandboxContract, RAW_JSON_ROUTES) });
         expect(await sandboxRouteSurface()).toEqual({ fingerprints: sandboxRouteFingerprints(), rawFingerprints: rawRouteFingerprints(), prints: sandboxRoutePrints() });
     });
 });

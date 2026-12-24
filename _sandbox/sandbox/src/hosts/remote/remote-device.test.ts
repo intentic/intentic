@@ -1,4 +1,3 @@
-import { describe, expect, test } from "vitest";
 import { startInputFor } from "./remote-device.js";
 
 const input = {

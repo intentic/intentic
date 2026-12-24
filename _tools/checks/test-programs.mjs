@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks three facts about a package's tests no test run reports: coverage, budgets and build-reference order. All
-// three are recognized by shape, not a list, so a new package needs no addition here. Whether a module mock provides
+// Checks four facts about a package's tests and typecheck no run reports: coverage, budgets, build-reference order and
+// that no script stands in for the type checker. All four are recognized by shape, not a list, so a new package needs no addition here. Whether a module mock provides
 // what the code under test imports is no longer read here: every mock stands in for its whole module at run time
 // (@intentic/testing module-mocks.ts), and one naming a module that moved fails at its own line.
 // 1. every test file sits inside some type-check program; a suite reaching the machine is named as one
@@ -8,6 +8,8 @@
 // 2. every package running `suites` preloads the shared budget through its bunfig.toml, and every preload it names
 //    exists
 // 3. an emitted package's tsconfig references every emitted package it depends on, so `tsc -b` builds them in order
+// 4. a package whose scripts run `bun check` has no `check` script: Bun reads `bun check` as `bun run check` there, with
+//    every flag handed to the script, so the type checker never starts
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { INTEGRATION_NAME, MANUAL_NAME } from "../constants/src/test-suites.mjs";
@@ -168,8 +170,19 @@ const unreferenced = [];
     }
 }
 
+// The type checker's name.
+
+const BUN_CHECK = /(^|[\s;&|(])bun check(\s|$)/;
+const shadowed = packages.flatMap(({ name, pkg }) => {
+    const runners = Object.entries(pkg.scripts ?? {}).filter(([, command]) => BUN_CHECK.test(command));
+    return runners.length > 0 && pkg.scripts.check !== undefined
+        ? [`${name}/package.json  its \`check\` script runs in place of \`bun check\` (from ${runners.map(([script]) => `"${script}"`).join(", ")}): rename the script`]
+        : [];
+});
+
 finish(
     [
+        ["A `check` script shadows the type checker", shadowed],
         ["Test files outside the program or the budget they belong in", problems],
         ["A package's suites run without the shared budget, or name a preload that does not exist", budgetless],
         ["An emitted package depends on another without a project reference, so the emit may run in the wrong order", unreferenced],
@@ -178,5 +191,6 @@ finish(
         "typecheck coverage: every package with tests type-checks them, and every machine-touching suite is named as one",
         "test budgets: every package running suites preloads the shared budget, and every preload it names exists",
         "references: every emitted package names the emitted packages it depends on, so tsc -b builds them first",
+        "bun check: no package has a `check` script that would run instead of it",
     ],
 );

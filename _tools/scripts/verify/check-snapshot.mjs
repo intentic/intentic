@@ -113,7 +113,7 @@ const lendModules = (from, to) => {
 };
 
 // LENDS THE SNAPSHOT THE CHECKOUT'S NEIGHBOURS, for the same reason: a check that reads past the repository (extension-kit
-// and extension-siblings read the workspace's `../extensions`, standalone repositories beside this one) found nothing
+// reads the workspace's `../extensions`, standalone repositories beside this one) found nothing
 // beside a snapshot under the temp dir, so every finding there read as the change's own. Those neighbours are no part
 // of the diff under test, so both runs read the same ones. Linked beside the snapshot, never into it; returned so they
 // are taken back before the directory holding them is removed.

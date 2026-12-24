@@ -21,7 +21,7 @@ const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 // Reach says whether a run by hand could ever catch a failure before CI does: `local` if `pnpm verify` or
 // `pnpm verify:push` runs what that job runs, `partial` if only part of it (rustfmt, not clippy), else `ci-only`.
 // Grouped by job: steps are the commands those two shell out to.
-const GATE_REACHES = /^(verify-core|verify-site|verify-platform|preflight|quick)\b/;
+const GATE_REACHES = /^(verify-core|verify-shared|verify-platform|preflight)\b/;
 const GATE_PARTLY = /^(ic-check|desktop-check)\b/;
 const reachOf = (job) => (GATE_REACHES.test(job) ? "local" : GATE_PARTLY.test(job) ? "partial" : "ci-only");
 const ERROR_LINE = /error TS\d+|\bFAIL\b|✗|✘|Error:|error\[E\d+\]|rustfmt|Diff in|ERR_PNPM|exit code \d+/;

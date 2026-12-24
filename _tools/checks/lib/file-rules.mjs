@@ -15,7 +15,7 @@
 //   optional  `sort` (by line), `tagged` (in a file of this pattern, a comment above the tag that holds a site excuses it
 //             too), `idle` (an `allow` comment that excuses nothing is a finding), `crossFile` (`find` reads `tree`, so an
 //             unchanged file can gain a finding), `standing` (main holds findings of it: without a base to tell old from
-//             new a run counts them and passes), `brings` (`(path, tree)` to the files a change to `path` asks about
+//             new a run does not ask it), `brings` (`(path, tree)` to the files a change to `path` asks about
 //             besides itself), `whole` (`(tree, codeOf)` to findings only the whole tree shows, `path` with each),
 //             `partial` (why it read less than it should here, before an install, said on its pass line) and `judge`
 //             (measures its files itself, code-shape.mjs)
@@ -51,22 +51,37 @@ const PROSE = /^\s*(?:\/\/|\*|\/\*|<!--)/;
 
 const lineOf = (text, index) => text.slice(0, index).split(`\n`).length;
 
+// Every rule that reads a file is handed it before the next file is read, so what the rules make of its text is made once.
+const perText = (compute) => {
+    let held;
+    let made;
+    return (text) => {
+        if (text !== held) {
+            held = text;
+            made = compute(text);
+        }
+        return made;
+    };
+};
+const linesOf = perText((text) => text.split(`\n`));
+const blankedBy = Object.fromEntries(Object.entries(COMMENTS).map(([mode, comments]) => [mode, perText(comments)]));
+
 const matchesOf = (reach, text) => (reach.global ? [...text.matchAll(reach)] : [reach.exec(text)].filter((match) => match !== null));
 
 // One pattern's sites: per line past the lines that open as prose for a `lines` rule, else over the blanked code.
-const sitesOf = (rule, { reach, why }, lines, code) =>
+const sitesOf = (rule, { reach, why }, text, code) =>
     rule.comments === `lines`
-        ? lines.flatMap((line, index) => (PROSE.test(line) ? [] : matchesOf(reach, line)).map((match) => ({ line: index + 1, why: why(match) })))
+        ? linesOf(text).flatMap((line, index) => (PROSE.test(line) ? [] : matchesOf(reach, line)).map((match) => ({ line: index + 1, why: why(match) })))
         : matchesOf(reach, code).map((match) => ({ index: match.index, why: why(match) }));
 
 // Every site the rule's patterns and `find` read in one file, before any comment excuses one.
-const candidatesOf = (rule, path, text, tree, lines) => {
+const candidatesOf = (rule, path, text, tree) => {
     const patterns = (rule.patterns ?? []).filter((pattern) => pattern.within === undefined || pattern.within(path, text));
     if (patterns.length === 0 && rule.find === undefined) {
         return [];
     }
-    const code = COMMENTS[rule.comments ?? `none`](text);
-    return [...patterns.flatMap((pattern) => sitesOf(rule, pattern, lines, code)), ...(rule.find?.(text, path, { code, tree }) ?? [])].map(({ index, ...site }) => ({
+    const code = blankedBy[rule.comments ?? `none`](text);
+    return [...patterns.flatMap((pattern) => sitesOf(rule, pattern, text, code)), ...(rule.find?.(text, path, { code, tree }) ?? [])].map(({ index, ...site }) => ({
         ...site,
         index,
         line: site.line ?? (index === undefined ? undefined : lineOf(text, index)),
@@ -78,30 +93,32 @@ const candidatesOf = (rule, path, text, tree, lines) => {
  * `idle`: the lines of those comments that excuse nothing. A pattern without the `g` flag finds its first site only.
  */
 export const findSites = (rule, path, text, tree) => {
-    const lines = text.split(`\n`);
     const name = rule.allow ?? rule.id;
-    const found = candidatesOf(rule, path, text, tree, lines);
+    const found = candidatesOf(rule, path, text, tree);
     const used = new Set();
     // A finding of the file as a whole has no line, and no comment to excuse it.
     const excused = ({ line, index }) => {
         if (line === undefined) {
             return false;
         }
-        const by = rule.tagged?.test(path) === true && index !== undefined ? excusingLine(text, blank(text), index, name) : allowingLine(lines, line, name);
+        const by = rule.tagged?.test(path) === true && index !== undefined ? excusingLine(text, blank(text), index, name) : allowingLine(linesOf(text), line, name);
         used.add(by);
         return by !== undefined;
     };
     const spoken = rule.allow !== false && text.includes(`allow(${name})`);
     const sites = (spoken ? found.filter((site) => !excused(site)) : found).map(({ index: _, ...site }) => site);
-    const pragmas = spoken && rule.idle === true ? lines.flatMap((line, index) => (pragmaReason(line, name) === undefined ? [] : [index + 1])) : [];
+    const pragmas = spoken && rule.idle === true ? linesOf(text).flatMap((line, index) => (pragmaReason(line, name) === undefined ? [] : [index + 1])) : [];
     return { sites: rule.sort === true ? sites.toSorted((a, b) => a.line - b.line) : sites, idle: pragmas.filter((line) => !used.has(line)) };
 };
 
 // Everything wrong with one file by one rule: its sites, then its comments that excuse nothing, each with the source it
 // stands on.
 const findingsIn = (rule, path, text, tree) => {
-    const lines = text.split(`\n`);
     const { sites, idle } = findSites(rule, path, text, tree);
+    if (sites.length === 0 && idle.length === 0) {
+        return [];
+    }
+    const lines = linesOf(text);
     const name = rule.allow ?? rule.id;
     return [
         ...sites,
@@ -116,8 +133,12 @@ const findingsIn = (rule, path, text, tree) => {
 const baseline = (root, rev, now) => {
     const tree = treeAt(root, rev, now);
     const moved = new Map([...tree.renames].map(([path, was]) => [was, path]));
+    const touched = new Set(tree.touched);
+    const held = new Set(tree.paths());
     return {
         tree,
+        // Every other file reads as it did at the base, so a rule that judges one file at a time can add nothing to it.
+        changed: (path) => !held.has(path) || touched.has(path) || tree.renames.has(path),
         was: (path) => (tree.read(path) === undefined ? tree.renames.get(path) : path),
         now: (path) => moved.get(path) ?? path,
     };
@@ -135,6 +156,9 @@ const addedIn = (rule, path, text, findings, before) => {
 };
 
 const wholeOf = (rule, tree) => rule.whole?.(tree, COMMENTS[rule.comments ?? `none`]) ?? [];
+
+// Main's own findings of a `standing` rule are not this run's to fail, so only a base gives such a rule a question.
+const unasked = (rule, before, every) => rule.standing === true && before === undefined && !every;
 
 // The same for the findings only the whole tree shows, file by file.
 const addedWhole = (rule, findings, before) => {
@@ -169,16 +193,18 @@ const verdictOf = ({ check, rule, fault, wants, findings, added, before, every, 
     if (fault !== undefined) {
         return { ...verdict, ok: false, measured: false, stdout: ``, stderr: `${fault.stack ?? fault}\n` };
     }
-    const charged = before === undefined ? (rule.standing === true && !every ? [] : findings) : added;
+    const charged = before === undefined ? findings : added;
     const kept = findings.length - charged.length;
     const partial = rule.partial?.();
-    const read = `${check.id}: ${counted(wants.size, `file`)}${partial === undefined ? ` read` : ` (${partial})`}`;
-    const held = kept === 0 ? `` : `, ${kept} standing in ${counted(new Set(findings.map(({ path }) => path)).size, `file`)} (--only ${check.id} --standing lists them)`;
+    const read = unasked(rule, before, every)
+        ? `${check.id}: main holds findings of this rule, so it is judged only against --base (--standing lists them all)`
+        : `${check.id}: ${counted(wants.size, `file`)}${partial === undefined ? ` read` : ` (${partial})`}`;
+    const held = kept === 0 ? `` : `, ${kept} held by the base`;
     return {
         ...verdict,
         ok: charged.length === 0,
         measured: true,
-        stdout: charged.length === 0 ? `${read}${kept === 0 ? `, nothing found` : held}\n` : ``,
+        stdout: charged.length === 0 ? `${read}${unasked(rule, before, every) ? `` : kept === 0 ? `, nothing found` : held}\n` : ``,
         stderr: sectionsOf(rule, charged)
             .map(([heading, lines]) => `${heading}:\n${lines.join(`\n`)}\n`)
             .join(``),
@@ -246,11 +272,14 @@ export const judgeFiles = async ({ checks, root, paths, base, every = false }) =
     await each(runs, async (run) => {
         run.rule = await ruleOf(run.check);
         const brought = paths === undefined ? [] : listed.flatMap((path) => run.rule.brings?.(path, tree) ?? []);
-        run.wants = new Set([...listed, ...brought].filter(run.rule.subjects));
+        // Under a base, a rule whose findings stay in their own file has only the changed files to read.
+        const narrowed = before !== undefined && !every && run.rule.crossFile !== true && run.rule.whole === undefined;
+        const asked = unasked(run.rule, before, every) ? [] : [...listed, ...brought].filter((path) => !narrowed || before.changed(path));
+        run.wants = new Set(asked.filter(run.rule.subjects));
     });
     // A rule that measures its files itself starts first: what it waits on runs while the rest are read here.
     const [own, readers] = [true, false].map((itself) => runs.filter((run) => (run.rule?.judge !== undefined) === itself));
-    const measured = Promise.all(own.map((run) => step(run, async () => Object.assign(run, await run.rule.judge({ paths: [...run.wants], tree, before })))));
+    const measured = Promise.all(own.filter((run) => !unasked(run.rule, before, every)).map((run) => step(run, async () => Object.assign(run, await run.rule.judge({ paths: [...run.wants], tree, before })))));
     await readAll(readers, new Set(readers.flatMap((run) => [...run.wants])), tree);
     before?.tree.load([...new Set(readers.flatMap((run) => run.found.map(({ path }) => path)))]);
     await each(readers, (run) => {

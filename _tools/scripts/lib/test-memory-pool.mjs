@@ -2,6 +2,8 @@
 // Acquire at most SHARE_PERCENT of free slots, respecting TEST_SLOTS_CAP, so concurrent jobs retain room.
 // TEST_SLOTS_RESERVED protects slots for TEST_SLOTS_PRIORITY=gate; other jobs use the rest.
 // TEST_SLOTS_WAIT bounds acquireAtLeast polling: Bun's worker count cannot grow once a large suite starts short-handed.
+// Under a reserved band only a gate run waits: the slots above the band are also the ones a host keeps from CI for itself
+// (the fleet service holds them from the top), which left an open run two on a small host and nothing worth waiting for.
 import { spawn } from "node:child_process";
 
 export const SLOT_BYTES = 1024 ** 3;
@@ -24,13 +26,15 @@ export const poolOf = (env = process.env) => {
         return undefined;
     }
     const cap = wholeNumber(env.TEST_SLOTS_CAP);
+    const reserved = Math.min(total - 1, wholeNumber(env.TEST_SLOTS_RESERVED) ?? 0);
+    const gate = env.TEST_SLOTS_PRIORITY === "gate";
     return {
         dir,
         total,
-        reserved: Math.min(total - 1, wholeNumber(env.TEST_SLOTS_RESERVED) ?? 0),
-        gate: env.TEST_SLOTS_PRIORITY === "gate",
+        reserved,
+        gate,
         cap: cap === undefined || cap < 1 ? undefined : cap,
-        waitMs: (wholeNumber(env.TEST_SLOTS_WAIT) ?? 0) * 1000,
+        waitMs: gate || reserved === 0 ? (wholeNumber(env.TEST_SLOTS_WAIT) ?? 0) * 1000 : 0,
     };
 };
 

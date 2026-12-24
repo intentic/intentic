@@ -1,5 +1,5 @@
-# One verify group: typecheck, build and test a release group's closure. Called twice from ci.yml (verify-core and
-# verify-platform) with different lanes.
+# One verify group: typecheck, build and test a part of what ships. Called from ci.yml by verify-core, verify-shared and
+# verify-platform, each with lanes of its own.
 #
 # A GROUP IS A CALL, A LANE IS A RUNNER. Actions reports a matrix job's result as one aggregate across every leg, so one
 # matrix over both groups would make `images` wait on the marketing site and a platform deploy on the desktop launcher
@@ -51,7 +51,6 @@ env:
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
   TURBO_REMOTE_CACHE_TIMEOUT: "10"
   TURBO_REMOTE_CACHE_UPLOAD_TIMEOUT: "30"
-  INDEXNOW_ENABLED: "0"
   # One job to a machine, unlike the fleet's six (test-workers.mjs divides by this).
   CI_HOST_JOBS: "1"
   # THE RUNNER'S TEST MEMORY, in one-GiB slots every `suites` run, typecheck and build of the lane draws from
@@ -120,10 +119,11 @@ jobs:
       # the check that decided main's health was the one check nobody could run locally.
       #
       # THE DECLARATIONS ALONE, NOT `pnpm prepass`. The root script is the checks manifest and then this emit, and the
-      # manifest is preflight's to run (from the checkout) and `quick`'s (after a fresh install). Run here too, a failing
-      # check skipped this group's typecheck and every test behind it. The emit is the one real dependency the step below
-      # has. Invoked directly rather than through `pnpm typecheck`, because the root script cannot take a filter.
+      # manifest is preflight's to run. Run here too, a failing check skipped this group's typecheck and every test behind it.
+      # The emit is the one real dependency the step below has. Invoked directly rather than through `pnpm typecheck`, because the root script cannot take a filter. A lane
+      # that only runs tests reads none of it: a suite imports its dependencies' builds.
       - id: declarations
+        if: contains(matrix.tasks, 'typecheck')
         run: node _tools/scripts/build/emit-declarations.mjs
       # Run typecheck/build/test in one turbo graph so independent checks overlap; continue tasks whose own dependencies succeeded.
       # Pass flags through env to avoid template injection. Deliberate word splitting supplies multiple turbo flags, not one combined argument.
@@ -137,7 +137,7 @@ jobs:
         run: |
           echo "CACHE_RUN_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
           pnpm turbo run $TASKS $FILTERS --concurrency="$CONCURRENCY" --continue=dependencies-successful --summarize --cache-workers=4
-        if: ${{ !cancelled() && steps.declarations.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.declarations.outcome != 'failure' }}
         env:
           TASKS: ${{ matrix.tasks }}
           FILTERS: ${{ matrix.filters }}

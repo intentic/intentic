@@ -67,7 +67,6 @@ env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   PNPM_STORE: /ci-cache/pnpm-store
   TURBO_CACHE_DIR: /ci-cache/turbo
-  INDEXNOW_ENABLED: "0"
   # The same six-runners-one-box fact ci.yml states: `suites` divides the machine's memory by this before sizing its
   # bun fan-out, and a container reports no cgroup ceiling to discover it from.
   CI_HOST_JOBS: "6"
@@ -883,7 +882,7 @@ jobs:
     runs-on: [self-hosted, intentic]
     # Four packages twice over, on six slots: 9 to 15 minutes on a radarsu worker, 28 to 31 on a z440 one, where 30 cut
     # the last zone's web suite off mid-run (2026-11-05, and 2026-11-03 before it). By December it took 47 to 51, and 60
-    # cut it off the same way on a box where every suite waited out its 90 s and got one worker (2026-12-22).
+    # cut it off the same way on a box where every suite waited out 90 s and got one worker (2026-12-22).
     timeout-minutes: 90
     container:
       image: ghcr.io/intentic/ci-base:latest
@@ -893,13 +892,12 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
-      # THE HOST'S TEST MEMORY POOL, the same four values ci.yml sets (docs/ops/ci-runner.md says when to
+      # THE HOST'S TEST MEMORY POOL, the values ci.yml sets (docs/ops/ci-runner.md says when to
       # change them): a nightly runs beside whatever main's pipeline is doing on the same box, so its suites draw from the
       # same pool instead of sizing themselves against a sixth of the machine.
       TEST_SLOTS_DIR: /ci-cache/test-slots
       TEST_SLOTS: "16"
       TEST_SLOTS_RESERVED: "6"
-      TEST_SLOTS_WAIT: "90"
       # It gates nothing, so it draws from the open band and holds at most six slots a run: two web workers or three of
       # the daemon's. Uncapped it took ten to twelve of the sixteen while the platform gate's web suite ran on one.
       TEST_SLOTS_CAP: "6"
@@ -930,7 +928,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, daemon-1, daemon-2, daemon-3, platform, web-1, web-2]
+        lane: [core, daemon-1, daemon-2, daemon-3, shared, web-1, web-2]
     runs-on: ubuntu-24.04
     # A few files alone, after building their dependencies: minutes, and the verify lanes' own budget as the ceiling.
     timeout-minutes: 40

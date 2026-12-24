@@ -13,7 +13,7 @@ import { createMaskMemo, createMasker } from "../masker.js";
 import { privacySliceFake } from "../privacy-slice.testing.js";
 import { createLocalReaders } from "../readers.js";
 import { createReadingMemo, emptyTally, maskingShield } from "../gateway/request-shield.js";
-import { installed, pdfWith } from "./pages.testing.js";
+import { installed, pdfWith, STRIP } from "./pages.testing.js";
 
 // An image masked the way the gateway masks one, then read again by the same reader: what an untrusted provider's model
 // can make of the picture it is sent. The value must be gone, its token legible where it was, and the text around it
@@ -21,14 +21,21 @@ import { installed, pdfWith } from "./pages.testing.js";
 
 const ocr = requires(ocrInstalled() && installed("pdftoppm"), `the PP-OCRv6 models at ${ocrModelDir()} and pdftoppm on PATH`);
 
+// One reader for the file, released at the end: its model sessions are native memory that the one process every
+// integration file of the package runs in would otherwise hold to the end of the run.
+let reader: Awaited<ReturnType<typeof loadTextReader>>;
+beforeAll(async () => {
+    reader = ocr.runs ? await loadTextReader() : undefined;
+});
+afterAll(async () => {
+    await reader?.release();
+});
+
 test.skipIf(!ocr.runs)(ocr.title("a masked image read again holds the token where the value was, and the rest as it was"), async () => {
     const value = pesel(1985, 3, 14);
     const dir = await mkdtemp(join(tmpdir(), "privacy-mask-"));
-    // One reader for both reads, released at the end: its model sessions are native memory that the one process every
-    // integration file of the package runs in would otherwise hold to the end of the run.
-    const reader = await loadTextReader();
     try {
-        await writeFile(join(dir, "page.pdf"), pdfWith(`PESEL: ${value} Faktura 12/2026`));
+        await writeFile(join(dir, "page.pdf"), pdfWith(`PESEL: ${value} Faktura 12/2026`, STRIP));
         execFileSync("pdftoppm", ["-r", "200", "-png", "-singlefile", join(dir, "page.pdf"), join(dir, "page")]);
         const image = await readFile(join(dir, "page.png"));
         const readers = createLocalReaders({ textReader: async () => reader });
@@ -60,7 +67,6 @@ test.skipIf(!ocr.runs)(ocr.title("a masked image read again holds the token wher
         expect(text).toContain("PESEL");
         expect(text).toContain("Faktura 12/2026");
     } finally {
-        await reader?.release();
         await rm(dir, { recursive: true, force: true });
     }
 });
@@ -69,24 +75,21 @@ test.skipIf(!ocr.runs)(ocr.title("a masked image read again holds the token wher
 // gateway's own walk (maskingShield), then the picture it would send read again.
 describe("a picture the reader would not read as it is", () => {
     const value = pesel(1985, 3, 14);
-    let reader: Awaited<ReturnType<typeof loadTextReader>>;
     let dir: string;
     beforeAll(async () => {
         if (!ocr.runs) {
             return;
         }
-        reader = await loadTextReader();
         dir = await mkdtemp(join(tmpdir(), "privacy-mask-"));
     });
     afterAll(async () => {
-        await reader?.release();
         if (dir !== undefined) {
             await rm(dir, { recursive: true, force: true });
         }
     });
-    // The page as pdftoppm draws it at 100 dpi: 850 x 1100, the line in its upper left.
+    // The page as pdftoppm draws it at 100 dpi: 850 x 200, the line at its left.
     const drawn = async (): Promise<Buffer> => {
-        await writeFile(join(dir, "page.pdf"), pdfWith(`PESEL: ${value} Faktura 12/2026`));
+        await writeFile(join(dir, "page.pdf"), pdfWith(`PESEL: ${value} Faktura 12/2026`, STRIP));
         execFileSync("pdftoppm", ["-r", "100", "-png", "-singlefile", join(dir, "page.pdf"), join(dir, "page")]);
         return readFile(join(dir, "page.png"));
     };

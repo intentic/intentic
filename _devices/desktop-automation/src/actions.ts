@@ -1,4 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
+import { sleep } from "@intentic/base/async";
 import { type Desktop, DesktopError, type MouseButton, type Point, type ScrollDirection } from "./types.js";
 import type { Pointing } from "./view.js";
 
