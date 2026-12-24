@@ -8,7 +8,7 @@ import { DISCOVERY_TIMEOUT_MS } from "../../agent/models/model-discovery.js";
 import { expireTimeouts, stalledFetch } from "../../http/fetch.testing.js";
 import type { Config } from "../../env.config.js";
 import type { ClaudeStore } from "../../agent/providers/claude/claude-credentials.js";
-import { createClaudeCatalog, MODELS_TTL_MS } from "./claude-models.js";
+import { CLI_PROBE_TIMEOUT_MS, createClaudeCatalog, MODELS_TTL_MS } from "./claude-models.js";
 
 // Catalog's two-source merge (CLI aliases + REST /v1/models), falling live merge to persisted last-known-good to seed
 // floor. Every test's rule: only rows naming a version are offered; aliases are mined for effort/badges, then dropped.
@@ -143,7 +143,7 @@ test("a REST catalog that never answers times out and descends the ladder like a
     try {
         const catalog = await createClaudeCatalog(emptyStore, containerToken, dir, persistPath, discoveryFails, stalledFetch, logger).models();
         expect(catalog.models).toEqual(recorded);
-        expect(timeouts.asked).toEqual([DISCOVERY_TIMEOUT_MS]);
+        expect(timeouts.asked).toEqual([CLI_PROBE_TIMEOUT_MS, DISCOVERY_TIMEOUT_MS]);
     } finally {
         timeouts.mockRestore();
     }
@@ -303,7 +303,10 @@ test("with no credential to ask REST with, the CLI's versioned rows are padded r
 test("a forgotten catalog rediscovers with the account connected since, instead of serving the token-less answer", async () => {
     const fable: Model = { id: "claude-fable-5-1", label: "Fable" };
     // Everything the seed floor names, plus a tier only REST knows: what the new token can see and no token could.
-    const rest = [{ id: "claude-fictional-9", display_name: "Claude Fictional 9" }, ...CLAUDE_SEED_MODELS.map((model) => ({ id: model.id, display_name: model.label }))];
+    const rest = [
+        { id: "claude-fictional-9", display_name: "Claude Fictional 9" },
+        ...CLAUDE_SEED_MODELS.map((model) => ({ id: model.id, display_name: model.label })),
+    ];
     const connected: string[] = [];
     const store = unstubbed<ClaudeStore>("claudeStore", {
         list: async () => connected.map((id, index) => ({ id, label: id, connectedAt: index })),
@@ -359,9 +362,14 @@ test("a token whose organisation refuses OAuth REST is asked once, not on every 
     const orgRefuses = Object.assign(
         async (_url: RequestInfo | URL, init?: RequestInit) => {
             asked.push(new Headers(init?.headers).get("authorization") ?? "");
-            return new Response(JSON.stringify({ error: { type: "permission_error", message: "OAuth authentication is currently not allowed for this organization." } }), {
-                status: 403,
-            });
+            return new Response(
+                JSON.stringify({
+                    error: { type: "permission_error", message: "OAuth authentication is currently not allowed for this organization." },
+                }),
+                {
+                    status: 403,
+                },
+            );
         },
         { preconnect: fetch.preconnect },
     );
@@ -390,11 +398,19 @@ test("a failed CLI discovery is logged with its error, since every versioned row
     const warned: unknown[] = [];
     const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
 
-    await createClaudeCatalog(emptyStore, containerToken, dir, join(dir, "models.json"), discoveryFails, apiReturns([{ id: "claude-opus-5", display_name: "Claude Opus 5" }]), {
-        warn: (payload: unknown) => {
-            warned.push(payload);
+    await createClaudeCatalog(
+        emptyStore,
+        containerToken,
+        dir,
+        join(dir, "models.json"),
+        discoveryFails,
+        apiReturns([{ id: "claude-opus-5", display_name: "Claude Opus 5" }]),
+        {
+            warn: (payload: unknown) => {
+                warned.push(payload);
+            },
         },
-    }).models();
+    ).models();
 
     expect(warned).toEqual([{ err: new Error("claude code cli unavailable") }]);
 });
@@ -451,6 +467,36 @@ test("a model REST starts listing is offered within a minute, without probing th
     }
 });
 
+// A CLI that starts and never answers once held every catalog read, and the capacity picture with them, until a restart.
+test("a CLI probe that never answers is given up on, told to stop, and tried again on the next discovery", async () => {
+    let clock = 1_000_000;
+    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+        const signals: AbortSignal[] = [];
+        const cli = (_token: string | undefined, _cwd: string, signal: AbortSignal): Promise<Model[]> => {
+            signals.push(signal);
+            return signals.length === 1 ? new Promise(() => {}) : Promise.resolve([{ id: "opus", label: "Opus", efforts: ["low", "max"] }]);
+        };
+        const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
+        const catalog = createClaudeCatalog(emptyStore, noContainerToken, dir, join(dir, "models.json"), cli, apiFails);
+
+        const timeouts = expireTimeouts();
+        try {
+            expect((await catalog.models()).models).toEqual([...CLAUDE_SEED_MODELS]);
+            expect(timeouts.asked).toEqual([CLI_PROBE_TIMEOUT_MS]);
+        } finally {
+            timeouts.mockRestore();
+        }
+        expect(signals[0]?.aborted).toBe(true);
+
+        clock += MODELS_TTL_MS;
+        await catalog.models();
+        expect(signals).toHaveLength(2);
+    } finally {
+        now.mockRestore();
+    }
+});
+
 test("a CLI probe that failed is tried again on the next discovery rather than held for the daemon's life", async () => {
     let clock = 1_000_000;
     const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
@@ -464,7 +510,14 @@ test("a CLI probe that failed is tried again on the next discovery rather than h
             return [{ id: "opus", label: "Opus", efforts: ["low", "max"] }];
         };
         const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-        const catalog = createClaudeCatalog(emptyStore, containerToken, dir, join(dir, "models.json"), cli, apiReturns([{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }]));
+        const catalog = createClaudeCatalog(
+            emptyStore,
+            containerToken,
+            dir,
+            join(dir, "models.json"),
+            cli,
+            apiReturns([{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }]),
+        );
 
         expect((await catalog.models()).models).toEqual([{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }]);
         clock += MODELS_TTL_MS;

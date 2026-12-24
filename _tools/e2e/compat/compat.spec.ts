@@ -53,6 +53,11 @@ const KNOWN_DEFECTS = new Map<string, readonly RegExp[]>([
 ]);
 const knownDefect = (version: string, trouble: string): boolean => (KNOWN_DEFECTS.get(version) ?? []).some((defect) => defect.test(trouble));
 
+// The same, for a call the release can leave unanswered for good: it is not waited for, while a refusal or a failure of
+// it still counts. 1.470.0 read Claude's catalog off a CLI probe with no deadline, so a CLI that hung on a busy runner
+// held both of these until a restart, on a page that had drawn (claude-models.ts CLI_PROBE_TIMEOUT_MS, run 51557985581).
+const KNOWN_UNANSWERED = new Map<string, readonly string[]>([[`1.470.0`, [`/usage/capacity`, `/providers/claude/models`]]]);
+
 // How long the daemon's traffic must stay quiet before a page counts as settled. Its /events stream never ends and is
 // not counted; everything else a page asks on arrival has answered by then.
 const QUIET_MS = 2_000;
@@ -114,7 +119,7 @@ const watch = (page: Page, daemon: DaemonUnderTest): Watch => {
     // holding up settlement. Their failures and calls are still recorded.
     const background = (request: Request): boolean => {
         const path = new URL(request.url()).pathname;
-        return path === `/logs/client` || path === `/extensions/usage`;
+        return path === `/logs/client` || path === `/extensions/usage` || (KNOWN_UNANSWERED.get(daemon.version) ?? []).includes(path);
     };
     page.on(`framenavigated`, (frame) => {
         if (frame === page.mainFrame() && loadingDocument) {
@@ -199,7 +204,10 @@ const keepSandboxSession = async (page: Page, person: Person): Promise<void> => 
             const account = localStorage.getItem(`intentic.signedInAs`);
             localStorage.setItem(account === null ? key : `intentic@${account}/${key}`, JSON.stringify(session));
         },
-        { key: `intentic.session.${SANDBOX_ID}`, session: { token: `compat`, expiresAt: Date.now() + SESSION_DAYS * 86_400_000, email: person.email } },
+        {
+            key: `intentic.session.${SANDBOX_ID}`,
+            session: { token: `compat`, expiresAt: Date.now() + SESSION_DAYS * 86_400_000, email: person.email },
+        },
     );
 };
 
@@ -247,16 +255,23 @@ test(`today's editor opens its main pages on the released sandbox with nothing f
             // Below the floor the editor draws one page instead of any of these, and the release owners run must never
             // be. Waited for beside the quiet, since a daemon that old never goes quiet: with no roster revision on its
             // heartbeats, the editor reads its whole roster again every two seconds (daemon-floor.ts says so).
-            // Check settled synchronously first so an in-flight quiet window is recognized before a DOM query that can
-            // take seconds under main-thread contention.
-            const tooOld = page.locator(`[data-too-old]`);
-            const outcome = async (): Promise<string> =>
-                seen.settled() ? `settled` : (await tooOld.count()) > 0 ? `too old` : seen.settled() ? `settled` : `busy`;
+            // The DOM is watched beside the poll, never asked from inside it: a query on a page busy parsing its chunks
+            // took up to 27s, which left three samples in the minute and a quiet window nobody saw (run 51557985581).
+            let tooOld = false;
+            page.locator(`[data-too-old]`)
+                .first()
+                .waitFor({ state: `attached`, timeout: 60_000 })
+                .then(
+                    () => (tooOld = true),
+                    // allow(silent-catch): never drawn, or the page closed first; either way it is not the too-old page
+                    () => false,
+                );
+            const outcome = (): string => (seen.settled() ? `settled` : tooOld ? `too old` : `busy`);
             // The sample that ended the wait is the one judged: a second look reads another moment, and a page's next
             // refetch landing right after the quiet window read as `busy` and failed as "too old" (run 38919885439).
             let ended = `busy`;
             await expect
-                .poll(async () => (ended = await outcome()), { message: `the daemon's traffic never went quiet on ${path}`, timeout: 60_000 })
+                .poll(() => (ended = outcome()), { message: `the daemon's traffic never went quiet on ${path}`, timeout: 60_000 })
                 .not.toBe(`busy`);
             expect(ended, `the editor calls ${daemon.version} too old for it`).toBe(`settled`);
             // Nor any other gate (connecting, warming, refused): the page itself, drawn.
@@ -270,6 +285,9 @@ test(`today's editor opens its main pages on the released sandbox with nothing f
         visits.flatMap((seen) => seen.troubles).filter((trouble) => !knownDefect(daemon.version, trouble)),
         `what went wrong against ${daemon.version}`,
     ).toEqual([]);
-    expect(visits.reduce((total, seen) => total + seen.calls(), 0), `calls the pages made to the daemon`).toBeGreaterThan(PAGES.length * 4);
+    expect(
+        visits.reduce((total, seen) => total + seen.calls(), 0),
+        `calls the pages made to the daemon`,
+    ).toBeGreaterThan(PAGES.length * 4);
     await context.close();
 });

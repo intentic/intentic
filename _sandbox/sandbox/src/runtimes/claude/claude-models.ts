@@ -69,10 +69,26 @@ async function* pendingInput(signal: AbortSignal): AsyncGenerator<SDKUserMessage
     yield* [];
 }
 
+// How long the CLI may take to start and answer before its probe counts as failed. Twice a REST read's allowance: a cold
+// CLI on a busy machine is slow without being stuck, and a probe given up on starts again from nothing.
+export const CLI_PROBE_TIMEOUT_MS = 20_000;
+
+// Rejects with the signal's reason once it aborts; never resolves.
+const abortedBy = (signal: AbortSignal): Promise<never> =>
+    new Promise((_, reject) => {
+        const fail = (): void => reject(signal.reason);
+        if (signal.aborted) {
+            fail();
+            return;
+        }
+        signal.addEventListener("abort", fail, { once: true });
+    });
+
 // Asks the CLI for its models over a throwaway streaming session, then disposes it. Throws on start/auth failure, so
-// the caller falls back to the persisted catalog, then the aliases.
-const discoverClaudeModels = async (oauthToken: string | undefined, cwd: string): Promise<Model[]> => {
+// the caller falls back to the persisted catalog, then the aliases. `signal` ends the session, and its process, early.
+const discoverClaudeModels = async (oauthToken: string | undefined, cwd: string, signal: AbortSignal): Promise<Model[]> => {
     const abort = new AbortController();
+    signal.addEventListener("abort", () => abort.abort(), { once: true });
     const options: Options = {
         cwd,
         abortController: abort,
@@ -161,7 +177,9 @@ const fetchApiModels = async (oauthToken: string, { fetchImpl, logger, failures 
         },
         // A stalled catalog counts as unreachable, so the next credential (then the persisted catalog) is tried.
         signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-    }).catch((error: unknown) => failed(`unreachable:${errorMessage(error)}`, { error: errorMessage(error) }, "claude models: REST catalog unreachable"));
+    }).catch((error: unknown) =>
+        failed(`unreachable:${errorMessage(error)}`, { error: errorMessage(error) }, "claude models: REST catalog unreachable"),
+    );
     if (response === undefined) {
         return undefined;
     }
@@ -234,14 +252,15 @@ export const createClaudeCatalog = (
     config: Config,
     cwd: string,
     persistPath: string,
-    discover: (oauthToken: string | undefined, cwd: string) => Promise<Model[]> = discoverClaudeModels,
+    discover: (oauthToken: string | undefined, cwd: string, signal: AbortSignal) => Promise<Model[]> = discoverClaudeModels,
     fetchImpl: typeof fetch = fetch,
     logger: Pick<Logger, "warn"> = { warn: () => {} },
 ): ClaudeCatalog => {
     // Every usable credential, the asked-for (else first-connected) account first, the container token last.
     const oauthTokens = async (accountId?: string): Promise<string[]> => {
         const accounts = await claudeStore.list();
-        const ordered = accountId === undefined ? accounts : [...accounts.filter((a) => a.id === accountId), ...accounts.filter((a) => a.id !== accountId)];
+        const ordered =
+            accountId === undefined ? accounts : [...accounts.filter((a) => a.id === accountId), ...accounts.filter((a) => a.id !== accountId)];
         const tokens: string[] = [];
         for (const account of ordered) {
             const token = await ensureFreshToken(claudeStore, account.id).catch(() => undefined);
@@ -258,18 +277,25 @@ export const createClaudeCatalog = (
     let rest: RestRead = { fetchImpl, logger, failures: createFailureTracker() };
 
     // Parsed through the schema, not trusted; an older or truncated record degrades to the floor, not a half-row.
-    const store = cacheFile<Model[]>(persistPath, { parse: (raw) => z.array(ModelSchema).safeParse(raw).data?.filter(namesVersion), fallback: () => [] });
+    const store = cacheFile<Model[]>(persistPath, {
+        parse: (raw) => z.array(ModelSchema).safeParse(raw).data?.filter(namesVersion),
+        fallback: () => [],
+    });
 
     // The CLI's list is compiled into the binary the daemon runs, so it cannot change before a restart: one probe that
     // answered stands until then (or until forget, since the account it ran under may have gone). Spawning the CLI is
     // the expensive half of a discovery; holding it here is what lets the REST half be re-read every minute. A
-    // probe that failed or answered nothing is not held, so the next discovery tries again.
+    // probe that failed or answered nothing is not held, so the next discovery tries again. Nor is one that never
+    // answers: every catalog read waits on it, and with them the capacity picture (placement.ts pickModelOf), so a CLI
+    // that hung left both unanswered until a restart (run 51557985581).
     let cliAliases: Promise<Model[]> | undefined;
     const aliasesFor = (oauthToken: string | undefined): Promise<Model[]> => {
         if (cliAliases !== undefined) {
             return cliAliases;
         }
-        const probe = discover(oauthToken, cwd).catch((error: unknown) => {
+        const signal = AbortSignal.timeout(CLI_PROBE_TIMEOUT_MS);
+        // Raced as well as signalled: a session told to stop may never settle what it was asked.
+        const probe = Promise.race([discover(oauthToken, cwd, signal), abortedBy(signal)]).catch((error: unknown) => {
             // Without the CLI's aliases every versioned row loses its effort levels and badges.
             logger.warn({ err: error }, "claude models: CLI discovery failed");
             return [];
