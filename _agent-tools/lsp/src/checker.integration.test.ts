@@ -162,6 +162,12 @@ describe("a checker run that is no verdict is refused, never read as a clean fil
         });
     });
 
+    test("a crash that had already printed part of the program's errors", async () => {
+        const { tsconfig, file } = brokenFile();
+        const report = await checkProject(tsconfig, [file], standIn("echo 'a.ts(1,14): error TS2322: half a verdict'; echo 'fatal error: out of memory' >&2; exit 2"));
+        expect(report).toEqual({ diagnostics: [], unavailable: [{ file, reason: "the checker exited with code 2: fatal error: out of memory" }] });
+    });
+
     test("a kill that was not this checker's own timeout", async () => {
         const { tsconfig, file } = brokenFile();
         const report = await checkProject(tsconfig, [file], standIn("kill -KILL $$"));

@@ -82,9 +82,13 @@ const typesAbove = (fromDir: string): boolean => {
     }
 };
 
-// The compiler's verdict (exit 0 is a clean program, 1 one with errors; it has no other), or a process-level fault
-// (could not spawn, did not finish, crashed) that is no verdict at all.
-type RunResult = { readonly output: string; readonly code: 0 | 1 } | { readonly failure: string };
+// The compiler's verdict (exit 0 is a clean program, 1 or 2 one with errors: TypeScript 7.1 answers 2 where 7.0 answered
+// 1), or a process-level fault (could not spawn, did not finish, crashed) that is no verdict at all.
+type RunResult = { readonly output: string; readonly code: 0 | 1 | 2 } | { readonly failure: string };
+
+// How the Go runtime opens what it says of a crash. A crash exits 2 as a program with errors does, so this is what tells
+// them apart; stderr merely having text does not, since a queued run's holds what the queue said too.
+const GO_CRASH = /^(?:panic|fatal error|runtime): /m;
 
 // The head of what a process printed, enough to name a fault without relaying a whole stack.
 const headOf = (text: string): string => text.trim().split("\n").slice(0, 5).join("\n");
@@ -118,14 +122,15 @@ const verdictOf = (ended: Ended, timeoutMs: number, queued: boolean): RunResult 
     if (signal !== null) {
         return { failure: ended.timedOut ? `the checker did not answer within ${String(Math.round(timeoutMs / 1000))}s` : `the checker was killed by ${signal}` };
     }
-    if (code === 0 || code === 1) {
+    // allow(dependency-text): the Go runtime's crash, whose exit status is TypeScript 7.1's own for errors; worded otherwise, it is refused unless errors it had already printed parse.
+    if (code === 0 || code === 1 || (code === 2 && !GO_CRASH.test(stderr))) {
         return { output, code };
     }
     if (queued && code === NOT_STARTED) {
         const why = stderr.trim().split("\n").at(-1) ?? "";
         return { failure: `the sandbox's queue did not start the checker${why === "" ? "" : `: ${why}`}` };
     }
-    // A crash (a Go panic exits 2) may have printed part of the program's diagnostics: none of it is a verdict.
+    // A crash may have printed part of the program's diagnostics: none of it is a verdict.
     const said = headOf(stderr) || headOf(output);
     return { failure: `the checker exited with code ${String(code)}${said === "" ? "" : `: ${said}`}` };
 };
@@ -238,8 +243,8 @@ export const checkProject = async (
         return refusal(files, run.failure);
     }
     const all = parseCompilerOutput(run.output, projectDir);
-    // Exit 1 says errors exist; if none parsed, the output format moved under the parser and every file would read clean.
-    if (run.code === 1 && !all.some((d) => d.category === "error")) {
+    // Any other exit than 0 says errors exist; if none parsed, the output format moved under the parser and every file would read clean.
+    if (run.code !== 0 && !all.some((d) => d.category === "error")) {
         const said = headOf(run.output);
         return refusal(files, `the checker reported errors in a form this reader does not parse${said === "" ? "" : `: ${said}`}`);
     }

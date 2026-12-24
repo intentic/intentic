@@ -28,9 +28,18 @@ export const readGrant = (input: GrantInput): Grant => ({
         .toSorted(),
 });
 
+type DeviceContract = typeof deviceContract;
+type SetScopes = DeviceContract["setScopes"]["~orpc"];
+// Written out by way of the contract's own type: inferred, its declaration would have to name @orpc/contract's internals.
+type TolerantDeviceContract = {
+    readonly [Name in keyof DeviceContract]: Name extends "setScopes"
+        ? { readonly "~orpc": Omit<SetScopes, "inputSchema"> & { readonly inputSchema: typeof GrantInputSchema } }
+        : DeviceContract[Name];
+};
+
 // The device contract with `setScopes` reading GrantInputSchema instead of the contract's strict one: the only input
 // this agent reads tolerantly. Structurally the contract's own procedure, its route, meta and errors untouched.
-export const tolerantDeviceContract = {
+export const tolerantDeviceContract: TolerantDeviceContract = {
     ...deviceContract,
     setScopes: { "~orpc": { ...deviceContract.setScopes["~orpc"], inputSchema: GrantInputSchema } },
 };
