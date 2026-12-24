@@ -13,7 +13,7 @@ import { currentChecklist } from "../../../../models/conversations/transcript/tr
 import { effortsFor } from "../../../../models/providers/effortScale";
 import { modelLabelFor, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { poolResetNote } from "../../../../models/providers/usage/usageNotes";
-import { formatRemaining, planHeadroom, poolGroups, usageStatusFor } from "../../../../models/providers/usage/usageStatus";
+import { formatRemaining, planHeadroom, poolGroups, spendablePools, usageStatusFor } from "../../../../models/providers/usage/usageStatus";
 import { modeMeta } from "../../models/catalog";
 import ChatTodoList from "../../transcript/ChatTodoList.vue";
 
@@ -109,10 +109,10 @@ const pickEffort = (value: string, label: string): void => {
         <template v-else-if="result.kind === `usage`">
             <p v-if="headroom === undefined || headroom.pools.length === 0">{{ t(`chat.slashCommands.noUsage`) }}</p>
             <template v-else>
-                <div v-for="section in poolGroups(headroom.pools)" :key="section.id" class="flex flex-col gap-1">
+                <div v-for="section in poolGroups(spendablePools(headroom.pools))" :key="section.id" class="flex flex-col gap-1">
                     <span v-if="section.heading !== undefined" class="text-subtle">{{ section.heading }}</span>
-                    <div v-for="{ item: pool, depth, capped, heldBy, label } in section.entries" :key="pool.id" class="flex items-baseline gap-2">
-                        <span class="flex min-w-0 flex-1 items-baseline" :class="capped ? `text-subtle` : `text-content`">
+                    <div v-for="{ item: pool, depth, label } in section.entries" :key="pool.id" class="flex items-baseline gap-2">
+                        <span class="flex min-w-0 flex-1 items-baseline text-content">
                             <span
                                 v-if="depth > 0"
                                 class="mr-1.5 size-1.5 shrink-0 -translate-y-0.5 self-center rounded-bl-2xs border-b border-l border-line-strong"
@@ -121,9 +121,8 @@ const pickEffort = (value: string, label: string): void => {
                             />
                             <span class="truncate">{{ label }}</span>
                         </span>
-                        <span class="shrink-0 tabular-nums" :class="{ 'text-subtle': capped }">{{ formatRemaining(pool.percent, headroom?.stale ?? false) }}</span>
-                        <span v-if="capped && heldBy !== undefined" class="shrink-0 text-subtle">{{ t(`common.usageRing.heldUntil`, { pool: heldBy.label }) }}</span>
-                        <span v-else-if="poolResetNote(pool)" class="shrink-0 text-subtle">{{ poolResetNote(pool) }}</span>
+                        <span class="shrink-0 tabular-nums">{{ formatRemaining(pool.percent, headroom?.stale ?? false) }}</span>
+                        <span v-if="poolResetNote(pool)" class="shrink-0 text-subtle">{{ poolResetNote(pool) }}</span>
                     </div>
                 </div>
             </template>

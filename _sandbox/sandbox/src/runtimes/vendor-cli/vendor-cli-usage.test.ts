@@ -20,7 +20,7 @@ const answering = (answer: () => JsonValue) =>
     fakeAcpConnection(fakeAcpAgentApp().onRequest("_x.ai/billing", (params: unknown) => params, () => answer() as never));
 const watching = () => {
     const observed: string[] = [];
-    return { observed, watch: { observe: (endpoint) => void observed.push(endpoint), disagree: () => {} } satisfies AnswerWatch };
+    return { observed, watch: { observe: (endpoint) => void observed.push(endpoint), disagree: () => {}, omits: () => {} } satisfies AnswerWatch };
 };
 
 test("Grok Build's own billing answer is the account's reading, heard by the answer watch", async () => {

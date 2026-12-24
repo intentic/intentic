@@ -13,7 +13,7 @@ import { mintedHeadroom } from "./minted-usage.js";
 
 // Which minted accounts can be asked what they have left, with what and where; and the row that shows the answer.
 
-const watch: AnswerWatch = { observe: () => {}, disagree: () => {} };
+const watch: AnswerWatch = { observe: () => {}, disagree: () => {}, omits: () => {} };
 
 const ZAI_ANSWER = { code: 200, success: true, data: { limits: [{ type: "CREDIT_LIMIT", unit: 6, number: 1, percentage: 28 }] } };
 const META_ANSWER = { api_key: "LLM|key", subs_usage: { weekly: { used_percent: 61 }, window: { used_percent: 34, window_duration_mins: 300 } } };

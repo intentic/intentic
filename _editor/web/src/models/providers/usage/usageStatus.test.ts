@@ -23,7 +23,9 @@ import {
     formatAge,
     formatRemaining,
     formatReset,
+    formatResetSoonOrAt,
     formatWait,
+    headroomFigure,
     isStale,
     liveUsage,
     modelCapacity,
@@ -462,6 +464,37 @@ describe(`planHeadroom`, () => {
             [`plan:7d`, false],
             [`plan:5h`, false],
         ]);
+    });
+});
+
+// The owner, 2026-12-24: the card listed `tab_flash_lite_preview, ic-2ba83c5286/…`, models nobody had asked about.
+describe(`a model no limit covers`, () => {
+    const reading: AccountUsage = {
+        groups: allowanceGroups([{ group: GEMINI_GROUP, periodSeconds: WEEK, utilization: 58 }]),
+        measuredAt: Date.now(),
+        uncovered: [`tab_flash_lite_preview`],
+    };
+
+    it(`is said, by name and with no figure, only where it is the one asked about`, () => {
+        const asked = planHeadroom(reading, { id: `claude-opus-4-6` })!;
+        expect(asked.unmetered).toBe(`Claude Opus 4.6`);
+        expect(headroomFigure(asked)).toBe(`–`);
+        const covered = planHeadroom(reading, { id: `gemini-3.1-pro` })!;
+        expect(covered.unmetered).toBeUndefined();
+        expect(headroomFigure(covered)).toBe(`42%`);
+        expect(usageDetail(covered)).not.toContain(`tab_flash`);
+        expect(planHeadroom(reading)!.unmetered).toBeUndefined();
+    });
+});
+
+describe(`a reset as a column says it`, () => {
+    it(`is a wait inside the coming day, a day and time past it, and nothing once it is behind`, () => {
+        const now = new Date(2026, 11, 24, 12, 0).getTime();
+        const at = (hours: number): number => now / 1000 + hours * HOUR;
+        expect(formatResetSoonOrAt(at(0.5), now)).toBe(`in 30m`);
+        expect(formatResetSoonOrAt(at(1.5), now)).toBe(`in 1h 30m`);
+        expect(formatResetSoonOrAt(at(72), now)).toBe(formatReset(at(72), now));
+        expect(formatResetSoonOrAt(at(-1), now)).toBeUndefined();
     });
 });
 

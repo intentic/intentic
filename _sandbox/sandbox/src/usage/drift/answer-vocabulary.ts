@@ -129,10 +129,12 @@ export interface AnswerWatch {
     readonly observe: (endpoint: string, answer: JsonValue) => void;
     // Two of a provider's own sources gave different figures for one pool (`readings`, utilization percents).
     readonly disagree: (endpoint: string, pool: string, readings: readonly number[]) => void;
+    // The endpoint answered without a pool (`pool`, by group id) another of the provider's sources meters.
+    readonly omits: (endpoint: string, pool: string) => void;
 }
 
-// How often one pool's disagreement is said while it stands: every sweep of every account repeats it.
-const DISAGREE_SAID_EVERY_MS = 60 * 60_000;
+// How often one pool's disagreement, or absence, is said while it stands: every sweep of every account repeats it.
+const SAID_AGAIN_EVERY_MS = 60 * 60_000;
 
 const StoredSchema = z.record(z.string(), VocabularySchema);
 
@@ -173,19 +175,28 @@ export const fileAnswerWatch = (path: string, logger: Logger): AnswerWatch => {
         await file.update((current) => ({ ...current, [endpoint]: next }));
     };
 
-    const disagreedAt = new Map<string, number>();
+    const saidAt = new Map<string, number>();
+    const sayHourly = (key: string, say: () => void): void => {
+        if (Date.now() - (saidAt.get(key) ?? Number.NEGATIVE_INFINITY) >= SAID_AGAIN_EVERY_MS) {
+            saidAt.set(key, Date.now());
+            say();
+        }
+    };
     return {
-        disagree: (endpoint, pool, readings) => {
-            const key = `${endpoint}\n${pool}`;
-            if (Date.now() - (disagreedAt.get(key) ?? Number.NEGATIVE_INFINITY) < DISAGREE_SAID_EVERY_MS) {
-                return;
-            }
-            disagreedAt.set(key, Date.now());
-            logger.warn(
-                { endpoint, pool, readings },
-                "provider answer: two of the provider's own sources disagree about one pool, so one of them is read wrong or changed what it reports",
-            );
-        },
+        disagree: (endpoint, pool, readings) =>
+            sayHourly(`disagree\n${endpoint}\n${pool}`, () =>
+                logger.warn(
+                    { endpoint, pool, readings },
+                    "provider answer: two of the provider's own sources disagree about one pool, so one of them is read wrong or changed what it reports",
+                ),
+            ),
+        omits: (endpoint, pool) =>
+            sayHourly(`omits\n${endpoint}\n${pool}`, () =>
+                logger.warn(
+                    { endpoint, pool },
+                    "provider answer: an endpoint left out a pool another of the provider's sources meters, so a longer window of it may be missing; the client version we send may be too old for it",
+                ),
+            ),
         observe: (endpoint, answer) => {
             void (async () => {
                 try {

@@ -5458,13 +5458,6 @@
             "staysPut": "No se reanudará solo",
             "callOff": "Cancelarlo"
         },
-        "chatCapacityLane": {
-            "inDayHours": "en 1 d {hours} h",
-            "inDays": "en {days} d",
-            "inHours": "en {hours} h",
-            "inHoursMinutes": "en {hours} h {minutes} min",
-            "inMinutes": "en {minutes} min"
-        },
         "toolPresentation": {
             "interrupted": "interrumpido",
             "failed": "falló",
@@ -6192,6 +6185,13 @@
         "firstTasks": {
             "title": "Dale una tarea a tu primer agente",
             "bringProject": "O trae tu propio proyecto"
+        },
+        "resetIn": {
+            "dayHours": "en 1 d {hours} h",
+            "days": "en {days} d",
+            "hours": "en {hours} h",
+            "hoursMinutes": "en {hours} h {minutes} min",
+            "minutes": "en {minutes} min"
         }
     },
     "common": {
@@ -6234,17 +6234,15 @@
             "draft": "Borrador"
         },
         "usageRing": {
-            "atMostOtherDevices": "≤ significa como máximo: otros dispositivos de esta cuenta gastan de las mismas bolsas.",
-            "contradicted": "Un turno con {model} se completó después de que esto figurara como agotado, así que la lectura es errónea para ese modelo. Volviendo a leer.",
-            "everyPoolResetFull": "Todas las bolsas se han reiniciado: la asignación completa está disponible.",
-            "heldUntil": "en pausa hasta que se restablezca {pool}",
+            "checked": "Comprobado {when}. Otros dispositivos pueden haber usado más desde entonces.",
+            "contradicted": "{model} sigue respondiendo, aunque aquí figure como agotado. Comprobando de nuevo.",
+            "everyPoolResetFull": "Todos los límites se han restablecido.",
             "lapsed": "se reinició {resetsAt}, sin leer desde entonces",
-            "measured": "medido {measuredAt}",
             "missing": "sin informar desde {since}, se muestra la última cifra",
             "ranOutElsewhere": "Se agotó en otra sandbox con la sesión iniciada en esta cuenta {when}.",
             "resets": "se reinicia {resetsAt}",
             "runsOut": "a este ritmo se agota hacia {when}",
-            "uncovered": "No se informa ninguna asignación para {models}: se desconoce cuánto les queda."
+            "unmetered": "No se publica ningún límite para {model}, así que no se sabe cuánto queda."
         },
         "vpnConnections": {
             "connecting": "Conectando {name}",

@@ -7,7 +7,7 @@ import UsageMeter from "../session/UsageMeter.vue";
 import KeyBalanceFigure from "./KeyBalanceFigure.vue";
 import { ACCOUNT_LIST_LIMIT, matchAccounts, pickerOrder, sameModelOn, usePickerAccounts } from "./pickerAccounts";
 import { accountOn } from "../../../models/conversations/accounts/runServing";
-import { remainingFigure } from "../../../models/providers/usage/usageStatus";
+import { headroomFigure } from "../../../models/providers/usage/usageStatus";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";
 import { accountsOutdated } from "../../../models/providers/accountsOutdated";
 import { useT } from "@intentic/ui/i18n";
@@ -118,7 +118,9 @@ const useFold = <T extends { readonly label: string; readonly subtitle?: string 
     return { open, query, filter, long, shown, close, toggle, escape };
 };
 
-// The choosable list keeps its active row visible while folded, the routed list keeps none.
+// The choosable list keeps its active row visible while folded. The routed list keeps the accounts this model's turns can
+// run on, where they are few: folded to a count alone, one paid account among thirty free ones showed nothing of what it
+// had left until the whole list, "not on plan" down every row of it, was opened.
 const accountsOrdered = computed(() => pickerOrder(family.value, accountRows.value));
 const {
     open: accountsOpen,
@@ -135,7 +137,7 @@ const {
 );
 const { open: routedOpen, query: routedQuery, filter: routedFilter, long: routedLong, shown: routedShown, toggle: toggleRouted, escape: escapeRouted } = useFold(
     () => routedRows.value,
-    () => false,
+    (row) => !row.demoted && routedRows.value.filter((other) => !other.demoted).length <= ACCOUNT_LIST_LIMIT,
 );
 
 // Scrolls the current account into view on open, since it's both the row being compared against and
@@ -273,8 +275,8 @@ const pickAny = (): void => {
                 <span v-else class="min-w-0 flex-1 truncate text-2xs text-subtle" :class="{ 'opacity-50': a.demoted }">{{ a.subtitle }}</span>
                 <!-- What it has left, as a figure beside its meter: the question a reader picks an account by, answered without a hover.
                      The figure keeps a width of its own, right-aligned, so the bars stand in one column whatever the number. -->
-                <UsageMeter v-if="a.headroom" :headroom="a.headroom" class="shrink-0" :class="{ 'opacity-50': a.demoted }">
-                    <span class="min-w-9 text-right text-2xs tabular-nums text-subtle">{{ remainingFigure(a.headroom.percent, a.headroom.stale) }}</span>
+                <UsageMeter v-if="a.headroom" :headroom="a.headroom" flank="top" class="shrink-0" :class="{ 'opacity-50': a.demoted }">
+                    <span class="min-w-9 text-right text-2xs tabular-nums text-subtle">{{ headroomFigure(a.headroom) }}</span>
                 </UsageMeter>
                 <!-- A plan without the model has no room for it to show: it says so where the meter would be, quietly, since nothing is wrong. -->
                 <span v-else-if="a.offPlan" class="shrink-0 text-2xs text-subtle" v-tooltip.top="offPlanTip">{{ t(`chat.accountFix.plan`) }}</span>
@@ -364,8 +366,8 @@ const pickAny = (): void => {
                 </span>
                 <span v-else-if="a.waiting" class="min-w-0 flex-1 truncate text-2xs text-subtle" v-tooltip.top="restTip(a.rests)">{{ a.waiting }}</span>
                 <span v-else class="min-w-0 flex-1" />
-                <UsageMeter v-if="a.headroom" :headroom="a.headroom" class="shrink-0" :class="{ 'opacity-50': a.demoted }">
-                    <span class="text-2xs tabular-nums text-subtle">{{ remainingFigure(a.headroom.percent, a.headroom.stale) }}</span>
+                <UsageMeter v-if="a.headroom" :headroom="a.headroom" flank="top" class="shrink-0" :class="{ 'opacity-50': a.demoted }">
+                    <span class="text-2xs tabular-nums text-subtle">{{ headroomFigure(a.headroom) }}</span>
                 </UsageMeter>
                 <span v-else-if="a.offPlan" class="shrink-0 text-2xs text-subtle" v-tooltip.top="offPlanTip">{{ t(`chat.accountFix.plan`) }}</span>
             </component>

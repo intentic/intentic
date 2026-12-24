@@ -13,7 +13,14 @@ import {
     windowsOf,
 } from "@intentic/sandbox-contract/models/plan-pools";
 import {
-    GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleModelsUsage, isThirdPartyGooglePool, retiredGoogleModels, thirdPartyGoogleAccess,
+    GEMINI_GROUP,
+    GOOGLE_THIRD_PARTY_GATES,
+    GoogleModelsSchema,
+    googleModelsUsage,
+    isThirdPartyGooglePool,
+    retiredGoogleModels,
+    THIRD_PARTY_GROUP,
+    thirdPartyGoogleAccess,
 } from "./google/model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "./payload.js";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
@@ -401,7 +408,11 @@ export const GOOGLE_HOSTS = [
     "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal",
     "https://cloudcode-pa.googleapis.com/v1internal",
 ] as const;
-export const GOOGLE_USER_AGENT = "antigravity/cli/1.0.13 (aidev_client; os_type=darwin; arch=arm64)";
+// Google answers by the client's version: a CLI older than 1.2.0 is sent no Gemini group in the quota summary, only Claude
+// and GPT's. As 1.0.13, until 2026-12-24, a paid account's Gemini week was never sent, and its card showed the one window
+// the per-model view has (whichever is tighter) as if it were the only limit. The answer
+// watch says when the summary leaves the family out again (`omits`), which most likely means this has gone stale.
+export const GOOGLE_USER_AGENT = "antigravity/cli/1.5.20 (aidev_client; os_type=darwin; arch=arm64)";
 
 /** One quota read: the reading, or the provider's reason there is none. */
 export type TranslatorUsageRead = { readonly usage: AccountUsage } | { readonly failure: string };
@@ -497,8 +508,12 @@ const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> =
         (group) => access === true || !isThirdPartyGooglePool(group.gates),
     );
     const namedWindows = windowsOf({ groups: namedGroups });
-    const perModelGroups = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt)?.groups ?? []);
+    const setApart = namedGroups.filter((group) => group.id !== GEMINI_GROUP.id && group.id !== THIRD_PARTY_GROUP.id && group.gates !== "all");
+    const perModelGroups = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt, setApart.map((group) => group.gates))?.groups ?? []);
     compareSources(namedWindows, windowsOf({ groups: perModelGroups }), read.watch);
+    if ("value" in summary && perModelGroups.some((group) => group.id === GEMINI_GROUP.id) && !namedGroups.some((group) => group.id === GEMINI_GROUP.id)) {
+        read.watch?.omits("gemini:retrieveUserQuotaSummary", GEMINI_GROUP.id);
+    }
 
     // One reading of both: the summary's windows first, so where both name a window the summary's figure is the one kept
     // (allowanceGroups keeps the first reading of an id), then each per-model window the summary does not cover.

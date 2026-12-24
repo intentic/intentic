@@ -61,7 +61,7 @@ export const demoClaudeAccountSecond = (): OauthAccount => seatOff({
     connectedAt: STARTED_AT - 12 * 24 * 3_600_000,
     // Signed in by a colleague, so a reader with AI accounts of their own (`?manages=ownAccounts`) sees it but cannot change it.
     connectedBy: `jo@acme.dev`,
-    // A spent week with a fresh session inside it: the rail leaves the session out, the hover card and the Usage tab show it waiting on the week.
+    // A spent week with a fresh session inside it: the rail and the hover card leave the session out, the Usage tab shows it waiting on the week.
     usage: {
         measuredAt: STARTED_AT - 4 * 60_000,
         groups: allowanceGroups([
@@ -120,7 +120,8 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
                 groups: allowanceGroups([
                     { group: THIRD_PARTY, periodSeconds: 7 * DAY_S, utilization: 29, resetsAt: Math.round(STARTED_AT / 1000) + 3 * DAY_S },
                     { group: THIRD_PARTY, periodSeconds: 5 * HOUR_S, utilization: 36, resetsAt: Math.round(STARTED_AT / 1000) + 2 * HOUR_S },
-                    { group: GEMINI_GROUP, utilization: 18, resetsAt: Math.round(STARTED_AT / 1000) + 5 * HOUR_S },
+                    { group: GEMINI_GROUP, periodSeconds: 7 * DAY_S, utilization: 58, resetsAt: Math.round(STARTED_AT / 1000) + 5 * DAY_S },
+                    { group: GEMINI_GROUP, periodSeconds: 5 * HOUR_S, utilization: 3, resetsAt: Math.round(STARTED_AT / 1000) + 88 * 60 },
                 ]),
             },
         },

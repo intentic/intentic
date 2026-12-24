@@ -85,7 +85,8 @@ export const usageWindowLabel = (window: UsageWindow, group?: Pick<AllowanceGrou
     const period = windowPeriod(window);
     if (window.label !== undefined) {
         if (period === undefined || namedPeriod({ kind: ``, label: window.label }) !== undefined) {
-            return window.label;
+            // ChatGPT names a model its plan lacks by its bare id.
+            return formatGateWord(window.label);
         }
         return scopedPeriodLabel(period.short, window.label);
     }
@@ -304,24 +305,19 @@ const stripGroupPrefix = (label: string, groupLabel: string): string | undefined
     return label.toLowerCase().startsWith(prefix) ? label.slice(prefix.length).trim() || undefined : undefined;
 };
 
+// A window under its group's heading: named by how long it runs, in our words whatever the provider calls it (Google's
+// "Weekly Limit Remaining" read "Remaining 100% left"), and by the models it narrows the group to. The provider's name
+// stands where nothing says its length, or where ours has no word for one.
 const inGroupLabel = (pool: PlanLimitPool, groupLabel: string): string => {
-    if (pool.name !== undefined && pool.name !== groupLabel) {
-        const stripped = stripGroupPrefix(pool.name, groupLabel);
-        if (stripped !== undefined) {
-            return stripped;
-        }
-        if (namedPeriod({ kind: ``, label: pool.name }) !== undefined) {
-            return pool.name;
-        }
-    }
+    const named = pool.name === undefined || pool.name === groupLabel ? undefined : (stripGroupPrefix(pool.name, groupLabel) ?? pool.name);
     const period = poolPeriod(pool);
     const narrowsGroup = pool.groupGates !== undefined && !sameGates(pool.gates, pool.groupGates);
     if (narrowsGroup && pool.gates !== `all` && pool.gates !== `none`) {
-        const slice = pool.name ?? gateScopeText(pool.gates) ?? pool.id;
-        return period === undefined ? slice : scopedPeriodLabel(period.short, slice);
+        const slice = named ?? gateScopeText(pool.gates) ?? pool.id;
+        return period === undefined || namedPeriod({ kind: ``, label: slice }) !== undefined ? slice : scopedPeriodLabel(period.short, slice);
     }
     if (period === undefined) {
-        return pool.name ?? pool.label;
+        return named ?? pool.name ?? pool.label;
     }
     switch (period.short) {
         case `5h`:
@@ -331,9 +327,23 @@ const inGroupLabel = (pool: PlanLimitPool, groupLabel: string): string => {
         case `mo`:
             return t(`chat.usageStatus.monthly`);
         default:
-            return period.short;
+            return named ?? period.short;
     }
 };
+
+/**
+ * The pools a turn could still spend: one inside a spent pool is left out, since none of its room can be used until that
+ * one reopens (the owner, 2026-12-24: a full five hours beside a week at 0% is irrelevant).
+ */
+export const spendablePools = (pools: readonly PlanLimitPool[]): readonly PlanLimitPool[] =>
+    walkPools(pools, (pool) => pool).flatMap((entry) => (entry.capped ? [] : [entry.item]));
+
+/** A window as a table under its group's name lists it: "Weekly", "5-hour session", "Weekly · Opus". */
+export const poolRowLabel = (pool: PlanLimitPool): string => inGroupLabel(pool, pool.groupLabel ?? ``);
+
+/** The models a group meters, as a heading says it ("Claude and GPT"); undefined for a plan's whole allowance. */
+export const poolGroupName = (pool: Pick<PlanLimitPool, `groupLabel`>): string | undefined =>
+    pool.groupLabel === undefined ? undefined : stripModelsWord(formatGateWord(pool.groupLabel));
 
 export interface PoolGroupSection {
     readonly id: string;

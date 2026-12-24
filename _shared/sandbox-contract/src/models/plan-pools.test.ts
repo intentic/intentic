@@ -321,7 +321,7 @@ test("with no model named, an account is spent only when no model can run on it"
                 meter({ group: { id: "claude", gates: { models: ["claude"] } }, periodSeconds: WEEK, utilization: 100, resetsAt: 800 }),
             ),
         ),
-    ).toEqual({ kind: "spent", reopensAt: 500 });
+    ).toEqual({ kind: "spent", reopensAt: 500, pool: "Gemini models" });
 });
 
 test("a revoked sign-in outranks a lost seat, which outranks a bench, whatever the meters say", () => {
@@ -866,10 +866,11 @@ test("an account whose only named pools are full, with models no pool covers, is
     const thirdPartySpent = meter({ group: THIRD_PARTY, periodSeconds: WEEK, utilization: 100, resetsAt: 9_000 });
     expect(readingHeadroom({ ...usage(thirdPartySpent), uncovered: ["gemini-3.8-flash-high"] })).toEqual({ kind: "unknown" });
     // Without the gap it is the spent account it always was, and a model the full pool gates is spent either way.
-    expect(readingHeadroom(usage(thirdPartySpent))).toEqual({ kind: "spent", reopensAt: 9_000 });
+    expect(readingHeadroom(usage(thirdPartySpent))).toEqual({ kind: "spent", reopensAt: 9_000, pool: "Claude and GPT models" });
     expect(readingHeadroom({ ...usage(thirdPartySpent), uncovered: ["gemini-3.8-flash-high"] }, { id: "claude-opus-4-6-thinking" })).toEqual({
         kind: "spent",
         reopensAt: 9_000,
+        pool: "Claude and GPT models",
     });
     // A full pool gating every model still holds every model, covered or not.
     expect(readingHeadroom({ ...usage(meter({ periodSeconds: WEEK, utilization: 100, resetsAt: 7_000 })), uncovered: ["x"] })).toEqual({
@@ -885,7 +886,7 @@ test("a reading contradicted by an answered turn holds that model's full pools a
     expect(readingHeadroom(contradicted)).toEqual({ kind: "ready", room: 0, renewsAt: 9_000 });
     // Another family's pool is not what the turn proved anything about.
     const other: AccountUsage = { ...full, contradicted: { at: 1, model: "claude-opus-4-6-thinking" } };
-    expect(readingHeadroom(other, { id: "gemini-3.8-flash-high" })).toEqual({ kind: "spent", reopensAt: 9_000 });
+    expect(readingHeadroom(other, { id: "gemini-3.8-flash-high" })).toEqual({ kind: "spent", reopensAt: 9_000, pool: "Gemini models" });
 });
 
 // 2026-12-13: a turn answered on a spent plan with paid credits behind it may have been billed to them, and credits are
@@ -912,7 +913,7 @@ test("a limit refusal filed after a reading's contradiction holds the pool it pi
     };
     const accounts = [{ account: "a", usage: contradicted }];
     const refusedSince = refusal({ kind: "limit", account: "a", model: flash.id, at: 3_000 });
-    expect(serviceStates(accounts, [refusedSince], flash, SOON).get("a")).toEqual({ kind: "spent", reopensAt: 9_000 });
+    expect(serviceStates(accounts, [refusedSince], flash, SOON).get("a")).toEqual({ kind: "spent", reopensAt: 9_000, pool: "Gemini models" });
     // A refusal resolved to a pool of its own is the same newer word.
     const ownPool = { ...refusedSince, resetsAt: 9_500, poolUnpublished: true as const };
     expect(serviceStates(accounts, [ownPool], flash, SOON).get("a")).toMatchObject({ kind: "spent", reopensAt: 9_500 });

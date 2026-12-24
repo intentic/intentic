@@ -1,6 +1,7 @@
 import type { AccountUsage, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import {
     allowanceGroups,
+    gatesModel,
     GOOGLE_GEMINI_GROUP,
     GOOGLE_THIRD_PARTY_GROUP,
     type GroupSpec,
@@ -39,8 +40,8 @@ export const googleBucketPeriod = (stated: string | undefined, bucketId: string,
 // The model families Google meters apart, as googleGates names them. A model naming neither (the editor's tab
 // completion, an internal chat model) is no pool a turn here spends.
 export const GOOGLE_THIRD_PARTY_GATES = googleGates("claude");
-const GEMINI_GROUP: GroupSpec = { id: GOOGLE_GEMINI_GROUP, label: "Gemini models", gates: googleGates("gemini") };
-const THIRD_PARTY_GROUP: GroupSpec = { id: GOOGLE_THIRD_PARTY_GROUP, label: "Claude and GPT models", gates: GOOGLE_THIRD_PARTY_GATES };
+export const GEMINI_GROUP: GroupSpec = { id: GOOGLE_GEMINI_GROUP, label: "Gemini models", gates: googleGates("gemini") };
+export const THIRD_PARTY_GROUP: GroupSpec = { id: GOOGLE_THIRD_PARTY_GROUP, label: "Claude and GPT models", gates: GOOGLE_THIRD_PARTY_GATES };
 const GOOGLE_FAMILIES: readonly GroupSpec[] = [GEMINI_GROUP, THIRD_PARTY_GROUP];
 
 // Disabled rows advertise paid models in the picker. They can appear on an account whose quota summary still lists
@@ -123,11 +124,11 @@ const resolveModelViewPeriod = (remaining: number, resetsAt: number | undefined,
 
 // The family's pool, read off its fullest model: every pool of a family gates the whole family (googleGates), so only
 // the fullest could ever bind.
-const familyMeter = (models: GoogleModels["models"], family: GroupSpec, measuredAt: number): MeterSpec | undefined => {
+const familyMeter = (models: GoogleModels["models"], family: GroupSpec, measuredAt: number, apart: readonly WindowGates[]): MeterSpec | undefined => {
     let fullest: { remaining: number; resetsAt: number | undefined } | undefined;
     for (const [id, model] of Object.entries(models)) {
         const quotaInfo = model?.quotaInfo;
-        if (quotaInfo === undefined || model?.disabled === true || !sameGates(googleGates(id), family.gates)) {
+        if (quotaInfo === undefined || model?.disabled === true || !sameGates(googleGates(id), family.gates) || apart.some((gates) => gatesModel(gates, { id }))) {
             continue;
         }
         const resetsAt = resetFromIso(quotaInfo.resetTime);
@@ -144,15 +145,16 @@ const familyMeter = (models: GoogleModels["models"], family: GroupSpec, measured
     const periodSeconds = resolveModelViewPeriod(fullest.remaining, fullest.resetsAt, measuredAt);
     return {
         group: family,
-        label: family.label,
+        ...(periodSeconds === undefined ? { label: family.label } : {}),
         utilization: clampPercent((1 - fullest.remaining) * 100),
         resetsAt: fullest.resetsAt,
         ...statedPeriod(periodSeconds),
     };
 };
 
-// Each enabled model's `quotaInfo` fills in a family the quota summary leaves out.
-export const googleModelsUsage = (models: GoogleModels, measuredAt: number = Date.now()): AccountUsage | undefined => {
-    const meters = GOOGLE_FAMILIES.flatMap((family) => familyMeter(models.models, family, measuredAt) ?? []);
+// Each enabled model's `quotaInfo` fills in a family the quota summary leaves out. `apart` is the models the summary meters
+// on a pool of their own, whose figure is no reading of their family's.
+export const googleModelsUsage = (models: GoogleModels, measuredAt: number = Date.now(), apart: readonly WindowGates[] = []): AccountUsage | undefined => {
+    const meters = GOOGLE_FAMILIES.flatMap((family) => familyMeter(models.models, family, measuredAt, apart) ?? []);
     return meters.length === 0 ? undefined : { groups: allowanceGroups(meters), measuredAt };
 };

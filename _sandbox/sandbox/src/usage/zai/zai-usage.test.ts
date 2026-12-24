@@ -95,7 +95,7 @@ const read = async (body: unknown, base = "https://api.z.ai/api/coding/paas/v4")
         calls.push({ url, authorization: new Headers(init?.headers).get("authorization") });
         return Response.json(body);
     }) as unknown as typeof fetch;
-    const reading = await readZaiUsage({ apiKey: "id.secret", base, fetchFn, watch: { observe: (endpoint) => void observed.push(endpoint), disagree: () => {} } });
+    const reading = await readZaiUsage({ apiKey: "id.secret", base, fetchFn, watch: { observe: (endpoint) => void observed.push(endpoint), disagree: () => {}, omits: () => {} } });
     return { reading, calls, observed };
 };
 

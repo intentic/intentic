@@ -408,8 +408,58 @@ test("a family the quota summary leaves out is read off the per-model view, and 
     expect(asked).toEqual(["retrieveUserQuotaSummary", "fetchAvailableModels"]);
     expect("usage" in read ? windowsOf(read.usage) : read).toEqual([
         expect.objectContaining({ id: "3p:7d", utilization: 100, gates: { models: ["claude", "gpt"] } }),
-        expect.objectContaining({ id: "gemini:7d", label: "Gemini models", utilization: 75, gates: { models: ["gemini"] } }),
+        expect.objectContaining({ id: "gemini:7d", utilization: 75, gates: { models: ["gemini"] } }),
     ]);
+});
+
+// 2026-12-24: a paid account's card showed a five-hour Gemini window and no week. Google sends the summary's Gemini group
+// only to a client new enough to know it, and the per-model view has one window a model, whichever is tighter.
+test("a paid Google plan reads Gemini's week and five hours, and a model metered apart on a pool of its own", async () => {
+    const asked: string[] = [];
+    const omitted: string[] = [];
+    const watch: AnswerWatch = { observe: () => undefined, disagree: (_endpoint, pool) => void omitted.push(`disagree ${pool}`), omits: (_endpoint, pool) => void omitted.push(pool) };
+    const bucket = (bucketId: string, window: string, remainingFraction: number, resetsIn: number) => ({
+        bucketId,
+        displayName: window === "5h" ? "Five Hour Limit Remaining" : "Weekly Limit Remaining",
+        window,
+        remainingFraction,
+        resetTime: futureIso(resetsIn),
+    });
+    const paid = {
+        groups: [
+            { displayName: "Gemini 4 Argon", buckets: [bucket("gemini-argon-wtu-weekly", "weekly", 0, 2 * 86_400)] },
+            { displayName: "Gemini Models", buckets: [bucket("gemini-weekly", "weekly", 0.8, 4 * 86_400), bucket("gemini-5h", "5h", 0.97, 3_600)] },
+            { displayName: "Claude and GPT models", buckets: [bucket("3p-weekly", "weekly", 1, 7 * 86_400), bucket("3p-5h", "5h", 1, 5 * 3_600)] },
+        ],
+    };
+    const models = {
+        models: {
+            "gemini-4-argon-high": { quotaInfo: { remainingFraction: 0, resetTime: futureIso(2 * 86_400) } },
+            "gemini-4-hydrogen-sonar": { quotaInfo: { remainingFraction: 0.8, resetTime: futureIso(4 * 86_400) } },
+            "claude-opus-5-5-high": { quotaInfo: { remainingFraction: 1, resetTime: futureIso(5 * 3_600) } },
+        },
+    };
+    const answers = proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: paid }, fetchAvailableModels: { status: 200, body: models } }, asked);
+    let agent = "";
+    const read = await readGoogle((async (url: string, init?: RequestInit) => {
+        agent = /antigravity\/cli\/(\d+\.\d+)/.exec(String(init?.body))?.[1] ?? agent;
+        return answers(url, init);
+    }) as unknown as typeof fetch, watch);
+    expect("usage" in read ? windowsOf(read.usage).map((window) => [window.id, window.within, window.label, Math.round(window.utilization), window.gates]) : read).toEqual([
+        ["google:gemini-4-argon:7d", undefined, undefined, 100, { models: ["argon"] }],
+        ["gemini:7d", undefined, undefined, 20, { models: ["gemini"] }],
+        ["gemini:5h", "gemini:7d", undefined, 3, { models: ["gemini"] }],
+        ["3p:7d", undefined, undefined, 0, { models: ["claude", "gpt"] }],
+        ["3p:5h", "3p:7d", undefined, 0, { models: ["claude", "gpt"] }],
+    ]);
+    expect(omitted).toEqual([]);
+    // The version Google starts sending the Gemini group at.
+    expect(agent.localeCompare("1.2", undefined, { numeric: true })).toBeGreaterThanOrEqual(0);
+
+    // Left out by the summary again, it is said: the per-model view alone reads as if its one window were the only limit.
+    const without = proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: models } }, asked);
+    await readGoogle(without, watch);
+    expect(omitted).toEqual(["gemini"]);
 });
 
 test("a summary naming both families still requires the account's model list", async () => {
@@ -459,6 +509,7 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
     const watch = {
         observe: () => undefined,
         disagree: (_endpoint: string, pool: string, readings: readonly number[]) => void disagreements.push({ pool, readings }),
+        omits: () => undefined,
     };
     const bothBuckets = {
         groups: [

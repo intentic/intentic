@@ -20,6 +20,7 @@ import {
     SPENT_UTILIZATION,
     usageAt,
 } from "@intentic/sandbox-contract/models/plan-pools";
+import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { formatWhen, timeAgo } from "@intentic/ui/format";
@@ -37,10 +38,13 @@ export {
     modelAllowance,
     orderedWindows,
     type PlanLimitPool,
+    poolGroupName,
     poolGroups,
     poolPeriod,
+    poolRowLabel,
     poolScope,
     poolSpent,
+    spendablePools,
     usageWindowLabel,
     walkPools,
 } from "./usagePools";
@@ -97,11 +101,15 @@ export interface PlanHeadroom {
     readonly pools: readonly PlanLimitPool[];
     // Pool `percent` came from; undefined only when every pool has reset (measured, nothing left to name).
     readonly binding: PlanLimitPool | undefined;
-    // Models this account serves that no pool covers (AccountUsage.uncovered): their room is unknown.
-    readonly uncovered: readonly string[];
-    // The model a turn was answered on after this reading said it was spent (AccountUsage.contradicted).
+    // The model asked about, by name, where this reading has pools and none is that model's: its room is unknown, and
+    // `percent` says nothing of it. Never the other models a provider leaves unmetered (AccountUsage.uncovered), which
+    // the daemon logs: until 2026-12-24 every one of them was listed here by its wire id, under whatever was asked.
+    readonly unmetered: string | undefined;
+    // The model a turn was answered on after this reading said it was spent (AccountUsage.contradicted), by name.
     readonly contradicted: string | undefined;
 }
+
+const modelName = (model: ModelRef): string => model.label ?? humanizeModelId(model.id);
 
 // An account's headroom, projected once: the ring's number and tone, plus the per-pool breakdown for the card
 // behind it. Undefined only with no reading at all; a reset account still reads 0%, unlike usagePercent's undefined.
@@ -120,14 +128,36 @@ export const planHeadroom = (usage: AccountUsage | undefined, model?: ModelRef):
         unread: usage.unread,
         pools,
         binding,
-        uncovered: usage.uncovered ?? [],
-        contradicted: usage.contradicted?.model,
+        unmetered: model !== undefined && binding === undefined && pools.length > 0 ? modelName(model) : undefined,
+        contradicted: usage.contradicted === undefined ? undefined : modelName({ id: usage.contradicted.model }),
     };
 };
 
 // Epoch-seconds reset instant as a short local label: a weekday + time inside the coming week ("Mon 15:20"), the date
 // beyond it ("Oct 20, 11:59"), since a monthly pool's weekday reads as two days away. No ticking relative clock.
 export const formatReset = (epochSeconds: number, now: number = Date.now()): string => formatWhen(epochSeconds * 1000, now);
+
+// How long until an allowance refills, as a column has room for it ("in 1h 28m", "in 3d"); undefined once it is past.
+export const formatResetIn = (epochSeconds: number, now: number = Date.now()): string | undefined => {
+    const minutes = Math.ceil((epochSeconds * 1000 - now) / 60_000);
+    if (minutes <= 0) {
+        return undefined;
+    }
+    if (minutes < 60) {
+        return t(`chat.resetIn.minutes`, { minutes });
+    }
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) {
+        return minutes % 60 > 0 ? t(`chat.resetIn.hoursMinutes`, { hours, minutes: minutes % 60 }) : t(`chat.resetIn.hours`, { hours });
+    }
+    const days = Math.floor(hours / 24);
+    return days < 2 && hours % 24 > 0 ? t(`chat.resetIn.dayHours`, { hours: hours % 24 }) : t(`chat.resetIn.days`, { days });
+};
+
+// The same reset where there is room for either form, said as the one that needs no arithmetic: a wait inside the coming
+// day ("in 1h 28m"), the day and time past it ("Mon 14:00").
+export const formatResetSoonOrAt = (epochSeconds: number, now: number = Date.now()): string | undefined =>
+    epochSeconds * 1000 - now < 24 * 3_600_000 ? formatResetIn(epochSeconds, now) : formatReset(epochSeconds, now);
 
 // Relative wait, where a wall-clock time forces arithmetic a reader shouldn't need. Deliberately coarse ("about"), not
 // a live countdown — polling has its own jitter. Carries units all the way up: a wait stated in minutes stops being
@@ -190,6 +220,9 @@ export const remainingFigure = (percent: number, stale: boolean): string => {
     return `${stale && left > 0 ? `≤` : ``}${Math.round(left)}%`;
 };
 export const formatRemaining = (percent: number, stale: boolean): string => t(`chat.usageStatus.percentLeft`, { percent: remainingFigure(percent, stale) });
+
+/** What an account has left as its row's one figure: a dash where the reading has nothing for the model asked about. */
+export const headroomFigure = (headroom: PlanHeadroom): string => (headroom.unmetered === undefined ? remainingFigure(headroom.percent, headroom.stale) : `–`);
 
 // A meter's fill: what is left, with a sliver kept for a pool on its last percent so it still reads as "a little",
 // not "none". A spent pool draws no fill at all; its track takes the danger tint instead (meterTrack), since an empty

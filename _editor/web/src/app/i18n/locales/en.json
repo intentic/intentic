@@ -5458,13 +5458,6 @@
             "staysPut": "This chat won't wake itself",
             "callOff": "Call it off"
         },
-        "chatCapacityLane": {
-            "inDayHours": "in 1d {hours}h",
-            "inDays": "in {days}d",
-            "inHours": "in {hours}h",
-            "inHoursMinutes": "in {hours}h {minutes}m",
-            "inMinutes": "in {minutes}m"
-        },
         "toolPresentation": {
             "interrupted": "interrupted",
             "failed": "failed",
@@ -6192,6 +6185,13 @@
         "firstTasks": {
             "title": "Give your first agent a task",
             "bringProject": "Or bring your own project in"
+        },
+        "resetIn": {
+            "dayHours": "in 1d {hours}h",
+            "days": "in {days}d",
+            "hours": "in {hours}h",
+            "hoursMinutes": "in {hours}h {minutes}m",
+            "minutes": "in {minutes}m"
         }
     },
     "common": {
@@ -6234,17 +6234,15 @@
             "draft": "Draft"
         },
         "usageRing": {
-            "atMostOtherDevices": "≤ means at most: other devices on this account spend the same pools.",
-            "contradicted": "A {model} turn went through after this read as spent, so the reading is wrong for it. Re-reading.",
-            "everyPoolResetFull": "Every pool has reset: the full allowance is available.",
-            "heldUntil": "on hold until {pool} resets",
+            "checked": "Checked {when}. Other devices may have used more since.",
+            "contradicted": "{model} still answers, though this says it's used up. Checking again.",
+            "everyPoolResetFull": "Every limit has reset.",
             "lapsed": "reset {resetsAt}, not re-read since",
-            "measured": "measured {measuredAt}",
             "missing": "no longer reported since {since}, last figure shown",
             "ranOutElsewhere": "Ran out in another sandbox signed in to this account {when}.",
             "resets": "resets {resetsAt}",
             "runsOut": "runs out around {when} at this pace",
-            "uncovered": "No allowance reported for {models}: what they have left is unknown."
+            "unmetered": "No limit is published for {model}, so what's left is unknown."
         },
         "vpnConnections": {
             "connecting": "Connecting {name}",

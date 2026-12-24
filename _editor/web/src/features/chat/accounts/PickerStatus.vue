@@ -1,8 +1,8 @@
 <!-- The model picker footer's first line, the same for every provider and every host. Where account rows follow it, it is
      their group header, drawn as the list's own ("CLAUDE CODE", "CODEX") so the footer reads as one more group of the same
-     panel rather than a different component glued under it; what the footer has to SAY sits at that header's end. How fresh
-     the meters are is each meter's own hover card, not a line here. Every message the footer has goes here, so none of them
-     stacks as a paragraph above or below the account list, and the list itself stays nothing but its rows. -->
+     panel rather than a different component glued under it; what the footer has to SAY sits at that header's end. An old
+     reading is said on its meter's own hover card, not here. Every message the footer has goes here, so none of them stacks
+     as a paragraph above or below the account list, and the list itself stays nothing but its rows. -->
 <script setup lang="ts">
 import { computed, toRef } from "vue";
 import { SectionHeader } from "@intentic/ui";

@@ -25,7 +25,7 @@ const meter = (pools: PlanLimitPool[], over: Partial<PlanHeadroom> = {}) => {
         stale: false,
         measuredAt: Date.now(),
         unread: undefined,
-        uncovered: [],
+        unmetered: undefined,
         contradicted: undefined,
         pools,
         binding: pools[0],
@@ -50,13 +50,17 @@ const meter = (pools: PlanLimitPool[], over: Partial<PlanHeadroom> = {}) => {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+const GEMINI = { group: `google:gemini`, groupLabel: `Gemini models`, gates: { models: [`gemini`] } };
+const THIRD = { group: `google:third-party`, groupLabel: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
 const SLICE = { depth: 1, within: `week`, gates: { models: [`Fable`] } };
 
 // A roomy five-hour session must not stand in for a spent week, nor hide a spent slice of one model.
 it.each([
     [`every account-wide pool`, [pool(`week`, 91), pool(`session`, 56, { depth: 1, within: `week` }), pool(`fable`, 30, SLICE)], {}, [`9%`, `44%`]],
     [`the slice that binds as well`, [pool(`week`, 91), pool(`fable`, 100, SLICE)], { binding: pool(`fable`, 100, SLICE) }, [`9%`, `0%`]],
+    [`the binding pool's whole family`, [pool(`week`, 58, GEMINI), pool(`session`, 3, GEMINI), pool(`other`, 80, THIRD)], { binding: pool(`week`, 58, GEMINI) }, [`42%`, `97%`]],
     [`one full bar once every pool has reset`, [], { percent: 0 }, [`100%`]],
+    [`no figure for a model with no limit of its own`, [pool(`other`, 80, THIRD)], { unmetered: `Gemini 3.8 Flash` }, []],
 ])(`draws %s`, (_name, pools, over, widths) => {
     const { anchor, left } = meter(pools, over);
     expect(left(anchor)).toEqual(widths);
@@ -70,19 +74,33 @@ it(`opens its card for a pointer that stays, not one that sweeps past, and says 
     await point(`mouseleave`, 200);
     expect(card()).toBeNull();
     await point(`mouseenter`, 200);
-    // The session has room, but none of it can be used while the week that holds it is spent.
-    expect(left(card()!)).toEqual([`0%`, `100%`]);
-    expect(card()!.textContent).toContain(`on hold until week resets`);
-    expect(anchor.querySelector(`.sr-only`)?.textContent).toContain(`session`);
+    // The session has room, but none of it can be used while the week that holds it is spent, so the week stands alone.
+    expect(left(card()!)).toEqual([`0%`]);
+    expect(anchor.querySelector(`.sr-only`)?.textContent).toContain(`week 0% left`);
+    expect(anchor.querySelector(`.sr-only`)?.textContent).not.toContain(`session`);
     await point(`mouseleave`);
     expect(card()).toBeNull();
 });
 
 // What a reading cannot vouch for is said, not left to look like a measured figure.
-it(`says which models no pool covers, and which one was served against the reading`, async () => {
-    const { card, point } = meter([pool(`week`, 40)], { uncovered: [`gemini-3.8-flash`], contradicted: `claude-opus-4-6`, stale: true });
+it(`says when no limit covers the model, when one was served against the reading, and when the reading is old`, async () => {
+    const { card, point } = meter([pool(`week`, 40)], { unmetered: `Gemini 3.8 Flash`, contradicted: `Claude Opus 4.6`, stale: true });
     await point(`mouseenter`, 200);
-    for (const said of [`gemini-3.8-flash`, `claude-opus-4-6`, `≤60%`]) {
+    for (const said of [`No limit is published for Gemini 3.8 Flash`, `Claude Opus 4.6 still answers`, `≤60%`, `Checked `]) {
         expect(card()!.textContent).toContain(said);
     }
+});
+
+// The card is a table under the models each family meters, the words about when only where there is something to wait for.
+it(`heads each family with its models, and names no reset for an untouched limit`, async () => {
+    const resetsAt = Math.round(Date.now() / 1000) + 259_200;
+    const { card, point } = meter([
+        pool(`gemini-week`, 58, { ...GEMINI, periodSeconds: 604_800, resetsAt }),
+        pool(`gemini-session`, 0, { ...GEMINI, periodSeconds: 18_000, resetsAt }),
+        pool(`other-week`, 29, { ...THIRD, periodSeconds: 604_800, resetsAt }),
+    ]);
+    await point(`mouseenter`, 200);
+    const rows = [...card()!.querySelectorAll(`.grid > span`)].map((cell) => cell.textContent.trim()).filter((text) => text !== ``);
+    const when = expect.any(String);
+    expect(rows).toEqual([`Gemini`, `Left`, `Resets`, `Weekly`, `42%`, when, `5-hour session`, `100%`, `Claude and GPT`, `Weekly`, `71%`, when]);
 });

@@ -429,7 +429,7 @@ describe("what the xAI sign-in has left", () => {
         const credentials = openCodeCredentials(dir);
         const { fetchImpl, requests } = recordingFetch(answer);
         const observed: string[] = [];
-        const reading = await readXaiUsage(() => credentials.stored("xai"), fetchImpl, { observe: (endpoint) => void observed.push(endpoint), disagree: () => {} });
+        const reading = await readXaiUsage(() => credentials.stored("xai"), fetchImpl, { observe: (endpoint) => void observed.push(endpoint), disagree: () => {}, omits: () => {} });
         return { reading, requests, observed };
     };
     const billing = { config: { creditUsagePercent: 31, currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", end: "2026-12-27T00:00:00Z" } } };

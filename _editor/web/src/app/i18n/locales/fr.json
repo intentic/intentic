@@ -5458,13 +5458,6 @@
             "staysPut": "Ne reprendra pas seul",
             "callOff": "Annuler"
         },
-        "chatCapacityLane": {
-            "inDayHours": "dans 1 j {hours} h",
-            "inDays": "dans {days} j",
-            "inHours": "dans {hours} h",
-            "inHoursMinutes": "dans {hours} h {minutes} min",
-            "inMinutes": "dans {minutes} min"
-        },
         "toolPresentation": {
             "interrupted": "interrompu",
             "failed": "échec",
@@ -6192,6 +6185,13 @@
         "firstTasks": {
             "title": "Donnez une tâche à votre premier agent",
             "bringProject": "Ou apportez votre propre projet"
+        },
+        "resetIn": {
+            "dayHours": "dans 1 j {hours} h",
+            "days": "dans {days} j",
+            "hours": "dans {hours} h",
+            "hoursMinutes": "dans {hours} h {minutes} min",
+            "minutes": "dans {minutes} min"
         }
     },
     "common": {
@@ -6234,17 +6234,15 @@
             "draft": "Brouillon"
         },
         "usageRing": {
-            "atMostOtherDevices": "≤ signifie au plus : les autres appareils de ce compte puisent dans les mêmes réserves.",
-            "contradicted": "Un tour avec {model} est passé alors que ce compte était lu comme épuisé : la lecture est fausse pour ce modèle. Nouvelle lecture en cours.",
-            "everyPoolResetFull": "Chaque réserve est réinitialisée : la totalité du quota est disponible.",
-            "heldUntil": "en attente de la réinitialisation de {pool}",
+            "checked": "Dernière vérification : {when}. D'autres appareils ont pu en utiliser davantage depuis.",
+            "contradicted": "{model} répond encore, bien qu'il soit indiqué comme épuisé. Nouvelle vérification.",
+            "everyPoolResetFull": "Toutes les limites sont réinitialisées.",
             "lapsed": "réinitialisé {resetsAt}, pas relu depuis",
-            "measured": "mesuré {measuredAt}",
             "missing": "plus signalé depuis {since}, dernier chiffre affiché",
-            "ranOutElsewhere": "Épuisé dans une autre sandbox connectée à ce compte {when}.",
+            "ranOutElsewhere": "Épuisé dans une autre sandbox connectée à ce compte ({when}).",
             "resets": "réinitialisation {resetsAt}",
             "runsOut": "à ce rythme, épuisé vers {when}",
-            "uncovered": "Aucun quota signalé pour {models} : ce qu'il leur reste est inconnu."
+            "unmetered": "Aucune limite n'est publiée pour {model} : ce qu'il reste est inconnu."
         },
         "vpnConnections": {
             "connecting": "Connexion de {name}",
@@ -10095,7 +10093,7 @@
             "waitsOn": "Attend",
             "aheadOfPace": "Au-dessus du rythme",
             "runsOut": "Épuisé",
-            "resetsLabel": "Réinitialisé"
+            "resetsLabel": "Réinitialisation"
         },
         "repoCheckRow": {
             "partlyPaused": "Partiellement en pause : {count} vérification nouvelle ou modifiée vous attend. Réactivez pour l'accepter. | Partiellement en pause : {count} vérifications nouvelles ou modifiées vous attendent. Réactivez pour les accepter.",

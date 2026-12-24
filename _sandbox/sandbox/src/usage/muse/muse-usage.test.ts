@@ -62,7 +62,7 @@ const read = async (body: unknown) => {
         url: "https://api.meta.test/muse-code/key",
         userAgent: "muse-code/1.0.2",
         fetchFn,
-        watch: { observe: (_endpoint, answer) => void observed.push(answer), disagree: () => {} },
+        watch: { observe: (_endpoint, answer) => void observed.push(answer), disagree: () => {}, omits: () => {} },
     });
     return { reading, calls, observed };
 };

@@ -4,7 +4,7 @@ import { bindingWindow, gatesModel, gatingWindows, type ModelRef, pinnedFull, pr
 import { factsAt, usageLapsesAt } from "./verdict/current-windows.js";
 import { type RefusalsOnFile, refusedInstant, type ServiceFacts, standingOver } from "./verdict/refusal-verdict.js";
 import { windowPeriod } from "./verdict/window-period.js";
-import { mapWindows, withWindows } from "./allowances/walk.js";
+import { groupOfWindow, mapWindows, withWindows } from "./allowances/walk.js";
 import { windowFor } from "./allowances/flat-readings.js";
 
 // Which pool gates a model (verdict/pool-gates.ts) and how each refusal on file stands over each account
@@ -55,15 +55,17 @@ const reopening = (full: readonly UsageWindow[], first: boolean): number | undef
 
 // Spent until the pools holding it reopen, named by the one that decides when, where the plan meters it apart (an
 // undivided allowance is just "the allowance").
-const spentOn = (holding: readonly UsageWindow[], first: boolean): AccountState => {
+const spentOn = (usage: AccountUsage | undefined, holding: readonly UsageWindow[], first: boolean): AccountState => {
     const state: AccountState & { kind: "spent" } = { kind: "spent" };
     const reopensAt = reopening(holding, first);
     if (reopensAt !== undefined) {
         state.reopensAt = reopensAt;
     }
     const deciding = holding.find((window) => window.resetsAt === reopensAt) ?? holding[0];
-    if (deciding !== undefined && deciding.gates !== "all" && deciding.label !== undefined) {
-        state.pool = deciding.label;
+    // Its own name, else its family's: Google's windows are named by the models they meter ("Claude and GPT models").
+    const pool = deciding === undefined || deciding.gates === "all" ? undefined : (deciding.label ?? groupOfWindow(usage, deciding.id)?.label);
+    if (pool !== undefined) {
+        state.pool = pool;
     }
     return state;
 };
@@ -133,7 +135,7 @@ export const readingHeadroom = (usage: AccountUsage | undefined, model?: ModelRe
     if (sliced && (usage?.uncovered?.length ?? 0) > 0) {
         return { kind: "unknown" };
     }
-    return spentOn(holding, sliced);
+    return spentOn(usage, holding, sliced);
 };
 
 // What a person calls a refused pool no reading names: the model it refused, or the allowance as a whole.

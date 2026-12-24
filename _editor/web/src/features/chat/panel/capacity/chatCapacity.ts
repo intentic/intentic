@@ -196,7 +196,7 @@ const displayName = (row: PlanLimitRow, ambiguous: ReadonlySet<string>): string 
 // within a window, each nested under the allowance it spends into. No cap: plans publish few enough pools that summarizing
 // one would hide the one about to gate a turn. The week leads because the top lane is read as the account's room.
 // A lane inside a spent one is not drawn: a 5-hour session with 100% left inside a week at 0% is room no turn can use, and
-// in grey (2026-12-18) it still read as room (the owner, 2026-12-24). The hover card and the Usage tab keep it.
+// in grey (2026-12-18) it still read as room (the owner, 2026-12-24). The Usage tab keeps it.
 // A model's own pool with nothing spent says nothing the all-models pool above it doesn't, so it is left out. Only when
 // such a pool exists: a plan metered per model alone (Google's families) has nothing else to draw.
 const untouchedSlice = (pool: PlanLimitPool, metersAll: boolean): boolean =>

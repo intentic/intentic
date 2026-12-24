@@ -274,14 +274,17 @@ export const usePickerAccounts = (provider: Ref<AgentProvider>, harness: Ref<Age
     // When this provider last refused a turn for the selected model, the observed half of "can I run" beside the polled rings.
     const providerRefusalNote = computed(() => refusalFor(provider.value, undefined, modelRef.value));
 
-    // Same refusal when no row can carry it: a single account, or a routed refusal naming none.
+    // Same refusal when no row can carry it: a single account, or a routed refusal naming none. A routed row waiting on its
+    // refusal says so itself (or is counted, folded), and in the header it read as the state of every account under it.
     const unplacedRefusal = computed(() => {
         const note = providerRefusalNote.value;
         const refused = lastRefusalOf(provider.value, modelRef.value)?.account;
         if (note?.current !== true) {
             return undefined;
         }
-        const onARow = accounts.value.length > 1 && accounts.value.some((entry) => entry.id === refused);
+        const onARow =
+            (accounts.value.length > 1 && accounts.value.some((entry) => entry.id === refused)) ||
+            (routedRows.value.length > 1 && routedRows.value.some((row) => row.name === refused && row.demoted));
         return onARow ? undefined : note;
     });
 

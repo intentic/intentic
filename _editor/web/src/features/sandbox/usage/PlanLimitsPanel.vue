@@ -449,7 +449,7 @@ const roster = computed(() => {
                                                         <PaceMark :pace="capped ? undefined : poolPace(pool)" />
                                                     </div>
                                                     <span
-                                                        class="w-16 shrink-0 text-right text-2xs tabular-nums"
+                                                        class="shrink-0 whitespace-nowrap text-right text-2xs tabular-nums @xl:w-20"
                                                         :class="[usageTone(pool.percent), capped ? `opacity-40` : ``]"
                                                         :style="meterTint(pool.percent)"
                                                     >

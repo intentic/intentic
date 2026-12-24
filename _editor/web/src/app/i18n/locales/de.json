@@ -5458,13 +5458,6 @@
             "staysPut": "Wacht nicht selbst auf",
             "callOff": "Absagen"
         },
-        "chatCapacityLane": {
-            "inDayHours": "in 1 T {hours} h",
-            "inDays": "in {days} T",
-            "inHours": "in {hours} h",
-            "inHoursMinutes": "in {hours} h {minutes} min",
-            "inMinutes": "in {minutes} min"
-        },
         "toolPresentation": {
             "interrupted": "unterbrochen",
             "failed": "fehlgeschlagen",
@@ -6192,6 +6185,13 @@
         "firstTasks": {
             "title": "Geben Sie Ihrem ersten Agenten eine Aufgabe",
             "bringProject": "Oder eigenes Projekt hereinholen"
+        },
+        "resetIn": {
+            "dayHours": "in 1 T {hours} h",
+            "days": "in {days} T",
+            "hours": "in {hours} h",
+            "hoursMinutes": "in {hours} h {minutes} min",
+            "minutes": "in {minutes} min"
         }
     },
     "common": {
@@ -6234,17 +6234,15 @@
             "draft": "Entwurf"
         },
         "usageRing": {
-            "atMostOtherDevices": "≤ heißt höchstens: andere Geräte in diesem Konto zahlen aus denselben Töpfen.",
-            "contradicted": "Ein Turn mit {model} ging durch, nachdem dies als aufgebraucht galt, die Messung stimmt dafür also nicht. Wird neu gelesen.",
-            "everyPoolResetFull": "Jeder Topf ist zurückgesetzt: das volle Kontingent steht bereit.",
-            "heldUntil": "pausiert, bis {pool} zurückgesetzt wird",
+            "checked": "{when} geprüft. Andere Geräte können seitdem mehr verbraucht haben.",
+            "contradicted": "{model} antwortet weiter, obwohl es hier als aufgebraucht gilt. Wird erneut geprüft.",
+            "everyPoolResetFull": "Alle Limits sind zurückgesetzt.",
             "lapsed": "zurückgesetzt {resetsAt}, seitdem nicht neu gelesen",
-            "measured": "gemessen {measuredAt}",
             "missing": "seit {since} nicht mehr gemeldet, letzter Wert angezeigt",
-            "ranOutElsewhere": "In einer anderen Sandbox, die bei diesem Konto angemeldet ist, aufgebraucht {when}.",
+            "ranOutElsewhere": "{when} in einer anderen Sandbox aufgebraucht, die bei diesem Konto angemeldet ist.",
             "resets": "setzt sich zurück {resetsAt}",
             "runsOut": "bei diesem Tempo etwa {when} leer",
-            "uncovered": "Kein Kontingent gemeldet für {models}: wie viel bleibt, ist unbekannt."
+            "unmetered": "Für {model} ist kein Limit veröffentlicht, daher ist unbekannt, wie viel übrig ist."
         },
         "vpnConnections": {
             "connecting": "{name} wird verbunden",
@@ -10095,7 +10093,7 @@
             "waitsOn": "Wartet auf",
             "aheadOfPace": "Über dem Tempo",
             "runsOut": "Leer",
-            "resetsLabel": "Zurückgesetzt"
+            "resetsLabel": "Reset"
         },
         "repoCheckRow": {
             "partlyPaused": "Teilweise pausiert: {count} neue oder geänderte Prüfung wartet auf Sie. Schalten Sie wieder ein, um sie anzunehmen. | Teilweise pausiert: {count} neue oder geänderte Prüfungen warten auf Sie. Schalten Sie wieder ein, um sie anzunehmen.",

@@ -1,27 +1,31 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import {
-    allowanceGroups,
-    GOOGLE_GEMINI_GROUP,
-    GOOGLE_THIRD_PARTY_GROUP,
-    type GroupSpec,
-    idWords,
-    type MeterSpec,
-    sameGates,
-} from "@intentic/sandbox-contract/models/plan-pools";
-import { GOOGLE_THIRD_PARTY_GATES, googleBucketPeriod, googleGates } from "./model-pools.js";
+import { allowanceGroups, type GroupSpec, idWords, type MeterSpec, sameGates, wordsOf } from "@intentic/sandbox-contract/models/plan-pools";
+import { GEMINI_GROUP, googleBucketPeriod, googleGates, THIRD_PARTY_GROUP } from "./model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, resetFromIso } from "../payload.js";
 
 // Google's quota summary (`retrieveUserQuotaSummary`): named groups of buckets, each with the fraction left, its reset,
 // and the window it meters. Each bucket is filed under the allowance group its words gate (the Gemini models, the
 // third-party ones, else a group of its own named after it); the per-model view (model-pools.ts) fills in what it omits.
 
+// The model a Gemini pool is set aside for, where its group's name and its bucket's id both name one: "Gemini 4 Argon"
+// over `gemini-argon-wtu-weekly` is Argon's own week, which Pro plans meter beside the week and five hours every other
+// Gemini model shares ("Gemini Models" over `gemini-weekly`, which agree on no word but the family's).
+const setAsideFor = (groupName: string, bucketId: string): string | undefined => {
+    const inId = new Set(wordsOf(bucketId));
+    return wordsOf(groupName).find((word) => word !== "gemini" && !/^\d+$/u.test(word) && inId.has(word));
+};
+
+// A family is named as we name it whichever endpoint read it: Google spells one "Gemini Models" here and nothing at all
+// on the per-model view.
 const googleSummaryGroup = (groupName: string, bucketName: string | undefined, bucketId: string): GroupSpec => {
     const gates = googleGates(groupName, bucketName, bucketId);
-    if (sameGates(gates, googleGates("gemini"))) {
-        return { id: GOOGLE_GEMINI_GROUP, label: groupName, gates };
+    if (sameGates(gates, GEMINI_GROUP.gates)) {
+        const model = setAsideFor(groupName, bucketId);
+        // Filed as Gemini's, a spent Argon week read as every Gemini model's.
+        return model === undefined ? GEMINI_GROUP : { id: `google:${idWords(groupName)}`, label: groupName, gates: { models: [model] } };
     }
-    if (sameGates(gates, GOOGLE_THIRD_PARTY_GATES)) {
-        return { id: GOOGLE_THIRD_PARTY_GROUP, label: groupName, gates };
+    if (sameGates(gates, THIRD_PARTY_GROUP.gates)) {
+        return THIRD_PARTY_GROUP;
     }
     return { id: `google:${idWords(groupName) || "quota"}`, label: groupName, gates: "all" };
 };
@@ -55,12 +59,15 @@ export const geminiUsageFromPayload = (payload: unknown, measuredAt: number = Da
             const bucketName = asString(bucket[`displayName`] ?? bucket[`display_name`]);
             const bucketId = asString(bucket[`bucketId`] ?? bucket[`bucket_id`]) ?? `${groupIndex + 1}-${bucketIndex + 1}`;
             const resetsAt = resetFromIso(bucket[`resetTime`] ?? bucket[`reset_time`]);
+            const period = googleBucketPeriod(asString(bucket[`window`]), bucketId, bucketName);
             meters.push({
                 group: googleSummaryGroup(groupName, bucketName, bucketId),
-                label: bucketName === undefined || bucketName === groupName ? groupName : `${groupName} · ${bucketName}`,
+                // Only a window of no stated length needs Google's name for it: the rest are named by their length and
+                // group, where "Weekly Limit Remaining" beside "100% left" said one thing twice.
+                label: period.periodSeconds === undefined ? (bucketName ?? groupName) : undefined,
                 utilization: clampPercent((1 - remaining) * 100),
                 resetsAt,
-                ...googleBucketPeriod(asString(bucket[`window`]), bucketId, bucketName),
+                ...period,
             });
         }
     }

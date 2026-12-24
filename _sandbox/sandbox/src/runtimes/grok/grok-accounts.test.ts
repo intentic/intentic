@@ -411,7 +411,7 @@ test("the account's row carries its reading on file, re-read only when somebody 
 });
 
 test("the sign-in is one target to read, and none while signed out", async () => {
-    const watch: AnswerWatch = { observe: () => {}, disagree: () => {} };
+    const watch: AnswerWatch = { observe: () => {}, disagree: () => {}, omits: () => {} };
     const { openCode, xaiUsage } = signedIn(true);
     const [target, ...more] = await openCodeGrokHeadroom(openCode, watch).targets();
     expect([target?.key, target?.provider, target?.whole, more.length]).toEqual(["xai", "grok", true, 0]);

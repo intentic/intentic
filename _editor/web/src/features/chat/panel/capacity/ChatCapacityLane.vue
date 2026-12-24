@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { useT } from "@intentic/ui/i18n";
 import { useReducedMotion } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { CapacityLane, CapacityRow } from "./chatCapacity";
 import PaceMark from "../../../../parts/providers/PaceMark.vue";
-import { meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
+import { formatResetIn, meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 
 // One lane of the capacity rail: its axis label, its bar and its figure, as three cells of the parent's grid.
 // A re-read moves it rather than swapping it: the bar, the figure and the tint travel together from the old reading to
@@ -13,7 +12,6 @@ import { meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "..
 // delta label the column has no width for. A refill just grows. First paint doesn't animate, since nothing changed.
 // Reduced motion snaps straight to the new reading.
 const props = defineProps<{ lane: CapacityLane; row: CapacityRow }>();
-const t = useT();
 
 const reduced = useReducedMotion();
 
@@ -70,35 +68,9 @@ const tone = computed(() => usageTone(shown.value));
 const fill = computed(() => meterFill(shown.value));
 const figure = computed(() => remainingFigure(shown.value, props.row.stale));
 
-// How long until an allowance refills; undefined when unmeasured or already past. A spent lane keeps it: when it
-// comes back is the one thing left worth saying about it.
-const laneReset = (lane: CapacityLane, now: number = Date.now()): string | undefined => {
-    if (lane.resetsAt === undefined) {
-        return undefined;
-    }
-    const diffMs = lane.resetsAt * 1000 - now;
-    if (diffMs <= 0) {
-        return undefined;
-    }
-    const diffMinutes = Math.ceil(diffMs / 60_000);
-    if (diffMinutes < 60) {
-        return t(`chat.chatCapacityLane.inMinutes`, { minutes: diffMinutes });
-    }
-    const diffHours = Math.floor(diffMinutes / 60);
-    const remMinutes = diffMinutes % 60;
-    if (diffHours < 24) {
-        return remMinutes > 0
-            ? t(`chat.chatCapacityLane.inHoursMinutes`, { hours: diffHours, minutes: remMinutes })
-            : t(`chat.chatCapacityLane.inHours`, { hours: diffHours });
-    }
-    const diffDays = Math.floor(diffMinutes / (24 * 60));
-    const remHours = Math.floor((diffMinutes % (24 * 60)) / 60);
-    if (diffDays < 2 && remHours > 0) {
-        return t(`chat.chatCapacityLane.inDayHours`, { hours: remHours });
-    }
-    return t(`chat.chatCapacityLane.inDays`, { days: diffDays });
-};
-const reset = computed(() => laneReset(props.lane));
+// Undefined when unmeasured or already past. A spent lane keeps it: when it comes back is the one thing left worth saying
+// about it.
+const reset = computed(() => (props.lane.resetsAt === undefined ? undefined : formatResetIn(props.lane.resetsAt)));
 </script>
 
 <template>
