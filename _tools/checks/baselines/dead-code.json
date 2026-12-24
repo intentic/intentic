@@ -265,7 +265,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/agent/verification/agent-reach.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/areas/area-scope.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/audit/audit-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/auth/grants.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/automations-slice.testing.ts": "standing when the check arrived (2026-10-16)",
@@ -327,11 +326,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/definition/definition.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/derived/search-env.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/derived/shadow-keeper.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/endpoints/endpoint-catalog.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/endpoints/local-model-fit.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/endpoints/local-model-weights.ts": "standing when the check arrived (2026-10-16)",
@@ -361,15 +355,8 @@
     },
     "_sandbox/sandbox/src/logs/log-files.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/logs/log-read.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/migrations/adapter-shared.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/migrations/provider-keys.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/migrations/scan-policy.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_sandbox/sandbox/src/migrations/adapter-shared.ts": "standing when the check arrived (2026-10-16)",
+    "_sandbox/sandbox/src/migrations/scan-policy.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/needs/kinds/automation-need.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/needs/kinds/grant-need.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/needs/needs-store.ts": "standing when the check arrived (2026-10-16)",
@@ -456,11 +443,8 @@
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/sessions/record/record-convert.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/settings/skill-retirement.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/settings/skills.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/store/conversations-db.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/store/encryption/at-rest.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/store/evolution/conversion-types.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
@@ -470,7 +454,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/store/evolution/passthrough.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/store/evolution/state-convergence.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/store/evolution/state-journal.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/boot/announce.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/boot/boot-failure.ts": "standing when the check arrived (2026-10-16)",
@@ -500,9 +483,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/workload/room-socket.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/workspace/files/download/workspace-download.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/workspace/files/download/workspace-zip.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/workspace/files/resident-tree.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/speech/src/speech-recognizers.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/speech/src/voice/voice-models.ts": {
         "count": 2,
