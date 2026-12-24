@@ -250,7 +250,7 @@ test("the secrets each managed stack may receive are listed newest first and tak
 });
 
 test("a record of stacks that cannot be read leaves them out instead of failing the list", async () => {
-    const stackGrants = { list: async () => Promise.reject(new Error("not JSON")), revoke: async () => false };
+    const stackGrants = { list: async () => { throw new Error("not JSON"); }, revoke: async () => false };
     const deps = standingDeps({ conversationGrants: memoryConversationGrants(), credentialGrants: createCredentialGrants(), stackGrants });
     expect(await standingGrants(deps)).toEqual({ conversations: [], ownerWide: [], unreadable: [] });
 });

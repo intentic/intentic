@@ -1,4 +1,4 @@
-import { sandboxContract } from "@intentic/sandbox-contract";
+import type { sandboxContract } from "@intentic/sandbox-contract";
 import { gitContract } from "@intentic/sandbox-contract/contracts/git.contract";
 import { membersContract } from "@intentic/sandbox-contract/contracts/members.contract";
 import { providersContract } from "@intentic/sandbox-contract/contracts/providers.contract";

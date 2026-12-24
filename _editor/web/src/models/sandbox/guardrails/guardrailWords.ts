@@ -1,4 +1,4 @@
-import { type GuardrailPosture, type GuardrailRule, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
+import type { GuardrailPosture, GuardrailRule, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { IconName, PickerOption } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 

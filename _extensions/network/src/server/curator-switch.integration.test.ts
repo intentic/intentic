@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
 import { manifest } from "../manifest.js";
-import { carryAutoCurate, curatesUnasked } from "./curator-switch.js";
+import { curatesUnasked } from "./curator-switch.js";
 import { NetworkStore } from "./store.js";
 
 /* What starts the curator unasked, against a fake daemon that serves the ladder and refuses any route the manifest does

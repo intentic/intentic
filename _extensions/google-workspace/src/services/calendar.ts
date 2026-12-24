@@ -1,6 +1,6 @@
 import type { ActionDraft } from "../actions.js";
 import { type Args, bool, flag, list, positional, required, limit as readLimit } from "../cli/args.js";
-import { type Command, type CommandContext, type CommandGroup, printJson } from "../cli/command.js";
+import { type Command, type CommandGroup, printJson } from "../cli/command.js";
 import { clip, count, row, tally, when } from "../cli/format.js";
 import { call, paginate } from "../google/request.js";
 import type { Session } from "../google/session.js";

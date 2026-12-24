@@ -43,7 +43,7 @@ const WAITS: Readonly<Record<string, () => Waited>> = {
         let started = false;
         const waiter = createRebuildWhenIdle({
             holds,
-            relay: async function* () {
+            async *relay () {
                 started = true;
                 yield* [];
             },

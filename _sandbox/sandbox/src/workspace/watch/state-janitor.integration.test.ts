@@ -1,8 +1,7 @@
-import { mkdtemp, mkdir, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { pino } from "pino";
 import { sweepStateAtBoot } from "./state-janitor.js";
 

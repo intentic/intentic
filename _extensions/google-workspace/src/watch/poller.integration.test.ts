@@ -61,7 +61,7 @@ const mail = (id: string) => ({ id, threadId: id, labelIds: ["INBOX"], snippet: 
 const gmail = (ids: readonly string[], answer: (id: string) => Response): void => {
     globalThis.fetch = (async (input: string | URL | Request) => {
         const { pathname } = new URL(String(input));
-        if (/\/history$/.test(pathname)) {
+        if (pathname.endsWith('/history')) {
             return json({ historyId: "200", history: [{ messagesAdded: ids.map((id) => ({ message: { id, labelIds: ["INBOX"] } })) }] });
         }
         const message = /\/messages\/([^/]+)$/.exec(pathname)?.[1];

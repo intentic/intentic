@@ -8,7 +8,6 @@ import { undefinedIfMissing, errorMessage } from "@intentic/base/errors";
 import { localWeights } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type Capability, LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LocalModelConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { LocalModelPrefetch } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { opt } from "../opt.js";
 import { type LocalModelSource, localModelSource, localModelWeightsPath } from "./local-model.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 

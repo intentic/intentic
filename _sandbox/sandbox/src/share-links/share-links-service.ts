@@ -14,7 +14,7 @@ import { accessKeys, inviteEmails, masterOf, secretOf } from "./share-links-keys
 import { checkLimits, expiresAtOf } from "./share-links-limits.js";
 import { keeperOf, type LinkContext, publish, refusing, resealManifest, ShareLinkError } from "./share-links-publish.js";
 import type { Snapshot } from "./share-links-snapshot.js";
-import type { ShareLinkStore, StoredLink } from "./share-links-store.js";
+import type { StoredLink } from "./share-links-store.js";
 import { shareLinkOf, withStatus } from "./share-links-view.js";
 import type { OldPages } from "./share-old-pages.js";
 
