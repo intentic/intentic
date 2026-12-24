@@ -526,11 +526,17 @@ mod tests {
             problem.contains("Cannot connect to the Docker daemon"),
             "{problem}"
         );
-        assert!(!remedy.contains("set it up again on this machine"), "{remedy}");
+        assert!(
+            !remedy.contains("set it up again on this machine"),
+            "{remedy}"
+        );
 
         world.docker.refused("inspect", "Error: No such object: x");
         let (settled, _, remedy) = said();
-        assert!(settled && remedy.contains("set it up again on this machine"), "{remedy}");
+        assert!(
+            settled && remedy.contains("set it up again on this machine"),
+            "{remedy}"
+        );
 
         world.docker.said("inspect --format {{.Id}}", "abc");
         assert_eq!(said().2, "put it back: ic sandbox start x");
