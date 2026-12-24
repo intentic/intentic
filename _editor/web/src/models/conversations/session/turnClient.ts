@@ -24,8 +24,7 @@ import { LeavingWords } from "../drafts/leavingWords";
 import type { TurnBooking } from "../drafts/sendLater";
 import { bookingOfMessage, holdOfQueue, perMessage, unbookedOf } from "../drafts/bookings";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
-import { accountsOutdated } from "../../providers/accountsOutdated";
-import { type ContinueOptions, type PressedOn, withHandoffChosen } from "../endings/pickUp";
+import type { ContinueOptions, PressedOn } from "../endings/pickUp";
 import { type AttachHead, type FollowEnd, followRun, type SentMessage, type TurnContext } from "../../../client/sandbox/streams/turnStream";
 import { noteTurnCompleted, track } from "../../../app/analytics";
 import { invalidateAgentTranscript } from "../transcript/agentTranscript";
@@ -33,7 +32,7 @@ import { type ChatAttachment, continuationFor, sentBubble } from "../transcript/
 import { refusalWords } from "../transcript/sandboxNotice";
 import type { TurnHost } from "./turnHost";
 import { followSteered, type Heard, leftTo, type LeftTo } from "./steeredWords";
-import { moveHeldTurn } from "../endings/heldMove";
+import { moveHeldTurn, takenAsItOpens } from "../endings/heldMove";
 import { accepted, advance, IDLE, phaseEnding, type RunEvent, type RunPhase, type TurnEnding } from "./runPhase";
 
 // One conversation's runs, as this window drives them: a message is sent (opened, then taken at the daemon's ack),
@@ -71,6 +70,8 @@ export class TurnClient {
     readonly liveRun = computed(() => (this.phase.value.kind === `running` ? this.phase.value.run : undefined));
     // A Continue press is acknowledged before resume/run answers and a stream becomes visible.
     readonly continuing = ref(false);
+    // Whether the last turn this window followed was stopped or failed rather than running to its own end.
+    readonly cutShort = ref(false);
     // Start of the in-flight turn (ms), for the card's elapsed readout; undefined while idle.
     readonly turnStartedAt = computed(() => (this.phase.value.kind === `idle` ? undefined : this.phase.value.startedAt));
     // Whether that start is the sandbox's own stamp (a run attached to) rather than this browser's (one it opened): an
@@ -126,7 +127,7 @@ export class TurnClient {
     private readonly words: LeavingWords;
 
     // In-flight reattach probes (see reattach), every one aborted by a send so none races the same run. A set, not one
-    // slot: two probes can be in flight at once (a hydration and a failure's re-probe), and a single slot overwritten by
+    // slot: two probes can be in flight at once (a hydration and a press's follow), and a single slot overwritten by
     // the second, then cleared by the first one's `finally`, left a probe nothing could abort.
     private readonly probes = new Set<AbortController>();
 
@@ -149,10 +150,9 @@ export class TurnClient {
     // until the sandbox's row or queue shows them.
     readonly sending: SendingList;
 
-    // An account pick the daemon refused to move the conversation to, because a turn held it (one parked on a card
-    // included): asked again as that turn settles (askMoveAgain), so what the daemon then does by itself (a booked
-    // re-run, a wake, a kept turn sent again as it was) runs on the pick too, not only this window's presses.
-    private unmoved: string | undefined;
+    // The way on the person just picked for a held turn, while the sandbox is still being told (chooseHandoff): a press in
+    // that moment goes by it, not by the card that has yet to say it.
+    private handoffAsked: HandoffMode | undefined;
 
     constructor(private readonly host: TurnHost) {
         this.words = new LeavingWords(host);
@@ -361,9 +361,8 @@ export class TurnClient {
     // What a turn does before its words leave, in the order a send always did it; the bubble and the working line draw
     // here, so whatever follows may be a wait. An errand opens `composing`, its words not written yet.
     private openTurn(text: string, attachments: readonly ChatAttachment[], settings: TurnSettings, how: OpeningHow = {}): OpenedTurn {
-        // A pending reattach probe must not race this send's stream, nor must a superseded resume fire one later.
+        // A pending attach must not race this send's stream.
         this.abortProbes();
-        this.host.failures.cancelProbe();
         // Whether the turn goes on in this session is the daemon's to say (routing.ts); a new session it names on the
         // session frame is what cuts the segment here (turnFacts.ts).
         const session = this.host.session.value;
@@ -568,10 +567,10 @@ export class TurnClient {
         this.host.standing.value = undefined;
         this.stopOnAck = false;
         this.host.error.value = null;
-        // A turn is running, so nothing stopped is left to pick up; it supersedes any scheduled continuation.
-        this.host.pickUp.value = undefined;
-        // A live turn supersedes the waits a failed one opened, whether the scheduler fired it or another window did.
+        // How the last turn ended is over, whoever started this one.
+        this.host.recordedEnding.value = undefined;
         this.host.failures.clear();
+        this.cutShort.value = false;
         this.liveTools = new Set();
     }
 
@@ -584,12 +583,8 @@ export class TurnClient {
             this.ended = phase.run;
         }
         host.transcript.settle();
+        this.cutShort.value = phase.kind === `running` && (phase.ending !== undefined || host.failures.failedTurn);
         this.move({ kind: `settled` });
-        // A Stop pressed before the daemon's ack armed nothing (endedByReader): the turn wasn't taken yet as far as this
-        // window knew. If the ack came after all, the daemon holds a stopped turn, so the way back is armed now.
-        if (phase.kind === `running` && phase.ending !== undefined && host.pickUp.value === undefined) {
-            host.pickUp.value = { reason: `stopped` };
-        }
         // A turn that ran to its own end, nobody stopping it and nothing failing: the funnel's last milestone.
         if (phase.kind === `running` && phase.ending === undefined && host.error.value === null && !host.failures.failedTurn) {
             noteTurnCompleted(host.selection.provider.value);
@@ -611,11 +606,9 @@ export class TurnClient {
         this.agentStatus.value = new Map();
         this.pageDrafts.value = new Map();
         this.fileDrafts.value = new Map();
-        host.failures.armRenewalProbe();
         host.failures.settled();
         // A switch made while this turn ran held its divider back; the turn's over, so it goes here. No-op otherwise.
         host.selection.apply({ kind: `settled` });
-        this.askMoveAgain();
         host.transcript.persist(false, phase.kind === `running` && phase.controller.signal.aborted ? phase.run : undefined);
         // The sandbox just answered for a whole turn: whatever waits to go out goes now. Not after a send it never answered,
         // whose words just joined the outbox and wait on its ladder.
@@ -628,17 +621,25 @@ export class TurnClient {
         }
     }
 
-    // What "carry on" does: a held turn is re-run, and a turn the daemon holds nothing of (a Stop, a restart since) is
-    // carried on by the daemon in its own session. Neither adds a word of the person's to the conversation. `from` is the
-    // pick-up the press was made on: the pane's (the card's, useChat-view pickUpView), else this window's own.
-    async continueTurn(options: ContinueOptions = {}, from: PressedOn = { pickUp: this.host.pickUp.value }): Promise<void> {
+    /**
+     * Continue, one command (agent.run `continues`): the sandbox sends a turn it holds again, on the pick the composer
+     * holds now, and otherwise goes on in the session with a note of its own. Neither adds a word of the person's to the
+     * conversation, so nothing is drawn here and this window follows the run that starts. `from` is what the press was made
+     * on: its offer goes back with it, so a press made on an older picture of the chat starts nothing. `onto` is another
+     * account to go on on (continueOn).
+     */
+    async continueTurn(options: ContinueOptions, from: PressedOn, onto?: string): Promise<void> {
         if (this.continuing.value) {
             return;
         }
         this.continuing.value = true;
         try {
-            if (!(await this.resumeHeldTurn(options, from))) {
-                await this.carryOn();
+            if (this.unwinding) {
+                await this.afterEnding();
+            }
+            // compat(daemon<1.471.0): a sandbox that names no offer takes the held turn's routing at a door of its own
+            if (!this.streaming.value && !(from.offer === undefined && (await this.resumeHeldTurn(options, from)))) {
+                await this.carryOn(options, from, onto);
             }
         } catch (error) {
             this.host.error.value = messageOr(error, t(`chat.turnClient.sandboxNoAnswer`));
@@ -647,22 +648,26 @@ export class TurnClient {
         }
     }
 
-    // Asks the daemon to carry the conversation on (agent.run `continues`): it re-runs a turn it holds after all, or goes
-    // on in the session with a note of its own, recorded as its own line. So nothing is drawn here, and this window follows
-    // the run that starts.
-    private async carryOn(): Promise<void> {
-        if (this.unwinding) {
-            await this.afterEnding();
-        }
-        if (this.streaming.value) {
-            return;
-        }
+    // Which way a held turn goes on: the pick still on its way to the sandbox, else the press's own, else the card's.
+    private handoffFor(options: ContinueOptions, from: PressedOn): HandoffMode | undefined {
+        return this.handoffAsked ?? options.handoff ?? from.pickUp?.held?.handoff?.chosen;
+    }
+
+    private async carryOn(options: ContinueOptions, from: PressedOn, onto?: string): Promise<void> {
         const { host } = this;
         host.error.value = null;
         host.peek.value = false;
-        host.failures.cancelProbe();
-        const settings = host.selection.turnSettings();
-        host.selection.apply({ kind: `sent` });
+        const picked = host.selection.turnSettings();
+        const settings: TurnSettings = onto === undefined ? picked : { ...picked, account: onto, accountPicked: true };
+        const handoff = this.handoffFor(options, from);
+        const went = from.pickUp?.held === undefined ? `sent` : `rerun`;
+        const take =
+            onto === undefined
+                ? undefined
+                : takenAsItOpens(host, { account: onto, carry: options.carry !== false, handoff }, went, () => this.cutSegment());
+        if (take === undefined) {
+            host.selection.apply({ kind: went });
+        }
         const body = turnRequestBody({
             messageId: uuid(),
             // Never read beside `continues`; a turn has to carry some words to be taken at all.
@@ -674,7 +679,8 @@ export class TurnClient {
             box: host.box.value,
             mode: host.selection.mode.value,
             settings,
-            registered: host.registered.value,
+            // An offer is on the sandbox's own card for the conversation, whether or not a roster frame has said so here yet.
+            registered: from.offer !== undefined || host.registered.value,
             session: host.session.value,
             forkOf: undefined,
             attachmentPaths: [],
@@ -682,22 +688,29 @@ export class TurnClient {
             editorContext: undefined,
             continues: true,
         });
-        try {
-            const receipt = await this.post(body, new AbortController().signal);
-            // A 409 is a turn already running (another window's press, the resume pass's rung): that one is followed.
-            if (receipt instanceof SandboxHttpError && receipt.status !== 409) {
-                host.error.value = receipt.message;
-                return;
-            }
-            if (!(receipt instanceof SandboxHttpError) && receipt.delivered === `started`) {
+        if (from.offer !== undefined) {
+            body.offer = from.offer;
+        }
+        if (options.carry !== undefined) {
+            body.carry = options.carry;
+        }
+        if (handoff !== undefined) {
+            body.handoff = handoff;
+        }
+        const receipt = await this.post(body, new AbortController().signal);
+        if (!(receipt instanceof SandboxHttpError)) {
+            if (receipt.delivered === `started` && take === undefined) {
                 this.ranOn(settings);
             }
-        } catch (error) {
-            // Unreachable, not refused: said on the error line, and the strip stays for the next press.
-            host.error.value = messageOr(error, t(`chat.turnClient.sandboxNoAnswer`));
+            await this.reattach(undefined, take);
+            take?.();
             return;
         }
-        await this.reattach();
+        // A 409 is a turn already running, or a chat gone on since the press was offered: the run that has it is followed,
+        // and with none to follow the refusal is said, beside the press the card offers now.
+        if (receipt.status !== 409 || (await this.reattach()) === false) {
+            host.error.value = refusalWords(receipt.message);
+        }
     }
 
     // Lets the conversation's held queue go, on the pick the composer holds now: what a fixed failure, a reconnected
@@ -806,7 +819,7 @@ export class TurnClient {
     }
 
     // Drop the session ref and terminal/browser handles when the next turn opens a fresh session, a new tmux session:
-    // continueOn's, whose command retires the session by itself. Every other cut is the daemon's word, a session frame
+    // moveHeldTurn's, whose command retires the session by itself. Every other cut is the daemon's word, a session frame
     // naming a new session (turnFacts.ts).
     private cutSegment(): void {
         this.host.session.value = undefined;
@@ -814,18 +827,13 @@ export class TurnClient {
         this.host.agentBrowser.value = undefined;
     }
 
-    // Re-run the held turn: what Continue means when the daemon kept it; false leaves it to carryOn.
-    // No message is appended: a press is the same request again, so the daemon resumes with a note, not a repeat.
-    async resumeHeldTurn(options: ContinueOptions = {}, from: PressedOn = { pickUp: this.host.pickUp.value }): Promise<boolean> {
-        const held = from.pickUp?.held;
-        if (this.streaming.value || held === undefined) {
+    // compat(daemon<1.471.0): the held turn sent again at a door of its own, which takes the routing whole; false leaves it
+    // to carryOn. No message is appended: a press is the same request again, so the daemon resumes with a note.
+    private async resumeHeldTurn(options: ContinueOptions, from: PressedOn): Promise<boolean> {
+        if (from.pickUp?.held === undefined) {
             return false;
         }
-        // The card's pick rides the press as well as the hold, so a pick whose save was still in flight is not lost.
-        const handoff = options.handoff ?? held.handoff?.chosen;
-        if (this.stopping !== undefined) {
-            await this.stopping;
-        }
+        const handoff = this.handoffFor(options, from);
         // Where it re-runs, and in which session, is the daemon's to say; a new session it names cuts the segment then.
         const settings = this.host.selection.turnSettings();
         const routing = heldRouting(settings, this.host.session.value, { ...options, ...(handoff === undefined ? {} : { handoff }) });
@@ -845,71 +853,47 @@ export class TurnClient {
         return true;
     }
 
-    // Asks the daemon to move this conversation to `account` (switchAccount), the one way a conversation it holds changes
-    // who pays. It only moves: without `run` a turn the daemon holds stays held, since a pick in the picker is a choice,
-    // never a press. A chat it does not hold yet, or another box, leaves the pick to ride the next turn instead
-    // (accountIntent), and so does a turn running now (409, a card waiting included), which is asked again once that turn
-    // settles: the pick stays on the selection either way. A sandbox too old for the route is asked nothing: the picker
-    // says it needs an update (accountsOutdated).
-    moveAccount(account: string): void {
+    // Records how a spent allowance's held turn continues once sent again: carry the session, trim it, or summarise it.
+    // Starts nothing; the card, which every window reads, then says the pick.
+    async chooseHandoff(handoff: HandoffMode): Promise<boolean> {
         const { host } = this;
-        this.unmoved = undefined;
-        // The card's wait is not re-timed here: the daemon re-books a held turn on the pick and states the booking on the
-        // card in the same write (pickUp.withCardBooking), which reaches every window, where this window's own reading of
-        // the picked account reached only this one and disagreed with what the daemon booked (2026-10-19).
-        if (!host.registered.value || host.box.value !== undefined || accountsOutdated.value) {
-            return;
-        }
-        // A refusal or an unreachable daemon leaves the pick on the selection, where every turn names it until one runs
-        // there. A turn holding the conversation (409) is only a refusal for now: asked again once it settles.
-        void orRefusal(sandboxRpc.agent.switchAccount({ conversationId: host.conversationId, account }, { context: { at: host.box.value } })).then(
-            (answer) => {
-                if (answer instanceof SandboxHttpError && answer.status === 409) {
-                    this.unmoved = account;
-                }
-            },
-            (error: unknown) => {
-                host.error.value = messageOr(error, t(`chat.turnClient.sandboxNoAnswer`));
-            },
-        );
-    }
-
-    // Records how a spent allowance's held turn (`from`, the pane's, as continueTurn's) continues once sent again: carry the
-    // session, trim it, or summarise it. Starts nothing; the card shows the pick at once and snaps back if refused.
-    async chooseHandoff(handoff: HandoffMode, from: PressedOn = { pickUp: this.host.pickUp.value }): Promise<boolean> {
-        const { host } = this;
-        const before = from.pickUp;
-        if (before?.held?.handoff === undefined || !host.registered.value) {
-            return false;
-        }
-        host.pickUp.value = withHandoffChosen(before, handoff);
+        this.handoffAsked = handoff;
         try {
             await sandboxRpc.agent.chooseHandoff({ conversationId: host.conversationId, handoff }, { context: { at: host.box.value } });
             return true;
         } catch (error) {
-            // Only a pick still showing snaps back: a press or a new ending since owns the card now.
-            if (host.pickUp.value?.held?.handoff?.chosen === handoff) {
-                host.pickUp.value = withHandoffChosen(host.pickUp.value, before.held.handoff.chosen);
-            }
             host.error.value = messageOr(error, t(`chat.handoffChoice.notSaved`));
             return false;
+        } finally {
+            if (this.handoffAsked === handoff) {
+                this.handoffAsked = undefined;
+            }
         }
     }
 
-    // Continues a held turn on another account: one command, the daemon moving the conversation and re-running the turn
-    // there (switchAccount with `run`). `carry` (always sent: unsent reads as true) keeps the session; false reseeds fresh.
-    // `handoff`, where the held turn offers a choice, says which of the three ways it continues and wins over `carry`.
-    // False, doing nothing, where no held turn is this sandbox's to move (none, another box, or one on another provider,
-    // 2026-12-17): the caller picks the account and presses. Never offered by a sandbox too old for it (accountsOutdated).
-    // A press under way like Continue's (`continuing`), so no second one moves it again.
-    async continueOn(account: string, carry: boolean, handoff?: HandoffMode): Promise<boolean> {
+    /**
+     * Continue, on another account: the move and the press in one, so nothing can run on the old account between them.
+     * `carry` keeps the session across the move and false opens a fresh one from the record; `handoff`, where the held turn
+     * offers a choice, says which of the three ways it goes on and wins over `carry`. True, doing nothing, while a press is
+     * under way, so no second one moves it again. False, doing nothing, where the caller has to pick and press by itself: a
+     * turn already runs here, or the chat is another box's, whose accounts are not ours.
+     */
+    async continueOn(from: PressedOn, account: string, carry: boolean, handoff?: HandoffMode): Promise<boolean> {
         if (this.continuing.value) {
             return true;
         }
         const { host } = this;
+        if (this.streaming.value || host.box.value !== undefined) {
+            return false;
+        }
+        if (from.offer !== undefined) {
+            await this.continueTurn({ carry, ...(handoff === undefined ? {} : { handoff }) }, from, account);
+            return true;
+        }
+        // compat(daemon<1.471.0): a sandbox that names no offer moves a held turn and re-runs it by `switchAccount`, within
+        // the provider the turn is held on (2026-12-17); with nothing held it is a pick and a press.
         const provider = host.selection.provider.value;
-        const held = host.registered.value && host.pickUp.value?.held !== undefined && (host.session.value?.provider ?? provider) === provider;
-        if (this.streaming.value || !held || host.box.value !== undefined) {
+        if (!host.registered.value || from.pickUp?.held === undefined || (host.session.value?.provider ?? provider) !== provider) {
             return false;
         }
         this.continuing.value = true;
@@ -983,17 +967,6 @@ export class TurnClient {
     // only queued, or went into the live turn, carried it nowhere yet.
     private ranOn(settings: TurnSettings): void {
         this.host.selection.apply({ kind: `accountTaken`, account: settings.account });
-    }
-
-    // The move the daemon refused while a turn held the conversation, asked again now that the turn has settled, while
-    // the pick still stands. Refused again (the queue started the next turn at once), it is asked at that turn's settle.
-    private askMoveAgain(): void {
-        const account = this.unmoved;
-        this.unmoved = undefined;
-        const { selection } = this.host;
-        if (account !== undefined && selection.state.value.accountPicked && selection.account.value === account) {
-            this.moveAccount(account);
-        }
     }
 
     // What the sandbox said to words that waited (turnOutbox.ts): a refusal hands them back as one at the door does, a turn
@@ -1122,14 +1095,11 @@ export class TurnClient {
         this.stopOnAck = phase.kind === `sending`;
     }
 
-    // This side of a turn ending on the reader's say-so: mark it ended and arm the way back. Shared by Stop and by a
-    // dismissed question, which ends the turn daemon-side with no request of its own here; the daemon holds its queue
-    // for both.
+    // This side of a turn ending on the reader's say-so: mark it ended. Shared by Stop and by a dismissed question, which
+    // ends the turn daemon-side with no request of its own here; the daemon holds its queue for both, and offers the way
+    // back on the card once it has let go.
     endedByReader(by: TurnEnding): void {
         this.move({ kind: `ended`, by });
-        // Armed here, not in abort(): only a turn the daemon accepted gets a way back, else there's nothing to pick up.
-        // Nothing to disarm either: a turn the user stopped is never held by the daemon.
-        this.host.pickUp.value = accepted(this.phase.value) ? { reason: `stopped` } : undefined;
         this.host.transcript.persist();
     }
 
@@ -1152,7 +1122,6 @@ export class TurnClient {
         if (phase.kind !== `idle`) {
             phase.controller.abort();
         }
-        this.host.failures.cancelProbe();
     }
 
     private abortProbes(): void {

@@ -3,6 +3,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { pino } from "pino";
 import type { Services } from "../../../composition.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
+import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
 import { createDomainEvents } from "../../../seams/domain-events.js";
 import type { RoutedTurn, StartedRun, TurnInput } from "../../../seams/turn-starter.js";
 import { expiredFrame, turnWatchdog } from "../../../runtimes/decorators/turn-watchdog.js";
@@ -71,6 +72,19 @@ test("a turn capped while still working says it carries on, and does in the same
     settle(events, "conv-cap", "run-1");
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toMatchObject({ conversationId: "conv-cap", resume: "continued", speaker: { kind: "sandbox", source: "turn-cap" } });
+});
+
+// The capped turn's copy names what it ran on; a person who picked while it ran has said what the next one does.
+test("the fresh turn runs on what a person picked while the capped one ran", async () => {
+    const { services, started, events } = servicesFor();
+    await beginTurn(fleet.conversations, { conversationId: "conv-pick", isolated: false, prompt: "go", profile: { agent: "opencode", harness: "native" } }, 1);
+    continueCappedTurn(services, capFrame(true), { input: { ...turnOf("conv-pick"), sessionId: "s-1" }, run: "run-1" });
+    await fleet.agents.pick("conv-pick", { agent: "claude", harness: "native", model: "claude-opus-5-5", account: "acct-b" }, 2);
+    await fleet.conversations.send("conv-pick", { kind: "settle" }, 3).settled;
+    settle(events, "conv-pick", "run-1");
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]).toMatchObject({ agent: "claude", model: "claude-opus-5-5", account: "acct-b", accountPicked: true, speaker: { kind: "sandbox", source: "turn-cap" } });
+    expect(started[0]?.sessionId).toBeUndefined();
 });
 
 test("the chain counts on through its own continuations and hands the next move to the owner past the bound", async () => {

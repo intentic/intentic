@@ -9,7 +9,7 @@ import { listedAccount } from "./account-usage.js";
 import { capacitySnapshot, placementOf } from "./serviceability/capacity-feed.js";
 import type { ServiceabilityDeps } from "./serviceability/serviceability.js";
 
-export type UsageRoutesDeps = Pick<Services, "accountReach" | "headroom" | "usage" | "claudeStore" | "providerRefusals" | "modelRefusals" | "cliProxy" | "logger"> &
+export type UsageRoutesDeps = Pick<Services, "accountReach" | "headroom" | "usage" | "claudeStore" | "providerRefusals" | "cliProxy" | "logger"> &
     ServiceabilityDeps;
 
 // How long a forced re-measure waits for the sweep before returning the stale reading; bounded by the readers' own
@@ -20,15 +20,16 @@ const FORCED_WAIT_MS = 9_000;
 const ARRIVAL_WAIT_MS = 1_500;
 
 // A press asks whether what its person sees still holds, often because a plan changed: the models refusals took off a plan
-// are offered again (model-refusals.ts, translator-models.ts), at the cost of one more refusal where the plan still lacks
-// one. Never rejects: a store that cannot let go leaves its models hidden until they expire, and the press still measures.
-const forgetOffPlan = async (services: Pick<UsageRoutesDeps, "modelRefusals" | "cliProxy" | "logger">): Promise<void> => {
+// are offered again (provider-refusals.ts forgetOffPlan, translator-models.ts), at the cost of one more refusal where the
+// plan still lacks one. Never rejects: a store that cannot let go leaves its models hidden until they expire, and the
+// press still measures.
+const forgetOffPlan = async (services: Pick<UsageRoutesDeps, "providerRefusals" | "cliProxy" | "logger">): Promise<void> => {
     const kept = (what: string) => (error: Error): readonly string[] => {
         services.logger.warn({ err: error }, `re-measure: ${what} refusals could not be let go`);
         return [];
     };
     const [models, credentials] = await Promise.all([
-        services.modelRefusals.forget(Date.now()).catch(kept("model")),
+        services.providerRefusals.forgetOffPlan(Date.now()).catch(kept("model")),
         services.cliProxy.forgetRefusedModels().catch(kept("credential")),
     ]);
     if (models.length + credentials.length > 0) {
@@ -66,7 +67,8 @@ export const createUsageRoutes = (services: UsageRoutesDeps) => {
            read as a turn of theirs is held to it, account-reach.ts; the owner's own tools and a caller with no member
            identity reach every account). 2026-11-19: its first form answered the sandbox-wide pick on the default loop,
            and a window whose rows left that account out predicted its own pick instead, which the turn's could differ
-           from; a window narrowing the daemon's answer itself was rejected, since only the daemon counts the load. */
+           from; a window narrowing the daemon's answer itself was rejected, since only the daemon counts the load.
+           Asked with the `account` a conversation remembers, it answers whether the turn stays there (2026-12-23). */
         placement: i.placement.handler(async ({ input, context }) => {
             const judgedAt = Date.now();
             const asker = context.identity?.email;
@@ -74,6 +76,7 @@ export const createUsageRoutes = (services: UsageRoutesDeps) => {
             const account = await placementOf(input.provider, input.model === "" ? undefined : input.model, {
                 loop: input.loop,
                 allows: (id) => accountReachAllows(reach, input.provider, id),
+                ...opt("remembered", input.account === undefined ? undefined : { account: input.account, reach }),
             });
             return { judgedAt, ...opt("account", account), narrowed: true as const };
         }),

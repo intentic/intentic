@@ -54,7 +54,7 @@ const setup = (params: {
         claudeSeats: memorySeats(seats),
         claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats(seats), answer: () => params.probe ?? STILL_OFF }).check,
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => params.usage ?? {} }),
-        providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), flapping: async () => new Set<string>() }),
+        providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), offPlan: async () => [], flapping: async () => new Set<string>() }),
         providerAccounts: async () => [],
         cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {}),
         logger: unstubbed<Services["logger"]>("logger", { info: () => {} }),

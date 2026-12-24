@@ -3930,6 +3930,7 @@
             "memoryLow": "La mémoire du sandbox est faible.",
             "memoryLowShare": "La mémoire du sandbox est faible ({share}).",
             "turnRunning": "Un tour est déjà en cours dans cette conversation.",
+            "continueMovedOn": "Cette conversation a avancé depuis l'affichage de ce Continuer : rien n'a été lancé.",
             "refusedBack": "{reason} Votre message est revenu dans la zone de saisie.",
             "resumed": {
                 "auth": "Connexion renouvelée ; repris là où il s'était arrêté.",
@@ -5059,7 +5060,6 @@
         "turnFailures": {
             "installNewerEngine": "Installez un moteur plus récent dans Sandbox ▸ Environnement ▸ Moteurs d'agents.",
             "installNewerEngineFloor": "Installez un moteur plus récent dans Sandbox ▸ Environnement ▸ Moteurs d'agents ({floor} ou ultérieur).",
-            "renewalDidNotResume": "Connexion refusée, le tour s'est arrêté. Renvoyez pour le reprendre.",
             "signAgentIn": "Connectez cet agent depuis sa ligne sous Connexions (Se connecter)."
         },
         "turnBreak": {

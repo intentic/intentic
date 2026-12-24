@@ -1,5 +1,6 @@
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
+import type { PersistedAgent } from "./agents-store.js";
 import { conversationEntry } from "./agents-store.testing.js";
 import { routingFor, sessionFor } from "./routing.js";
 
@@ -74,6 +75,23 @@ describe("the session a turn continues", () => {
     it("is none for a message that asks for a fresh one, though the runtime could resume it", () => {
         expect(sessionFor(held, { conversationId: "c1", startFresh: true })).toBeUndefined();
         expect(sessionFor(held, { conversationId: "c1", startFresh: true, sessionId: "sess-held" })).toBeUndefined();
+    });
+
+    // A pick made while a turn ran stands beside the record (standing-pick.ts): the turn that takes it is on the account it
+    // names, in the session a pick made at rest would have carried there.
+    it("goes with the account a person picked while a turn ran, on the same provider and loop alone", () => {
+        const picked = (pick: PersistedAgent["pick"]) =>
+            unstubbed<Pick<Services, "agents" | "conversations">>("services", {
+                agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationEntry({ id: "c1", profile, ...(pick === undefined ? {} : { pick }) }) }),
+                conversations: unstubbed<Services["conversations"]>("conversations", { sessionIdOf: () => "sess-held" }),
+            });
+        const toB = picked({ provider: "claude", harness: "native", account: "acct-b", at: 1 });
+        expect(sessionFor(toB, { conversationId: "c1", account: "acct-b" })).toBe("sess-held");
+        // A turn that names yet another account still leaves it, and so does one that asks for a fresh session.
+        expect(sessionFor(toB, { conversationId: "c1", account: "acct-c" })).toBeUndefined();
+        expect(sessionFor(toB, { conversationId: "c1", account: "acct-b", startFresh: true })).toBeUndefined();
+        const toCodex = picked({ provider: "codex", harness: "native", account: "acct-b", at: 1 });
+        expect(sessionFor(toCodex, { conversationId: "c1", agent: "codex", account: "acct-b" })).toBeUndefined();
     });
 
     it("is the one a sender names only for a conversation not on record yet, such as a past session resumed from the history menu", () => {

@@ -173,10 +173,10 @@ import { workspaceIdentityDocument } from "../system/workspace-identity.js";
 import { accountUsageDocument } from "../usage/account-usage.js";
 import { providerAnswersDocument } from "../usage/drift/answer-vocabulary.js";
 import { entitlementRefusalsDocument } from "../usage/entitlement-history.js";
-import { modelRefusalsDocument } from "../usage/model-refusals.js";
 import { providerRefusalsDocument } from "../usage/provider-refusals.js";
-import { refusalLedgerStep } from "../usage/refusal-ledger-step.js";
 import { runOutsDocument } from "../usage/run-outs.js";
+import { refusalEndsStep } from "../usage/steps/refusal-ends-step.js";
+import { refusalLedgerStep } from "../usage/steps/refusal-ledger-step.js";
 import { usageParksDocument } from "../usage/usage-parks.js";
 import { usageLedgerDocument } from "../usage/usage-store.js";
 import { walletCardsDocument } from "../wallet/cards/card-store.js";
@@ -248,10 +248,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
-    extensionUpdatePolicyDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
+    extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
@@ -312,11 +312,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityAttestationsDocument,
     identityDomainsDocument,
     sandboxIdentityDocument,
-    s2sOutboxDocument,
-    s2sThreadsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    s2sOutboxDocument,
+    s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
     safetyLogDocument,
@@ -365,7 +365,6 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     accountUsageDocument,
     providerAnswersDocument,
     entitlementRefusalsDocument,
-    modelRefusalsDocument,
     providerRefusalsDocument,
     runOutsDocument,
     usageParksDocument,
@@ -416,6 +415,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         projectsHostLeftoversStep,
         pushChecksLeftoversStep,
         stateRegroupStep,
+        refusalEndsStep,
         refusalLedgerStep,
         workflowGateTokensStep,
     ].toSorted((a, b) => a.id.localeCompare(b.id));

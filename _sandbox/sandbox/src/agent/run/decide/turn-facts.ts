@@ -21,8 +21,9 @@ import type { ProjectSetupStatus } from "../../../workspace/layout/workspace-set
 import { contextNoteIfDue } from "../../context/conversation-context.js";
 import { type FreshFacts, freshFactsIfAny } from "../../context/fresh-session.js";
 import { homeNoteIfDue } from "../../../conversations/home/home-policy.js";
-import { type AccountRoute, offBlockedAccount } from "../../providers/accounts/blocked-account.js";
-import { cacheCold, offSpentAccount, placeCold } from "../../providers/accounts/account-placement.js";
+import type { AccountRoute } from "../../providers/accounts/blocked-account.js";
+import { cacheCold, placeCold } from "../../providers/accounts/account-placement.js";
+import { offUnservable } from "../placement/remembered-account.js";
 import { type ReachedRoute, routeWithinReach } from "./account-reach.js";
 import { handPicked } from "../turn/holds/spent-door.js";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -275,17 +276,13 @@ const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry:
     }
     try {
         return await services.perf.track("turn.plan.account", { provider: input.agent }, async () => {
-            const blocked = await offBlockedAccount(services, { provider: input.agent, harness: input.harness, named: undefined, remembered, model: input.model });
-            if (blocked.kind === "held" && input.account === remembered && (await services.claudeSeatCheck.recheck(remembered, { force: true }))) {
+            // Off one that cannot serve, switched off or spent, by the one rule a window's question asks too (remembered-account.ts).
+            const off = await offUnservable(services, { provider: input.agent, harness: input.harness, named: undefined, remembered, model: input.model });
+            if (off.kind === "held" && input.account === remembered && (await services.claudeSeatCheck.recheck(remembered, { force: true }))) {
                 return { kind: "keep" };
             }
-            if (blocked.kind !== "keep") {
-                return blocked;
-            }
-            // Then off a spent allowance, pinned or not (account-placement.ts offSpentAccount).
-            const spent = await offSpentAccount(services, { provider: input.agent, harness: input.harness, named: undefined, remembered, model: input.model });
-            if (spent.kind !== "keep") {
-                return spent;
+            if (off.kind !== "keep") {
+                return off;
             }
             const pinned = entry !== undefined && pinnedAccount(entry.profile) === remembered;
             return placeCold(services, {

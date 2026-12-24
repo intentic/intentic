@@ -54,7 +54,8 @@ const fakeServices = (root: string, appends: ActivityEvent[] = [], config = test
         // Heard by nobody: what reacts to a wake's settled run is composition's to subscribe.
         events: createDomainEvents(() => {}),
         // Real actors under a wake's detached run (turn-runs.ts): the archived check, and the run it holds while live.
-        conversations: memoryFleet().conversations,
+        // The record beside them is read for a pick standing on the conversation (standing-pick.ts).
+        ...memoryFleet(),
         config,
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile }),
         extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { verifyExtensionToken: (presented) => GRANTS[presented] }),

@@ -25,6 +25,10 @@ export const CapacityAccountSchema = z.object({
     cooldowns: z.array(ModelCooldownSchema).optional().describe("The translator's benches of the credential on single models."),
     usage: AccountUsageWireSchema.optional().describe("Its plan-limit reading as it stood at `judgedAt`: a window past its reset already lapsed. Absent: unmeasured."),
     models: z.array(z.string()).optional().describe("The model ids its plan runs, where its source can say. Absent: unknown, never none."),
+    refusedModels: z
+        .array(z.string())
+        .optional()
+        .describe("The model ids the provider refused this account because its plan does not include them. It serves its other models as before. Absent: none on file."),
     state: AccountStateSchema.describe("The rule's verdict on it at `judgedAt`, with no model named."),
     flapping: z.literal(true).optional().describe("Its organisation switched it off twice or more this week: a pick ranks it behind every steady account of its tier."),
 });
@@ -76,6 +80,15 @@ export const PlacementQuerySchema = z.object({
         .optional()
         .describe(
             "The loop the turn runs on (an AgentHarness: `native` or a loop the provider offers), which decides which of its accounts can carry it. Absent, or one the daemon does not know: the provider's default loop.",
+        ),
+    // The account rather than its conversation: an answer about a conversation goes stale each time its account changes,
+    // where one about an account is the same for every chat on it. (Added 2026-12-23)
+    account: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+            "The account the conversation's record holds, for a turn that names none. The answer is then that account, unless the sandbox would move the turn off it before sending (an organisation switched it off, or its allowance is spent): then the account it would move to, or this one where none has room. Absent for a turn that remembers no account.",
         ),
 });
 export const PlacementSchema = z.object({

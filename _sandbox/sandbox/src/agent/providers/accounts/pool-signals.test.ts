@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PoolSignal } from "@intentic/api-contract/ingress";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { memoryProviderRefusalStore } from "../../../usage/provider-refusals.js";
+import type { AccountRefusalReport } from "../../../usage/refusal-ends.js";
 import {
     claudeFingerprint,
     type HeldAccount,
@@ -56,11 +56,12 @@ const depsWith = (signals: readonly PoolSignal[] = [], key: string | null = ADA_
     return { deps, told, asked, tellings };
 };
 
-const limit = (fields: Partial<ProviderRefusal> = {}): ProviderRefusal => ({
+const limit = (fields: Partial<AccountRefusalReport> = {}): AccountRefusalReport => ({
     at: NOW - 1000,
     kind: "limit",
     message: "usage limit",
     account: "local-1",
+    model: undefined,
     ...fields,
 });
 
@@ -73,13 +74,15 @@ describe("telling the owner's other sandboxes", () => {
         expect(told).toEqual([{ fingerprint: FP, pool: "*", ranOutAt: NOW - 1000, resetsAt: 1_900_000_000 }]);
     });
 
-    it("tells nothing of a heard run-out, a mark by hand, a refused sign-in, or an account with no fingerprint", async () => {
+    it("tells nothing of a heard run-out, a mark by hand, a refused sign-in, an account with no fingerprint, or a model the plan lacks", async () => {
         const { deps, told } = depsWith();
         const store = sharingRunOuts(memoryProviderRefusalStore(), () => deps);
         await store.record("claude", limit({ source: "another-sandbox" }));
         await store.record("claude", limit({ byHand: true, at: NOW - 500 }));
         await store.record("claude", limit({ kind: "auth" }));
         await store.record("claude", limit({ account: "unfingerprinted", at: NOW - 400 }));
+        // One model its plan lacks: the account has all its room, for every sandbox that holds it.
+        await store.record("claude", { at: NOW - 300, kind: "plan", message: "not on your plan", account: "local-1", model: "opus" });
         // The last one is looked up and dropped asynchronously; give it the turn it needs.
         await new Promise((resolve) => setTimeout(resolve, 10));
         expect(told).toEqual([]);
@@ -114,6 +117,8 @@ describe("hearing them", () => {
                 source: "another-sandbox",
                 resetsAt: signal.resetsAt,
                 pool: "five_hour",
+                // The same end one refused here is filed with.
+                until: NOW - 60_000 + 7 * 24 * 60 * 60_000,
             },
         ]);
     });

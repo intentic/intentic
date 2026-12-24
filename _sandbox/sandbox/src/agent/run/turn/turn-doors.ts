@@ -6,6 +6,7 @@ import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { credentialsTravel } from "../../../runners/runner-scheduler.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
+import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
 import { applyReply, steerComposed } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
@@ -80,7 +81,9 @@ const stopTurn = async (
 // provider and loop are named once, never defaulted again downstream. A turn that names its model or provider keeps it, so
 // one that walked its own ladder (an automation's fire, a runner's dispatched turn) is not re-pinned.
 export const turnDoors = (services: () => Services, body: TurnStarter["stream"]): TurnStarter => {
-    const start: TurnStarter["start"] = (turn, options) => startConversationTurn(services(), body, turn, options);
+    // The boot pass alone counts attempts: its re-run of a turn the restart cut names what that turn ran on, by its own copy.
+    const start: TurnStarter["start"] = (turn, options) =>
+        startConversationTurn(services(), body, options?.attempts === undefined ? turn : cutTurnOnPick(turn, services().agents.entry(turn.conversationId)?.pick), options);
     const admission = createAdmission(services, start);
     return {
         start,

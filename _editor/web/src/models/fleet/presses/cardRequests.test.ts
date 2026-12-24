@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { effectScope, ref } from "vue";
 import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { FleetAgent } from "../useAgents-fleet";
 
 // The card's two presses for a stranded turn reach the daemon through useAgents, stubbed to see which one went.
@@ -67,6 +68,24 @@ it(`goes the strip's way from a card that states its press`, async () => {
     expect(await pressFor(withPress(undefined))).toBe(false);
     expect(await pressFor(withPress(-60))).toBe(false);
     expect(resumeHeldTurn).toHaveBeenCalledTimes(2);
+});
+
+// The strip's Continue rests after a refusal where nothing ran, and Send again is the same press on the same turn.
+it(`rests while the sandbox says sending again would only be refused, and not where the press books the reset`, () => {
+    const refused = (resetInSeconds: number | undefined, restsUntil: number): FleetAgent => {
+        const card = stranded(resetInSeconds);
+        return { ...card, chat: chatStateOf({ status: `error`, ending: { reason: `limit`, held: { ran: false } }, continues: { id: `r1`, restsUntil } }) };
+    };
+    const rests = (agent: FleetAgent): boolean => {
+        const scope = effectScope();
+        const { resendRests } = scope.run(() => useCardRequests(() => agent, () => `t`, () => true))!;
+        const { value } = resendRests;
+        scope.stop();
+        return value;
+    };
+    expect(rests(refused(undefined, Date.now() + 60_000))).toBe(true);
+    expect(rests(refused(undefined, Date.now() - 1))).toBe(false);
+    expect(rests(refused(40 * 60, Date.now() + 60_000))).toBe(false);
 });
 
 it(`speaks a refused press in a chat-only window, even after its card closes`, async () => {

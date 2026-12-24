@@ -157,9 +157,17 @@ describe(`where the daemon says it places a turn naming no account`, () => {
         });
     });
 
-    it(`says nothing about a turn that names its account, or runs on its record`, () => {
+    it(`says nothing about a turn that names its account`, () => {
         const placed = { kind: `placed`, account: `personal` } as const;
         expect(servingAccount(`claude`, FLEET, { account: `spare`, named: true, placed })).toEqual({ id: `spare`, byAllowance: false });
-        expect(servingAccount(`claude`, FLEET, { account: `spare`, named: false, placed })).toEqual({ id: `spare`, byAllowance: false });
+    });
+
+    // Told the account the record holds, the daemon says whether it moves the turn off it, and nothing here judges it again.
+    it(`says where a turn left to its record runs, and leaves it there while the answer is on its way`, () => {
+        const next = { account: `work`, named: false } as const;
+        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `placed`, account: `personal` } })).toEqual({ id: `personal`, byAllowance: true });
+        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `placed`, account: `work` } })).toEqual({ id: `work`, byAllowance: false });
+        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `placed`, account: undefined } })).toEqual({ id: `work`, byAllowance: false });
+        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `pending` } })).toEqual({ id: `work`, byAllowance: false });
     });
 });

@@ -7,6 +7,7 @@ import { reopen } from "../git/gitIndex";
 import { inTime, PACE, paced } from "../git/pace";
 import { discardReview, refuseWhileRunning, settleReview } from "./review";
 import { landAgentDelta, landedPaths, sessions } from "../../fixture/workspace";
+import { withChat } from "../../fixture/chats/chatFacts";
 import { agentAnswer, broadcastRoster, listeners, OWNER, patchAgent, roster } from "./roster";
 import { releaseAfter } from "./queue";
 import { sealedFromCaller } from "../seal/sealWorld";
@@ -129,7 +130,7 @@ export const assignAgent = ({ id, to }: SandboxHandlerInput<`agents`, `assign`>)
 
 // The conversations put away this page load, newest first: the archive's whole record, as the registry keeps it.
 const archived: AgentSummary[] = [];
-export const archivedAgents = (): AgentSummary[] => [...archived];
+export const archivedAgents = (): AgentSummary[] => archived.map(withChat);
 
 // Refused for a running card, as the daemon refuses to release a copy a turn is writing to: it stays on the board with
 // the reason, rather than the press reading as silence. A card already stopping is taken, as the daemon takes it once

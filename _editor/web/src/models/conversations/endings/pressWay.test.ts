@@ -1,9 +1,11 @@
+import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { HeldEnding } from "@intentic/sandbox-contract/schemas/turn-break";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import type { AgentStanding } from "../../agent-status/agentStatus-standing";
 import { spentUntilOf } from "../accounts/runServing";
-import { LIMIT_COOLDOWN_MS, type PickUp, pickUpReady } from "./pickUp";
+import { type PickUp, pickUpReady } from "./pickUp";
 import { cardPressWay, goesAtReopen, type PressFacts, pressGoes, pressWayOf } from "./pressWay";
 
 /* THE PRESS ON A TURN THAT STOPPED SHORT, AGAINST THE ACCOUNT IT WOULD RUN ON (pressWay.ts). The same spent allowance with
@@ -38,7 +40,7 @@ const pickUps = (): readonly { readonly name: string; readonly pickUp: PickUp }[
     REASONS.flatMap((reason) =>
         HELDS.flatMap((held) =>
             [undefined, AHEAD, PAST].flatMap((readyAt) =>
-                [undefined, NOW + LIMIT_COOLDOWN_MS].map((coolUntil) => ({
+                [undefined, NOW + 60_000].map((coolUntil) => ({
                     name: `${reason} held=${JSON.stringify(held)} reset=${named(readyAt)} cooling=${coolUntil !== undefined}`,
                     pickUp: pickUpWith(reason, held, readyAt, coolUntil),
                 })),
@@ -194,18 +196,18 @@ describe(`the strip's press`, () => {
 
 const cardOf = (more: Partial<AgentStanding>): AgentStanding => ({ status: `error`, failureCode: `rate_limit`, attention: NO_ATTENTION, ...more });
 
-// A stranded card as the daemon states it: its reset (s) and hold on the limit fields, and, from a sandbox that says it,
-// the same ending as its press.
-const strandedCard = (held: { readonly ran: boolean } | undefined, limitResetsAt: number | undefined, fromPress: boolean): AgentStanding => {
-    let card = cardOf({});
+// A stranded card as the daemon states it: its reset (s) and hold on the limit fields, and how its turn ended as its chat,
+// or, from a sandbox older than that, as its press.
+const strandedCard = (held: { readonly ran: boolean } | undefined, limitResetsAt: number | undefined, older: boolean): AgentStanding => {
+    let card = cardOf({ limitHeld: held !== undefined });
+    let ending: TurnEnding = held === undefined ? { reason: `limit` } : { reason: `limit`, held };
     if (limitResetsAt !== undefined) {
         card = { ...card, limitResetsAt };
+        ending = { ...ending, resetsAt: limitResetsAt };
     }
-    if (held !== undefined) {
-        card = { ...card, limitHeld: true };
-    }
-    const ending = pickUpWith(`limit`, held, undefined);
-    return fromPress ? { ...card, press: { kind: `continue`, ending: limitResetsAt === undefined ? ending : { ...ending, resetsAt: limitResetsAt } } } : card;
+    return older
+        ? { ...card, press: { kind: `continue`, ending } }
+        : { ...card, chat: chatStateOf({ status: `error`, ending, continues: { id: `r1` } }) };
 };
 
 describe(`the board card's press`, () => {
@@ -213,14 +215,14 @@ describe(`the board card's press`, () => {
         const wrong: string[] = [];
         for (const held of HELDS) {
             for (const reset of [undefined, AHEAD, PAST]) {
-                for (const fromPress of [false, true]) {
+                for (const older of [false, true]) {
                     const limitResetsAt = reset === undefined ? undefined : s(reset);
-                    const cardWay = cardPressWay(strandedCard(held, limitResetsAt, fromPress), NOW);
+                    const cardWay = cardPressWay(strandedCard(held, limitResetsAt, older), NOW);
                     // The strip's, with the account reading what the daemon read: spent until that reopen, or nothing known.
                     const state: AccountState | undefined = limitResetsAt === undefined ? undefined : { kind: `spent`, reopensAt: limitResetsAt };
                     const pickUp = pickUpWith(`limit`, held, limitResetsAt === undefined ? undefined : limitResetsAt * 1_000);
                     const stripWay = pressWayOf({ pickUp, state, spentUntil: spentUntilOf(state, NOW), accessWall: false, reachable: true, continuing: false, now: NOW });
-                    const name = `held=${JSON.stringify(held)} reset=${named(reset)} fromPress=${fromPress}`;
+                    const name = `held=${JSON.stringify(held)} reset=${named(reset)} older=${older}`;
                     if (cardWay === undefined) {
                         wrong.push(`${name}: no press on the card`);
                     } else if (goesAtReopen(cardWay) !== goesAtReopen(stripWay) || cardWay.enabled !== stripWay.enabled) {
@@ -237,9 +239,9 @@ describe(`the board card's press`, () => {
             const way = cardPressWay(card, NOW);
             return way === undefined ? undefined : goesAtReopen(way);
         };
-        expect(cardPressWay(cardOf({ limitHeld: true }), NOW)).toEqual({ kind: `continue`, enabled: true });
-        expect(atReopen(cardOf({ limitHeld: true, limitResetsAt: s(AHEAD) }))).toBe(true);
-        expect(atReopen(cardOf({ limitHeld: true, limitResetsAt: s(PAST) }))).toBe(false);
+        expect(cardPressWay(strandedCard({ ran: true }, undefined, false), NOW)).toEqual({ kind: `continue`, enabled: true });
+        expect(atReopen(strandedCard({ ran: true }, s(AHEAD), false))).toBe(true);
+        expect(atReopen(strandedCard({ ran: true }, s(PAST), false))).toBe(false);
         expect(atReopen(cardOf({ status: `idle` }))).toBeUndefined();
     });
 });

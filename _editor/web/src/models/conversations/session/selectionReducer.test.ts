@@ -1,6 +1,6 @@
 import { AUTO_PROVIDER } from "../accounts/modelPickerState";
 import type { SessionRef } from "../run/turnRequest";
-import { type PickAction, type PickWorld, reduceSelection, type Selection, UNPICKED } from "./selectionReducer";
+import { accountOf, type HeldPick, type PickAction, type PickWorld, reduceSelection, type Selection, type SentTurn, sentModelOf, UNPICKED } from "./selectionReducer";
 
 // Pins every pick as a value in and a value out: what each one does to the selection, what it asks of the world, and
 // which it refuses, against a world that is only the facts a pick reads.
@@ -25,7 +25,8 @@ const PARKED: PickWorld = { ...WORLD, streaming: true };
 
 const SEEDED: Selection = reduceSelection(UNPICKED, { kind: `seed` }, WORLD).selection;
 // A chat that has sent a turn on Claude's remembered model.
-const SENT: Selection = { ...SEEDED, sentModel: `claude-model` };
+const SENT_ON_CLAUDE: SentTurn = { provider: `claude`, harness: `native`, account: undefined, model: `claude-model`, over: undefined };
+const SENT: Selection = { ...SEEDED, sent: SENT_ON_CLAUDE };
 const CLAUDE_SESSION: SessionRef = { id: `s-1`, provider: `claude`, account: `claude-account`, harness: `native` };
 
 describe(`seeding`, () => {
@@ -66,10 +67,9 @@ describe(`the provider`, () => {
                 // Codex's own last loop, not the one this chat ran Claude on.
                 harness: `claude-code`,
                 displacedModel: undefined,
-                sentModel: undefined,
             },
-            // The words already waiting go where the next message goes (agent.queueReroute).
-            effects: { kept: true, remember: { provider: `codex`, value: `codex-model` }, segmentCut: true, divider: `refresh`, follow: true },
+            // The sandbox is told, so the words already waiting go where the next message goes.
+            effects: { kept: true, remember: { provider: `codex`, value: `codex-model` }, segmentCut: true, divider: `refresh`, tell: true },
         });
     });
 
@@ -113,7 +113,7 @@ describe(`the provider`, () => {
         };
 
         expect(reduceSelection(moved, { kind: `restoreProvider` }, WORLD)).toEqual({
-            selection: { ...moved, provider: `claude`, account: undefined, model: `opus`, modelSeeded: false, movedFrom: undefined, sentModel: undefined },
+            selection: { ...moved, provider: `claude`, account: undefined, model: `opus`, modelSeeded: false, movedFrom: undefined },
             effects: { segmentCut: true, divider: `refresh` },
         });
         expect(reduceSelection(SEEDED, { kind: `restoreProvider` }, WORLD).selection).toBe(SEEDED);
@@ -126,7 +126,7 @@ describe(`the model`, () => {
 
         expect(reduceSelection(owed, { kind: `selectModel`, pick: { provider: `claude`, value: `haiku` } }, WORLD)).toEqual({
             selection: { ...owed, auto: false, model: `haiku`, modelSeeded: false, displacedModel: undefined, movedFrom: undefined },
-            effects: { kept: true, remember: { provider: `claude`, value: `haiku` }, divider: `refresh`, follow: true },
+            effects: { kept: true, remember: { provider: `claude`, value: `haiku` }, divider: `refresh`, tell: true },
         });
     });
 
@@ -138,14 +138,13 @@ describe(`the model`, () => {
             model: `gpt-5`,
             modelSeeded: false,
             harness: `claude-code`,
-            sentModel: undefined,
         });
         expect(reduceSelection(SENT, { kind: `selectModel`, pick: { provider: `claude`, value: `haiku` } }, LIVE).selection.model).toBe(`haiku`);
     });
 
     // The picker's footer lists a sign-in's accounts beside the vendor's API key filed under it (PickerAccounts): picking
     // an account from the key is a provider switch that names the account, which the next turn carries.
-    it(`takes an account picked with another provider's model as the person's pick, asking the daemon nothing yet`, () => {
+    it(`takes an account picked with another provider's model as the person's pick, told to the sandbox in one with it`, () => {
         const onKey = { ...SENT, provider: `endpoint/anthropic`, model: `claude-opus-5-20260201` };
         const pick = { provider: `claude`, value: `claude-opus-5` };
 
@@ -156,19 +155,14 @@ describe(`the model`, () => {
                 model: `claude-opus-5`,
                 modelSeeded: false,
                 harness: `native`,
-                account: `work`,
-                accountPicked: true,
-                sentModel: undefined,
+                pickedAccount: `work`,
             },
-            effects: { kept: true, remember: pick, segmentCut: true, divider: `refresh`, follow: true },
+            effects: { kept: true, remember: pick, segmentCut: true, divider: `refresh`, tell: true },
         });
-        // On its own provider it is an account pick as well: the daemon is asked to move there.
-        expect(reduceSelection(SENT, { kind: `selectModel`, pick: { provider: `claude`, value: `haiku` }, account: `work` }, WORLD).effects.switchAccount).toBe(`work`);
         // A generating turn holds its credential: the model is picked, the account is not.
         expect(reduceSelection(SENT, { kind: `selectModel`, pick: { provider: `claude`, value: `haiku` }, account: `work` }, LIVE).selection).toMatchObject({
             model: `haiku`,
-            account: undefined,
-            accountPicked: false,
+            pickedAccount: undefined,
         });
     });
 
@@ -254,7 +248,7 @@ describe(`the settings`, () => {
     it(`writes each setting through to the next new chat, except speed, which drops the last answer instead`, () => {
         expect(reduceSelection(SEEDED, { kind: `setEffort`, effort: `max` }, WORLD)).toEqual({
             selection: { ...SEEDED, effortPick: `max` },
-            effects: { defaults: { effort: `max` }, follow: true },
+            effects: { defaults: { effort: `max` }, tell: true },
         });
         expect(reduceSelection(SEEDED, { kind: `setThinking`, thinking: false }, WORLD).effects).toEqual({ defaults: { thinking: false } });
         expect(reduceSelection(SEEDED, { kind: `setFast`, fast: true }, WORLD)).toEqual({
@@ -263,45 +257,29 @@ describe(`the settings`, () => {
         });
     });
 
-    it(`takes an account while a card waits, owing the divider to the settle, and asks the daemon to move there`, () => {
+    it(`takes an account while a card waits, owing the divider to the settle, and tells the sandbox`, () => {
         expect(reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, PARKED)).toEqual({
-            selection: { ...SEEDED, account: `second`, accountPicked: true, switchedMidTurn: true },
-            effects: { kept: true, switchAccount: `second`, divider: `refresh` },
+            selection: { ...SEEDED, pickedAccount: `second`, switchedMidTurn: true },
+            effects: { kept: true, tell: true, divider: `refresh` },
         });
     });
 
-    // The reported bug (2026-12-17): conversations held on a spent Gemini allowance, moved in the picker to a Claude
-    // account, were asked to switchAccount, which keeps the held turn's provider and model: they re-ran on Gemini with the
-    // Claude account pinned. Across providers the pick stays here for the next turn or press, and the waiting words follow it.
-    it(`asks the daemon to move only among the accounts of the provider it holds the conversation on`, () => {
-        const onGemini: PickWorld = { ...WORLD, session: { id: `s-g`, provider: `gemini`, account: undefined, harness: `native` } };
-        const onClaude = reduceSelection(SENT, { kind: `selectModel`, pick: { provider: `claude`, value: `claude-opus-5-5` } }, onGemini).selection;
-
-        expect(reduceSelection(onClaude, { kind: `selectAccount`, account: `artur` }, onGemini)).toEqual({
-            selection: { ...onClaude, account: `artur`, accountPicked: true },
-            effects: { kept: true, follow: true, divider: `refresh` },
-        });
-        expect(reduceSelection(onClaude, { kind: `selectModel`, pick: { provider: `claude`, value: `haiku` }, account: `artur` }, onGemini).effects.switchAccount).toBeUndefined();
-        // Back on the provider the daemon holds it on, a pick is a move again.
-        expect(reduceSelection(onClaude, { kind: `selectAccount`, account: `second` }, { ...WORLD, session: CLAUDE_SESSION }).effects.switchAccount).toBe(`second`);
-    });
-
-    it(`follows a move the daemon made at this window's press, asking nothing of it again`, () => {
-        expect(reduceSelection(SEEDED, { kind: `accountMoved`, account: `second` }, WORLD)).toEqual({
-            selection: { ...SEEDED, account: `second` },
+    it(`stands on the account a stopped turn moved to as where the chat runs, no pick left to wait for`, () => {
+        expect(reduceSelection({ ...SEEDED, pickedAccount: `first` }, { kind: `accountMoved`, account: `second` }, WORLD)).toEqual({
+            selection: { ...SEEDED, account: `second`, pickedAccount: undefined },
             effects: { divider: `refresh` },
         });
     });
 
     it(`switches the harness as a segment cut, remembered`, () => {
         expect(reduceSelection(SENT, { kind: `selectHarness`, harness: `claude-code` }, WORLD)).toEqual({
-            selection: { ...SENT, harness: `claude-code`, sentModel: undefined },
+            selection: { ...SENT, harness: `claude-code` },
             effects: {
                 kept: true,
                 defaults: { harness: { provider: SENT.provider, harness: `claude-code` } },
                 segmentCut: true,
                 divider: `refresh`,
-                follow: true,
+                tell: true,
             },
         });
     });
@@ -349,23 +327,23 @@ describe(`the session`, () => {
         });
     });
 
-    // The reported bug: a pick goes to the daemon as switchAccount, but the daemon refuses while a turn holds the
-    // conversation (one parked on a card included), and the move can still be on its way. The session it reports then is
-    // where the conversation RAN, the parked turn's own or a record read before the move: taken over the pick, it sent
-    // the next press back to the account the person had just moved off.
+    // The session the daemon reports is where the conversation RAN: a parked turn's own, or a record read before the pick
+    // reached it. Taken over the pick, it sent the next press back to the account the person had just moved off.
     it(`keeps a pick over the session the daemon reports, until a turn runs on it`, () => {
         const picked = reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, WORLD).selection;
 
-        expect(reduceSelection(picked, { kind: `bindSession`, session: CLAUDE_SESSION }, WORLD)).toEqual({
-            selection: picked,
+        const bound = reduceSelection(picked, { kind: `bindSession`, session: CLAUDE_SESSION }, WORLD);
+        expect(bound).toEqual({
+            selection: { ...picked, account: `claude-account` },
             effects: { session: CLAUDE_SESSION },
         });
+        expect(accountOf(bound.selection)).toBe(`second`);
         // The session already held, read again, is no run on the pick; a new one minted there is.
         const onPick = { ...CLAUDE_SESSION, account: `second` };
-        expect(reduceSelection(picked, { kind: `bindSession`, session: onPick }, { ...WORLD, session: onPick }).selection).toBe(picked);
+        expect(reduceSelection(picked, { kind: `bindSession`, session: onPick }, { ...WORLD, session: onPick }).selection.pickedAccount).toBe(`second`);
         const ranThere = { ...onPick, id: `s-2` };
         expect(reduceSelection(picked, { kind: `bindSession`, session: ranThere }, { ...WORLD, session: CLAUDE_SESSION })).toEqual({
-            selection: { ...picked, accountPicked: false },
+            selection: { ...picked, account: `second`, pickedAccount: undefined },
             effects: { session: ranThere },
         });
     });
@@ -404,7 +382,7 @@ describe(`the session`, () => {
     it(`drops a pick made on the provider it leaves: the next one starts on auto`, () => {
         const picked = reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, WORLD).selection;
 
-        expect(reduceSelection(picked, { kind: `selectProvider`, provider: `codex` }, WORLD).selection.account).toBeUndefined();
+        expect(accountOf(reduceSelection(picked, { kind: `selectProvider`, provider: `codex` }, WORLD).selection)).toBeUndefined();
     });
 
     it(`resumes a history session on Claude, on auto, in the native loop, planning first`, () => {
@@ -419,10 +397,54 @@ describe(`the session`, () => {
                 account: undefined,
                 model: `claude-model`,
                 displacedModel: undefined,
-                sentModel: undefined,
+                sent: undefined,
             },
             effects: { session: { id: `s-9`, provider: `claude`, account: undefined, harness: `native` } },
         });
+    });
+});
+
+// The sandbox holds a pick until a turn begins on it and says so on the card, whichever device it was made on.
+describe(`a pick the sandbox says it holds`, () => {
+    const HEARD: HeldPick = { agent: `codex`, harness: `claude-code`, model: `gpt-5`, effort: `low`, account: `team` };
+
+    it(`stands in the composer whole, telling the sandbox nothing back`, () => {
+        const before: Selection = { ...SENT, account: `mine`, auto: true, displacedModel: `sonnet` };
+
+        expect(reduceSelection(before, { kind: `pickHeard`, picked: HEARD }, WORLD)).toEqual({
+            selection: {
+                ...before,
+                provider: `codex`,
+                harness: `claude-code`,
+                account: undefined,
+                pickedAccount: `team`,
+                model: `gpt-5`,
+                modelSeeded: false,
+                effortPick: `low`,
+                auto: false,
+                displacedModel: undefined,
+            },
+            effects: { segmentCut: true, divider: `refresh` },
+        });
+    });
+
+    it(`keeps what it leaves unnamed, and the account the conversation runs on`, () => {
+        const before: Selection = { ...SENT, account: `mine`, effortPick: `max` };
+
+        expect(reduceSelection(before, { kind: `pickHeard`, picked: { agent: `claude`, harness: `native`, model: `haiku` } }, WORLD)).toEqual({
+            selection: { ...before, model: `haiku`, modelSeeded: false },
+            effects: { divider: `refresh` },
+        });
+    });
+
+    it(`is where the conversation runs once a turn has begun on it`, () => {
+        const standing: Selection = { ...SENT, account: `mine`, pickedAccount: `second` };
+
+        expect(reduceSelection(standing, { kind: `pickHeard`, picked: undefined }, WORLD)).toEqual({
+            selection: { ...standing, account: `second`, pickedAccount: undefined },
+            effects: {},
+        });
+        expect(reduceSelection(SENT, { kind: `pickHeard`, picked: undefined }, WORLD).selection).toBe(SENT);
     });
 });
 
@@ -471,10 +493,28 @@ describe(`what a fork and a restore write`, () => {
 describe(`a turn's own moments`, () => {
     it(`measures the next swap from the model a turn went out on, freezing the divider into the record`, () => {
         expect(reduceSelection(SEEDED, { kind: `sent` }, WORLD)).toEqual({
-            selection: { ...SEEDED, sentModel: `claude-model`, modelSeeded: false },
+            selection: { ...SEEDED, sent: SENT_ON_CLAUDE, modelSeeded: false },
             effects: { divider: `freeze` },
         });
-        expect(reduceSelection(SEEDED, { kind: `rerun` }, WORLD)).toEqual({ selection: SEEDED, effects: { divider: `freeze` } });
+    });
+
+    it(`remembers where a held turn ran again, but not a model, which the sandbox may have kept`, () => {
+        const world: PickWorld = { ...WORLD, session: CLAUDE_SESSION };
+        const picked: Selection = { ...SEEDED, pickedAccount: `second` };
+
+        expect(reduceSelection(picked, { kind: `rerun` }, world)).toEqual({
+            selection: { ...picked, sent: { ...SENT_ON_CLAUDE, account: `second`, model: undefined, over: CLAUDE_SESSION } },
+            effects: { divider: `freeze` },
+        });
+        expect(sentModelOf(reduceSelection({ ...SENT, model: `haiku` }, { kind: `rerun` }, world).selection)).toBe(`claude-model`);
+    });
+
+    it(`measures no model swap across a provider or a loop, and the last one again once back on it`, () => {
+        const away = reduceSelection(SENT, { kind: `selectProvider`, provider: `codex` }, WORLD).selection;
+
+        expect(sentModelOf(away)).toBeUndefined();
+        expect(sentModelOf({ ...SENT, harness: `claude-code` })).toBeUndefined();
+        expect(sentModelOf(reduceSelection(away, { kind: `selectProvider`, provider: `claude` }, WORLD).selection)).toBe(`claude-model`);
     });
 
     it(`owes a settle the divider for a segment switched while it ran, once`, () => {
@@ -500,13 +540,13 @@ describe(`a turn's own moments`, () => {
         const onIt = { ...SEEDED, account: `second` };
         const picked = reduceSelection(onIt, { kind: `selectAccount`, account: `second` }, WORLD).selection;
 
-        expect(picked).toEqual({ ...onIt, accountPicked: true });
+        expect(picked).toEqual({ ...onIt, pickedAccount: `second` });
         // Settings taken are no turn run: words queued behind a card go into the parked turn, on its own account.
         expect(reduceSelection(picked, { kind: `settingsTaken` }, WORLD).selection).toBe(picked);
         expect(reduceSelection(picked, { kind: `accountTaken`, account: `second` }, WORLD).selection).toEqual(onIt);
         // A turn that ran on an earlier pick spends nothing of the one made since.
         expect(reduceSelection(picked, { kind: `accountTaken`, account: `first` }, WORLD).selection).toBe(picked);
-        expect(reduceSelection(picked, { kind: `selectProvider`, provider: `codex` }, WORLD).selection.accountPicked).toBe(false);
+        expect(reduceSelection(picked, { kind: `selectProvider`, provider: `codex` }, WORLD).selection.pickedAccount).toBeUndefined();
         // Written outright (a restored tab, the fleet's record of the run), an account is nobody's hand pick.
         expect(reduceSelection(picked, { kind: `set`, picks: { account: `third` } }, WORLD).selection).toEqual({ ...onIt, account: `third` });
     });

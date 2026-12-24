@@ -38,8 +38,6 @@ const CLAUDE_SESSION: SessionRef = { id: `s-1`, provider: `claude`, account: `a1
 // the test. The transcript is a real one, since the divider is rows in it.
 const selectionOf = () => {
     const live = reactive({ streaming: false, generating: false });
-    // What the selection asked the daemon to move the conversation to (switchAccount), in order.
-    const moved: string[] = [];
     const transcript = new TranscriptView(() => undefined, unstubbed<TranscriptHost>(`transcriptHost`, {}));
     const host = {
         conversationId: `c-1`,
@@ -52,11 +50,11 @@ const selectionOf = () => {
         transcript,
         box: ref<string | undefined>(),
         queue: shallowRef<ConversationQueue | undefined>(),
-        turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating), moveAccount: (account: string) => void moved.push(account) },
+        turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating) },
         peek: ref(true),
     };
     const notices = (): string[] => transcript.messages.value.filter((message) => message.role === `notice`).map((message) => message.text);
-    return { live, host, notices, moved, selection: new ComposerSelection(host) };
+    return { live, host, notices, selection: new ComposerSelection(host) };
 };
 
 const seedTurnDefaults = (): void => {
@@ -185,7 +183,8 @@ describe(`ComposerSelection`, () => {
     });
 
     it(`reads the live turn off the chat: a pick waits it out, and an account waits only while the model generates`, () => {
-        const { selection, live, host, moved } = selectionOf();
+        const { selection, live, host } = selectionOf();
+        const told = jest.spyOn(selection.teller, `tell`);
         live.streaming = true;
 
         selection.apply({ kind: `selectProvider`, provider: `codex` });
@@ -202,8 +201,8 @@ describe(`ComposerSelection`, () => {
         selection.apply({ kind: `selectAccount`, account: `a2` });
         expect(selection.account.value).toBe(`a2`);
         expect(host.peek.value).toBe(false);
-        // Asked of the daemon once, as a move of the conversation (switchAccount), never as a remembered default.
-        expect(moved).toEqual([`a2`]);
+        // Told to the sandbox once, never kept as a remembered default.
+        expect(told.mock.calls).toEqual([[`a2`]]);
     });
 
     it(`keeps one divider for the next send, reworded as picks move and gone once they come back`, () => {

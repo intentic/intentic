@@ -3,10 +3,10 @@ import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity"
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import type { AllowanceGroup, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AllowanceGroup } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { answerCovers, type ServiceFacts, usageEventGroups } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../composition.js";
-import { recordProviderSuccess } from "../../providers/provider-health.js";
+import { recordProviderSuccess } from "../../../usage/serviceability/provider-health.js";
 import { opt } from "../../../opt.js";
 import type { ConversationTurn } from "../../../seams/turn-starter.js";
 import type { FailureWrite } from "./classify-failure.js";
@@ -14,6 +14,7 @@ import type { Attribution } from "./frame-decorators.js";
 import { accountFactsOf } from "../../../usage/serviceability/serviceability.js";
 import { FAN_OUT } from "../../subagents/fan-out-governor.js";
 import { runOutOf } from "../../../usage/run-outs.js";
+import type { AccountRefusalReport } from "../../../usage/refusal-ends.js";
 import { checkAnswered, readingKeys } from "../../../usage/drift/contradictions.js";
 import { runningOn } from "../turn/turn-pulse.js";
 
@@ -191,12 +192,12 @@ export const fileAccountUsage = async (
 
 type FailureWriteDeps = Pick<
     Services,
-    "providerRefusals" | "headroom" | "modelRefusals" | "claudeSeats" | "logger" | "runOuts" | "accountUsage" | "claudeStore" | "cliProxy" | "providerAccounts"
+    "providerRefusals" | "headroom" | "claudeSeats" | "logger" | "runOuts" | "accountUsage" | "claudeStore" | "cliProxy" | "providerAccounts"
 >;
 
 // A spent allowance's refusal is also the moment its window ran out (usage/run-outs.ts): the window the readings show
 // ran out, and the agents running on the provider then, which the next spawn listing quotes beside the figure left.
-const noteRunOut = async (deps: FailureWriteDeps, provider: string, refusal: ProviderRefusal): Promise<void> => {
+const noteRunOut = async (deps: FailureWriteDeps, provider: string, refusal: AccountRefusalReport): Promise<void> => {
     // Take attendance before reading the stores. A refused turn may settle during the read.
     const account = providerTraits(provider)?.childPlacement === "per-account" ? refusal.account : undefined;
     const running = runningOn(provider).filter((pulse) => account === undefined || pulse.account === account);
@@ -237,8 +238,6 @@ const performFailureWrite = (deps: FailureWriteDeps, write: FailureWrite): Promi
             // Unwaited even here: a re-measure is the freshest signal, not a record anything reads back at once.
             void deps.headroom.refresh(write.options);
             return Promise.resolve();
-        case "model-refusal":
-            return deps.modelRefusals.record(write.provider, write.model, write.refusal).catch(warn("model refusal: write failed"));
         case "seat-refusal":
             return deps.claudeSeats.refuse(write.account, write.reason).catch(warn("claude account: could not record the entitlement refusal"));
     }

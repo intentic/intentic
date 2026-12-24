@@ -12,6 +12,7 @@ import {
 } from "../schemas/agent.js";
 import { AttachTurnSchema } from "../schemas/attach.js";
 import { ChatRouteAskSchema, ChatRouteSchema } from "../schemas/chat-route.js";
+import { PickServingSchema, ServingPickedSchema } from "../schemas/agent-pick.js";
 import { RewindResultSchema, RewindTurnSchema } from "../schemas/history.js";
 import {
     AgentReplySchema,
@@ -210,6 +211,19 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(SwitchAccountSchema)
         .output(AccountSwitchedSchema),
+    // NOT_FOUND for an unknown conversation; BAD_REQUEST for an account another provider lists. Never a conflict: a pick
+    // made while a turn runs is the next turn's.
+    pick: procedure
+        .route({
+            method: "POST",
+            path: "/agent/pick",
+            summary: "Pick what a conversation runs on next",
+            description:
+                "Records which provider, loop, model, effort and account the conversation's next turn runs on, whoever starts it: your next message, one already waiting, or a wake. Always taken, a running turn included: that turn finishes on what it started with. Messages of yours that wait follow the pick, and an account you name is tried even where the sandbox's records call its allowance spent. A turn that names its own provider, model or account wins over it, and the next turn to begin uses it up. It starts nothing by itself. The conversation's card carries it as `picked` until then.",
+        })
+        .meta({ floor: "collaborator", guest: true })
+        .input(PickServingSchema)
+        .output(ServingPickedSchema),
     // NOT_FOUND when no spent allowance holds a turn there, or the hand-off named is not one this turn can take.
     chooseHandoff: procedure
         .route({

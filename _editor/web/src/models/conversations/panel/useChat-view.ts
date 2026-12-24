@@ -4,7 +4,11 @@ import type { AgentHarness, AgentProvider, EditorContext, PermissionMode, Queued
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { computed, type ComputedRef, inject, type InjectionKey, shallowRef, watch, type WritableComputedRef } from "vue";
-import { type AgentStanding, turnInFlight, unregistered } from "../../agent-status/agentStatus-standing";
+import { type ChatState, offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
+import { wordsWait } from "@intentic/sandbox-contract/models/board/chat-situation";
+import { awaitingUser, turnInFlight, unregistered } from "../../agent-status/agentStatus-standing";
+import { type ChatCard, chatOf, continueNamed } from "../../agent-status/chatOf";
+import { clockOffset } from "../../agent-status/sandboxClock";
 import { localFace } from "../../../app/environments/local";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { Conversation } from "../session/conversation";
@@ -13,7 +17,7 @@ import type { PendingAttachment } from "../../../features/chat/drafts/useChatAtt
 import { providerCommands } from "../../providers/providerCatalog";
 import { computerMode, markOf } from "../computer/computerPosture";
 import { turnDefaults, type TurnPick } from "../run/turnDefaults";
-import { type ContinueOptions, type PickUp, pickUpOfPress, withCardBooking } from "../endings/pickUp";
+import { type ContinueOptions, type PickUp, pickUpOfChat, type PressedOn } from "../endings/pickUp";
 import { wayOutOf } from "../endings/wayOut";
 import type { ForkLink } from "../run/turnRequest";
 import { reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
@@ -34,10 +38,9 @@ import { useAuth } from "../../../client/auth/useAuth";
 // The board's card for a conversation (useAgents.agentById), handed to a view by its pane so the facade stays clear of
 // the fleet store; a view handed none reads only what its own window saw. The run it names and when it last moved are
 // what tell a card that has not yet caught up with a run this window followed to its end (liveView).
-type PaneCard = AgentStanding & {
+type PaneCard = ChatCard & {
     // Whether everything it asks is allowed without asking (modeOf).
     readonly autoApprove?: AutoApproveMark;
-    readonly run?: string | undefined;
     readonly updatedAt?: number | undefined;
     // How many turns in a row ended on the same failure before the model answered (AgentSummary.failureRepeats).
     readonly failureRepeats?: number | undefined;
@@ -58,53 +61,10 @@ interface LetGo {
     readonly updatedAt: number | undefined;
 }
 
-// The pick-up strip's state, and the press it offers. Undefined while this window streams, since a pick-up outlives its
-// failure until the next turn actually starts; the state arms the strip immediately after a send, before that turn begins.
-// The card is the word on it once it says (AgentSummary.press, the daemon's one reading) and no turn of its is in flight:
-// nothing to press, or the ending to carry on from (pickUpOfPress). A card without it (a sandbox older than it, a draft's)
-// or one whose turn is under way leaves this window's own reading, its spent allowance's reset and booking read off the
-// card once it is about this ending (withCardBooking), as before. The press goes on the pick-up shown: a reloaded window
-// that never saw the frame re-runs the turn the daemon holds, rather than carrying the session on beside it. Read off the
-// card as the roster has it, never the one liveView leaves out while it repeats the run this window let go of: a card
-// that settled before the stream closed stays that run at that instant while the sandbox re-times, moves or fires the
-// hold, and the strip then kept the frame's reset while the board said the new one. A card still saying that run is in
-// flight is caught up with by the same in-flight test.
-const pickUpView = (conversation: ComputedRef<Conversation>, card: ComputedRef<PaneCard | undefined>, elsewhere: ComputedRef<boolean>) => {
-    const pickUp = computed((): PickUp | undefined => {
-        const chat = conversation.value;
-        const standing = card.value;
-        // A turn runs, here or where the card names one running (another window, a wake, the sandbox's own re-run once it
-        // started): nothing stopped short while it does, and an ending this window still held stood a Continue beside the
-        // Stop. Not over a resume, whose strip says how the turn ended and what is bringing it back; nor over a card naming
-        // no run (an older sandbox), which cannot be told from one still repeating the run this window just saw end.
-        // allow(compat-untagged): today's daemon too names no run on a running card with no live run (agents-registry.ts).
-        if (chat.turn.streaming.value || elsewhere.value) {
-            return undefined;
-        }
-        const inFlight = standing !== undefined && turnInFlight(standing) && standing.status !== `landing`;
-        return standing?.press === undefined || inFlight
-            ? withCardBooking(chat.pickUp.value, standing)
-            : pickUpOfPress(standing.press, chat.pickUp.value, standing);
-    });
-    return {
-        pickUp,
-        // The press itself: continuing re-runs a held turn or has the daemon carry the session on, a choice that reads state
-        // (`TurnClient.continueTurn`) no view should ask about directly. Neither sends a message, so neither counts as one.
-        continueTurn: (options?: ContinueOptions): Promise<void> => conversation.value.turn.continueTurn(options, { pickUp: pickUp.value }),
-        // How a spent allowance's held turn continues once sent again: the card's hand-off pick (handoffChoice.ts), on the
-        // held turn the strip shows, as the press is, so a window whose own reading is not that turn still sends it.
-        chooseHandoff: (handoff: HandoffMode): Promise<boolean> => conversation.value.turn.chooseHandoff(handoff, { pickUp: pickUp.value }),
-    };
-};
-
-// A turn live in this chat as the board's card says it, whoever started it (another window or device, a wake, a child's
-// report, a booked send, the resume pass): `turnInFlight`, the reading the board and the pane's attach go by. The window's
-// own stream says so only once it is attached, and in the gap the composer read idle over a running turn (2026-10-28,
-// snug-condor-4nbi: the card said running, the user's bubble went 83 ms after the press, and the words were sent twice).
-// A card still naming the run this window just followed to its end is not that: the roster settles a moment after the
-// stream closes, so until it says anything newer (`updatedAt`) the card is left out, and the chat reads what its own
-// window saw, as it did before. A run that went on after its stream was lost moves the card, and counts again.
-const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | undefined, stopCard: StopCard | undefined) => {
+// The card, unless it only repeats what it said of the run this window just followed to its end: the roster settles a
+// moment after the stream closes, so until it says anything newer (`updatedAt`) that card is left out. A run that went on
+// after its stream was lost moves the card, and counts again; a card that has settled is the word at once.
+const cardView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | undefined) => {
     const card = computed(() => cardOf?.(conversation.value.conversationId));
     const letGo = shallowRef<LetGo | undefined>();
     if (cardOf !== undefined) {
@@ -119,54 +79,78 @@ const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | unde
             { flush: `sync` },
         );
     }
-    // The card, unless it only repeats what it said of the run this window let go of.
-    const shown = computed(() => {
+    return computed(() => {
         const standing = card.value;
         const gone = letGo.value;
         const behind =
             standing !== undefined &&
             gone !== undefined &&
             gone.chat === conversation.value.conversationId &&
+            (turnInFlight(standing) || awaitingUser(standing)) &&
             standing.run === gone.run &&
             standing.updatedAt === gone.updatedAt;
         return behind ? undefined : standing;
     });
-    // Not a land: `landing` is the card's land lease, never a turn, so words sent then start one of their own and there is no
-    // turn for a Stop to end. A resume is one (the daemon carrying the chat on by itself), whose words wait behind it.
-    const cardLive = computed(() => shown.value !== undefined && turnInFlight(shown.value) && shown.value.status !== `landing`);
-    // What a Stop can end: a turn this window follows, or one the card says runs. Not a resume, which runs nothing until
-    // its re-run starts (conversation-status.ts): a Stop there found no run (turn-doors.ts stopTurn answers `stopped:
-    // false`), the card flashed "stopping" and went back to resuming, and the board refuses it ("picking back up",
-    // laneDrop.ts). Its way off is the strip's answer to how it ended.
-    const turnStoppable = computed(() => conversation.value.turn.streaming.value || (cardLive.value && shown.value?.status !== `resuming`));
+};
+
+// HOW THE CHAT STANDS, AND WHAT IT OFFERS: what the sandbox states of it on its card (chatOf.ts), whoever started the turn
+// it speaks of (another window or device, a wake, a child's report, a booked send, the resume pass), joined to the one
+// thing only this window knows: that it is following a turn's stream itself. Undefined where no card says.
+const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | undefined, stopCard: StopCard | undefined) => {
+    const card = cardView(conversation, cardOf);
+    const chat = computed((): ChatState | undefined => (card.value === undefined ? undefined : chatOf(card.value)));
+    const streaming = computed(() => conversation.value.turn.streaming.value);
+    // Words said now join a turn or wait behind one: a land is none, a resume (the daemon carrying the chat on by itself) is.
+    const cardLive = computed(() => chat.value !== undefined && wordsWait(chat.value));
+    // What a Stop can end: a turn this window follows, or a run the sandbox says it takes a Stop for. Never a resume, which
+    // runs nothing until its re-run starts: a Stop there found no run (turn-doors.ts stopTurn answers `stopped: false`), the
+    // card flashed "stopping" and went back to resuming. Its way off is the strip's answer to how it ended.
+    const turnStoppable = computed(() => streaming.value || chat.value?.situation === `ending` || offerOf(chat.value, `stop`) !== undefined);
+    // How the turn stopped short, where the sandbox takes a Continue for it. Nothing while this window follows a turn, whose
+    // card may not say so yet. With no card to read (an archived chat not loaded, one that has yet to reach this window's
+    // roster) it is what the conversation's record said when this window last read it.
+    const pickUp = computed((): PickUp | undefined => {
+        if (streaming.value) {
+            return undefined;
+        }
+        return chat.value === undefined || (card.value !== undefined && unregistered(card.value.status))
+            ? conversation.value.recordedEnding.value
+            : pickUpOfChat(chat.value, clockOffset.value);
+    });
+    // What a press was made on, named back to the sandbox with it.
+    const pressed = (): PressedOn => ({ pickUp: pickUp.value, offer: continueNamed(card.value) });
     return {
-        ...pickUpView(
-            conversation,
-            card,
-            computed(() => turnStoppable.value && shown.value?.run !== undefined),
-        ),
+        pickUp,
+        // The presses that go on from it. None sends a message, so none counts as one.
+        continueTurn: (options: ContinueOptions = {}): Promise<void> => conversation.value.turn.continueTurn(options, pressed()),
+        continueOn: (account: string, carry: boolean, handoff?: HandoffMode): Promise<boolean> =>
+            conversation.value.turn.continueOn(pressed(), account, carry, handoff),
+        // How a spent allowance's held turn continues once sent again: the card's hand-off pick (handoffChoice.ts).
+        chooseHandoff: (handoff: HandoffMode): Promise<boolean> => conversation.value.turn.chooseHandoff(handoff),
+        // What a claim whose turn goes on later carries: the press as it was made, since the card may be gone by then.
+        pressed,
         // A person ended the live turn and it is only unwinding (`stopping`, `dismissing`), read off the same card the
         // board draws (endingOfTab), so the live line, the Stop button and the composer change in the press's own frame and
         // say what the board says, wherever the press was made. Undefined outside a live turn and for one nobody ended.
-        ending: computed(() => endingOfTab(conversation.value, shown.value)),
+        ending: computed(() => endingOfTab(conversation.value, card.value)),
         cardLive,
         // A turn is live here: this window follows its stream, or the card says one runs. What the composer's Stop, its
         // Escape and its reading of a press (steer, queue) go by; `streaming` stays this window's own stream.
-        turnLive: computed(() => conversation.value.turn.streaming.value || cardLive.value),
+        turnLive: computed(() => streaming.value || cardLive.value),
         // Whether that live turn has a run a Stop ends: what the composer's Stop button, its Escape and their hints go by.
         turnStoppable,
         // Stop, for whichever turn is live: one this window follows by its own path (TurnClient.stop), as it always was;
         // one only the card says runs by the board's, which names the run the card shows, so a press that lands after that
         // turn ended cannot cancel the next.
         stop: (): void => {
-            const chat = conversation.value;
-            if (chat.turn.streaming.value || !turnStoppable.value || stopCard === undefined) {
-                chat.turn.stop();
+            const { value: followed } = conversation;
+            if (streaming.value || !turnStoppable.value || stopCard === undefined) {
+                followed.turn.stop();
                 return;
             }
             // allow(silent-catch): the press is a claim on the card, which goes back to running when the stop is refused;
             // the card saying so again is the report, as on the board.
-            void stopCard(chat).catch(() => undefined);
+            void stopCard(followed).catch(() => undefined);
         },
     };
 };

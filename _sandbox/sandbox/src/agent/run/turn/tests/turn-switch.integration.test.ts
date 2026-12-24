@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { collect } from "../../../../harness/route-client.testing.js";
 import { codexConnectedProxy, services, withTranslator } from "../../../../harness/route-services.testing.js";
-import { recordProviderSuccess } from "../../../providers/provider-health.js";
+import { recordProviderSuccess } from "../../../../usage/serviceability/provider-health.js";
 import { streamAgent } from "../../stream-agent.js";
 
 // A conversation's turn that goes out on another provider than the turn before it says so as its first frame, read off

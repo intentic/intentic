@@ -2,7 +2,7 @@ import { unstubbed } from "@intentic/testing";
 import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { pino } from "pino";
 import type { Services } from "../../../../composition.js";
-import { HELD_AT_THE_DOOR, sandboxStarted, spentDoor } from "../holds/spent-door.js";
+import { HELD_AT_THE_DOOR, handPicked, sandboxStarted, spentDoor } from "../holds/spent-door.js";
 import { claudeLimitRefusal, claudeReading } from "../../../providers/claude/claude-usage.testing.js";
 
 /* A rebuild's restart re-ran three Codex subagents onto an allowance every account read as spent, and two of them sat on
@@ -65,6 +65,19 @@ describe(`the door a sandbox-started turn passes`, () => {
 
     it(`lets it through while any room is left`, async () => {
         await expect(spentDoor(claude(fiveHour(96, IN_AN_HOUR)), { ...turn, resume: `restart` }, NOW)).resolves.toBeUndefined();
+    });
+
+    // agent.pick, 2026-12-23: the person chose the account for whatever turn came next, so the provider answers for it.
+    it(`lets a wake through on the account a person picked for the next turn, and on no other hand pick it carries`, async () => {
+        const wake = { ...turn, account: `one`, accountPicked: true, speaker: { kind: `sandbox`, source: `watch` } } as const;
+        const services = claude(fiveHour(100, IN_AN_HOUR), refusedUntil(IN_AN_HOUR));
+        await expect(spentDoor(services, { ...wake, pick: { at: 1, account: true } }, NOW)).resolves.toBeUndefined();
+        expect(handPicked({ ...wake, pick: { at: 1, account: true } })).toBe(true);
+        // A pick from an earlier press, or a standing one that named no account, is nobody's word on this account.
+        for (const carried of [wake, { ...wake, pick: { at: 1 } }]) {
+            await expect(spentDoor(services, carried, NOW)).resolves.toMatchObject({ code: `rate_limit` });
+            expect(handPicked(carried)).toBe(false);
+        }
     });
 
     // Held with no reopening, it would wait on a press nothing tells anyone to make; the provider's own refusal says more.

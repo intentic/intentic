@@ -1,5 +1,7 @@
 import { sandboxShallowRef } from "@intentic/extension-api";
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { AgentAttention, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { otherBoxes } from "../sandbox/live/fleetAcross";
 import type { TabFacts } from "../conversations/tabs/tabFacts";
 import type { PendingAction } from "../../features/agents/board/laneDrop";
@@ -202,8 +204,9 @@ export const asStarted = <T extends FleetAgent>(card: T, startedAt: number): T =
     limitResetsAt: undefined,
     limitHeld: undefined,
     next: keptSends(card.next),
-    // Nothing to press while the turn it went with runs, and the lane is this browser's to read, until the daemon's next
-    // card says both.
+    // The turn this press answered is over and the one it started has no run to stop yet, and the lane is this browser's to
+    // read, until the daemon's next card says all three.
+    chat: chatStateOf({ status: `running` }),
     press: undefined,
     board: undefined,
     unfinished: undefined,
@@ -217,6 +220,7 @@ export const asStarted = <T extends FleetAgent>(card: T, startedAt: number): T =
 export const asEnded = <T extends FleetAgent>(card: T, ending: EndingByHand): T => ({
     ...card,
     status: ending,
+    chat: chatStateOf({ status: ending }),
     attention: NO_ATTENTION,
     board: undefined,
     unread: false,
@@ -229,18 +233,8 @@ export const asEnded = <T extends FleetAgent>(card: T, ending: EndingByHand): T 
 export const endedHere = <T extends FleetAgent>(card: T, tab: TabFacts | undefined): T =>
     tab?.ending === undefined ? card : asEnded(card, tab.ending);
 
-// A resume the sandbox promised that a later failure in the same turn took back, as this browser's chat saw it
-// (TabFacts.resumeWithdrawn). The roster keeps reading `resuming` then, so the sidebar called a chat working for 41
-// minutes beside the chat's own "stopped short": drawn instead as the failure the sandbox now holds, as its card will
-// read once it stops saying resuming. Only over `resuming`: any later word from the roster is newer than this.
-// The press the resuming card said (none) is not the failure's: the chat reads its own window's then, as from an older card.
-export const withdrawnHere = <T extends FleetAgent>(card: T, tab: TabFacts | undefined): T =>
-    tab?.resumeWithdrawn === undefined || card.status !== `resuming`
-        ? card
-        : { ...card, status: `error`, failure: tab.resumeWithdrawn.message, failureCode: tab.resumeWithdrawn.error, failureOwn: tab.resumeWithdrawn.own, press: undefined, board: undefined };
-
 // A land between turns: the conflict and failure a settled status carried go with it; only a running turn hides
-// `unfinished`, so it stays, and so does the press the turn left, which the daemon keeps through its land lease too.
+// `unfinished`, so it stays, and so do the press the turn left and what its chat offers, which the daemon keeps through its land lease too.
 const asLanding = <T extends FleetAgent>(card: T): T => ({
     ...card,
     status: `landing`,
@@ -264,7 +258,11 @@ const asLanding = <T extends FleetAgent>(card: T): T => ({
 const asAnswered = <T extends FleetAgent>(card: T, park: keyof AgentAttention | undefined): T => {
     const attention = park === undefined ? card.attention : { ...card.attention, [park]: false };
     const stillParked = attention.plan || attention.question || attention.permission || attention.capability || attention.credential;
-    return { ...card, attention, status: card.status === `awaiting` && !stillParked ? `running` : card.status, board: undefined };
+    const answered: T = { ...card, attention, board: undefined };
+    // Back at work, on the run a Stop still names.
+    return card.status !== `awaiting` || stillParked
+        ? answered
+        : { ...answered, status: `running`, chat: chatStateOf({ status: `running`, run: offerOf(card.chat, `stop`)?.id }) };
 };
 
 // Draws an answer this browser just gave a card in `id`'s chat, until the roster says anything newer about the

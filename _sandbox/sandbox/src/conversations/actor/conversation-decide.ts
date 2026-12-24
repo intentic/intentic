@@ -37,6 +37,7 @@ import {
     type TurnQueue,
 } from "./conversation-queue.js";
 import {
+    claimedRun,
     type ConversationState,
     counted,
     freshRuntime,
@@ -84,8 +85,8 @@ export interface BeginTurn {
     // owner's home conversation, which only the route that verified whose it is says (agent.routes.ts homeTurn).
     readonly fresh?: FreshSession;
     readonly home?: true;
-    // The seal a person's opening is born with (seal/seal-birth.ts); an inherited one wins over it.
-    readonly seal?: Seal;
+    readonly seal?: Seal; // The seal a person's opening is born with (seal/seal-birth.ts); an inherited one wins over it.
+    readonly pickSeen?: number; // The pick it was routed past, by when that was made: the one its begin spends (standing-pick.ts).
 }
 
 // Why a turn does not claim the conversation: a turn or a rewind holds it, or it is archived and no person sent this one.
@@ -463,8 +464,7 @@ const onFrame = (state: ConversationState, frame: AgentEvent, now: number): Deci
     return handler === undefined ? unchanged({ ...state, turn }, undefined) : handler(state, turn, frame);
 };
 
-// The prompt is filed under the session the conversation resumes at once, else held for the frame that mints one. The
-// turn starts unwatched, whatever the last one was.
+// The prompt is filed under the session the conversation resumes at once, else held for the frame that mints one.
 const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: PersistedAgent | undefined): Decision<BeginOutcome> => {
     if (refusesArchived(entry)) {
         return unchanged(state, "archived");
@@ -478,10 +478,10 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
     return {
         state: {
             ...state,
-            phase: { kind: "running", ...opt("run", state.phase.kind === "starting" ? state.phase.run : undefined), startedAt: now, parked: [], stopping: undefined },
+            phase: { kind: "running", ...opt("run", claimedRun(state)), startedAt: now, parked: [], stopping: undefined },
             steered: false,
             turn: {
-                ...freshRuntime(),
+                ...freshRuntime(claimedRun(state)),
                 lastAt: now,
                 promptToFile: session === undefined ? turn.prompt : undefined,
                 endingBefore: endingSetAside(entry?.ending),

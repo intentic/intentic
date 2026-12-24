@@ -29,8 +29,9 @@ export type ConversationStatus = "idle" | "streaming" | "stopping" | "dismissing
 export class Conversation {
     // The error line: this needs the user. Per-turn chat errors land here; account errors live with the accounts.
     readonly error = ref<string | null>(null);
-    // Offer to resume a turn that stopped short (stop, crash, outage, spent allowance); cleared by the next turn.
-    readonly pickUp = ref<PickUp | undefined>();
+    // How the last turn ended as the sandbox's record had it when this window last read it, cleared by the next turn. Read
+    // only where no card says how the chat stands (useChat-view): a card is live in every window, and this is one read old.
+    readonly recordedEnding = shallowRef<PickUp | undefined>();
 
     // Header title for this conversation; null shows "New chat". Derived from the first user message.
     readonly title = ref<string | null>(null);

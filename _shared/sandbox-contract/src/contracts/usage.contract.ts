@@ -80,7 +80,7 @@ export const usageContract = {
             path: "/usage/placement",
             summary: "Which account a turn would run on",
             description:
-                "The account this sandbox would run a turn naming no account on, for this provider and model, right now: the same choice the turn itself makes, with whatever already runs on each account counted.",
+                "The account this sandbox would run a turn naming no account on, for this provider and model, right now: the same choice the turn itself makes, with whatever already runs on each account counted. Name the account a conversation remembers to ask whether its next turn stays there or is moved off it.",
         })
         .input(PlacementQuerySchema)
         .output(PlacementSchema),

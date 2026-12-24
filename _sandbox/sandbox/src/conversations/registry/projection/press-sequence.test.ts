@@ -5,6 +5,7 @@ import { AgentErrorCodeSchema } from "@intentic/sandbox-contract/events/agent-ev
 import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import type { AgentPress } from "@intentic/sandbox-contract/schemas/agent-press";
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import type { AgentStatus } from "@intentic/sandbox-contract/schemas/agents";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { HeldEnding, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -91,11 +92,17 @@ interface CardRead {
     readonly press: AgentPress | undefined;
 }
 
-// The card and the record, read together: the record's `ending` is the card's press, and the card always says one.
+// The card and the record, read together: the record's `ending` is the card's press, and the card always says one. Its
+// `chat` says the same ending, offers a Continue wherever the press carries on, and never one beside a Stop.
 const read = (fleet: PressingFleet, id: string): CardRead => {
     const card = fleet.agents.get(id);
     const press = card?.press;
-    expect([id, endingOf(fleet, id)]).toEqual([id, press?.kind === "continue" ? press.ending : undefined]);
+    const ending = press?.kind === "continue" ? press.ending : undefined;
+    expect([id, endingOf(fleet, id)]).toEqual([id, ending]);
+    if (ending !== undefined) {
+        expect([id, card?.chat]).toEqual([id, { situation: expect.stringMatching(/^(waiting|stopped)$/), offers: [expect.objectContaining({ kind: "continue" })], ending }]);
+    }
+    expect([id, (card?.chat?.offers ?? []).filter(({ kind }) => kind !== "answer").length <= 1]).toEqual([id, true]);
     return { status: card?.status, press };
 };
 
@@ -180,6 +187,18 @@ describe("the card's press through a failure, its hold, the press or re-run, and
         if (left.pressOnly === true) {
             expect(settled.press).not.toMatchObject({ ending: { retries: expect.anything() } });
             expect(fleet.agents.get(id)?.next).toBeUndefined();
+        }
+
+        const chat = fleet.agents.get(id)?.chat;
+        if (left.status === "resuming") {
+            // Coming back by itself: how it ended is said all the same, where a person answers for it, with when it goes.
+            const course = failureCourseOf(code);
+            const reason = course === "outage" ? "outage" : course === "carry" ? "stopped" : undefined;
+            expect([chat?.situation, chat?.ending?.reason]).toEqual(["returning", reason]);
+            // Its sign-in is being renewed: the one hold a press cannot send.
+            expect(offerOf(chat, "continue") === undefined).toBe(course === "remint");
+        } else {
+            expect(chat?.situation).toBe(left.status === "idle" ? "idle" : left.reason === "none" ? "blocked" : "stopped");
         }
 
         if (left.reason === "none") {

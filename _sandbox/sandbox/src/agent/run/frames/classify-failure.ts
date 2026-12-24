@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
-import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { breakArmed, RETRY_LADDER_TRIES, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
@@ -8,10 +8,10 @@ import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
 import type { LimitWay, limitWayOf } from "../../models/limit-way.js";
 import { isKeyRefusalText, isUnmeteredAllowanceText, mentionsSpentAllowance } from "../../../engines/failure-sentences.js";
 import { latestOf, namedPeriod, namedReset } from "../../../usage/reset-sentences.js";
-import { OUTAGE_MAX_ATTEMPTS, type OutageState } from "../../providers/provider-health.js";
+import { OUTAGE_MAX_ATTEMPTS, type OutageState } from "../../../usage/serviceability/provider-health.js";
 import type { VerificationStanding } from "../../verification/agent-verification.js";
 import type { RefreshOptions } from "../../../usage/headroom.js";
-import type { StoredModelRefusal } from "../../../usage/model-refusals.js";
+import type { RefusalReport } from "../../../usage/refusal-ends.js";
 import { opt } from "../../../opt.js";
 import { remintEarned, type RoutedTurn, type TurnInput } from "../../../seams/turn-starter.js";
 import type { HeldTurn } from "../turn/holds/held-turn.js";
@@ -19,7 +19,7 @@ import type { AgentRequest } from "../../providers/agent-request.js";
 import { heldReopensAt } from "../../../conversations/actor/limit-booking.js";
 import type { Attribution } from "./frame-decorators.js";
 import { withClause } from "./frame-clause.js";
-import { refusedModelOf, routedTurn, throttleAsOutage } from "./limits/limit-cause.js";
+import { refusedModelOf, refusingAccount, routedTurn, throttleAsOutage } from "./limits/limit-cause.js";
 import { dressedForMemory, type MemoryDeath } from "./memory-death.js";
 import { namedVerification } from "./verification-sentence.js";
 
@@ -40,7 +40,8 @@ const HANDLED_FAILURE_CODES: ReadonlySet<string> = new Set([
     "account-not-entitled",
     // Kept against the account (translator-verification.ts), so placement skips it until the provider says it is clear.
     "account-not-verified",
-    // Filed against the model (model-refusals.json); happens once, since the picker stops offering it after.
+    // Filed against the account's plan for that model (provider-refusals.json, `plan`); happens once per account, since the
+    // picker stops offering it once every account was refused, and an unnamed turn passes over the ones that were.
     "model-unavailable",
     // Kept as the conversation's ending, so its next turn moves onto the sign-in the key is filed under (key-move.ts).
     "key-refused",
@@ -127,12 +128,12 @@ export interface FailureQueries {
 
 // A record a classification files; the turn performs each fire-and-forget, with its own named failure line.
 export type FailureWrite =
-    | { readonly kind: "provider-refusal"; readonly provider: string; readonly refusal: ProviderRefusal }
+    // A refusal for the one ledger: of the account or its allowance, or of a model its plan does not cover (`plan`), which
+    // says nothing against the account, since the subscription serves its others fine.
+    | { readonly kind: "provider-refusal"; readonly provider: string; readonly refusal: RefusalReport }
     // Re-measures what just refused while it is the freshest signal; unwatched, so a plan at its wall cannot spend the
     // read budget its own number depends on.
     | { readonly kind: "headroom-refresh"; readonly options: RefreshOptions }
-    // The plan does not cover this model: filed against the model, since the subscription serves its others fine.
-    | { readonly kind: "model-refusal"; readonly provider: string; readonly model: string; readonly refusal: StoredModelRefusal }
     // The seat, not the credential: it signs in fine, but the org switched Claude Code off.
     | { readonly kind: "seat-refusal"; readonly account: string; readonly reason: string };
 
@@ -155,19 +156,6 @@ const refusalKind = (event: ErrorFrame): ProviderRefusal["kind"] => {
     }
     return event.code === "rate_limit" || mentionsSpentAllowance(event.message) ? "limit" : "auth";
 };
-
-/* A TRANSLATOR-ROUTED TURN NAMES NO ACCOUNT; EACH OF ITS REQUESTS DOES. The daemon's gateway places every request on one
-   account and files a spent allowance under the account that gave it (translator-gateway.ts), so a turn refused after
-   the gateway filed one for its model files no second copy under no account: that copy stood over every account of the
-   provider, and their verdicts flip-flopped with each reading (2026-11-08). What rides as the turn's account is a label
-   (Codex's "codex-subscription"), the key of no reading: filed under it, a refusal was read as one for an account since
-   disconnected ("gone", refusalVerdict) and its re-read, scoped to that label, read nothing (2026-10-13). So a routed
-   refusal the gateway did not file (a request it had no account to pin to) is filed under no account: it stands over
-   the provider's accounts until a reading after it shows room, and its re-read covers them all.
-   A loop that signs in through a door of its own (Grok Build, Kimi CLI) is not routed: the turn ran on that sign-in, so
-   its refusal is filed under it, or a spent first sign-in would read like every other and keep taking the turns. */
-const refusingAccount = (provider: AgentProvider, harness: AgentHarness, account: string | undefined): string | undefined =>
-    routedTurn(provider, harness) ? undefined : account;
 
 /* The instant a spent allowance's refusal stands until, against every reading: the provider's own. Where its words
    decided the booking (an instant, or a pool it named by length, whose reset the reading holds), the same instant, so the
@@ -197,13 +185,13 @@ const refusalWrites = (event: ErrorFrame, context: FailureContext, reopening: Re
     const kind = refusalKind(event);
     // A spent allowance keeps the provider's own "try again at", so the listing a parent reads next shows it spent
     // until then rather than whatever the forced re-read below reports.
-    const refusal: ProviderRefusal = {
+    const refusal: RefusalReport = {
         at: now,
         kind,
         message: event.message,
         ...actor,
-        ...opt("account", refusingAccount(provider, context.turn.harness, context.attribution.account)),
-        ...opt("model", refusedModelOf(provider, kind, model)),
+        account,
+        model: refusedModelOf(provider, kind, model),
         ...opt("resetsAt", kind === "limit" ? refusalReset(event, context, reopening) : undefined),
         // An allowance no usage endpoint reads (Cursor's team spend limit, a free Grok account's cap): the refusal stands
         // against every reading (ProviderRefusal.unmetered). Codex's "send a request to your admin" is not one
@@ -227,15 +215,21 @@ const filedWrites = (event: ErrorFrame, context: FailureContext, reopening: Reop
     const model = named(context.model);
     // Not the key (dead, out of credit, removed): it refuses every model behind it alike, and hiding this one for a day kept
     // it off the list after a working key replaced the dead one (isKeyRefusalText).
-    const modelRefusal: FailureWrite[] =
-        event.code === "model-unavailable" && model !== undefined && !isKeyRefusalText(event.message)
-            ? [{ kind: "model-refusal", provider: context.provider, model, refusal: { at: context.now, message: event.message } }]
-            : [];
+    // Named for the account whose plan it was (2026-12-23): the turn knew it, and the file this used to go to had no place
+    // for it, so one account's plan hid the model for every account of the provider for a day. A routed turn still
+    // names none: its gateway asked every account before it handed this back, and keeps what each one's plan lacks itself
+    // (translator-models.ts).
+    const lacked = event.code === "model-unavailable" && !isKeyRefusalText(event.message) ? model : undefined;
+    const account = refusingAccount(context.provider, context.turn.harness, context.account);
+    const planRefusal: FailureWrite[] =
+        lacked === undefined
+            ? []
+            : [{ kind: "provider-refusal", provider: context.provider, refusal: { at: context.now, kind: "plan", message: event.message, account, model: lacked } }];
     const seatRefusal: FailureWrite[] =
         event.code === "claude-not-entitled" && context.account !== undefined
             ? [{ kind: "seat-refusal", account: context.account, reason: event.message }]
             : [];
-    return [...refusalWrites(event, context, reopening, gateway), ...modelRefusal, ...seatRefusal];
+    return [...refusalWrites(event, context, reopening, gateway), ...planRefusal, ...seatRefusal];
 };
 
 const logOf = (event: ErrorFrame, context: FailureContext): FailurePlan["log"] => {

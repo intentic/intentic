@@ -57,6 +57,18 @@ const routeOf = (services: Pick<Services, "agents">, conversationId: string, hel
     account: held.input.account ?? services.agents.entry(conversationId)?.profile.account,
 });
 
+// The route a person picked for the hold: its own re-pointing (`onto`), or a pick made while the turn that left it still ran,
+// which stands on the conversation's entry and re-pointed no hold, since there was none yet (standing-pick.ts). Only an
+// account of the provider it was refused on: a pick of another provider says where it goes, not when.
+const pickedRoute = (services: Pick<Services, "agents">, conversationId: string, held: LimitHold): (Route & { readonly account: string }) | undefined => {
+    const route = routeOf(services, conversationId, held);
+    const pick = services.agents.entry(conversationId)?.pick;
+    if (pick?.account !== undefined && pick.provider === route.provider) {
+        return { ...route, account: pick.account, model: pick.model ?? route.model };
+    }
+    return held.onto === undefined ? undefined : { ...route, account: held.onto.account };
+};
+
 // A route found open: due from the instant it was first found so, which the reading keeps while it stays open. A child
 // goes its spread past it (childRerunAt), so siblings refused together do not all go in one second.
 const openRoute = (since: number, spreadFor: string | undefined): HeldReading => {
@@ -199,10 +211,9 @@ const bookedServes = async (services: HeldReadDeps, route: Route, account: strin
  * whatever the conversation's answer, so the answer can be applied to it wherever it is read, synchronously.
  */
 const readHeld = async (services: HeldReadDeps, conversationId: string, held: LimitHold, now: number): Promise<HeldReading> => {
+    const picked = pickedRoute(services, conversationId, held);
     const [route, moving] = await Promise.all([
-        held.onto === undefined
-            ? ownRoute(services, conversationId, held, now)
-            : pickedReading(services, { ...routeOf(services, conversationId, held), account: held.onto.account }, held.reading, now),
+        picked === undefined ? ownRoute(services, conversationId, held, now) : pickedReading(services, picked, held.reading, now),
         moveTo(services, conversationId, held, now),
     ]);
     return { ...route, ...opt("moveTo", moving) };
@@ -214,7 +225,8 @@ export interface HeldVerdict {
     readonly held: HeldRecord;
     // When it goes by itself; absent where only a press sends it.
     readonly booking?: LimitBooking;
-    // Where: a move's account, else a person's pick; absent goes where it was refused.
+    // Where: a move's account, else a person's pick; absent goes where a pick standing on the conversation says
+    // (turn-resume.ts rerunOf), else where it was refused.
     readonly routing?: ResumeRouting;
 }
 
@@ -244,5 +256,7 @@ export const heldVerdict = async (services: HeldReadDeps, conversationId: string
         return undefined;
     }
     const booking = limitBooking(current, policy);
-    return { held: current, ...opt("booking", booking), ...opt("routing", booking === undefined ? undefined : routingOf(current, booking)) };
+    // A pick standing on the conversation is the person's newest word on where its next turn goes, over a move booked at the failure.
+    const says = booking === undefined || services.agents.entry(conversationId)?.pick !== undefined ? undefined : routingOf(current, booking);
+    return { held: current, ...opt("booking", booking), ...opt("routing", says) };
 };

@@ -63,7 +63,7 @@ const statusOf = (entry: OpenChat): CardView[`status`] => {
 const recordedModel = (entry: OpenChat): string | undefined => {
     const { agent, conversation } = entry;
     const provider = agent?.provider ?? conversation.selection.provider.value;
-    const model = agent?.model ?? conversation.activeModel.value ?? conversation.selection.state.value.sentModel ?? conversation.selection.model.value;
+    const model = agent?.model ?? conversation.activeModel.value ?? conversation.selection.sentModel.value ?? conversation.selection.model.value;
     return model !== null && model !== `` ? modelLabelFor(provider, model) : undefined;
 };
 

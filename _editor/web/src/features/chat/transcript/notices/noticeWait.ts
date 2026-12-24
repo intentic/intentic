@@ -1,3 +1,5 @@
+import { chatOf } from "../../../../models/agent-status/chatOf";
+import { clockOffset } from "../../../../models/agent-status/sandboxClock";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
@@ -21,8 +23,14 @@ export const useNoticeWait = (): ((row: ChatMessage) => PendingWait | undefined)
     const { agentById } = useAgents();
     return (row) => {
         switch (row.noticeWait) {
-            case `credentialRenewal`:
-                return clock(conversation.value.failures.credentialRenewal.value?.since, `up`);
+            case `credentialRenewal`: {
+                // The sandbox renewing the sign-in is the sandbox bringing the turn back from no ending a person answers: over
+                // once it runs again or gives up.
+                const card = agentById(conversation.value.conversationId);
+                const chat = card === undefined ? undefined : chatOf(card);
+                const renewing = chat?.situation === `returning` && chat.ending === undefined;
+                return clock(card !== undefined && renewing ? card.updatedAt + clockOffset.value : undefined, `up`);
+            }
             case `chatRoute`:
                 return clock(chatRouteWait(conversation.value)?.since, `up`);
             case `watch`: {

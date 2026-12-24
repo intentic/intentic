@@ -25,6 +25,9 @@ export interface ServiceFacts {
     // The model ids the account runs, where its source can say (TranslatorAccount.models). Absent or empty: unknown,
     // never none.
     readonly models?: readonly string[] | undefined;
+    // The model ids the provider refused this account because its plan lacks them (the daemon's ledger, provider-refusals.ts
+    // `plan`). Off its plan each, and nothing against the account itself: it serves its other models as before.
+    readonly refusedModels?: readonly string[] | undefined;
 }
 
 /** Every refusal on file for one provider: what its accounts are judged against, each standing until something answers it. */

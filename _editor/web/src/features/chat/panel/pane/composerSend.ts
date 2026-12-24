@@ -289,9 +289,9 @@ export const useComposerSend = (host: SendHost) => {
     const { live, stoppable, parked, planMessage, askMessage } = composerTurn(view);
     const t = useT();
     const later = laterPick(host);
-    // Running only while something counts down to a named instant (an allowance reset, a booked time); nothing else here
-    // is timed.
-    const paneNow = useNow(() => pickUp.value?.readyAt !== undefined || view.spentReopensAt.value !== undefined || later.value?.kind === `at`);
+    // Running only while something counts down to a named instant (an allowance reset, a press's rest after a refusal, a
+    // booked time); nothing else here is timed.
+    const paneNow = useNow(() => pickUp.value?.readyAt !== undefined || pickUp.value?.coolUntil !== undefined || view.spentReopensAt.value !== undefined || later.value?.kind === `at`);
     // When the account this send would run on reopens (ms), while that is still ahead; a reset the clock has passed is a
     // stale reading, and a plain send is the honest press for it. The rule every press that starts an agent reads too
     // (runServing.ts), so a run button and this Send cannot judge one model differently.

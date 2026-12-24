@@ -4,6 +4,7 @@ import type { SecretInventoryEntry } from "@intentic/sandbox-contract/schemas/se
 import type { Logger } from "pino";
 import type { Services } from "../../composition.js";
 import type { ProviderDeps } from "../../runtimes/runtime-table.js";
+import { accountFactsOf, type ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { mergeSupersededAccounts } from "./accounts/account-identity.js";
 import type { BootRole, ProviderCatalog, ProviderModule, SharedProviderReads } from "./provider-module.js";
 
@@ -24,7 +25,7 @@ const sharedProviderReads = (services: Pick<Services, "cliProxy">): SharedProvid
 // this record is itself one of its members.
 export const providerCatalogsOf = (
     modules: readonly ProviderModule<ProviderDeps>[],
-    services: () => ProviderDeps & Pick<Services, "modelRefusals"> & Partial<Pick<Services, "logger">>,
+    services: () => ProviderDeps & ServiceabilityDeps,
 ): Record<NativeProvider, ProviderCatalog> => {
     const changes = createCatalogChangeLog();
     return Object.fromEntries(
@@ -72,16 +73,37 @@ export const createCatalogChangeLog = (): { readonly note: (logger: Pick<Logger,
     };
 };
 
-// Catalog minus models this sandbox's credentials can't run; a refusal (agent.routes.ts) removes a row until it's no
-// longer refused. Never empties the list or leaves the default on a refused row. Only a model the plan does not cover
-// at all is dropped: one whose allowance is spent comes back on its own, and every surface judges that from the accounts
-// and the refusals on file (plan-pools.ts fleetCapacity), never from a mark on the catalog.
+/* The models no connected account of a provider could run, by the plans' own refusals on file (provider-refusals.ts
+   `plan`): one refused with no account named, since nothing says which account that was, and one every connected account
+   was refused by name. Until 2026-12-23 no refusal named its account, so a model one account's plan lacked was hidden from
+   every other account's turns for a day. The accounts are read only where a refusal names one, which is nearly never;
+   accounts that cannot be read, or none connected, hide nothing by name, since any of them might run it. */
+const unservedModels = async (services: ServiceabilityDeps, provider: NativeProvider): Promise<ReadonlySet<string>> => {
+    const refusals = await services.providerRefusals.offPlan(provider);
+    const everyone = refusals.flatMap(({ account, model }) => (account === undefined ? [model] : []));
+    const named = refusals.filter(({ account }) => account !== undefined);
+    if (named.length === 0) {
+        return new Set(everyone);
+    }
+    const accounts = await accountFactsOf(services, provider).catch((error: Error) => {
+        services.logger?.warn({ err: error, provider }, "model catalog: the accounts could not be read, so no model is hidden by the ones refused it");
+        return [];
+    });
+    const refusedOn = (model: string): ReadonlySet<string | undefined> => new Set(named.flatMap((refusal) => (refusal.model === model ? [refusal.account] : [])));
+    const byAll = named.map(({ model }) => model).filter((model) => accounts.length > 0 && accounts.every(({ account }) => refusedOn(model).has(account)));
+    return new Set([...everyone, ...byAll]);
+};
+
+// Catalog minus models no connected account's plan runs (unservedModels), each until its refusal ends or is answered.
+// Never empties the list or leaves the default on a refused row. Only a model the plan does not cover at all is dropped:
+// one whose allowance is spent comes back on its own, and every surface judges that from the accounts and the refusals on
+// file (plan-pools.ts fleetCapacity), never from a mark on the catalog.
 export const servedModels = async (
-    services: Pick<Services, "modelRefusals">,
+    services: ServiceabilityDeps,
     provider: NativeProvider,
     catalog: Promise<{ models: Model[]; default: string }>,
 ): Promise<{ models: Model[]; default: string }> => {
-    const [served, refused] = await Promise.all([catalog, services.modelRefusals.refused(provider)]);
+    const [served, refused] = await Promise.all([catalog, unservedModels(services, provider)]);
     const models = served.models.filter((model) => !refused.has(model.id));
     if (refused.size === 0 || models.length === 0) {
         return served;

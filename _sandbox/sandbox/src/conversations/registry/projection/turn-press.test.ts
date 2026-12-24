@@ -39,19 +39,20 @@ const REASON_OF_COURSE = {
     note: undefined,
 } as const satisfies Record<FailureCourse, HeldEnding | undefined>;
 
-// The held turn as an ending says it: whether it ran, what each way on costs, where a booked move takes it, and that
-// only a press sends it again.
-const heldSaid = (held: HeldRecord): NonNullable<TurnEnding["held"]> => ({
+// The held turn as an ending says it: whether it ran, what each way on costs, where the card's own re-run moves it, and
+// that only a press sends it again.
+const heldSaid = (held: HeldRecord, next: AgentNext | undefined): NonNullable<TurnEnding["held"]> => ({
     ran: held.ran,
     ...opt("contextTokens", held.contextTokens),
     ...opt("handoffTokens", held.handoffTokens),
-    ...opt("moving", held.move?.account),
+    ...opt("moving", next?.kind === "rerun" ? next.onto : undefined),
     ...opt("pressOnly", held.pressOnly === true ? true : undefined),
 });
 
 // The spec, field by field: a Stop or a killed daemon carries on in the session (no hold said, as the record always
 // said); an error carries on by its course; an outage names nothing held, since its breaker owns the re-run; a stopped
-// hold counts the ladder's rungs unless only a press sends it; a spent allowance states its reset and its booking.
+// hold counts the ladder's rungs unless only a press sends it; a spent allowance states its reset; and each but a flagged
+// turn, which nothing re-runs, states its booking.
 const spec = (card: EndingFacts, held: HeldRecord | undefined, now: number): TurnEnding | undefined => {
     if (card.status === "stopped" || card.status === "interrupted") {
         return { reason: "stopped" };
@@ -60,25 +61,23 @@ const spec = (card: EndingFacts, held: HeldRecord | undefined, now: number): Tur
     if (reason === undefined) {
         return undefined;
     }
-    if (reason === "outage") {
-        return { reason };
-    }
-    const climbed = held !== undefined && held.reason === "stopped" && held.pressOnly !== true && held.tries > 0;
-    const kept: Pick<TurnEnding, "held" | "retries"> = {
-        ...opt("held", held === undefined ? undefined : heldSaid(held)),
-        ...opt("retries", climbed ? { made: held.tries, max: RETRY_LADDER_TRIES } : undefined),
-    };
-    if (reason !== "limit") {
-        return { reason, ...kept };
-    }
     const rerun = card.next?.kind === "rerun" ? card.next : undefined;
-    return {
-        reason,
-        ...opt("resetsAt", card.limitResetsAt),
-        ...kept,
+    const booked: Pick<TurnEnding, "scheduled" | "nextAt"> = {
         ...opt("scheduled", rerun === undefined ? undefined : true),
         ...opt("nextAt", rerun !== undefined && rerun.at > now ? Math.ceil(rerun.at / 1000) : undefined),
     };
+    if (reason === "outage") {
+        return { reason, ...booked };
+    }
+    const climbed = held !== undefined && held.reason === "stopped" && held.pressOnly !== true && held.tries > 0;
+    const kept: Pick<TurnEnding, "held" | "retries"> = {
+        ...opt("held", held === undefined ? undefined : heldSaid(held, card.next)),
+        ...opt("retries", climbed ? { made: held.tries, max: RETRY_LADDER_TRIES } : undefined),
+    };
+    if (reason === "flagged") {
+        return { reason, ...kept };
+    }
+    return { reason, ...(reason === "limit" ? opt("resetsAt", card.limitResetsAt) : {}), ...kept, ...booked };
 };
 
 const INPUT = { conversationId: "c1", prompt: "Fix the parser" };

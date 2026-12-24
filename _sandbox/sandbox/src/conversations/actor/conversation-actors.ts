@@ -3,6 +3,8 @@ import type { ActiveTurn } from "../../agent/checkpoints/agent-steering.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import { recordConversationPrompt, recordPrompt } from "../../sessions/search/transcript-search.js";
 import type { PersistedAgent, PriorEnding } from "../registry/agents-store.js";
+import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
 import { type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type ReplyOf, type SettleFlush } from "./conversation-decide.js";
 import { createHoldingsIndex, type Holding, type Holdings, type Share, STEER_HEARD, turnsArrive } from "./conversation-holdings.js";
 import { type Booking, bookingOfItem, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
@@ -18,6 +20,8 @@ import type { StoredLimitHold } from "./limit-hold.js";
 // The registry's half an actor writes through: the persisted entries, the roster broadcast, and the land probes.
 export interface ConversationBooks {
     readonly entry: (id: string) => PersistedAgent | undefined;
+    // ConversationActors.picked, read off the entry: the rule is the registry's (pick/standing-pick.ts pickedRouting).
+    readonly picked: (held: HeldTurn) => ResumeRouting | undefined;
     // The turn's entry, and the run's journal row with it when one was filed; the next `persist` writes both as one.
     readonly open: (turn: BeginTurn, now: number, inFlight: JournalledTurn | undefined) => void;
     // The entry a scheduled send opens before any turn runs, resting idle; nothing for a conversation that has one.
@@ -69,6 +73,9 @@ export interface ConversationActors {
     // What waits for the conversation's next turn, read back from its entry by the first ask after a restart.
     readonly queued: (conversationId: string) => TurnQueue;
     readonly running: (conversationId: string) => boolean;
+    // Where a held turn goes again when nobody says otherwise: a person's pick made since (registry/pick/standing-pick.ts), or
+    // undefined for where it was refused.
+    readonly picked: (held: HeldTurn) => ResumeRouting | undefined;
     // Whether a turn would be refused as archived (refusesArchived), asked before a run is made for it.
     readonly archived: (conversationId: string) => boolean;
     // Narrower than `running`: a park or a chosen ending already counts as quiet enough to rebase under.
@@ -178,6 +185,15 @@ const effectsOn = (books: ConversationBooks): { readonly [K in ConversationEffec
     "queue-written": (id, effect) => books.queue(id, effect.queue),
     "hold-written": (id, effect) => books.hold(id, effect.hold),
 });
+
+// What waits for a conversation (ConversationActors.queued). An actor is made only for one whose entry kept something
+// waiting: asking must not leave a trace.
+const queuedIn =
+    (actors: ReadonlyMap<string, Actor>, books: Pick<ConversationBooks, "entry">, actorOf: (id: string) => Actor) =>
+    (id: string): TurnQueue => {
+        const stored = books.entry(id)?.queue;
+        return actors.get(id)?.state.queue ?? (stored === undefined || stored.items.length === 0 ? (stored ?? NO_QUEUE) : actorOf(id).state.queue);
+    };
 
 // Whether a turn on the conversation would be refused as archived, read off the same entry `begin` reads.
 const archivedIn =
@@ -319,14 +335,9 @@ export const createConversationActors = (books: ConversationBooks): Conversation
         send,
         observe: observing.observe,
         state: (id) => actors.get(id)?.state,
-        // An actor is made only for a conversation whose entry kept something waiting: asking must not leave a trace.
-        queued: (id) => {
-            const stored = books.entry(id)?.queue;
-            return (
-                actors.get(id)?.state.queue ?? (stored === undefined || stored.items.length === 0 ? (stored ?? NO_QUEUE) : actorOf(id).state.queue)
-            );
-        },
+        queued: queuedIn(actors, books, actorOf),
         running,
+        picked: books.picked,
         archived: archivedIn(books),
         writing: (id) => {
             const actor = actors.get(id);

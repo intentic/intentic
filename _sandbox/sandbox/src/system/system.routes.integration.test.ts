@@ -944,7 +944,8 @@ test("events: a connection asking for capacity is sent each provider's judged ca
         const capacity = asked.at(-1);
         expect(capacity?.kind === "capacity" ? { provider: capacity.capacity.provider, refusals: capacity.capacity.refusals, accounts: capacity.capacity.accounts } : capacity).toEqual({
             provider: "cursor",
-            refusals: [refused],
+            // With the end it was filed with, which a window shows and an older one ignores.
+            refusals: [{ ...refused, until: expect.any(Number) }],
             accounts: [],
         });
         const unasked = await kindsUntil(false, (frame) => frame.kind === "heartbeat");

@@ -28,8 +28,9 @@ const fakeServices = (root: string): Services =>
     unstubbed<Services>("services", {
         // Heard by nobody: what reacts to a wake's settled run is composition's to subscribe.
         events: createDomainEvents(() => {}),
-        // Real actors under a wake's detached run (turn-runs.ts): the archived check, and the run it holds while live.
-        conversations: memoryFleet().conversations,
+        // Real actors under a wake's detached run (turn-runs.ts): the archived check, and the run it holds while live. The
+        // record beside them is read for a pick standing on the conversation (standing-pick.ts).
+        ...memoryFleet(),
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
         // The owner's guardrails as a fresh sandbox has them (Comfort): a wake's gate reads `outside.strangers`.

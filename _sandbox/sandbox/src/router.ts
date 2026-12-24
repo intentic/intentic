@@ -124,6 +124,7 @@ import { createOffloadRoutes } from "./offload/offload.routes.js";
 import { createAccessProfilesRoutes } from "./access/access-profiles.routes.js";
 import { createServicesRoutes } from "./access/services.routes.js";
 import { createAgentContinueRoutes } from "./agent/routes/agent-continue.routes.js";
+import { createAgentPickRoutes } from "./agent/routes/agent-pick.routes.js";
 import { createAgentQueueRoutes } from "./agent/routes/agent-queue.routes.js";
 import { createWorkspaceRoutes } from "./workspace/workspace.routes.js";
 import { createWorkspaceTicketRoutes } from "./workspace/workspace-tickets.routes.js";
@@ -290,7 +291,7 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     accounts: createAccountsRoutes(services),
     activity: createActivityRoutes(services),
     audit: createAuditRoutes(services),
-    agent: { ...createAgentRoutes(services), ...createAgentContinueRoutes(services), ...createAgentQueueRoutes(services) },
+    agent: { ...createAgentRoutes(services), ...createAgentContinueRoutes(services), ...createAgentPickRoutes(services), ...createAgentQueueRoutes(services) },
     agents: { ...createAgentsRoutes(services), ...createAttentionRoutes(services), ...createHomeFreshRoutes(services) },
     automations: createAutomationsRoutes(services),
     // A read-only checkout of where a conversation's work started, for the `base` command's before-and-after.

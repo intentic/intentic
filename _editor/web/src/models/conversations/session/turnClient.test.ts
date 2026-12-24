@@ -1,5 +1,6 @@
 import { STATE_DIR } from "@intentic/constants";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
+import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { ConversationQueue, MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
@@ -17,7 +18,7 @@ import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { runningTurn } from "../../../testing/runningTurn";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
-import type { PickUp } from "../endings/pickUp";
+import type { PickUp, PressedOn } from "../endings/pickUp";
 import { reopenBooking, type SendLater } from "../drafts/sendLater";
 import type { TurnFailures } from "../endings/turnFailures";
 import type { BranchLink, ForkLink, FreshLink, SessionRef, TurnSettings } from "../run/turnRequest";
@@ -38,11 +39,12 @@ const stop = jest.fn<SandboxRpc["agent"]["stop"]>();
 const resume = jest.fn<SandboxRpc["agent"]["resume"]>();
 const queueResume = jest.fn<SandboxRpc["agent"]["queueResume"]>();
 const queueRemove = jest.fn<SandboxRpc["agent"]["queueRemove"]>();
+const chooseHandoff = jest.fn<SandboxRpc["agent"]["chooseHandoff"]>();
 const switchAccount = jest.fn<SandboxRpc["agent"]["switchAccount"]>();
 const queueSchedule = jest.fn<SandboxRpc["agent"]["queueSchedule"]>();
 const queueContinue = jest.fn<SandboxRpc["agent"]["queueContinue"]>();
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
-    sandboxRpc: fakeSandboxRpc({ agent: { run, attach, stop, resume, queueResume, queueRemove, switchAccount, queueSchedule, queueContinue } }),
+    sandboxRpc: fakeSandboxRpc({ agent: { run, attach, stop, resume, queueResume, queueRemove, chooseHandoff, switchAccount, queueSchedule, queueContinue } }),
 }));
 // Reading a chat again (useChat-sessions.hydrateOnce), and the open chats it is found among, by the client it holds.
 const hydrateOnce = jest.fn();
@@ -64,6 +66,8 @@ const SETTINGS: TurnSettings = {
     thinking: false,
     fast: false,
 };
+// A Continue press on a turn the sandbox holds behind a spent allowance, as the card offered it.
+const HELD: PressedOn = { pickUp: { reason: `limit`, held: { ran: true } }, offer: `r1` };
 const FILE = { name: `shot.png`, path: `${STATE_DIR}/a/shot.png` };
 const REFUSAL = `The free allowance is spent.`;
 
@@ -142,7 +146,7 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
             routingPicked: shallowRef(false),
             ...selection,
         }),
-        failures: unstubbed<TurnFailures>(`failures`, { cancelProbe: jest.fn(), clear: jest.fn(), armRenewalProbe: jest.fn(), settled: jest.fn(), failedTurn: false }),
+        failures: unstubbed<TurnFailures>(`failures`, { clear: jest.fn(), settled: jest.fn(), failedTurn: false }),
         title: ref<string | null>(null),
         isolated: ref(true),
         runner: ref<string | undefined>(),
@@ -153,7 +157,7 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
         pendingFreshOf: ref<FreshLink | undefined>(),
         pendingFromBranch: ref<BranchLink | undefined>(),
         error,
-        pickUp: ref<PickUp | undefined>(),
+        recordedEnding: shallowRef<PickUp | undefined>(),
         session,
         agentTerminal: ref<string | undefined>(),
         agentBrowser: ref<string | undefined>(),
@@ -312,7 +316,7 @@ describe(`a run's lifecycle`, () => {
         }
     });
 
-    it(`ends an errand stopped while its words are composed here, sending nothing and arming no way back`, async () => {
+    it(`ends an errand stopped while its words are composed here, sending nothing and cutting no turn short`, async () => {
         const { client, host, phases } = clientOf();
         const started = client.startErrand(
             `Resolving the conflict`,
@@ -328,7 +332,7 @@ describe(`a run's lifecycle`, () => {
         expect(run).not.toHaveBeenCalled();
         expect(stop).not.toHaveBeenCalled();
         expect(host.transcript.messages.value).toEqual([]);
-        expect(host.pickUp.value).toBeUndefined();
+        expect(client.cutShort.value).toBe(false);
     });
 
     it(`sends an errand's words once composed, through the same phases as any send`, async () => {
@@ -415,14 +419,14 @@ describe(`a run's lifecycle`, () => {
         expect(phases).toEqual([]);
     });
 
-    it(`arms the way back when the reader stops a run the daemon took, and asks the daemon to stop that run`, () => {
-        const { client, host } = clientOf();
+    it(`asks the daemon to stop the run it named when the reader stops it`, () => {
+        const { client } = clientOf();
         stop.mockImplementation(async () => ({ stopped: true }));
         runningTurn(client, 4_000, `r4`);
 
         client.stop();
 
-        expect(host.pickUp.value).toEqual({ reason: `stopped` });
+        expect(client.ending.value).toBe(`stop`);
         expect(stop.mock.calls[0]?.[0]).toEqual({ conversationId: `c1`, run: `r4` });
     });
 
@@ -497,8 +501,8 @@ describe(`a run's lifecycle`, () => {
 
     // A first turn's ack can take a while (its worktree is made first): a Stop pressed before it still leaves a way back
     // once the ack says the daemon took the turn.
-    it(`arms the way back for a send stopped before its ack, once the ack says the daemon took it`, async () => {
-        const { client, host } = clientOf();
+    it(`says a send stopped before its ack was cut short, once the ack says the daemon took it`, async () => {
+        const { client } = clientOf();
         let ack: ((receipt: MessageReceipt) => void) | undefined;
         run.mockImplementation(() => new Promise((resolve) => (ack = resolve)));
         stop.mockImplementation(async () => ({ stopped: true }));
@@ -507,21 +511,21 @@ describe(`a run's lifecycle`, () => {
         await Promise.resolve();
 
         client.stop();
-        expect(host.pickUp.value).toBeUndefined();
+        expect(client.cutShort.value).toBe(false);
         ack?.({ delivered: `started`, run: `r6` });
         await sending;
 
-        expect(host.pickUp.value).toEqual({ reason: `stopped` });
+        expect(client.cutShort.value).toBe(true);
     });
 
-    it(`stops nothing when nothing runs, and arms no way back for a turn the daemon never took`, () => {
-        const { client, host } = clientOf();
+    it(`stops nothing when nothing runs, and cuts nothing short that the daemon never took`, () => {
+        const { client } = clientOf();
 
         client.stop();
-        expect(host.pickUp.value).toBeUndefined();
-
         client.endedByReader(`dismiss`);
-        expect(host.pickUp.value).toBeUndefined();
+
+        expect(client.cutShort.value).toBe(false);
+        expect(stop).not.toHaveBeenCalled();
     });
 
     it(`sees each tool card first once per turn`, () => {
@@ -532,71 +536,101 @@ describe(`a run's lifecycle`, () => {
         expect(client.firstSight(`t2`)).toBe(true);
     });
 
-    it(`acknowledges Continue immediately and sends a held turn only once while resume is pending`, async () => {
-        const { client, host } = clientOf();
-        host.pickUp.value = { reason: `limit`, held: { ran: true } };
-        const answer = Promise.withResolvers<{ run: string }>();
-        resume.mockImplementationOnce(() => answer.promise);
-        attach.mockImplementation(async () => attached(`r-continue`, 4_000, `clean the sandbox`));
-
-        const first = client.continueTurn();
-        const second = client.continueTurn();
-        expect(client.continuing.value).toBe(true);
-        expect(client.streaming.value).toBe(false);
-        expect(resume).toHaveBeenCalledTimes(1);
-
-        answer.resolve({ run: `r-continue` });
-        await Promise.all([first, second]);
-        expect(client.continuing.value).toBe(false);
-        expect(resume).toHaveBeenCalledTimes(1);
-        expect(run).not.toHaveBeenCalled();
-    });
-
-    it(`deduplicates Continue while starting a turn the daemon no longer holds`, async () => {
-        const { client, host } = clientOf();
-        host.pickUp.value = { reason: `stopped` };
+    // The one command (agent.run `continues`): what the press was made on goes back with it, and the sandbox decides
+    // between the turn it holds and going on in the session.
+    it(`carries a turn on in one command, naming the offer it was made on, and follows what starts`, async () => {
+        const { client } = clientOf();
         const answer = Promise.withResolvers<MessageReceipt>();
         run.mockImplementationOnce(() => answer.promise);
         attach.mockImplementation(async () => attached(`r-continue`, 4_000, `clean the sandbox`));
 
-        const first = client.continueTurn();
-        const second = client.continueTurn();
+        const first = client.continueTurn({ carry: true, handoff: `summary` }, HELD);
+        const second = client.continueTurn({}, HELD);
         await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-        expect(client.continuing.value).toBe(true);
+        expect([client.continuing.value, client.streaming.value]).toEqual([true, false]);
         answer.resolve({ delivered: `started`, run: `r-continue` });
         await Promise.all([first, second]);
-        expect(run).toHaveBeenCalledTimes(1);
+
         expect(client.continuing.value).toBe(false);
+        expect(run.mock.calls.map(([{ continues, offer, carry, handoff }]) => ({ continues, offer, carry, handoff }))).toEqual([
+            { continues: true, offer: `r1`, carry: true, handoff: `summary` },
+        ]);
+        expect(resume).not.toHaveBeenCalled();
+        expect(attach).toHaveBeenCalledTimes(1);
+    });
+
+    it(`goes on by the hand-off the card says was picked, or the one still on its way to the sandbox`, async () => {
+        const { client } = clientOf();
+        const chosen: PressedOn = {
+            pickUp: { reason: `limit`, held: { ran: true, handoff: { suggested: `carry`, basis: `size`, carry: {}, trim: { tokens: 9_000, cleared: 4 }, chosen: `trim` } } },
+            offer: `r1`,
+        };
+        answers({ delivered: `queued` }, { delivered: `queued` });
+        await client.continueTurn({}, chosen);
+
+        const saved = Promise.withResolvers<{ ok: true }>();
+        chooseHandoff.mockImplementationOnce(() => saved.promise);
+        const picking = client.chooseHandoff(`summary`);
+        await client.continueTurn({}, chosen);
+        saved.resolve({ ok: true });
+        await picking;
+
+        expect(run.mock.calls.map(([{ handoff }]) => handoff)).toEqual([`trim`, `summary`]);
     });
 
     it(`shows a continuation error and releases the press for a later retry`, async () => {
         const { client, host } = clientOf();
-        host.pickUp.value = { reason: `limit`, held: { ran: true } };
-        const resuming = jest.spyOn(client, `resumeHeldTurn`).mockRejectedValueOnce(new Error(`Connection lost`));
-        await client.continueTurn();
-        expect(host.error.value).toBe(`Connection lost`);
-        expect(client.continuing.value).toBe(false);
+        run.mockRejectedValueOnce(new SandboxHttpError(500, `Could not start the turn.`));
+        await client.continueTurn({}, HELD);
+        expect([host.error.value, client.continuing.value]).toEqual([`Could not start the turn.`, false]);
 
-        resuming.mockRestore();
-        resume.mockImplementationOnce(async () => ({ run: `r-retry` }));
+        answers({ delivered: `started`, run: `r-retry` });
         attach.mockImplementation(async () => attached(`r-retry`, 4_000, `clean the sandbox`));
-        await client.continueTurn();
-        expect(resume).toHaveBeenCalledTimes(1);
-        expect(client.continuing.value).toBe(false);
-        expect(host.error.value).toBeNull();
+        await client.continueTurn({}, HELD);
+        expect(run).toHaveBeenCalledTimes(2);
+        expect([host.error.value, client.continuing.value]).toEqual([null, false]);
+    });
+
+    // The refusal of a press made on an older picture: whatever the conversation went on to is followed, and with nothing
+    // running there the refusal is said instead, in the reader's words.
+    it(`follows the run a refused press lost to, and says the refusal where none runs`, async () => {
+        const lost = clientOf();
+        run.mockRejectedValueOnce(new SandboxHttpError(409, CONTINUE_MOVED_ON));
+        attach.mockImplementation(async () => attached(`r-theirs`, 4_000, `clean the sandbox`));
+        await lost.client.continueTurn({}, HELD);
+        expect([lost.host.error.value, attach.mock.calls.length]).toEqual([null, 1]);
+
+        const stale = clientOf();
+        run.mockRejectedValueOnce(new SandboxHttpError(409, CONTINUE_MOVED_ON));
+        attach.mockRejectedValueOnce(new SandboxHttpError(404, `no turn is running`));
+        await stale.client.continueTurn({}, HELD);
+        expect(stale.host.error.value).toBe(`This chat has moved on since that Continue was shown, so nothing was started.`);
+    });
+
+    // A sandbox older than the offer (compat): its held turn is sent again at a door of its own.
+    it(`sends an older sandbox's held turn again at its own door, once, and carries on in the session where it holds none`, async () => {
+        const { client } = clientOf();
+        const older: PressedOn = { pickUp: { reason: `limit`, held: { ran: true } } };
+        resume.mockImplementation(async () => ({ run: `r-held` }));
+        attach.mockImplementation(async () => attached(`r-held`, 4_000, `clean the sandbox`));
+        await Promise.all([client.continueTurn({}, older), client.continueTurn({}, older)]);
+        expect([resume.mock.calls.length, run.mock.calls.length]).toEqual([1, 0]);
+
+        answers({ delivered: `started`, run: `r-carry` });
+        attach.mockImplementation(async () => attached(`r-carry`, 5_000, `clean the sandbox`));
+        await client.continueTurn({}, { pickUp: { reason: `stopped` } });
+        expect([resume.mock.calls.length, run.mock.calls.length]).toEqual([1, 1]);
+        expect(run.mock.calls[0]?.[0].offer).toBeUndefined();
     });
 
     for (const status of [400, 403, 500]) {
-        it(`keeps a held turn and shows the resume refusal (${status}) without starting another turn`, async () => {
+        it(`shows an older sandbox's refusal to resume (${status}) without starting another turn`, async () => {
             const { client, host } = clientOf();
-            host.pickUp.value = { reason: `stopped`, held: { ran: true } };
             resume.mockRejectedValueOnce(new SandboxHttpError(status, `The held turn could not be resumed.`));
 
-            await client.continueTurn();
+            await client.continueTurn({}, { pickUp: { reason: `stopped`, held: { ran: true } } });
 
-            expect(host.error.value).toBe(`The held turn could not be resumed.`);
-            expect(host.pickUp.value).toEqual({ reason: `stopped`, held: { ran: true } });
-            expect(client.continuing.value).toBe(false);
+            expect([host.error.value, client.continuing.value]).toEqual([`The held turn could not be resumed.`, false]);
             expect(run).not.toHaveBeenCalled();
             expect(attach).not.toHaveBeenCalled();
         });
@@ -618,153 +652,111 @@ describe(`a run's lifecycle`, () => {
     // names it, as intent, like a send would.
     it(`presses Continue naming no account on the one the conversation runs on, and a pick that leaves it`, async () => {
         const session: SessionRef = { id: `s-1`, provider: `claude`, account: `acct-now`, harness: `native` };
-        resume.mockImplementation(async () => ({ run: `r-press` }));
-        attach.mockImplementation(async () => attached(`r-press`, 4_000, `clean the sandbox`));
+        answers({ delivered: `queued` }, { delivered: `queued` });
 
         const bound = clientOf({ ...SETTINGS, account: `acct-now` });
         bound.host.session.value = session;
-        bound.host.pickUp.value = { reason: `limit`, held: { ran: true } };
-        expect(await bound.client.resumeHeldTurn()).toBe(true);
-        expect(resume.mock.calls.at(-1)?.[0]).toEqual({
-            conversationId: `c1`,
-            routing: { agent: `claude`, harness: `native`, model: `opus`, effort: `high` },
-        });
+        await bound.client.continueTurn({}, HELD);
+        expect(run.mock.calls.at(-1)?.[0].account).toBeUndefined();
         expect(bound.host.session.value).toEqual(session);
 
         const picked = clientOf({ ...SETTINGS, account: `acct-other` });
         picked.host.session.value = session;
-        picked.host.pickUp.value = { reason: `limit`, held: { ran: true } };
-        expect(await picked.client.resumeHeldTurn({ carry: true })).toBe(true);
-        expect(resume.mock.calls.at(-1)?.[0]).toEqual({
-            conversationId: `c1`,
-            routing: { agent: `claude`, harness: `native`, account: `acct-other`, model: `opus`, effort: `high`, carry: true },
+        await picked.client.continueTurn({ carry: true }, HELD);
+        expect(run.mock.calls.at(-1)?.[0]).toMatchObject({ account: `acct-other`, carry: true, offer: `r1` });
+    });
+
+    // A chat held on a spent account, moved to another one from its card, with the moves the window made of it in order: by
+    // the press that names its offer, and by the door an older sandbox has for it (compat).
+    const OLDER_HELD: PressedOn = { pickUp: { reason: `limit`, held: { ran: true } } };
+    type Started = Promise<{ delivered: `started`; run: string }>;
+    for (const { by, from, door, hold, asked } of [
+        { by: `the press itself`, from: HELD, door: run, hold: (once: Started) => run.mockImplementationOnce(() => once), asked: { conversationId: `c1`, continues: true, offer: `r1`, account: `acct-room`, accountPicked: true, carry: false } },
+        { by: `an older sandbox's switch`, from: OLDER_HELD, door: switchAccount, hold: (once: Started) => switchAccount.mockImplementationOnce(() => once), asked: { conversationId: `c1`, account: `acct-room`, run: true, carry: false } },
+    ] as const) {
+        describe(`moved to another account by ${by}`, () => {
+            const movedChat = () => {
+                door.mockReset();
+                const answer = Promise.withResolvers<{ delivered: `started`; run: string }>();
+                hold(answer.promise);
+                const applied: string[] = [];
+                const made = clientOf(SETTINGS, { apply: jest.fn((action: PickAction) => void applied.push(action.kind)) });
+                watch(made.client.streaming, (live) => void applied.push(live ? `opened` : `closed`), { flush: `sync` });
+                made.host.registered.value = true;
+                made.host.session.value = { id: `s-left`, provider: `claude`, account: `acct-spent`, harness: `native` };
+                return { ...made, applied, answer };
+            };
+
+            // The card stands until the moved turn opens here. On the new account from the press on, it read that account as
+            // the one to leave and offered the next one along (2026-12-24).
+            it(`takes the account as its turn opens here, and moves it once however often it is pressed`, async () => {
+                const { client, host, applied, answer } = movedChat();
+                attach.mockImplementation(async () => attached(`r-moved`, 4_000, `clean the sandbox`));
+
+                const first = client.continueOn(from, `acct-room`, false);
+                expect(client.continuing.value).toBe(true);
+                expect(await client.continueOn(from, `acct-third`, false)).toBe(true);
+                expect(applied).toEqual([]);
+                expect(host.session.value?.id).toBe(`s-left`);
+
+                answer.resolve({ delivered: `started`, run: `r-moved` });
+                expect(await first).toBe(true);
+                expect(applied.slice(0, 3)).toEqual([`accountMoved`, `rerun`, `opened`]);
+                expect(applied.filter((kind) => kind === `accountMoved`)).toHaveLength(1);
+                expect(host.session.value).toBeUndefined();
+                expect(client.continuing.value).toBe(false);
+                expect(door).toHaveBeenCalledTimes(1);
+                expect(door.mock.calls[0]?.[0]).toMatchObject(asked);
+            });
+
+            it(`stays on its account and session when the move is refused, saying why`, async () => {
+                const { client, host, applied, answer } = movedChat();
+                answer.reject(new SandboxHttpError(403, `That account is not yours to use.`));
+
+                expect(await client.continueOn(from, `acct-room`, false)).toBe(true);
+                expect(applied).toEqual([]);
+                expect(host.session.value?.id).toBe(`s-left`);
+                expect(host.error.value).toBe(`That account is not yours to use.`);
+                expect(client.continuing.value).toBe(false);
+            });
+
+            // The roster can say the turn runs before the move is answered, and the pane then attaches to it first.
+            it(`keeps the session the moved turn opened when another attach drew it before the move was answered`, async () => {
+                const { client, host, applied, answer } = movedChat();
+                const closed = Promise.withResolvers<void>();
+                attach.mockImplementation(async () => unwinding(`r-moved`, 4_000, `clean the sandbox`, closed.promise));
+
+                const moving = client.continueOn(from, `acct-room`, false);
+                const seen = client.reattach();
+                await waitFor(() => expect(client.streaming.value).toBe(true));
+                host.session.value = { id: `s-moved`, provider: `claude`, account: `acct-room`, harness: `native` };
+                answer.resolve({ delivered: `started`, run: `r-moved` });
+                await moving;
+
+                expect(applied).toEqual([`opened`, `accountMoved`, `rerun`]);
+                expect(host.session.value.id).toBe(`s-moved`);
+                closed.resolve();
+                await seen;
+            });
         });
+    }
+
+    // A move another press beat: that turn runs on its own account, so this window does not say it moved.
+    it(`takes no account where another turn already runs`, async () => {
+        const apply = jest.fn<(action: PickAction) => void>();
+        const { client } = clientOf(SETTINGS, { apply });
+        run.mockRejectedValueOnce(new SandboxHttpError(409, `a turn is already running in that conversation`));
+        attach.mockImplementation(async () => attached(`r-theirs`, 4_000, `clean the sandbox`));
+
+        expect(await client.continueOn(HELD, `acct-room`, true)).toBe(true);
+        expect(attach).toHaveBeenCalledTimes(1);
+        expect(apply.mock.calls.filter(([action]) => action.kind === `accountMoved`)).toEqual([]);
     });
 
-    // A pick on a conversation the daemon holds is a move (switchAccount). A sandbox too old for the route is asked
-    // nothing: no request that would 404, and the picker's notice says it needs an update.
-    it(`moves a conversation the daemon holds, and asks a sandbox too old for the move nothing`, () => {
-        switchAccount.mockReset();
-        switchAccount.mockImplementation(async () => ({}));
-        const { client, host } = clientOf();
-        host.registered.value = true;
-
-        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `agent.switchAccount`));
-        client.moveAccount(`acct-other`);
-        expect(switchAccount).not.toHaveBeenCalled();
-
-        setDaemonRoutes([...SANDBOX_ROUTE_NAMES]);
-        client.moveAccount(`acct-other`);
-        expect(switchAccount.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, account: `acct-other` }]);
-        setDaemonRoutes(undefined);
-    });
-
-    // A chat held on a spent account, moved to another one from its card, with the moves the window made of it in order.
-    const movedChat = () => {
-        switchAccount.mockReset();
-        const applied: string[] = [];
-        const made = clientOf(SETTINGS, { apply: jest.fn((action: PickAction) => void applied.push(action.kind)) });
-        watch(made.client.streaming, (live) => void applied.push(live ? `opened` : `closed`), { flush: `sync` });
-        made.host.registered.value = true;
-        made.host.pickUp.value = { reason: `limit`, held: { ran: true } };
-        made.host.session.value = { id: `s-left`, provider: `claude`, account: `acct-spent`, harness: `native` };
-        return { ...made, applied };
-    };
-
-    // The card stands until the moved turn opens here. On the new account from the press on, it read that account as the
-    // one to leave and offered the next one along (2026-12-24).
-    it(`takes the account a held turn moved to as its turn opens here, and moves it once however often it is pressed`, async () => {
-        const { client, host, applied } = movedChat();
-        const answer = Promise.withResolvers<{ run: string }>();
-        switchAccount.mockImplementationOnce(() => answer.promise);
-        attach.mockImplementation(async () => attached(`r-moved`, 4_000, `clean the sandbox`));
-
-        const first = client.continueOn(`acct-room`, false);
-        expect(client.continuing.value).toBe(true);
-        expect(await client.continueOn(`acct-third`, false)).toBe(true);
-        expect(applied).toEqual([]);
-        expect(host.session.value?.id).toBe(`s-left`);
-
-        answer.resolve({ run: `r-moved` });
-        expect(await first).toBe(true);
-        expect(applied.slice(0, 3)).toEqual([`accountMoved`, `rerun`, `opened`]);
-        expect(applied.filter((kind) => kind === `accountMoved`)).toHaveLength(1);
-        expect(host.session.value).toBeUndefined();
-        expect(client.continuing.value).toBe(false);
-        expect(switchAccount.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, account: `acct-room`, run: true, carry: false }]);
-    });
-
-    it(`stays on its account and session when the move is refused, saying why`, async () => {
-        const { client, host, applied } = movedChat();
-        switchAccount.mockRejectedValueOnce(new SandboxHttpError(409, `A turn is running in that conversation.`));
-
-        expect(await client.continueOn(`acct-room`, false)).toBe(true);
-        expect(applied).toEqual([]);
-        expect(host.session.value?.id).toBe(`s-left`);
-        expect(host.pickUp.value).toEqual({ reason: `limit`, held: { ran: true } });
-        expect(host.error.value).toBe(`A turn is running in that conversation.`);
-        expect(client.continuing.value).toBe(false);
-    });
-
-    // The roster can say the turn runs before the move is answered, and the pane then attaches to it first.
-    it(`keeps the session the moved turn opened when another attach drew it before the move was answered`, async () => {
-        const { client, host, applied } = movedChat();
-        const answer = Promise.withResolvers<{ run: string }>();
-        switchAccount.mockImplementationOnce(() => answer.promise);
-        const closed = Promise.withResolvers<void>();
-        attach.mockImplementation(async () => unwinding(`r-moved`, 4_000, `clean the sandbox`, closed.promise));
-
-        const moving = client.continueOn(`acct-room`, false);
-        const seen = client.reattach();
-        await waitFor(() => expect(client.streaming.value).toBe(true));
-        host.session.value = { id: `s-moved`, provider: `claude`, account: `acct-room`, harness: `native` };
-        answer.resolve({ run: `r-moved` });
-        await moving;
-
-        expect(applied).toEqual([`opened`, `accountMoved`, `rerun`]);
-        expect(host.session.value.id).toBe(`s-moved`);
-        closed.resolve();
-        await seen;
-    });
-
-    // The press goes on the pick-up the pane shows, the card's where it says (useChat-view pickUpView): a window reloaded
-    // after the refusal never saw the frame, and its own reading holds nothing, so it carried the session on beside a
-    // turn the daemon held, instead of re-running it.
-    it(`re-runs the held turn the pane's pick-up names, though this window saw no frame of it`, async () => {
-        const { client, host } = clientOf();
-        resume.mockImplementation(async () => ({ run: `r-card` }));
-        attach.mockImplementation(async () => attached(`r-card`, 4_000, `clean the sandbox`));
-        expect(host.pickUp.value).toBeUndefined();
-
-        await client.continueTurn({}, { pickUp: { reason: `limit`, held: { ran: true } } });
-
-        expect(resume.mock.calls.map(([input]) => input.conversationId)).toEqual([`c1`]);
-        expect(run).not.toHaveBeenCalled();
-    });
-
-    // And the other way: a card saying nothing is held is the word, whatever this window's own reading still holds.
-    it(`carries the session on where the pane's pick-up holds nothing, over a hold this window still remembers`, async () => {
-        const { client, host } = clientOf();
-        host.pickUp.value = { reason: `limit`, held: { ran: true } };
-        answers({ delivered: `started`, run: `r-carry` });
-        attach.mockImplementation(async () => attached(`r-carry`, 4_000, `clean the sandbox`));
-
-        await client.continueTurn({}, { pickUp: { reason: `stopped` } });
-
-        expect(resume).not.toHaveBeenCalled();
-        expect(run).toHaveBeenCalledTimes(1);
-        expect(await client.resumeHeldTurn({}, { pickUp: undefined })).toBe(false);
-        expect(resume).not.toHaveBeenCalled();
-    });
-
-    it(`re-runs nothing the daemon is not holding, and nothing while a turn is live`, async () => {
-        const idle = clientOf();
-        idle.host.pickUp.value = { reason: `stopped` };
-        expect(await idle.client.resumeHeldTurn()).toBe(false);
-
+    it(`continues nothing while a turn is live here`, async () => {
         const live = parked();
-        live.host.pickUp.value = { reason: `outage`, held: { ran: true } };
-        expect(await live.client.resumeHeldTurn()).toBe(false);
+        await live.client.continueTurn({}, HELD);
+        expect(run).not.toHaveBeenCalled();
         expect(resume).not.toHaveBeenCalled();
     });
 });
@@ -1346,47 +1338,15 @@ describe(`an account picked by hand`, () => {
         expect(run).not.toHaveBeenCalled();
     });
 
-    // A re-run another press already started (409) went out on that press's routing, not this one's.
-    it(`is not spent by a Continue whose held turn somebody else already re-ran`, async () => {
-        resume.mockImplementation(async () => {
-            throw new SandboxHttpError(409, `a turn is already running in that conversation`);
-        });
+    // A turn another press already started (409) went out on that press's routing, not this one's.
+    it(`is not spent by a Continue somebody else's press won`, async () => {
+        run.mockRejectedValueOnce(new SandboxHttpError(409, `a turn is already running in that conversation`));
         attach.mockImplementation(async () => attached(`r-theirs`, 4_000, `clean the sandbox`));
-        const { client, host, taken } = pickedClient(PICKED);
-        host.pickUp.value = { reason: `limit`, held: { ran: true } };
+        const { client, taken } = pickedClient(PICKED);
 
-        expect(await client.resumeHeldTurn()).toBe(true);
+        await client.continueTurn({}, HELD);
+        expect(attach).toHaveBeenCalledTimes(1);
         expect(taken()).toEqual([]);
-    });
-
-    // Refused while a card held the conversation, the move is asked again as that turn settles, so what the daemon does
-    // by itself from then on (a booked re-run, a wake) goes to the pick too, not only this window's presses.
-    it(`asks the daemon again for a move it refused while a turn held the conversation, once that turn settles`, async () => {
-        switchAccount.mockReset();
-        switchAccount.mockImplementationOnce(async () => {
-            throw new SandboxHttpError(409, `a turn is running in that conversation: move it once the turn ends`);
-        });
-        switchAccount.mockImplementation(async () => ({}));
-        const { client, host } = clientOf(PICKED, {
-            state: shallowRef({ accountPicked: true } as Selection),
-            account: computed(() => `acct-b`),
-        });
-        host.registered.value = true;
-
-        client.moveAccount(`acct-b`);
-        await waitFor(() => expect(switchAccount).toHaveBeenCalledTimes(1));
-        await new Promise((settled) => setTimeout(settled, 0));
-        attach.mockImplementation(async () => attached(`r-parked`, 4_000, `clean the sandbox`));
-        await client.reattach();
-
-        expect(switchAccount.mock.calls.map(([input]) => input)).toEqual([
-            { conversationId: `c1`, account: `acct-b` },
-            { conversationId: `c1`, account: `acct-b` },
-        ]);
-        // Taken the second time: the settle after asks nothing more.
-        attach.mockImplementation(async () => attached(`r-next`, 5_000, `and then`));
-        await client.reattach();
-        expect(switchAccount).toHaveBeenCalledTimes(2);
     });
 });
 

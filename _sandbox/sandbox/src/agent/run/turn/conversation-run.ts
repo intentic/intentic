@@ -2,6 +2,7 @@ import { loopsSignInApart } from "@intentic/sandbox-contract/models/agent-catalo
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { worktreeOf } from "../../../conversations/registry/agents-store.js";
+import { onStandingPick } from "../../../conversations/registry/pick/standing-pick.js";
 import type { ConversationTurn, DetachedRunOptions, RoutedTurn } from "../../../seams/turn-starter.js";
 import { openingRows, openTurnTranscript, recordTurnTranscript, recordUnrecordedRuns, runLogFor } from "../../../sessions/turn-transcript.js";
 import { withSignedInLoop } from "../decide/signed-in-loop.js";
@@ -28,13 +29,17 @@ export const conversationRun = (
 ): Pick<RunOptions, "before" | "route" | "opening" | "continues" | "log" | "artifacts" | "transcript"> => ({
     // The record is copied now; the pump waits for it before invoking the provider.
     before: openTurnTranscript(services, sent),
-    // Named by its role or run role, since a pin fills only what the turn left unnamed; then off an API key its
+    // On what a person picked for it (standing-pick.ts) for whatever it does not name itself, before its role or run role
+    // names the rest, since a pin fills only what the turn left unnamed; then off an API key its
     // conversation's last turn was refused on, onto the sign-in the key is filed under (key-move.ts), then onto a loop its
     // provider is signed in for (signed-in-loop.ts), whose own session it continues rather than the one its sender's loop
     // was asked for. A runner's turn spends the runner's sign-ins, so the runner settles its loop (turn-doors.ts
-    // `stream`). A parked run carried across a restart goes on as itself.
+    // `stream`). A parked run carried across a restart goes on as itself, and so does the turn its answer starts: a pick
+    // made while it was parked is the next turn's, as it would have been without the restart.
     route: async (claimed) => {
-        const routed = await routeTurn(services, claimed);
+        const itself = continues !== undefined || claimed.resume === "answered";
+        const picked = itself ? claimed : onStandingPick(claimed, services.agents.entry(claimed.conversationId));
+        const routed = await routeTurn(services, picked);
         const placed = continues === undefined ? await offRefusedKey(services, routed) : routed;
         const settles = continues === undefined && loopsSignInApart(placed.agent) && !boundForRunner(services, placed);
         const looped = settles ? await withSignedInLoop(services, placed) : placed;

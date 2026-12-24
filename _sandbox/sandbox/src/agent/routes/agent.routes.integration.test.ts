@@ -10,6 +10,7 @@ import { RESUME_NOTES } from "@intentic/sandbox-contract/events/resume";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { experimentArm } from "@intentic/agent-context/experiments";
 import { clientFor, collect, errorCode } from "../../harness/route-client.testing.js";
@@ -1248,9 +1249,11 @@ test("a rate-limited turn is filed as a limit even when the provider's wording i
                 },
                 providerRefusals: {
                     onFile: async () => ({}),
+                    offPlan: async () => [],
                     record: async (_provider, refusal) => void filed.push({ kind: refusal.kind, message: refusal.message }),
                     settle: async () => {},
                     drop: async () => false,
+                    forgetOffPlan: async () => [],
                     flapping: async () => new Set(),
                     switchOffs: async () => ({}),
                     everySwitchOff: async () => ({}),
@@ -1361,9 +1364,11 @@ test("a spent allowance on a natively-picked provider is filed against the accou
                 },
                 providerRefusals: {
                     onFile: async () => ({}),
+                    offPlan: async () => [],
                     record: async (_provider, refusal) => void filed.push({ account: refusal.account, model: refusal.model }),
                     settle: async () => {},
                     drop: async () => false,
+                    forgetOffPlan: async () => [],
                     flapping: async () => new Set(),
                     switchOffs: async () => ({}),
                     everySwitchOff: async () => ({}),
@@ -1573,6 +1578,65 @@ test("a Continue that finds a held turn runs it again rather than carrying on pa
     expect(seen[1]).toContain("ship the parser");
     expect(seen[1]).toMatch(/no part of the request below/i);
     expect(seen[1]).not.toContain(RESUME_NOTES.continued);
+});
+
+// A Continue pressed on a picture the conversation has left (another window pressed first and that turn ended too) starts
+// nothing: a turn it would run spends an allowance nobody meant to spend.
+test("a Continue names the offer it takes, and one the conversation has moved past starts nothing", async () => {
+    const seen: string[] = [];
+    let refuse = true;
+    const held = services({
+        async *agent(request) {
+            seen.push(request.spec.prompt);
+            yield { kind: "session", sessionId: "s-offer" };
+            yield refuse ? { kind: "error", code: "rate_limit", message: "Claude usage limit reached." } : { kind: "delta", text: "on it" };
+            yield { kind: "done" };
+        },
+    });
+    const client = clientFor(createApp(held));
+    const offered = () => offerOf(held.agents.get("conv-offer")?.chat, "continue");
+
+    await runAgentTurn(client, { prompt: "ship the parser", conversationId: "conv-offer" });
+    const first = offered();
+    // Refused before it ran, so pressing again at once is refused the same way: the offer says until when.
+    expect(first).toMatchObject({ kind: "continue", id: expect.any(String), restsUntil: expect.any(Number) });
+    await runAgentTurn(client, { prompt: "Continue", conversationId: "conv-offer", continues: true, offer: first?.id });
+    expect(seen).toHaveLength(2);
+    const second = offered();
+    expect(second?.id).not.toBe(first?.id);
+
+    refuse = false;
+    expect(await errorCode(client.agent.run({ prompt: "Continue", conversationId: "conv-offer", continues: true, offer: first?.id }))).toBe("CONFLICT");
+    expect(seen).toHaveLength(2);
+    await runAgentTurn(client, { prompt: "Continue", conversationId: "conv-offer", continues: true, offer: second?.id });
+    expect(seen).toHaveLength(3);
+    expect(offered()).toBeUndefined();
+});
+
+// The card offers Continue from the settle on, while the ended turn's run is still unwinding: a press made in that moment
+// waits it out, where it used to be refused as "a turn is already running".
+test("a Continue pressed the moment a turn settles goes, though its run is still unwinding", async () => {
+    let turns = 0;
+    const settling = services({
+        async *agent() {
+            turns += 1;
+            yield { kind: "session", sessionId: "s-closing" };
+            yield turns === 1 ? { kind: "error", message: "the runtime died" } : { kind: "delta", text: "on it" };
+            yield { kind: "done" };
+        },
+    });
+    const client = clientFor(createApp(settling));
+    const pressed = Promise.withResolvers<unknown>();
+    let asked = false;
+    settling.conversations.observe((conversationId, event, _before, after) => {
+        if (!asked && conversationId === "conv-closing" && event.kind === "settle" && after.phase.kind === "closing") {
+            asked = true;
+            pressed.resolve(client.agent.run({ prompt: "Continue", conversationId: "conv-closing", continues: true }));
+        }
+    });
+    await runAgentTurn(client, { prompt: "fix the pipeline", conversationId: "conv-closing" });
+    expect(await pressed.promise).toMatchObject({ delivered: "started", run: expect.any(String) });
+    await waitFor(() => expect(turns).toBe(2), SETTLES);
 });
 
 // "Continue at 05:00" books a continuation, never the word "Continue" as the person's message (2026-10-18): it waits in the
@@ -2241,5 +2305,66 @@ describe("a fresh session on another conversation's work", () => {
         expect(card?.startedBy).toBe("agent:conv-origin");
         expect(card?.fresh).toMatchObject({ of: "conv-origin", kind: "review" });
         expect((await client.agents.list()).agents.find((agent) => agent.id === "conv-origin")).not.toHaveProperty("fresh");
+    });
+});
+
+// Over the wire and through the real engine: what a window picks while a turn runs is drawn on the card for every window,
+// and the next message, which names nothing, goes there (`agent.pick`, 2026-12-23).
+describe("a pick made while a turn runs", () => {
+    const pickTurns = () => {
+        let release: (() => void) | undefined;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        const ran: string[] = [];
+        const wired = services({
+            async *agent() {
+                ran.push("claude");
+                await gate;
+                yield { kind: "session", sessionId: "s-claude" };
+                yield { kind: "done" };
+            },
+            async *codexAgent() {
+                ran.push("codex");
+                yield { kind: "session", sessionId: "s-codex" };
+                yield { kind: "done" };
+            },
+            config: withTranslator,
+            cliProxy: codexConnectedProxy,
+        });
+        const client = clientFor(createApp(wired));
+        const card = async () => (await client.agents.list()).agents.find((agent) => agent.id === "conv-pick");
+        return { client, card, ran, release: () => release?.() };
+    };
+
+    test("is taken, stands on the card until a turn begins, and is what the next message runs on", async () => {
+        const { client, card, ran, release } = pickTurns();
+        await startedRun(client, { prompt: "start", conversationId: "conv-pick", isolated: true });
+        await waitFor(() => expect(ran).toEqual(["claude"]), SETTLES);
+
+        const pick = { agent: "codex", harness: "native", model: "gpt-6", effort: "high" } as const;
+        expect(await client.agent.pick({ conversationId: "conv-pick", ...pick })).toEqual({ picked: pick });
+        expect(await card()).toMatchObject({ status: "running", provider: "claude", picked: pick });
+
+        release();
+        await collect(await client.agent.attach({ conversationId: "conv-pick" }));
+        // Settled on what it ran on, with the pick beside it.
+        await waitFor(async () => expect(await card()).toMatchObject({ status: "idle", provider: "claude", account: "default", picked: pick }), SETTLES);
+
+        await runAgentTurn(client, { prompt: "carry on", conversationId: "conv-pick", isolated: true });
+        expect(ran).toEqual(["claude", "codex"]);
+        const after = await card();
+        // The account is Codex's own, bound by its session: none of the last provider's was taken along.
+        expect(after).toMatchObject({ provider: "codex", model: "gpt-6", effort: "high", account: "codex-subscription" });
+        expect(after).not.toHaveProperty("picked");
+    });
+
+    test("is NOT_FOUND for a conversation there is none of, and BAD_REQUEST for an account another provider lists", async () => {
+        const { client, card, release } = pickTurns();
+        release();
+        expect(await errorCode(client.agent.pick({ conversationId: "conv-none", agent: "claude", harness: "native" }))).toBe("NOT_FOUND");
+        await runAgentTurn(client, { prompt: "start", conversationId: "conv-pick", isolated: true });
+        const [codexAccount] = (await codexConnectedProxy.accounts?.())?.codex ?? [];
+        const crossed = client.agent.pick({ conversationId: "conv-pick", agent: "claude", harness: "native", account: codexAccount?.name ?? "" });
+        await expect(crossed).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("pick it with a Codex model") });
+        expect(await card()).not.toHaveProperty("picked");
     });
 });

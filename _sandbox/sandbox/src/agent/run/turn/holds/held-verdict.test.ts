@@ -163,6 +163,43 @@ describe("a timed spent-allowance hold, read against the records at every pass",
     });
 });
 
+/* A PICK MADE WHILE THE TURN STILL RAN re-pointed no hold, since there was none yet: it stands on the conversation
+   (`agent.pick`, standing-pick.ts), and the hold the turn leaves is read by it. */
+describe("a spent-allowance hold on a conversation with a pick standing", () => {
+    const TO_BACK = { agent: "gemini", harness: "native", account: BACK.name } as const;
+
+    it("goes at once on the account picked, as the person's, though the account it was refused on is still spent", async () => {
+        const at = await geminiFleet([SPENT, BACK]);
+        await refused(at, { account: SPENT.name });
+        await at.agents.pick("c1", TO_BACK, NOW - 5_000);
+
+        await at.tick(NOW);
+        expect(at.started.map((turn) => [turn.agent, turn.account, turn.accountPicked, turn.model])).toEqual([["gemini", BACK.name, true, MODEL]]);
+    });
+
+    it("waits for the picked account's reopen where that one is spent, whatever another can serve", async () => {
+        const at = await geminiFleet([SPENT, BACK]);
+        await refused(at);
+        await at.agents.pick("c1", { ...TO_BACK, account: SPENT.name }, NOW - 5_000);
+
+        await at.tick(NOW);
+        expect(at.started).toEqual([]);
+        expect(at.agents.get("c1")?.next).toEqual({ kind: "rerun", at: sendableAt(FAR) });
+    });
+
+    // Another provider says where it goes, not when: a pick is never a press.
+    it("keeps its instant under a pick of another provider, and goes there at it", async () => {
+        const at = await geminiFleet([SPENT, STILL_SPENT]);
+        await refused(at);
+        await at.agents.pick("c1", { agent: "codex", harness: "native", model: "gpt-6" }, NOW - 5_000);
+
+        await at.tick(NOW);
+        expect(at.started).toEqual([]);
+        await at.tick(sendableAt(FAR));
+        expect(at.started.map((turn) => [turn.agent, turn.account, turn.model])).toEqual([["codex", undefined, "gpt-6"]]);
+    });
+});
+
 /* A BOOKED MOVE GOES WHERE THERE IS ROOM NOW. The owner's `move` answer books the move at the failure, onto the account
    with room then; the account it goes onto is read again at every pass, so one spent since is passed over for another
    with room, and with none left the hold waits on its own account as a held turn does. */

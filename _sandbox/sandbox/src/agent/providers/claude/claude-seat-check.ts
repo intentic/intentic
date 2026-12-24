@@ -3,8 +3,8 @@ import { CLAUDE_SEED_MODELS } from "@intentic/sandbox-contract/models/agent-cata
 import type { Logger } from "pino";
 import { z } from "zod";
 import { isOrgDisabledText } from "../../../engines/failure-sentences.js";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ProviderRefusalStore } from "../../../usage/provider-refusals.js";
+import type { LedgerRefusal } from "../../../usage/refusal-ends.js";
 import { CLAUDE_CLI_USER_AGENT, type ClaudeStore, ensureFreshToken } from "./claude-credentials.js";
 import type { ClaudeSeatStore } from "./claude-seats.js";
 
@@ -131,7 +131,7 @@ const after = (at: number, plan: Planned | undefined): Planned => {
 // A seat refusal on file for the account: one naming it, or one naming no account, which covers every account.
 const entitlement =
     (id: string) =>
-    (refusal: ProviderRefusal): boolean =>
+    (refusal: LedgerRefusal): boolean =>
         refusal.kind === "entitlement" && (refusal.account ?? id) === id;
 
 // Clears what a turn answering on the account clears (providerAnswered), but only a refusal of the seat's kind: a
@@ -141,11 +141,12 @@ const restore = async (deps: ClaudeSeatCheckDeps, id: string): Promise<void> => 
 };
 
 // A refusal the probe saw, filed as a turn's would be, so every verdict blocks the account (serviceState) and the ledger
-// believes it for another day while it keeps being refused. Named for no model: the seat is off for every one.
+// believes it for another day while it keeps being refused. Of no model on purpose: the probe asks the cheapest one, and the
+// seat is off for every one.
 const refuse = (deps: ClaudeSeatCheckDeps, at: number, id: string, reason: string): Promise<void> =>
     deps
         .refusals()
-        .record("claude", { at, kind: "entitlement", message: reason, account: id })
+        .record("claude", { at, kind: "entitlement", message: reason, account: id, model: undefined })
         .catch((error) => deps.logger.warn({ err: error, account: id }, "claude account: the probe's refusal could not be filed"));
 
 // One probe, with what it learned filed. An answer whose marks could not be lifted reads as nothing learned, so the

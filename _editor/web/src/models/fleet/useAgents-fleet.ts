@@ -26,7 +26,7 @@ import { useChat } from "../conversations/run/useChat";
 import { chatStrip } from "../conversations/panel/useChat-strip";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { onScreen } from "../../workbench/window/onScreen";
-import { asStarted, endedHere, overlaid, withdrawnHere } from "./useAgents-provisional";
+import { asStarted, endedHere, overlaid } from "./useAgents-provisional";
 import { parentOf } from "../agent-status/ownership";
 import { archived, heldWakes, markSeen, registry, sameEntries, snapshotFingerprint } from "./useAgents-registry";
 import { sandboxNow } from "../agent-status/sandboxClock";
@@ -302,7 +302,7 @@ export const fleet = computed<FleetAgent[]>(() => {
             // the previous turn.
             const startedAt = sendingNow(agent, open);
             const shown = overlaid(startedAt === undefined ? picked : asStarted(picked, startedAt), agent, undefined);
-            return shown === undefined ? [] : [endedHere(withdrawnHere(shown, open), open)];
+            return shown === undefined ? [] : [endedHere(shown, open)];
         }),
         ...drafts,
         ...setAside,

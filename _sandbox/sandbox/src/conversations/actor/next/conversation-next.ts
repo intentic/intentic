@@ -1,15 +1,17 @@
 import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
 import { breakArmed, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
-import { opt } from "../../opt.js";
-import type { Ending, PersistedAgent } from "../registry/agents-store.js";
-import { afterTurnOf, bookedItemsOf, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
-import type { ConversationState } from "./conversation-state.js";
-import { limitBooking } from "./limit-booking.js";
+import { opt } from "../../../opt.js";
+import type { Ending, PersistedAgent } from "../../registry/agents-store.js";
+import { afterTurnOf, bookedItemsOf, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "../conversation-queue.js";
+import type { ConversationState } from "../conversation-state.js";
+import { limitBooking } from "../limit-booking.js";
+import { retryBooking } from "./retry-booking.js";
 
 /* WHAT CARRIES A CONVERSATION ON NEXT WITH NOBODY PRESSING ANYTHING, DERIVED, NEVER KEPT (AgentSummary.next). Read off
    the very facts the movers act on, through the very rules they act by: the resume pass fires a spent allowance's held
    turn by limitBooking, over the reading of the records it put on the hold itself (held-verdict.ts), so the instant and
-   the account the card names are the ones the pass goes at; the room release lets a memory hold go by the
+   the account the card names are the ones the pass goes at, and an outage's or a stopped turn's by retryBooking the same
+   way; the room release lets a memory hold go by the
    conversation's answer to the memory wall (room-holds.ts), and the booked release sends each message at its own
    booking (booked-release.ts). The card used to
    carry a copy of the first, written onto the stored ending at the failure and re-synced every beat, and nothing at all
@@ -27,15 +29,22 @@ export const roomRefused = (ending: Ending | undefined): boolean => ending?.kind
 /** The conversation's answers to the walls whose holds go by themselves: its own, else the sandbox's. */
 export interface WallAnswers {
     readonly limit: TurnBreakPolicy;
+    readonly outage: TurnBreakPolicy;
+    readonly stopped: TurnBreakPolicy;
     readonly memory: TurnBreakPolicy;
     // A turn memory killed while it ran (held-turn.ts memoryKill), let go by the same release once there is room.
     readonly memoryKill: TurnBreakPolicy;
 }
 
-// A spent allowance's held turn, re-run at its reopen or moved now, where the conversation's answer to the limit says so.
-const rerunOf = (state: ConversationState, limit: TurnBreakPolicy): AgentNext | undefined => {
-    const booking = limitBooking(state.resume.held, limit);
-    return booking === undefined ? undefined : { kind: "rerun", at: booking.at, ...opt("onto", booking.moving) };
+// The held turn re-run by a clock, where the conversation's answer to its ending says so: a spent allowance's at its reopen
+// or moved now, an outage's when the provider is asked again, a stopped one's at its next rung.
+const rerunOf = ({ resume: { held } }: ConversationState, answers: WallAnswers): AgentNext | undefined => {
+    const booking = limitBooking(held, answers.limit);
+    if (booking !== undefined) {
+        return { kind: "rerun", at: booking.at, ...opt("onto", booking.moving) };
+    }
+    const at = retryBooking(held, answers);
+    return at === undefined ? undefined : { kind: "rerun", at };
 };
 
 // What a room refusal holds, sent once memory frees where the answer to the memory wall is to send it: the person's
@@ -69,4 +78,4 @@ const bookedOf = (queue: TurnQueue): AgentNext | undefined => {
 export const nextOf = (state: ConversationState | undefined, entry: Pick<PersistedAgent, "ending" | "queue">, answers: WallAnswers): AgentNext | undefined =>
     state === undefined
         ? bookedOf(entry.queue ?? NO_QUEUE)
-        : (rerunOf(state, answers.limit) ?? roomOf(state, entry.ending, answers) ?? bookedOf(state.queue));
+        : (rerunOf(state, answers) ?? roomOf(state, entry.ending, answers) ?? bookedOf(state.queue));

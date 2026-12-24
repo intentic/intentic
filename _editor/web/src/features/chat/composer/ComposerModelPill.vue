@@ -36,7 +36,7 @@ const modelLabelText = computed(() => reading.value.label);
 // A pick made while a reply runs is for the next message; the reply keeps the model it was sent under, so the pill says
 // so rather than read as though the switch had reached it (a person asked the agent which model it was, twice).
 const { streaming } = conversation.turn;
-const runningOn = computed(() => stillRunningOn(choice.value, { streaming: streaming.value, sentModel: conversation.selection.state.value.sentModel }));
+const runningOn = computed(() => stillRunningOn(choice.value, { streaming: streaming.value, sentModel: conversation.selection.sentModel.value }));
 const nextHint = computed(() =>
     runningOn.value === undefined ? undefined : t(`chat.composerModelPill.fromNextMessage`, { model: modelLabelText.value, running: runningOn.value }),
 );

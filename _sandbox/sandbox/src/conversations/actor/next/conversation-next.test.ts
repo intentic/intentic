@@ -1,9 +1,11 @@
-import type { HeldOf } from "../../agent/run/turn/holds/held-turn.js";
-import type { Ending } from "../registry/agents-store.js";
-import { NO_QUEUE, type QueuedItem, removed, returned, scheduled, type TurnQueue } from "./conversation-queue.js";
+import { RETRY_LADDER_MS } from "@intentic/sandbox-contract/schemas/turn-break";
+import { OUTAGE_MAX_ATTEMPTS, outageRetryFired, recordProviderFailure, recordProviderSuccess } from "../../../usage/serviceability/provider-health.js";
+import type { HeldOf } from "../../../agent/run/turn/holds/held-turn.js";
+import type { Ending } from "../../registry/agents-store.js";
+import { NO_QUEUE, type QueuedItem, removed, returned, scheduled, type TurnQueue } from "../conversation-queue.js";
 import { nextOf, type WallAnswers } from "./conversation-next.js";
-import { type HeldRecord, idleConversation } from "./conversation-state.js";
-import { sendableAt } from "./limit-booking.js";
+import { type HeldRecord, idleConversation } from "../conversation-state.js";
+import { sendableAt } from "../limit-booking.js";
 
 // WHAT CARRIES A CONVERSATION ON BY ITSELF is one value derived from what it holds (AgentSummary.next), which the lane,
 // the card's corner, the chat and the phone all read. Each case below is a way the surfaces once disagreed because each
@@ -11,8 +13,8 @@ import { sendableAt } from "./limit-booking.js";
 
 const RECORDED = 1_800_000_000_000;
 const RESET = RECORDED / 1000 + 3_600;
-const SEND = { limit: "resend", memory: "resend", memoryKill: "resume" } as const satisfies WallAnswers;
-const WAIT = { limit: "wait", memory: "wait", memoryKill: "wait" } as const satisfies WallAnswers;
+const SEND = { limit: "resend", outage: "retry", stopped: "retry", memory: "resend", memoryKill: "resume" } as const satisfies WallAnswers;
+const WAIT = { limit: "wait", outage: "wait", stopped: "wait", memory: "wait", memoryKill: "wait" } as const satisfies WallAnswers;
 const MEMORY: Ending = { kind: "failed", failure: "short of memory", code: "sandbox-memory-low" };
 const LIMITED: Ending = { kind: "limited", failure: "spent", resetsAt: RESET, held: true };
 
@@ -71,6 +73,37 @@ describe("a spent allowance's held turn", () => {
         expect(nextOf(holding(NO_QUEUE, limitHold({ fired: true })), { ending: LIMITED }, SEND)).toBeUndefined();
         expect(nextOf(holding(NO_QUEUE), { ending: LIMITED }, SEND)).toBeUndefined();
         expect(nextOf(undefined, { ending: LIMITED }, SEND)).toBeUndefined();
+    });
+});
+
+describe("a turn an outage or a dead runtime held", () => {
+    const heldBy = (reason: "outage" | "stopped", over: Partial<HeldRecord> = {}): HeldRecord =>
+        // SAFETY: a plain hold carries no key of its own wall's.
+        ({ input: { conversationId: "c1", prompt: "p", agent: "grok" }, reason, ran: true, recordedAt: RECORDED, fired: false, tries: 0, ...over }) as HeldRecord;
+    const FAILED: Ending = { kind: "failed", failure: "it failed" };
+    const next = (held: HeldRecord, answers: WallAnswers) => nextOf(holding(NO_QUEUE, held), { ending: FAILED }, answers);
+
+    // Only the live failure frame named these until 2026-12-23, so a window that had not watched the turn fail showed none.
+    test("climbs the stop's ladder rung by rung, and stands down once it is spent", () => {
+        expect(RETRY_LADDER_MS.map((_, tries) => next(heldBy("stopped", { tries }), SEND))).toEqual(
+            RETRY_LADDER_MS.map((delay) => ({ kind: "rerun", at: RECORDED + delay })),
+        );
+        expect(next(heldBy("stopped", { tries: RETRY_LADDER_MS.length }), SEND)).toBeUndefined();
+        expect(next(heldBy("stopped"), WAIT)).toBeUndefined();
+        expect(next(heldBy("stopped", { fired: true }), SEND)).toBeUndefined();
+        expect(next(heldBy("stopped", { pressOnly: true }), SEND)).toBeUndefined();
+    });
+
+    test("goes when its provider is asked again, at once where it has answered since", () => {
+        expect(next(heldBy("outage"), SEND)).toEqual({ kind: "rerun", at: RECORDED });
+        const { retryAt } = recordProviderFailure("grok", RECORDED);
+        expect(next(heldBy("outage"), SEND)).toEqual({ kind: "rerun", at: retryAt });
+        expect(next(heldBy("outage"), WAIT)).toBeUndefined();
+        for (let tries = 0; tries < OUTAGE_MAX_ATTEMPTS; tries += 1) {
+            outageRetryFired("grok", RECORDED);
+        }
+        expect(next(heldBy("outage"), SEND)).toBeUndefined();
+        recordProviderSuccess("grok");
     });
 });
 

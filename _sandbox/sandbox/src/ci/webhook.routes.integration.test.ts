@@ -103,7 +103,8 @@ const harness = async (
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         // Real actors under a wake's detached run (turn-runs.ts), and a bus for its settle that nobody hears.
-        conversations: memoryFleet().conversations,
+        // The record beside them is read for a pick standing on the conversation (standing-pick.ts).
+        ...memoryFleet(),
         events: createDomainEvents(() => {}),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });
@@ -349,7 +350,8 @@ test("a gitlab delivery authenticates by token echo and normalizes the Pipeline 
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         // Real actors under a wake's detached run (turn-runs.ts), and a bus for its settle that nobody hears.
-        conversations: memoryFleet().conversations,
+        // The record beside them is read for a pick standing on the conversation (standing-pick.ts).
+        ...memoryFleet(),
         events: createDomainEvents(() => {}),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });

@@ -35,6 +35,7 @@ import { type ManifestProblem, recordManifestProblems } from "../../store/manife
 import { TurnQueueSchema } from "../actor/conversation-queue.js";
 import { StoredLimitHoldSchema } from "../actor/limit-hold.js";
 import { LandMarksSchema } from "./land-marks.js";
+import { nextProfile, StandingPickSchema } from "./pick/standing-pick.js";
 import { opt } from "../../opt.js";
 
 // The persisted half of the fleet registry: one record per conversation, what must survive a restart, as nested records
@@ -347,6 +348,9 @@ export const PersistedAgentSchema = z.object({
     // A home whose next turn opens a fresh session because its person asked or cleared its history
     // (home/home-rollover.ts); cleared by the turn that opens it. Added 2026-10-27, optional.
     freshPending: z.enum(["asked", "cleared"]).optional(),
+    // What a person picked for its next turn since the last one began (standing-pick.ts), beside `profile`, which says what
+    // the last one ran on; cleared by the turn that begins. Added 2026-12-23, optional: a row from before it has no pick.
+    pick: StandingPickSchema.optional(),
 });
 export type PersistedAgent = z.infer<typeof PersistedAgentSchema>;
 
@@ -425,8 +429,8 @@ export const endingStatus = (ending: Ending): EndingStatus =>
 export const compactedSinceLastTurn = (entry: { readonly compactedTurn?: number | undefined } | undefined, conversationTurns: number): boolean =>
     entry?.compactedTurn !== undefined && entry.compactedTurn >= conversationTurns - 1;
 
-// What the conversation runs as now, as its last turn left it: the profile a turn the daemon starts on it (a wake, a
-// child's report, a peer's message, a resume press) carries. Only the fields the entry keeps; placement and job are the
+// What the conversation runs as now, as its last turn left it and as a person picked since (standing-pick.ts): the profile
+// a turn the daemon starts on it (a wake, a child's report, a peer's message, a resume press) carries. Only the fields the entry keeps; placement and job are the
 // turn's own.
 //
 // Never the account. A turn's `account` means somebody named it for that turn, and a named account is never moved off
@@ -435,17 +439,19 @@ export const compactedSinceLastTurn = (entry: { readonly compactedTurn?: number 
 // re-run was refused again, while fleet-vale-y4zj had been moved off the same account at 08:49 without a word. Left
 // unnamed, the planner fills in the remembered account (routing.ts routingFor) and moves the turn where it cannot serve,
 // carrying the session (turn-facts.ts accountRouteOf). Whoever needs the remembered account reads `entry.profile.account`.
-export const conversationProfile = (entry: PersistedAgent): TurnProfile =>
-    profileOf({
-        agent: entry.profile.provider,
-        harness: entry.profile.harness,
-        model: entry.profile.model,
-        effort: entry.profile.effort,
-        thinking: entry.profile.thinking,
-        fast: entry.profile.fast,
+export const conversationProfile = (entry: PersistedAgent): TurnProfile => {
+    const { provider, harness, model, effort, thinking, fast } = nextProfile(entry);
+    return profileOf({
+        agent: provider,
+        harness,
+        model,
+        effort,
+        thinking,
+        fast,
         // The role it wears now: its last turn's, or the one a person switched it to; else the one it started on.
         actsAs: entry.profile.actsAs ?? entry.identity.actsAs,
     });
+};
 
 export interface AgentsStore {
     // Every conversation whose record this build can read; one it cannot costs that one, never the roster.

@@ -1,3 +1,4 @@
+import { followHeardPicks } from "./presses/heardPicks";
 import { open, rename, resumeHeldTurn, setAsideLeftOpen, setAutoApprove, setAutoLand, setBreakPolicy, setKeepWarm, setProceed, stopJob, stopWatching } from "./useAgents-actions";
 import { archive, archivedFlash, busyIds, dismissNotice, notice, purgeArchived, restore, undoable, undoArchive } from "./useAgents-archive";
 import { agentById, attention, blocking, fleet, forgetFleet, lanes, unread } from "./useAgents-fleet";
@@ -15,6 +16,8 @@ import { archived, archiveFailure, archiveLoading, desyncRegistry, heldWakes, lo
 //
 // This file assembles them and owns the disconnect that touches all five; a sandbox switch drops all five's state with
 // the scope instead.
+
+followHeardPicks();
 
 // Stale-while-reconnecting: drops the revision line, the fleet's cached-card memo, undo offers and the error strip, and
 // keeps the painted roster and the presses' claims, which outlive a mere disconnect since the roster does too.

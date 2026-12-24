@@ -642,8 +642,8 @@ export const createOpenCodeRunner = (openCode: OpenCodeService, timeouts: TurnTi
 
 // Google's own NOT_FOUND sentence. The translator lists models from its built-in catalog, not per account, so a model it
 // lists can still be one Google does not offer these accounts; Google answers 404 with this sentence. Coded
-// `model-unavailable`, which hides the model from the picker for a day (usage/model-refusals.ts) instead of a bare
-// sentence that names no model and invites the same send again.
+// `model-unavailable`, which hides the model from the picker for a day (usage/provider-refusals.ts `plan`) instead of a
+// bare sentence that names no model and invites the same send again.
 const GOOGLE_NOT_FOUND = /requested entity was not found/i;
 
 const googleRefusalFrame = (provider: string, model: string | undefined, message: string): AgentEvent | undefined =>

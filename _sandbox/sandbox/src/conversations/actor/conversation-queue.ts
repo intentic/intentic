@@ -289,8 +289,9 @@ const pickedOn = (turn: QueuedItem["turn"], routing: ResumeRouting): true | unde
 /**
  * Points each person's waiting message the press names (every one, when it names none) at who it names to serve it: the
  * usual answer to a refusal that held them, and what a pick in the model picker does to words already waiting
- * (agent.queueReroute). No model named keeps each message's own, since an unloaded catalog has no pick to send; no
- * effort named keeps its own too, and a move onto another model names that model's (a tier may mean nothing there).
+ * (agent.queueReroute, agent.pick). No model named keeps each message's own, since an unloaded catalog has no pick to
+ * send; no effort named keeps its own too, and a move onto another model names that model's (a tier may mean nothing
+ * there). Neither is kept onto another provider, where a model id names nothing: the words take that one's default.
  * A hand pick of the account rides along (pickedOn).
  */
 export const rerouted = (queue: TurnQueue, routing: ResumeRouting, ids?: readonly string[]): TurnQueue => {
@@ -312,15 +313,15 @@ export const rerouted = (queue: TurnQueue, routing: ResumeRouting, ids?: readonl
             return item;
         }
         const { agent: _agent, harness: _harness, account: _account, accountPicked: _picked, model, effort, ...turn } = item.turn;
-        const pick = routing.model ?? model;
+        const own = withRuntimeDefaults(item.turn).agent === routing.agent;
         const routed = {
             ...turn,
             agent: routing.agent,
             harness: routing.harness,
             ...opt("account", routing.account),
             ...opt("accountPicked", pickedOn(item.turn, routing)),
-            ...opt("model", pick),
-            ...opt("effort", routing.effort ?? effort),
+            ...opt("model", routing.model ?? (own ? model : undefined)),
+            ...opt("effort", routing.effort ?? (own ? effort : undefined)),
         };
         return { ...item, revision: queue.revision + 1, turn: routed };
     };

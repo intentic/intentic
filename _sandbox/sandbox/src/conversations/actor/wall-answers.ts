@@ -1,6 +1,6 @@
 import { turnBreakOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import type { WallAnswers } from "./conversation-next.js";
+import type { WallAnswers } from "./next/conversation-next.js";
 import type { Postures } from "../registry/agents-store.js";
 
 // The answers a card's `next` is derived by (conversation-next.ts): each conversation's own, else the sandbox's, which
@@ -22,8 +22,14 @@ export interface WallAnswersFollower {
     readonly follow: (changed: () => void) => Promise<void>;
 }
 
-// A spent limit's answer follows the mode unless the owner set one apart (sandbox-mode.ts turnBreakOf).
-const answersIn = (settings: Defaults): WallAnswers => ({ limit: turnBreakOf(settings, "limit"), memory: settings.memoryPolicy, memoryKill: settings.memoryKillPolicy });
+// The answers to a limit, an outage and a stop follow the mode unless the owner set one apart (sandbox-mode.ts turnBreakOf).
+const answersIn = (settings: Defaults): WallAnswers => ({
+    limit: turnBreakOf(settings, "limit"),
+    outage: turnBreakOf(settings, "outage"),
+    stopped: turnBreakOf(settings, "stopped"),
+    memory: settings.memoryPolicy,
+    memoryKill: settings.memoryKillPolicy,
+});
 
 // Without a source (a fixture), the schema's own defaults answer, as an unwritten settings file does.
 export const wallAnswersFollower = (source: WallAnswersSource | undefined): WallAnswersFollower => {
@@ -33,7 +39,13 @@ export const wallAnswersFollower = (source: WallAnswersSource | undefined): Wall
         sandbox = settings === undefined ? sandbox : answersIn(settings);
     };
     return {
-        of: (postures) => ({ limit: postures.limit ?? sandbox.limit, memory: postures.memory ?? sandbox.memory, memoryKill: postures.memoryKill ?? sandbox.memoryKill }),
+        of: (postures) => ({
+            limit: postures.limit ?? sandbox.limit,
+            outage: postures.outage ?? sandbox.outage,
+            stopped: postures.stopped ?? sandbox.stopped,
+            memory: postures.memory ?? sandbox.memory,
+            memoryKill: postures.memoryKill ?? sandbox.memoryKill,
+        }),
         follow: async (changed) => {
             await read();
             source?.onSet(() => void read().then(changed));

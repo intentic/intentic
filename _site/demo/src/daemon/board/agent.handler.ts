@@ -1,7 +1,7 @@
 import { clearingSentDraft } from "./drafts";
 import { homeSandboxOf } from "../../fixture/home/sandboxAt";
 import { demoRefusals } from "../account/accounts";
-import { queueDoors, sayOrBook, switchAccount } from "./queue";
+import { pick, queueDoors, sayOrBook, switchAccount } from "./queue";
 import { readQuestionDraft, writeQuestionDraft } from "./questionDrafts";
 import { routeChat } from "./chatRoute";
 import { rewindRecord } from "./transcriptEdits";
@@ -18,6 +18,7 @@ export const agentDoors = {
     run: (input, call) => clearingSentDraft(sayOrBook)(input, homeSandboxOf(call.url)),
     ...queueDoors,
     switchAccount,
+    pick,
     attach: ({ conversationId }, call) => attach(conversationId, homeSandboxOf(call.url)),
     reply,
     // A pending question's partial answer, held until the question is answered (questionDrafts.ts).

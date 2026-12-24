@@ -11,7 +11,7 @@ import { MAIN_TREE_OPENING_PREAMBLE, recordingLogger } from "../../harness/route
 import { codexConnectedProxy, recordingTurnStores, services, withTranslator } from "../../harness/route-services.testing.js";
 import type { ConversationEvent } from "../../conversations/actor/conversation-decide.js";
 import { notedFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { recordProviderSuccess } from "../providers/provider-health.js";
+import { recordProviderSuccess } from "../../usage/serviceability/provider-health.js";
 import type { ConversationTurn } from "../../seams/turn-starter.js";
 import type { AgentRequest } from "../providers/agent-request.js";
 import { GUIDANCE_ON_DEMAND_REVISION } from "./decide/experiments.js";
@@ -287,6 +287,7 @@ test("a spent allowance naming its reset is held whole, filed as a limit, and re
         },
         { kind: "done" },
     ]);
+    // The one record of it: nothing beside it says the model is off the plan.
     expect(writes.providerRefusals).toStrictEqual([
         {
             provider: "claude",
@@ -295,8 +296,6 @@ test("a spent allowance naming its reset is held whole, filed as a limit, and re
         },
     ]);
     expect(writes.headroomRefreshes).toStrictEqual([{ scope: { providers: ["claude"], account: "default" }, maxAgeMs: 0 }]);
-    // The refusal is the one record: nothing beside it says the model is off the plan.
-    expect(writes.modelRefusals).toStrictEqual([]);
     expect(resumes).toStrictEqual([
         { conversationId: "frames-limit", event: { kind: "resume-superseded" } },
         {
@@ -457,7 +456,7 @@ test("a refused credential is promised a re-mint and held for it, unless the tur
         { kind: "done" },
     ]);
     expect(writes.providerRefusals).toStrictEqual([
-        { provider: "claude", refusal: { at: expect.any(Number), kind: "auth", message: "401 invalid bearer token", account: "default" } },
+        { provider: "claude", refusal: { at: expect.any(Number), kind: "auth", message: "401 invalid bearer token", account: "default", model: undefined } },
     ]);
     expect(writes.headroomRefreshes).toStrictEqual([{ scope: { providers: ["claude"], account: "default" }, maxAgeMs: 0 }]);
     expect(resumes).toStrictEqual([

@@ -10,6 +10,8 @@ import { BACK_ON, seededRefusals, memorySeats, scriptedSeatCheck, STILL_OFF } fr
 
 const REFUSAL_TEXT = "Your organization has disabled Claude subscription access for Claude Code.";
 const T0 = 1_700_000_000_000;
+// How long the ledger believes a lost seat it was told of (refusal-ends.ts).
+const DAY_MS = 24 * 60 * 60_000;
 
 // A store whose token has no expiry, so ensureFreshToken hands it back without reaching the refresh path.
 const ACCOUNT: StoredAccount = { id: "a", connectedAt: 1, accessToken: "tok-a" };
@@ -133,7 +135,9 @@ describe("the schedule", () => {
         const { check } = scriptedSeatCheck({ seats: memorySeats({ a: { at, reason: REFUSAL_TEXT } }), refusals, answer: () => STILL_OFF, now: () => at + FIRST_RECHECK_MS });
 
         expect(await check.recheck("a")).toBe(false);
-        expect(await refusals.onFile()).toEqual({ claude: [{ at: at + FIRST_RECHECK_MS, kind: "entitlement", message: REFUSAL_TEXT, account: "a" }] });
+        expect(await refusals.onFile()).toEqual({
+            claude: [{ at: at + FIRST_RECHECK_MS, kind: "entitlement", message: REFUSAL_TEXT, account: "a", until: at + FIRST_RECHECK_MS + DAY_MS }],
+        });
     });
 });
 
@@ -148,7 +152,7 @@ describe("a hint", () => {
 
         expect(await check.recheck("a", { hinted: true })).toBe(false);
         expect(probes).toEqual(["a"]);
-        expect(await refusals.onFile()).toEqual({ claude: [{ at: hintedAt, kind: "entitlement", message: REFUSAL_TEXT, account: "a" }] });
+        expect(await refusals.onFile()).toEqual({ claude: [{ at: hintedAt, kind: "entitlement", message: REFUSAL_TEXT, account: "a", until: hintedAt + DAY_MS }] });
 
         now = hintedAt + 60_000;
         expect(await check.recheck("a", { hinted: true })).toBe(false);

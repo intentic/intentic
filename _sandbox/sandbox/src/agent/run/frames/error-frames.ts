@@ -282,8 +282,8 @@ const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"]
     // The plan does not cover this model (Kimi's "does not have access … Upgrade to higher-tier", ChatGPT's
     // model_not_found): read before the auth branch, since the refusal arrives in the same 401/403 envelope, and
     // coded as the credential it benched the whole account while the model stayed on the picker (2026-12-18). The
-    // model leaves the picker for a day (model-refusals.ts); nothing is held against the account, which serves its
-    // other models fine.
+    // refusal is filed for a day (provider-refusals.ts `plan`) and takes the model off that account, or off the picker
+    // where every account was refused it; nothing else is held against the account, which serves its other models fine.
     if (planLacksModel(explained)) {
         return model === undefined ? { kind: "error", code: "model-unavailable", message: explained } : modelUnavailableFrame(model, explained);
     }

@@ -1,6 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../../composition.js";
@@ -9,6 +8,7 @@ import type { TurnArmPlan, TurnContext } from "../../providers/adapter.js";
 import type { AgentExecutionLease } from "../../../workload/agent-execution.js";
 import { stateRelPath } from "../../../state-paths.js";
 import { rootExecution } from "../../../workload/agent-execution.testing.js";
+import type { RefusalReport } from "../../../usage/refusal-ends.js";
 import { runSealedPicture, runSealedRequest, type SealedPictureAsk } from "./sealed-request.js";
 
 // A picture asked as a sealed request (the `images` tool's): the same seam a helper's one line runs on, its loop's
@@ -40,7 +40,7 @@ const arm = (frames: () => AsyncGenerator<AgentEvent>) => {
 const services = (adapter: Adapter) => {
     const privacy = privacySliceFake({});
     const refusals = {
-        record: jest.fn(async (_provider: string, _refusal: ProviderRefusal) => {}),
+        record: jest.fn(async (_provider: string, _refusal: RefusalReport) => {}),
         settle: jest.fn(async () => {}),
         onFile: async () => ({}),
     };

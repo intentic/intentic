@@ -297,11 +297,6 @@ export interface TurnWrites {
     }[];
     readonly seatsRefused: { readonly account: string; readonly reason: string }[];
     readonly seatsCleared: string[];
-    readonly modelRefusals: {
-        readonly provider: string;
-        readonly model: string;
-        readonly refusal: Parameters<Services["modelRefusals"]["record"]>[2];
-    }[];
     readonly snapshots: { readonly trigger: Parameters<Services["history"]["snapshot"]>[0]; readonly label?: string }[];
     readonly checkpoints: {
         readonly conversationId: string;
@@ -329,7 +324,6 @@ export const recordingTurnStores = (
         headroomRecords: [],
         seatsRefused: [],
         seatsCleared: [],
-        modelRefusals: [],
         snapshots: [],
         checkpoints: [],
         ruleFirings: [],
@@ -344,10 +338,12 @@ export const recordingTurnStores = (
             usage: { record: async (turn) => void writes.usage.push(turn) },
             providerRefusals: {
                 onFile: async () => ({}),
+                offPlan: async () => [],
                 record: async (provider, refusal) => void writes.providerRefusals.push({ provider, refusal }),
                 settle: async (provider, { account, model, askedAt }) =>
                     void writes.refusalsCleared.push({ provider, account, ...opt("model", model), ...opt("askedAt", askedAt) }),
                 drop: async () => false,
+                forgetOffPlan: async () => [],
                 flapping: async () => new Set(),
                 switchOffs: async () => ({}),
                 everySwitchOff: async () => ({}),
@@ -363,11 +359,6 @@ export const recordingTurnStores = (
                 read: async () => ({}),
                 refuse: async (account, reason) => void writes.seatsRefused.push({ account, reason }),
                 clear: async (account) => void writes.seatsCleared.push(account),
-            },
-            modelRefusals: {
-                refused: async () => new Set(),
-                record: async (provider, model, refusal) => void writes.modelRefusals.push({ provider, model, refusal }),
-                forget: async () => [],
             },
             history: fakeHistory({
                 snapshot: async (trigger, label) => {

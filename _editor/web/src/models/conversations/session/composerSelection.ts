@@ -6,9 +6,10 @@ import { t } from "@intentic/ui/i18n";
 import { computed, shallowRef } from "vue";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { modelLabelFor, providerModels } from "../../providers/providerCatalog";
+import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { daemonRecordsSwitches } from "../../../client/sandbox/daemon/recordedSwitches";
-import { followPick } from "./queueCalls";
+import { PickTeller } from "./picks/pickTeller";
 import { runServing } from "../accounts/runServing";
 import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { runningHarness } from "../../providers/access";
@@ -18,12 +19,14 @@ import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememb
 import { accountIntent, readsAsContinuing, type SessionRef, type TurnSettings } from "../run/turnRequest";
 import type { Conversation } from "./conversation";
 import {
+    accountOf,
     ECHOED_PICKS,
     type PickAction,
     type PickEffects,
     type PickWorld,
     reduceSelection,
     type Selection,
+    sentModelOf,
     type SharedPicks,
     sharedPicksOf,
     UNPICKED,
@@ -129,7 +132,7 @@ type SelectionHost = Pick<
     "conversationId" | "error" | "session" | "registered" | "activeModel" | "contextUsage" | "fastMode" | "box" | "peek" | "queue"
 > & {
     readonly transcript: Pick<TranscriptView, "messages" | "notice" | "rewordNotice" | "write">;
-    readonly turn: Pick<TurnClient, "streaming" | "generating" | "moveAccount">;
+    readonly turn: Pick<TurnClient, "streaming" | "generating">;
 };
 
 export class ComposerSelection {
@@ -146,8 +149,11 @@ export class ComposerSelection {
     readonly provider = computed(() => this.state.value.provider);
     // The loop the next turn runs on, which is the pick unless only another of the provider's loops is signed in here.
     readonly harness = computed(() => this.runs(this.state.value.provider, this.state.value.harness));
-    readonly account = computed(() => this.state.value.account);
+    readonly account = computed(() => accountOf(this.state.value));
+    // The account is a person's pick no turn has run on, so the next turn names it and says so (pickedByHand).
+    readonly accountPicked = computed(() => this.state.value.pickedAccount !== undefined);
     readonly model = computed(() => this.state.value.model);
+    readonly sentModel = computed(() => sentModelOf(this.state.value));
     readonly modelSeeded = computed(() => this.state.value.modelSeeded);
     readonly movedFrom = computed(() => this.state.value.movedFrom);
     readonly displacedModel = computed(() => this.state.value.displacedModel);
@@ -202,7 +208,7 @@ export class ComposerSelection {
     readonly accountNamed = computed(
         () =>
             accountIntent(
-                { agent: this.provider.value, account: this.account.value, accountPicked: this.state.value.accountPicked },
+                { agent: this.provider.value, account: this.account.value, accountPicked: this.accountPicked.value },
                 { registered: this.host.registered.value, session: this.host.session.value },
             ) !== undefined,
     );
@@ -228,11 +234,11 @@ export class ComposerSelection {
     // allowance (composerIntent's `scheduled`).
     readonly servingState = computed<AccountState | undefined>(() => this.serving.value.state);
 
-    // Who the next turn goes on, as a move of words already waiting names it (agent.queueReroute): the runtime, model and
-    // effort the composer holds, and the account only where a send would name one (accountIntent), else the daemon's.
+    // Who the next turn goes on, as the sandbox is told it (pickTeller.ts): the runtime, model and effort the composer
+    // holds, and the account only where a send would name one (accountIntent), else the daemon's.
     readonly followRouting = computed((): ResumeRouting => {
-        const { provider, model, account, accountPicked } = this.state.value;
-        const named = accountIntent({ agent: provider, account, accountPicked }, { registered: true, session: this.host.session.value });
+        const { provider, model } = this.state.value;
+        const named = accountIntent({ agent: provider, account: this.account.value, accountPicked: this.accountPicked.value }, { registered: true, session: this.host.session.value });
         const effort = this.effort.value;
         const routing: ResumeRouting = { agent: provider, harness: this.harness.value };
         if (model !== ``) {
@@ -250,14 +256,15 @@ export class ComposerSelection {
     // The one unsent "switched" divider notice, upserted/removed as settings toggle, frozen by the next send.
     private pendingSwitchNoticeId: number | undefined;
 
-    // Where the last send from this window went, and the session it left on the chat. Until the daemon names the session
-    // that send opened (its session frame replaces the ref), the send is what the chat last did, not that older session:
-    // a Continue onto Codex off a Claude session still held the Claude ref while it waited on the daemon, and the divider
-    // the send had just frozen was drawn again under it (2026-10-28, clear-spruce-vrbd).
-    private lastSend: { readonly over: SessionRef | undefined; readonly on: Omit<SessionRef, "id"> } | undefined;
+    // Tells the sandbox each pick made here (agent.pick).
+    readonly teller: PickTeller;
 
     // What an untouched chat starts on: the last deliberate pick, resolved against what this sandbox can run.
-    constructor(private readonly host: SelectionHost) {
+    constructor(
+        private readonly host: SelectionHost,
+        rpc?: Pick<SandboxRpc, "agent">,
+    ) {
+        this.teller = new PickTeller(host, () => this.followRouting.value, rpc);
         this.apply({ kind: `seed` });
     }
 
@@ -271,9 +278,6 @@ export class ComposerSelection {
         // What the send going out now actually does, read before `sent` moves the swap baseline onto it: the divider it
         // freezes must say this, however the picks got where they are.
         const sending = action.kind === `sent` ? { text: switchNoticeText(this.switchPoint()) } : undefined;
-        if (action.kind === `sent` || action.kind === `rerun`) {
-            this.lastSend = { over: this.host.session.value, on: { provider: this.provider.value, account: this.account.value, harness: this.harness.value } };
-        }
         const previous = this.state.value;
         const { selection, effects } = reduceSelection(previous, action, this.world());
         this.state.value = selection;
@@ -295,23 +299,23 @@ export class ComposerSelection {
         if (effects.fastStale === true) {
             this.host.fastMode.value = undefined;
         }
-        if (effects.switchAccount !== undefined) {
-            this.host.turn.moveAccount(effects.switchAccount);
-        }
         if (effects.session !== undefined) {
             this.host.session.value = effects.session;
         }
-        // The words already waiting go where the next message goes, rather than by themselves on the pick they were sent under.
-        if (effects.follow === true) {
-            this.routingPicked.value = true;
-            void followPick(this.host, this.followRouting.value);
+        if (effects.tell === true) {
+            // An account says who pays, not what runs: a kept request keeps the model it was started on.
+            this.routingPicked.value = this.routingPicked.value || action.kind !== `selectAccount`;
+            this.teller.tell(selection.pickedAccount);
+        }
+        if (action.kind === `settled`) {
+            this.teller.settled(selection.pickedAccount);
         }
         this.divide(effects.divider, sending);
     }
 
     // Turn settings a message sends under: this selection as it stands at delivery, not at typing time, which spends the
     // one-turn Auto mark (it belongs to the turn the judge decided, and the next one on the same model is the user's). A
-    // hand pick of an account rides along (`accountPicked`) and stays until a turn naming it starts (`accountTaken`).
+    // hand pick of an account rides along (`accountPicked`) and stands until a turn naming it starts (`accountTaken`).
     turnSettings(): TurnSettings {
         const { state } = this;
         const settings: TurnSettings = {
@@ -326,7 +330,7 @@ export class ComposerSelection {
             // The pick AND the offer: a toggle left on must not ride to a model that doesn't publish fast mode.
             fast: state.value.fast && this.fastOffered.value,
             ...(state.value.autoPicked ? { autoPicked: true } : {}),
-            accountPicked: state.value.accountPicked,
+            accountPicked: this.accountPicked.value,
         };
         this.apply({ kind: `settingsTaken` });
         return settings;
@@ -339,16 +343,16 @@ export class ComposerSelection {
        another, and a person saw which only after it ran. Once a turn has run the conversation's record holds the
        account, and a turn naming none runs there, moved by the daemon's own rules (an account that can no longer serve,
        a cold cache with clearly more room elsewhere), each said in the chat as it happens: so
-       only a turn nothing went out before on this provider is placed here (`sentModel`, which a provider switch clears),
+       only a turn nothing went out before on this provider is placed here (`sentModel`),
        on a chat with no record (nothing registered, no session held: a session from the history menu is resumed on its
        own account) or one moving off its session's provider. A press on words already sent (a held turn's resume) is
        the daemon's to route, as before. The account ticked is the daemon's own answer where it gives one
        (daemonPlacement.ts); a tick this window only predicted while that answer is on its way (`provisional`) is not
        named, and the daemon places the turn by the very pick the answer would have shown (2026-11-19). */
     private sentAccount(): string | undefined {
-        const { account: held, sentModel } = this.state.value;
+        const held = this.account.value;
         const session = this.host.session.value;
-        const unplaced = sentModel === undefined && (session === undefined ? !this.host.registered.value : session.provider !== this.provider.value);
+        const unplaced = this.sentModel.value === undefined && (session === undefined ? !this.host.registered.value : session.provider !== this.provider.value);
         const shown = this.servingAccount.value;
         return held ?? (unplaced && shown?.provisional !== true ? shown?.id : undefined);
     }
@@ -450,7 +454,8 @@ export class ComposerSelection {
         const account = this.account.value;
         const next = { agent: provider, account, harness: this.harness.value };
         // The last send, while no session the daemon named since has replaced the one it left.
-        const sent = this.lastSend !== undefined && this.lastSend.over === session ? { id: session?.id ?? ``, ...this.lastSend.on } : undefined;
+        const last = this.state.value.sent;
+        const sent = last !== undefined && last.over === session ? { id: session?.id ?? ``, ...last } : undefined;
         const model = { id: this.model.value, label: modelLabelFor(provider, this.model.value) };
         return {
             started: this.host.transcript.messages.value.length > 0 || session !== undefined,
@@ -462,7 +467,7 @@ export class ComposerSelection {
             providerLabel: providerLabel(provider),
             accountLabel: account === undefined ? undefined : (providerAccounts.value[provider] ?? []).find((entry) => entry.id === account)?.label,
             loopLabel: loopLabel(provider, loopOf(provider, this.harness.value)),
-            sentModel: this.state.value.sentModel,
+            sentModel: this.sentModel.value,
             model: model.id,
             modelLabel: model.label,
             allowance: this.allowanceNote(model),

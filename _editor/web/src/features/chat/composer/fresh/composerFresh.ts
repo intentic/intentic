@@ -1,7 +1,7 @@
 import { useNow } from "@intentic/ui/async";
 import { computed, type Ref } from "vue";
+import { type ChatCard, chatOf } from "../../../../models/agent-status/chatOf";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
-import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { freshPaysNow } from "../../../../models/fleet/promptCache";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
@@ -15,11 +15,8 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
  * Whether a message to this conversation may be offered a fresh session: one that pays now, and no held turn asking
  * already how the conversation goes on (carry, trim or summary), which is the same question.
  */
-export const freshOffered = (
-    conversation: Pick<Conversation, "pickUp">,
-    card: Pick<FleetAgent, "status" | "attention" | "freshPays" | "promptCache" | "updatedAt"> | undefined,
-    now: number,
-): boolean => conversation.pickUp.value?.held?.handoff === undefined && freshPaysNow(card, now);
+export const freshOffered = (card: (Pick<FleetAgent, "freshPays" | "promptCache" | "updatedAt"> & ChatCard) | undefined, now: number): boolean =>
+    card !== undefined && chatOf(card).ending?.held?.handoff === undefined && freshPaysNow(card, now);
 
 // What the pane's own view says of its composer (useChat-view.ts).
 type ComposerView = Pick<ConversationView, "conversation" | "draft" | "staged" | "streaming" | "editing">;
@@ -39,7 +36,7 @@ export const useComposerFresh = (view: ComposerView, card: Readonly<Ref<FleetAge
     return {
         on,
         // Switched on, it stays on the row whatever changes around it: it is what the next Send will do.
-        shown: computed(() => on.value || (words.value && !settled.value && freshOffered(conversation.value, card.value, now.value))),
+        shown: computed(() => on.value || (words.value && !settled.value && freshOffered(card.value, now.value))),
         // What the fresh session leaves behind, for a developer.
         tokens: computed(() => card.value?.contextTokens),
         toggle: (): void => {

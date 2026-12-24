@@ -224,3 +224,31 @@ export const freshStartLine = (event: FreshStart): string => {
         : ", from its recent messages.";
     return `${why}${carried}`;
 };
+
+// What `agent.run` takes to carry a conversation on instead of saying something: the press, what it was made on, and how a
+// held turn hands its session over.
+export const continueFields = {
+    continues: z
+        .literal(true)
+        .optional()
+        .describe(
+            "Carry the conversation on from where its last turn stopped instead of saying anything: nothing of yours is added to the conversation, and `prompt` is ignored. A turn the sandbox still holds runs again as it was; otherwise the agent is told to continue in its own session. Refused while a turn is running.",
+        ),
+    // A press names what it was made on, so one made on a picture the conversation has left (another window pressed first,
+    // the turn came back by itself and ended again) does nothing, rather than carrying on a turn nobody meant.
+    offer: z
+        .string()
+        .optional()
+        .describe(
+            "With `continues`: the id of the `continue` offer you are taking (`chat.offers` on the conversation's card). Refused with CONFLICT once the conversation has moved past it, and nothing runs. Leave it out to carry on from wherever it stands.",
+        ),
+    carry: z
+        .boolean()
+        .optional()
+        .describe(
+            "With `continues`, where the turn the sandbox holds moves to another account of the same provider: keep its session (true) or open a fresh one seeded from the record (false). `handoff` says the same and more, and wins where both are given.",
+        ),
+    handoff: HandoffModeSchema.optional().describe(
+        "With `continues`: how a turn a spent allowance held goes on. `carry` resumes its session as it is, `trim` resumes a copy with older tool output cleared, `summary` opens a fresh session with a summary. Leave it out for the one picked on the held turn, else the sandbox's setting.",
+    ),
+};

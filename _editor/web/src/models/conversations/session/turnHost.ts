@@ -17,7 +17,7 @@ export type TurnHost = Pick<
     | "pendingFreshOf"
     | "pendingFromBranch"
     | "error"
-    | "pickUp"
+    | "recordedEnding"
     | "session"
     | "agentTerminal"
     | "agentBrowser"

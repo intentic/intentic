@@ -1,16 +1,13 @@
 import { t } from "@intentic/ui/i18n";
 import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
-import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
-import type { AgentStanding } from "../../agent-status/agentStatus-standing";
+import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
 import {
     atReopenPhrase,
-    cooledPickUp,
     handoffPicked,
-    LIMIT_COOLDOWN_MS,
     memoryKilled,
     pickUpNext,
     pickUpOf,
-    pickUpOfPress,
+    pickUpOfChat,
     pickUpReady,
     pickUpShort,
     pickUpStatus,
@@ -19,9 +16,6 @@ import {
     pressOnlyStop,
     type PickUp,
     wakesHeldUntil,
-    warmedPickUp,
-    withCardBooking,
-    withHandoffChosen,
 } from "./pickUp";
 
 const NOW = 1_800_000_000_000;
@@ -145,7 +139,7 @@ describe(`pickUpStatus`, () => {
     });
 
     it(`says why Continue rests after a refusal where nothing ran`, () => {
-        expect(pickUpStatus(cooledPickUp({ reason: `limit`, held: { ran: false } }, NOW), NOW + 1_000)).toBe(
+        expect(pickUpStatus({ reason: `limit`, held: { ran: false }, coolUntil: NOW + 60_000 }, NOW + 1_000)).toBe(
             `Limit reached · nothing ran · reset time unknown · you can try again in a minute`,
         );
     });
@@ -252,95 +246,34 @@ describe(`pickUpNext`, () => {
     });
 });
 
-// Two conversations moved from one spent Claude account to another were sent to be refused "now" while the composer
-// counted down to the real reopen: the chat's clock was inferred in three places, and a pick made in another window never
-// reached it. The chat now says what the daemon's card says, and nothing else (2026-10-19).
-describe(`withCardBooking`, () => {
-    const refused = { reason: `limit` as const, readyAt: NOW + 3 * 3_600_000, nextAt: NOW + 3 * 3_600_000, booked: true as const, held: { ran: false, moving: `bob` } };
-    const card = (booking: Partial<AgentStanding> = {}): AgentStanding => ({
-        status: `error`,
-        attention: NO_ATTENTION,
-        failureCode: `rate_limit`,
-        limitHeld: true,
-        ...booking,
-    });
-    const reopensAt = (NOW + 12 * 60_000) / 1_000;
+// The strip's pick-up is the sandbox's word on the card and nothing else: no frame, usage reading or timer of this
+// window's re-times it (2026-10-19), and it stands only where a press would be taken.
+describe(`pickUpOfChat`, () => {
+    const refused: ChatState = {
+        situation: `stopped`,
+        offers: [{ kind: `continue`, id: `r1`, restsUntil: NOW + 60_000 }],
+        ending: { reason: `limit`, resetsAt: NOW / 1_000 + 3_600, held: { ran: false } },
+    };
 
-    it(`takes the card's reset, booking, instant and move over the frame's, absent ones included`, () => {
-        expect(withCardBooking(refused, card({ limitResetsAt: reopensAt, next: { kind: `rerun`, at: reopensAt * 1_000 } }))).toEqual({
-            reason: `limit`,
-            readyAt: reopensAt * 1_000,
-            nextAt: reopensAt * 1_000,
-            booked: true,
-            held: { ran: false },
-        });
-        // Picked onto an account with room and not booked: nothing to wait for, nothing booked, no move.
-        expect(withCardBooking(refused, card())).toEqual({ reason: `limit`, held: { ran: false } });
-        expect(withCardBooking(refused, card({ next: { kind: `rerun`, at: reopensAt * 1_000, onto: `alice` } }))).toEqual({
-            reason: `limit`,
-            nextAt: reopensAt * 1_000,
-            booked: true,
-            held: { ran: false, moving: `alice` },
-        });
+    it(`is the ending the chat states, for as long as the sandbox takes a Continue for it`, () => {
+        expect(pickUpOfChat({ ...refused, offers: [{ kind: `continue`, id: `r1` }] })).toEqual({ reason: `limit`, readyAt: NOW + 3_600_000, held: { ran: false } });
+        expect(pickUpOfChat({ ...refused, offers: [] })).toBeUndefined();
+        expect(pickUpOfChat({ situation: `blocked`, offers: [{ kind: `continue`, id: `r1` }] })).toBeUndefined();
+        expect(pickUpOfChat({ situation: `working`, offers: [{ kind: `stop`, id: `r2` }] })).toBeUndefined();
     });
 
-    // A Codex 429 named no reset, so the chat said nothing would resend it; the sandbox then timed the hold from what its
-    // records knew, and the card moved to Active saying when (2026-10-19).
-    it(`times a refusal that named no reset off the card`, () => {
-        const untimed = { reason: `limit` as const, held: { ran: true } };
-        const timed = withCardBooking(untimed, card({ limitResetsAt: reopensAt, next: { kind: `rerun`, at: reopensAt * 1_000 } }))!;
-        expect(timed).toEqual({ ...untimed, readyAt: reopensAt * 1_000, nextAt: reopensAt * 1_000, booked: true });
-        expect(pickUpNext(timed, `resend`, NOW)).toBe(`Goes by itself about 12 min`);
+    // Seven presses in two minutes each came back "Limit reached · nothing ran": the press rests a minute after such a
+    // refusal, by the sandbox's clock and in every window, then comes back by itself.
+    it(`rests while a press would only be refused the same way, on this browser's clock`, () => {
+        const pickUp = pickUpOfChat(refused, 5_000)!;
+        expect([pickUpReady(pickUp, NOW + 64_999), pickUpReady(pickUp, NOW + 65_000)]).toEqual([false, true]);
+        expect(pickUpStatus(pickUp, NOW)).toContain(`nothing ran`);
     });
 
-    // The account it goes on is still spent at the reset, so the pass goes later: the card's instant, not the reset.
-    it(`says the card's instant where it is later than the reset`, () => {
-        const later = withCardBooking(refused, card({ limitResetsAt: reopensAt, next: { kind: `rerun`, at: (reopensAt + 3_600) * 1_000 } }))!;
-        expect(later).toMatchObject({ readyAt: reopensAt * 1_000, nextAt: (reopensAt + 3_600) * 1_000 });
-        expect(pickUpStatus(later, NOW)).toBe(`Limit reached · nothing ran · back about 12 min`);
-        expect(pickUpNext(later, `resend`, NOW)).toBe(pickUpNext({ reason: `limit`, readyAt: (reopensAt + 3_600) * 1_000 }, `resend`, NOW));
-    });
-
-    // A booked move goes on the next pass, so the card's instant is already past: now, never "never".
-    it(`reads a booked move or a past instant as going now`, () => {
-        const past = (NOW - 5_000) / 1_000;
-        const moved = withCardBooking(refused, card({ next: { kind: `rerun`, at: past * 1_000, onto: `alice` } }))!;
-        expect(pickUpNext(moved, `move`, NOW)).toBe(`Moving to alice now`);
-        const due = withCardBooking({ reason: `limit`, held: { ran: true } }, card({ next: { kind: `rerun`, at: past * 1_000 } }))!;
-        expect(pickUpNext(due, `resend`, NOW)).toBe(`Goes by itself shortly`);
-    });
-
-    it(`leaves the frame's word while the card is not about this ending yet`, () => {
-        expect(withCardBooking(refused, { status: `running`, attention: NO_ATTENTION })).toBe(refused);
-        expect(withCardBooking(refused, card({ failureCode: `provider-outage`, limitResetsAt: reopensAt }))).toBe(refused);
-        expect(withCardBooking(refused, card({ limitHeld: undefined, limitResetsAt: reopensAt }))).toBe(refused);
-        expect(withCardBooking(refused, undefined)).toBe(refused);
-        const stopped = { reason: `stopped` as const, nextAt: NOW + 60_000, held: { ran: true } };
-        expect(withCardBooking(stopped, card({ limitResetsAt: reopensAt }))).toBe(stopped);
-        expect(withCardBooking(undefined, card({ limitResetsAt: reopensAt }))).toBeUndefined();
-    });
-
-    // A refusal the daemon does not hold sends a message on the press, and its card says so: the reset is still the card's.
-    it(`reads a card about an unheld refusal for an unheld pick-up`, () => {
-        expect(withCardBooking({ reason: `limit` }, card({ limitHeld: undefined, limitResetsAt: reopensAt }))).toEqual({ reason: `limit`, readyAt: reopensAt * 1_000 });
-    });
-});
-
-// Seven presses in two minutes each came back "Limit reached · nothing ran": the press rests a minute after such a
-// refusal, then comes back by itself.
-describe(`the rest after a refusal`, () => {
-    it(`rests the press only when nothing ran`, () => {
-        const refused = cooledPickUp({ reason: `limit`, held: { ran: false } }, NOW);
-        expect(refused.coolUntil).toBe(NOW + LIMIT_COOLDOWN_MS);
-        expect([pickUpReady(refused, NOW + LIMIT_COOLDOWN_MS - 1), pickUpReady(refused, NOW + LIMIT_COOLDOWN_MS)]).toEqual([false, true]);
-        expect(cooledPickUp({ reason: `limit`, held: { ran: true } }, NOW).coolUntil).toBeUndefined();
-        expect(cooledPickUp({ reason: `stopped`, held: { ran: false } }, NOW).coolUntil).toBeUndefined();
-    });
-
-    it(`hands the press back whole once the rest is over, for a view whose clock is not ticking`, () => {
-        const refused = cooledPickUp({ reason: `limit`, held: { ran: false } }, NOW);
-        expect(warmedPickUp(refused)).toEqual({ reason: `limit`, held: { ran: false } });
-        expect(pickUpReady(warmedPickUp(refused), NOW)).toBe(true);
+    it(`carries what marks a stop for a press alone, and one memory killed`, () => {
+        for (const held of [{ ran: true, pressOnly: true }, { ran: true, memoryKill: true }]) {
+            expect(pickUpOfChat({ situation: `stopped`, offers: [{ kind: `continue`, id: `r1` }], ending: { reason: `stopped`, held } })).toEqual({ reason: `stopped`, held });
+        }
     });
 });
 
@@ -368,22 +301,6 @@ describe(`wakesHeldUntil`, () => {
     });
 });
 
-describe(`withHandoffChosen`, () => {
-    const handoff = { suggested: `trim`, basis: `size`, carry: {}, trim: { tokens: 110_000, cleared: 180 } } as const;
-
-    it(`records a pick on the held turn, and takes it back to the suggestion`, () => {
-        const picked = withHandoffChosen({ reason: `limit`, held: { ran: true, handoff } }, `carry`);
-        expect(handoffPicked(picked?.held)).toBe(`carry`);
-        expect(handoffPicked(withHandoffChosen(picked, undefined)?.held)).toBe(`trim`);
-    });
-
-    it(`leaves a pick-up with no choice of hand-offs as it was`, () => {
-        const plain = { reason: `limit`, held: { ran: true } } as const;
-        expect(withHandoffChosen(plain, `carry`)).toBe(plain);
-        expect(withHandoffChosen(undefined, `carry`)).toBeUndefined();
-    });
-});
-
 // A turn that reached its own ceiling or ended incomplete is held for a press alone (the daemon's held-turn.ts
 // pressOnly): no answer to the stop's question would send it, so nothing says one would, and the status says the press is
 // the way on. A death nothing coded still climbs its ladder, and says so.
@@ -408,12 +325,6 @@ describe(`a stop held for a press alone`, () => {
         expect(pressOnlyStop({ reason: `stopped`, held: { ran: true } })).toBe(false);
         expect(pressOnlyStop({ reason: `limit`, held: { ran: true, pressOnly: true } })).toBe(false);
         expect(pressOnlyStop(undefined)).toBe(false);
-    });
-
-    it(`comes through from the record's ending and the card's press`, () => {
-        const ending = { reason: `stopped`, held: { ran: true, pressOnly: true } } as const;
-        expect(pickUpOf(ending)).toEqual(pressOnly);
-        expect(pickUpOfPress({ kind: `continue`, ending }, undefined, { status: `error`, failureCode: `turn-cap`, attention: NO_ATTENTION })).toEqual(pressOnly);
     });
 });
 
@@ -445,35 +356,5 @@ describe(`a stop memory killed`, () => {
         );
         // A plain stop keeps its own line.
         expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW)).toBe(`Turn stopped short · work kept`);
-    });
-
-    it(`comes through from the record's ending and the card's press`, () => {
-        const ending = { reason: `stopped`, held: { ran: true, memoryKill: true } } as const;
-        expect(pickUpOf(ending)).toEqual(killed);
-        expect(pickUpOfPress({ kind: `continue`, ending }, undefined, { status: `error`, attention: NO_ATTENTION })).toEqual(killed);
-    });
-});
-
-// The card's press as the strip's pick-up (useChat-view pickUpView reads it while the card says and no turn runs).
-describe(`pickUpOfPress`, () => {
-    const RESET = NOW / 1_000 + 3_600;
-    const card: AgentStanding = { status: `error`, failureCode: `rate_limit`, limitResetsAt: RESET, limitHeld: true, attention: NO_ATTENTION };
-    const held = { kind: `continue`, ending: { reason: `limit`, resetsAt: RESET, held: { ran: false } } } as const;
-
-    it(`is nothing where the card says nothing is to press, whatever this window saw`, () => {
-        expect(pickUpOfPress({ kind: `none` }, { reason: `limit`, held: { ran: true } }, { status: `idle`, attention: NO_ATTENTION })).toBeUndefined();
-    });
-
-    it(`is the card's ending, timed and pointed by the card's booking`, () => {
-        expect(pickUpOfPress(held, undefined, card)).toEqual({ reason: `limit`, readyAt: RESET * 1_000, held: { ran: false } });
-        const booked = { ...card, next: { kind: `rerun`, at: RESET * 1_000 + 5_000, onto: `acct-2` } } as const;
-        expect(pickUpOfPress(held, undefined, booked)).toEqual({ reason: `limit`, readyAt: RESET * 1_000, booked: true, nextAt: RESET * 1_000 + 5_000, held: { ran: false, moving: `acct-2` } });
-    });
-
-    // The rest is this window's alone: it pressed, nothing ran, and pressing again at once is refused the same way.
-    it(`keeps this window's rest after a refusal on the same wall only`, () => {
-        expect(pickUpOfPress(held, { reason: `limit`, held: { ran: false }, coolUntil: NOW + 60_000 }, card)?.coolUntil).toBe(NOW + 60_000);
-        expect(pickUpOfPress(held, { reason: `stopped`, coolUntil: NOW + 60_000 }, card)?.coolUntil).toBeUndefined();
-        expect(pickUpOfPress(held, { reason: `limit`, held: { ran: false } }, card)?.coolUntil).toBeUndefined();
     });
 });

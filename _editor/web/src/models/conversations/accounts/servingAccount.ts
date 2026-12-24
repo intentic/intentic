@@ -31,9 +31,9 @@ export interface PlacementRow {
 /** The row a turn naming no account runs on. */
 export const autoAccount = <T extends PlacementRow>(rows: readonly T[]): T | undefined => preferredAccount(rows);
 
-// Whether the daemon moves a turn off the conversation's own account before sending it (blocked-account.ts
-// offBlockedAccount, account-placement.ts offSpentAccount): one an organisation switched off, or one the records call
-// spent, pinned or not. Every row here is an account the turn's own loop runs on: a routed subscription, which the
+// compat(daemon<1.471.0): a copy of when the daemon moves a turn off the conversation's own account before sending it
+// (blocked-account.ts offBlockedAccount, account-placement.ts offSpentAccount), which a later one is asked instead: one an
+// organisation switched off, or one the records call spent, pinned or not. Every row here is an account the turn's own loop runs on: a routed subscription, which the
 // translator balances itself, is read as a pool before it gets here (runServing.ts), and Grok Build's and Kimi CLI's
 // sign-ins are moved among themselves as any pickable provider's accounts are (placement.ts judgedOnLoop). Until
 // 2026-12-17 those two were read as routed here and in the daemon, so a chat on a spent CLI sign-in was sent to it.
@@ -77,8 +77,8 @@ const unnamed = <T extends PlacementRow & { readonly id: string }>(rows: readonl
  * (turnRequest.ts accountIntent) or leaves it to the daemon's record of the conversation:
  * - none held: the daemon's own pick (`placed`, daemonPlacement.ts), else the same rule's prediction here (autoAccount).
  * - named: runs there whatever its state, and a refusal then says why.
- * - the record: runs there, unless an organisation took the seat or the records call its allowance spent, which moves
- *   the turn where every move goes (account-moves.ts moveDestination) or, with nowhere to go, keeps it there.
+ * - the record: where the daemon says a turn left to it runs, which is there unless it would move the turn off it first;
+ *   there, too, while that answer is on its way.
  * An account the list no longer has serves nothing: the turn naming it is refused, so no row is where it runs.
  */
 export const servingAccount = <T extends PlacementRow & { readonly id: string }>(
@@ -93,7 +93,10 @@ export const servingAccount = <T extends PlacementRow & { readonly id: string }>
     if (held === undefined) {
         return undefined;
     }
-    if (!next.named && leavesRecorded(held.state)) {
+    if (!next.named && next.placed?.kind === `placed` && next.placed.account !== undefined && next.placed.account !== held.id) {
+        return { id: next.placed.account, byAllowance: true };
+    }
+    if (!next.named && next.placed === undefined && leavesRecorded(held.state)) {
         const moved = moveDestination(
             rows.filter((row) => row !== held),
             reportsPlanLimits(provider),

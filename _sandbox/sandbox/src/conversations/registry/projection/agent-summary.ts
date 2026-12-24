@@ -14,6 +14,7 @@ import { sealHeld } from "../../../auth/seal-scope.js";
 import { queueView } from "../../actor/conversation-queue.js";
 import { awaitingWake, type ConversationState, type TurnUsage, nextPromptDayAt } from "../../actor/conversation-state.js";
 import type { PersistedAgent, Postures, Social, Totals } from "../agents-store.js";
+import { pickOf } from "../pick/standing-pick.js";
 
 // Live context readings: how full the window is, how large it is, whether that is worth starting over from, and how long
 // what is already cached stays cheap to re-send. One clause on the summary, since no reader wants one without the others.
@@ -148,7 +149,7 @@ export const queueClause = ({ queue }: PersistedAgent): Pick<AgentSummary, "queu
 
 // What the card says the conversation is: where it works, where it came from and as whom, its name, who answers for it
 // and what people left on it, and the settings its last turn ran under.
-const describe = ({ placement, identity, profile, social, sessionId, archivedAt, commits, freshPending, seal }: PersistedAgent) => ({
+const describe = ({ placement, identity, profile, social, sessionId, archivedAt, commits, freshPending, seal, pick }: PersistedAgent) => ({
     provider: profile.provider,
     harness: profile.harness,
     // `branches`: what it was started from and lands onto instead of the main line (land/branch-repos.ts).
@@ -178,6 +179,7 @@ const describe = ({ placement, identity, profile, social, sessionId, archivedAt,
     ...opt("thinking", profile.thinking),
     ...opt("fast", profile.fast),
     ...opt("account", profile.account),
+    ...opt("picked", pick === undefined ? undefined : pickOf(pick)),
     ...opt("landRequested", social.landRequested),
     ...opt("reactions", groupedReactions(social.reactions)),
     // Every person's answer rides out of the registry; auth/fleet-scope.ts framedSummary leaves each reader only their own.

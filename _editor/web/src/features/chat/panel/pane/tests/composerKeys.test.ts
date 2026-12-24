@@ -200,7 +200,7 @@ describe(`Escape`, () => {
     // A turn another window, a wake or the resume pass started, this window not attached to it yet: Escape stops it the
     // board's way (ConversationView.stop), and lets go once a Stop made anywhere is unwinding it.
     it(`stops a turn only the card says runs, by the card, and nothing once it is ending`, () => {
-        const card = shallowRef<AgentStanding>({ status: `running`, attention: NO_ATTENTION });
+        const card = shallowRef<AgentStanding & { run?: string }>({ status: `running`, run: `r1`, attention: NO_ATTENTION });
         const { chat, press, stopCard } = keysOf(() => card.value);
         const own = jest.spyOn(chat.turn, `stop`);
 
@@ -310,11 +310,11 @@ describe(`the hint slot`, () => {
     });
 
     it(`teaches Escape for a turn only the card says runs`, () => {
-        const card = shallowRef<AgentStanding>({ status: `idle`, attention: NO_ATTENTION });
+        const card = shallowRef<AgentStanding & { run?: string }>({ status: `idle`, attention: NO_ATTENTION });
         const { keys } = keysOf(() => card.value);
         expect(keys.composerHint.value).toBe(t(`chat.chatPane.atForFilesAndSettings`));
 
-        card.value = { status: `running`, attention: NO_ATTENTION };
+        card.value = { status: `running`, run: `r1`, attention: NO_ATTENTION };
         expect(keys.composerHint.value).toBe(t(`chat.chatPane.escToStop`));
     });
 });

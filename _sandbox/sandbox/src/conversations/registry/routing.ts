@@ -60,6 +60,16 @@ export const routingFor = (profile: RoutingProfile | undefined, intent: RoutingI
 export const sameLoop = (profile: RoutingProfile, harness: AgentHarness): boolean =>
     capabilitiesOf(profile.provider, profile.harness).runtime === capabilitiesOf(profile.provider, harness).runtime;
 
+/* A SESSION GOES WITH THE ACCOUNT A PERSON PICKED WHILE A TURN RAN (2026-12-23). A pick made at rest moves the record, so
+   the next turn finds its session minted on the account it names (switch-account.ts carriesSession). One made during a
+   turn stands beside the record until a turn begins (standing-pick.ts), so the turn that takes it names an account the
+   session was not minted on, and would have opened a fresh one for the very same pick. */
+const carriedByPick = ({ profile, pick }: { readonly profile: RoutingProfile; readonly pick?: RoutingProfile | undefined }, routing: RoutingIntent): boolean =>
+    pick?.account !== undefined &&
+    pick.provider === profile.provider &&
+    sameLoop(profile, pick.harness) &&
+    routingFor({ ...profile, account: pick.account }, routing).continues;
+
 /**
  * The provider session a turn continues, decided here and nowhere else: on a conversation the daemon holds, its own
  * session, and only on the runtime and account that minted it (`routingFor(...).continues`); otherwise none, and the turn
@@ -82,7 +92,7 @@ export const sessionFor = (
     if (entry === undefined) {
         return routing.sessionId;
     }
-    return routing.startFresh !== true && routingFor(entry.profile, routing).continues
+    return routing.startFresh !== true && (routingFor(entry.profile, routing).continues || carriedByPick(entry, routing))
         ? services.conversations.sessionIdOf(routing.conversationId)
         : undefined;
 };

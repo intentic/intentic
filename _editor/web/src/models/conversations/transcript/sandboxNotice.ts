@@ -2,6 +2,7 @@ import { type ResumeNoticeReason, type SandboxNotice, sandboxNoticeOf } from "@i
 import type { TranscriptRow, WatchOutcome } from "@intentic/sandbox-contract/events/transcript";
 import { HARNESS_PROFILE_SETTINGS, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { spokenDuration, type TurnTime, type TurnTimePart, turnTimeShares } from "@intentic/sandbox-contract/time/turn-time";
+import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
 import { trialSpentCode } from "@intentic/sandbox-contract/policy/failure-codes";
 import { contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { accountsLabel } from "@intentic/sandbox-contract/schemas/providers/switched";
@@ -507,12 +508,13 @@ export const noticeFailure = (row: NoticeRow): FailureView | undefined => {
 };
 
 // What a daemon says when a conversation's turn is already running, word for word: the resume refusal, an older build's
-// refusal of a message (from before a busy conversation queued it instead), and the begin refusal
-// (`_sandbox/sandbox/src/agent/run/placement/turn-placement.ts`). A refusal is a status and a sentence, no code, and
+// refusal of a message (from before a busy conversation queued it instead), the begin refusal
+// (`_sandbox/sandbox/src/agent/run/placement/turn-placement.ts`), and a Continue offered on an ending gone since. A refusal is a status and a sentence, no code, and
 // the older builds that say the second will never send one.
 const KNOWN_REFUSALS: ReadonlyMap<string, () => string> = new Map([
     [`a turn is already running in that conversation`, () => t(`chat.sandboxNotice.turnRunning`)],
     [`a turn is already running for this conversation`, () => t(`chat.sandboxNotice.turnRunning`)],
+    [CONTINUE_MOVED_ON, () => t(`chat.sandboxNotice.continueMovedOn`)],
     [`This agent is already running a turn, wait for it to finish.`, () => t(`chat.sandboxNotice.agentBusy`)],
 ]);
 

@@ -3,7 +3,7 @@ import type { Services } from "../../../../composition.js";
 import { collect } from "../../../../harness/route-client.testing.js";
 import { recordingTurnStores, services } from "../../../../harness/route-services.testing.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
-import { recordProviderSuccess } from "../../../providers/provider-health.js";
+import { recordProviderSuccess } from "../../../../usage/serviceability/provider-health.js";
 import type { ConversationTurn } from "../../../../seams/turn-starter.js";
 import type { AgentRequest } from "../../../providers/agent-request.js";
 import { streamAgent } from "../../stream-agent.js";

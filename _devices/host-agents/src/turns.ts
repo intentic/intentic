@@ -41,7 +41,7 @@ const follow = (state: HostState, id: string, turn: Live, event: AgentEvent): vo
     if (event.kind === `commands`) {
         state.commands.set(held.provider, event.items);
     } else if (event.kind === `error`) {
-        turn.failure = event.message;
+        turn.failure = { message: event.message, code: event.code };
     }
     const progress = progressAfter(turn.progress, event);
     if (progress !== turn.progress) {
@@ -215,10 +215,13 @@ const settledRecord = (held: StoredConversation, turn: Live, outcome: TurnOutcom
     if (outcome.sessionId !== undefined) {
         next.sessionId = outcome.sessionId;
     }
+    delete next.failure;
+    delete next.failureCode;
     if (outcome.ending === `failed` && turn.failure !== undefined) {
-        next.failure = turn.failure;
-    } else {
-        delete next.failure;
+        next.failure = turn.failure.message;
+        if (turn.failure.code !== undefined) {
+            next.failureCode = turn.failure.code;
+        }
     }
     return next;
 };
@@ -270,6 +273,7 @@ const settle = (state: HostState, folder: HostFolder, id: string, turn: Live, ou
 const repointed = (record: StoredConversation, queued: Queued, at: number): StoredConversation => {
     const next: StoredConversation = { ...record, status: `idle`, updatedAt: at };
     delete next.failure;
+    delete next.failureCode;
     if (queued.ask.agent !== undefined && queued.ask.agent !== record.provider) {
         next.provider = queued.ask.agent;
         // A session belongs to the harness that opened it.

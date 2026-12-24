@@ -2,11 +2,10 @@ import type { HandoffMode, HandoffOffer } from "@intentic/sandbox-contract/schem
 import type { HeldEnding, RetryLadder, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
-import type { AgentPress } from "@intentic/sandbox-contract/schemas/agent-press";
+import { type ChatState, offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { formatReset, formatWait } from "../../providers/usage/usageStatus";
-import { type AgentStanding, limited } from "../../agent-status/agentStatus-standing";
 
 // One state for every turn ending that leaves finished work behind a live session. `reason` is the wall, `readyAt` a
 // spent allowance's honest reopen time, `nextAt` the instant the daemon's own booking fires. Excludes endings that need
@@ -22,11 +21,11 @@ export interface PickUp {
     readonly reason: HeldEnding;
     /** When the named allowance is due to reopen (ms); only a spent allowance has one. */
     readonly readyAt?: number;
-    /** When the daemon's own booking fires (ms), as the frame, the record or the card stated it; absent means it fires on the next pass. */
+    /** When the daemon's own booking fires (ms), as the sandbox stated it; absent means it fires on the next pass. */
     readonly nextAt?: number;
     /**
-     * A spent allowance's held turn is on the daemon's books to go by itself (the frame's `autoResume`, the record's
-     * `scheduled`, the card's `next`), so `nextAt` says when, and one past or never named goes on the next pass.
+     * A spent allowance's held turn is on the daemon's books to go by itself (the ending's `scheduled`), so `nextAt` says
+     * when, and one past or never named goes on the next pass.
      */
     readonly booked?: true;
     /** How far a laddered wall's automatic re-runs have got (an outage's breaker, a stopped turn's rungs). */
@@ -61,9 +60,11 @@ export interface HeldTurn {
     readonly memoryKill?: boolean;
 }
 
-/** The pick-up a Continue press was made on: the one the pane shows (the card's, where it says), not only this window's. */
+/** What a Continue press was made on: how the pane said the turn ended, and the sandbox's name for that offer, which it
+ *  sends back so a press made on an older picture starts nothing. A sandbox that names none is sent none. */
 export interface PressedOn {
     readonly pickUp: PickUp | undefined;
+    readonly offer?: string | undefined;
 }
 
 /** What a Continue press may say about how it goes on: keep the session across an account move, and which hand-off. */
@@ -75,16 +76,6 @@ export interface ContinueOptions {
 /** The hand-off the next send of a held turn uses: the person's pick, else the sandbox's suggestion. */
 export const handoffPicked = (held: HeldTurn | undefined): HandoffMode | undefined =>
     held?.handoff === undefined ? undefined : (held.handoff.chosen ?? held.handoff.suggested);
-
-/** The pick-up once a person picked a hand-off on the card: every press, booked move and reset then uses it. */
-export const withHandoffChosen = (pickUp: PickUp | undefined, chosen: HandoffMode | undefined): PickUp | undefined => {
-    const handoff = pickUp?.held?.handoff;
-    if (pickUp?.held === undefined || handoff === undefined) {
-        return pickUp;
-    }
-    const { chosen: _was, ...offer } = handoff;
-    return { ...pickUp, held: { ...pickUp.held, handoff: chosen === undefined ? offer : { ...offer, chosen } } };
-};
 
 // What the plain press pays, from the daemon's own numbers: a turn that ran resumes and re-reads its session, one
 // refused at the door pays only the hand-off, and one with a choice of hand-offs pays what the picked one starts from.
@@ -112,11 +103,10 @@ export const pressCost = (held: HeldTurn | undefined): PressCost | undefined => 
     return held.handoffTokens === undefined ? undefined : { kind: `handoff`, tokens: held.handoffTokens };
 };
 
-// Same state as the daemon's own record (AgentTranscriptSchema.ending), for a window that didn't watch the turn die
-// live. A projection, not a second reading: the stream and the record reach the identical value from either end,
-// converting the wire's seconds to the client's milliseconds once, here. A spent allowance's `scheduled` rides along as
-// `booked`, since the record names `nextAt` only while it is still ahead: without it, a booking already due would read
-// as nothing booked.
+// How the sandbox says the turn ended (AgentSummary.chat's `ending`, and the same one on the conversation's record), with
+// the wire's seconds turned into the client's milliseconds once, here. A spent allowance's `scheduled` rides along as
+// `booked`, since `nextAt` is named only while it is still ahead: without it, a booking already due would read as nothing
+// booked.
 export const pickUpOf = (ending: TurnEnding): PickUp => {
     const pickUp: PickUp = {
         reason: ending.reason,
@@ -129,59 +119,20 @@ export const pickUpOf = (ending: TurnEnding): PickUp => {
 };
 
 /**
- * The pick-up as the board's card states the daemon's booking for it, once the card is about this ending (a spent
- * allowance, held as the pick-up is held): its reset, whether the held turn is booked and the instant it goes, and the
- * account a booked move takes it to all replace what the frame said, absent ones included. The sandbox re-times a hold
- * after the refusal (held-standing.ts) and re-points it when a person picks another account, in whichever window they
- * pick it (switch-account.ts), and only the card hears either. A card not about this ending yet (the turn still reads
- * running, another ending) leaves the frame's word until the roster catches up. Two conversations moved from one spent
- * Claude account to another were sent to be refused "now" while the composer counted down to the real reopen: the
- * chat's clock was inferred in three places, none of them the daemon's booking, and a pick made in another window never
- * reached it (2026-10-19).
+ * How the last turn ended, for a chat whose card offers to go on from it: the ending, resting while the offer says a press
+ * would only be refused the same way (its instant put on this browser's clock, `offset` ahead of the sandbox's). None where
+ * the sandbox takes no Continue, or where the ending names nothing to go on from.
  */
-export const withCardBooking = (pickUp: PickUp | undefined, card: AgentStanding | undefined): PickUp | undefined => {
-    if (pickUp?.reason !== `limit` || card === undefined || !limited(card) || (card.limitHeld === true) !== (pickUp.held !== undefined)) {
-        return pickUp;
-    }
-    const { readyAt: _ready, nextAt: _next, booked: _booked, held, ...rest } = pickUp;
-    const timed: PickUp = card.limitResetsAt === undefined ? rest : { ...rest, readyAt: card.limitResetsAt * 1_000 };
-    const rerun = card.next?.kind === `rerun` ? card.next : undefined;
-    const when: PickUp = rerun === undefined ? timed : { ...timed, booked: true, nextAt: rerun.at };
-    return held === undefined ? when : { ...when, held: movingTo(held, rerun?.onto) };
-};
-
-// The held turn with the move the card says is booked for it, or none.
-const movingTo = ({ moving: _was, ...held }: HeldTurn, moving: string | undefined): HeldTurn => (moving === undefined ? held : { ...held, moving });
-
-/**
- * The pick-up as the board's card states the daemon's one reading of the press (AgentSummary.press): nothing to press,
- * or its ending, timed and pointed by the card's booking as any card about this ending is (withCardBooking). The one thing
- * only this window knows rides along: its rest after a refusal where nothing ran (coolUntil), while it is about the same
- * wall. Over the window's own reading, which it built from the frame it happened to watch: the card stood in Finished
- * while the composer still said "Limit reached, work kept" (2026-11-01, true-pine-bgzz), and a reloaded window lost its
- * strip, or kept one nothing would act on.
- */
-export const pickUpOfPress = (press: AgentPress, own: PickUp | undefined, card: AgentStanding): PickUp | undefined => {
-    if (press.kind === `none`) {
+export const pickUpOfChat = (chat: ChatState, offset = 0): PickUp | undefined => {
+    const offer = offerOf(chat, `continue`);
+    if (offer === undefined || chat.ending === undefined) {
         return undefined;
     }
-    const said = withCardBooking(pickUpOf(press.ending), card);
-    return said === undefined || own?.coolUntil === undefined || own.reason !== said.reason ? said : { ...said, coolUntil: own.coolUntil };
+    const pickUp = pickUpOf(chat.ending);
+    return offer.restsUntil === undefined ? pickUp : { ...pickUp, coolUntil: offer.restsUntil + offset };
 };
 
-// How long Continue rests after a spent allowance refused a turn at the door (see PickUp.coolUntil). Short, since the
-// provider's reset guess is routinely early and the press is the way to find out; long enough that a second press is a
-// decision rather than a reflex.
-export const LIMIT_COOLDOWN_MS = 60_000;
-
-// The pick-up a limit refusal leaves, resting when nothing ran: the one refusal a press repeats exactly.
-export const cooledPickUp = (pickUp: PickUp, now: number = Date.now()): PickUp =>
-    pickUp.reason === `limit` && pickUp.held?.ran === false ? { ...pickUp, coolUntil: now + LIMIT_COOLDOWN_MS } : pickUp;
-
-// The same pick-up once its rest is over, so a view whose clock is not ticking reads it as pressable again.
-export const warmedPickUp = ({ coolUntil: _rest, ...pickUp }: PickUp): PickUp => pickUp;
-
-// Whether the press is resting after a refusal (cooledPickUp).
+// Whether the press is resting after a refusal (PickUp.coolUntil).
 export const pickUpCooling = (pickUp: PickUp, now: number = Date.now()): boolean => pickUp.coolUntil !== undefined && now < pickUp.coolUntil;
 
 /**
@@ -214,7 +165,7 @@ export const memoryKilled = (pickUp: PickUp | undefined): boolean => pickUp?.rea
 // A held turn is always pressable, whatever the reset says: disabling it protected against a re-fail that costs nothing
 // (the daemon's own fire is idempotent), while a dead button next to a countdown just pushed the user to type the word
 // by hand instead. Only endings with nothing held still gate on the reset, where a press really would append a message.
-// The one exception is the short rest after a refusal where nothing ran (cooledPickUp), which the status line explains.
+// The one exception is the short rest after a refusal where nothing ran (coolUntil), which the status line explains.
 export const pickUpReady = (pickUp: PickUp, now: number = Date.now()): boolean =>
     !pickUpCooling(pickUp, now) && (pickUp.held !== undefined || pickUp.readyAt === undefined || pickUp.readyAt <= now);
 

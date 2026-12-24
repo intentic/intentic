@@ -93,9 +93,11 @@ export const providersSliceFake = (context: SliceFakeContext, { usage, cliProxy 
         // Nothing refused yet; both writes sit on the turn path, so any turn-running test touches this store.
         providerRefusals: {
             onFile: async () => ({}),
+            offPlan: async () => [],
             record: async () => {},
             settle: async () => {},
             drop: async () => false,
+            forgetOffPlan: async () => [],
             flapping: async () => new Set(),
             switchOffs: async () => ({}),
             everySwitchOff: async () => ({}),

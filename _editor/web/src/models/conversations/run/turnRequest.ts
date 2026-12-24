@@ -29,7 +29,7 @@ export interface TurnSettings {
     // runs where it was shown. Undefined leaves it to the daemon (a subscription, nothing connected). Sent only as intent
     // (accountIntent).
     readonly account: string | undefined;
-    // `account` is a hand pick no turn has run on yet (Selection.accountPicked), so the turn names it even where the
+    // `account` is a hand pick no turn has run on yet (Selection.pickedAccount), so the turn names it even where the
     // daemon's record already does (accountIntent).
     readonly accountPicked?: boolean;
     // Role id the turn acts as; undefined means an ordinary chat with every connected account reachable.

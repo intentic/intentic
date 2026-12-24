@@ -118,12 +118,15 @@ const heldWords = (to: string, held: HeldRecord | undefined): string | undefined
  */
 export const holdingWords = (services: Pick<Services, "agents" | "conversations">, settled: Pick<Settled, "conversationId" | "rerun">): string => {
     const to = settled.conversationId;
-    const next = services.agents.get(to)?.next;
+    const held = services.conversations.state(to)?.resume.held;
+    // What an outage's or a stopped turn's re-run waits on says more than its instant, which moves with each failed try.
+    const booked = services.agents.get(to)?.next;
+    const next = booked?.kind === "rerun" && held?.reason !== "limit" ? undefined : booked;
     const room = next?.kind === "room" ? "It is held until the sandbox has memory to spare, and goes by itself then." : undefined;
     return (
         rerunWords(to, next, settled.rerun) ??
         room ??
-        heldWords(to, services.conversations.state(to)?.resume.held) ??
+        heldWords(to, held) ??
         `Nothing sends it again by itself: say it again with \`agents message ${to}\` once what refused it is fixed, or tell your user.`
     );
 };

@@ -1,16 +1,22 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
+import { keyedLock } from "@intentic/base/async";
+import type { AgentPick, PickServing } from "@intentic/sandbox-contract/schemas/agent-pick";
 import type { SwitchAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { type AgentHarness, type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
+import { type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { HeldReading } from "../../../conversations/actor/limit-booking.js";
+import type { PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import { accountFactsOf } from "../../../usage/serviceability/serviceability.js";
 import type { WallDeps } from "../../run/turn/holds/allowance-gate.js";
 import { pickedReading } from "../../run/turn/holds/held-verdict.js";
 
+// A person's pick of what a conversation runs on: provider, loop, model, effort and account in one command that is always
+// taken (pickServing), and the older account-only one (switchAccount). Both move a conversation at rest between accounts of
+// its own provider by the one function here (moveAccount).
 // Repoint a conversation's account; run resumes a held turn immediately, while a plain picker change starts nothing.
 // Carry the session to the chosen account unless `carry: false` or a summary hand-off says otherwise, and reroute usage
 // holds plus held/queued/booked messages to it. A person's pick also triggers a seat-marked Claude account's async recheck.
@@ -110,6 +116,44 @@ const refusedMove = async (
     return owner === undefined ? undefined : { kind: "elsewhere", owner, runsOn: heldOn };
 };
 
+/**
+ * Moves a conversation at rest to another account of the provider it runs on, as a person picked it: the record and its
+ * pin, an unfired spent allowance's hold, the words waiting for its next turn, and the session where it does not go along.
+ */
+const moveAccount = async (
+    services: Pick<Services, "agents" | "conversations"> & WallDeps,
+    entry: Pick<PersistedAgent, "id" | "profile">,
+    picked: AgentPick & { readonly account: string },
+    { carry, handoff }: { readonly carry: boolean; readonly handoff?: SwitchAccount["handoff"] },
+    now: number,
+): Promise<void> => {
+    const { id: conversationId } = entry;
+    const { account } = picked;
+    const held = services.conversations.state(conversationId)?.resume.held;
+    // A turn refused before it began can be held on another provider than the record's, where this account pays for nothing.
+    const limitHold = held?.reason === "limit" && !held.fired && withRuntimeDefaults(held.input).agent === picked.agent ? held : undefined;
+    // Every move through here is a person's pick: it pins the conversation to the account (agents-store.ts accountPin).
+    const pin = { at: now };
+    if (limitHold === undefined) {
+        await services.agents.switchAccount(conversationId, account, undefined, pin);
+    } else {
+        const on = { provider: withRuntimeDefaults(limitHold.input).agent, account, model: picked.model ?? limitHold.input.model };
+        // A pick of the account it already goes on keeps the reading's start, so a child's spread holds still.
+        const reading = await pickedReading(services, on, limitHold.onto?.account === account ? limitHold.reading : undefined, now);
+        services.conversations.send(conversationId, { kind: "held-repointed", account, carry, reading });
+        // A way on named with the pick is the person's pick for the booked re-run too.
+        if (handoff !== undefined) {
+            services.conversations.send(conversationId, { kind: "handoff-chosen", handoff });
+        }
+        // The card's `next` reads the re-pointed hold, so the switch's own broadcast already says when the turn now goes.
+        await services.agents.switchAccount(conversationId, account, opt("resetsAt", shownReset(reading, now)), pin);
+    }
+    followPick(services, conversationId, picked);
+    if (entry.profile.account !== account && !carry) {
+        await services.conversations.send(conversationId, { kind: "session-cleared" }).settled;
+    }
+};
+
 export const switchAccount = async (
     services: Pick<Services, "agents" | "claudeSeatCheck" | "conversations" | "sandboxSettings" | "turns"> & WallDeps,
     input: SwitchAccount,
@@ -150,42 +194,75 @@ export const switchAccount = async (
     if (state?.phase.kind === "running") {
         return { kind: "busy" };
     }
-    const limitHold = state?.resume.held?.reason === "limit" && !state.resume.held.fired ? state.resume.held : undefined;
-    // Every switch through here is a person's pick: it pins the conversation to the account (agents-store.ts accountPin).
-    const pin = { at: now };
-    if (limitHold === undefined) {
-        await services.agents.switchAccount(conversationId, account, undefined, pin);
-    } else {
-        const on = { provider: withRuntimeDefaults(limitHold.input).agent, account, model: limitHold.input.model };
-        // A pick of the account it already goes on keeps the reading's start, so a child's spread holds still.
-        const reading = await pickedReading(services, on, limitHold.onto?.account === account ? limitHold.reading : undefined, now);
-        services.conversations.send(conversationId, { kind: "held-repointed", account, carry, reading });
-        // A way on named with the pick is the person's pick for the booked re-run too.
-        if (handoff !== undefined) {
-            services.conversations.send(conversationId, { kind: "handoff-chosen", handoff });
-        }
-        // The card's `next` reads the re-pointed hold, so the switch's own broadcast already says when the turn now goes.
-        await services.agents.switchAccount(conversationId, account, opt("resetsAt", shownReset(reading, now)), pin);
-    }
-    followPick(services, conversationId, { ...withRuntimeDefaults({ agent: entry.profile.provider, harness: entry.profile.harness }), account });
-    if (entry.profile.account !== account && !carry) {
-        await services.conversations.send(conversationId, { kind: "session-cleared" }).settled;
-    }
+    await moveAccount(services, entry, { ...withRuntimeDefaults({ agent: entry.profile.provider, harness: entry.profile.harness }), account }, { carry, handoff }, now);
     return { kind: "moved" };
 };
 
-// What a person's words wait with goes on the account picked: same provider and loop, its own model kept, and marked as
-// picked by hand (`accountPicked`), since every switch through here is a person's pick. Unmarked, the words named only
-// the account the pick had pinned to the conversation, which reads as nothing new: their turn was moved off it where the
-// records called it spent (turn-facts.ts accountRouteOf), and words booked for later were booked again for its reopen
+export type ServingPicked =
+    | { readonly kind: "picked"; readonly picked: AgentPick }
+    // No such conversation.
+    | { readonly kind: "unknown" }
+    // The account is another provider's than the one picked with it.
+    | { readonly kind: "elsewhere"; readonly owner: AgentProvider; readonly runsOn: AgentProvider };
+
+// One pick of a conversation at a time, in the order they came: each reads the accounts before it writes, and a quick
+// second pick whose reads came back first would otherwise be written over by the one it replaced.
+const oneByOne = keyedLock<string>();
+
+/* A PERSON'S PICK IS ALWAYS TAKEN (2026-12-23). It stands on the conversation's entry until a turn begins
+   (standing-pick.ts), so a turn that is running is no reason to refuse it: that turn finishes on what it started with, and
+   its session frame writes only what it ran on, never over the pick. Refused while busy, as `switchAccount` is, a pick
+   lived in the window that made it, and no other window, wake or queued message knew of it.
+
+   At rest, an account of the provider the conversation runs on moves it there at once, exactly as `switchAccount` does. In
+   every case the person's waiting words follow. */
+export const pickServing = (
+    services: Pick<Services, "agents" | "claudeSeatCheck" | "conversations"> & WallDeps,
+    { conversationId, agent, harness, model, effort, account }: PickServing,
+    now: number = Date.now(),
+): Promise<ServingPicked> =>
+    oneByOne(conversationId, async () => {
+        if (services.agents.entry(conversationId) === undefined) {
+            return { kind: "unknown" };
+        }
+        const owner = account === undefined ? undefined : await ownerElsewhere(services, [agent], account);
+        if (owner !== undefined) {
+            return { kind: "elsewhere", owner, runsOn: agent };
+        }
+        const picked: AgentPick = { agent, harness, ...opt("model", model), ...opt("effort", effort), ...opt("account", account) };
+        // On the entry first: whatever starts a turn from here on reads it.
+        await services.agents.pick(conversationId, picked, now);
+        const entry = services.agents.entry(conversationId);
+        const state = services.conversations.state(conversationId);
+        const phase = state?.phase.kind;
+        // A run on its way (`starting`) has been, or is being, decided: the pick is the turn's after it, or that turn reads it.
+        const atRest = phase !== "running" && phase !== "starting";
+        if (entry === undefined || account === undefined || entry.profile.provider !== agent || !atRest) {
+            followPick(services, conversationId, picked);
+            return { kind: "picked", picked };
+        }
+        if (providerHas(agent, "seatProbe")) {
+            void services.claudeSeatCheck.recheck(account, { force: true });
+        }
+        await moveAccount(services, entry, { ...picked, account }, { carry: carriesSession({}, state) }, now);
+        return { kind: "picked", picked };
+    });
+
+// What a person's words wait with goes on what was picked, an account of it marked as picked by hand (`accountPicked`), since
+// every caller here is a person's pick. A switch names no model, so each message keeps its own. Unmarked, the words named
+// only the account the pick had pinned to the conversation, which reads as nothing new: their turn was moved off it where
+// the records called it spent (turn-facts.ts accountRouteOf), and words booked for later were booked again for its reopen
 // (allowance-gate.ts), the very wait the pick was made to end.
-const followPick = (
-    services: Pick<Services, "conversations">,
-    conversationId: string,
-    routing: { readonly agent: AgentProvider; readonly harness: AgentHarness; readonly account: string },
-): void => {
+const followPick = (services: Pick<Services, "conversations">, conversationId: string, { agent, harness, model, effort, account }: AgentPick): void => {
     services.conversations.send(conversationId, {
         kind: "queue-rerouted",
-        routing: { agent: routing.agent, harness: routing.harness, account: routing.account, accountPicked: true },
+        routing: {
+            agent,
+            harness,
+            ...opt("model", model),
+            ...opt("effort", effort),
+            ...opt("account", account),
+            ...opt("accountPicked", account === undefined ? undefined : true),
+        },
     });
 };

@@ -1,9 +1,10 @@
-import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { bindingWindow, gatingWindows, SPENT_UTILIZATION, windowById, windowFor, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Logger } from "pino";
 import { listedAccount } from "../account-usage.js";
 import type { HeadroomService } from "../headroom.js";
 import type { ProviderRefusalStore } from "../provider-refusals.js";
+import type { LedgerRefusal } from "../refusal-ends.js";
 
 /* WHEN AN ACCOUNT'S ALLOWANCE GROWS, the spent allowances it was refused in are over. Use only climbs within a window
    (account-usage.ts), so a pool read as less used than the reading before it, in the same window, means the provider
@@ -35,7 +36,7 @@ export const grownPools = (replaced: AccountUsage | undefined, now: AccountUsage
 // Whether a reading whose `grown` pools grew answers this refusal: a spent allowance filed before it, which no reading is
 // the measure of (a person's own mark, an admin's credit), whose model now has room in every pool it spends, and one of
 // those pools grew (the very pool it was refused in, where the ledger knew which).
-export const grewPast = (refusal: ProviderRefusal, usage: AccountUsage, grown: readonly UsageWindow[]): boolean => {
+export const grewPast = (refusal: LedgerRefusal, usage: AccountUsage, grown: readonly UsageWindow[]): boolean => {
     if (refusal.kind !== "limit" || refusal.byHand === true || refusal.unmetered === true || refusal.at >= usage.measuredAt) {
         return false;
     }

@@ -3930,6 +3930,7 @@
             "memoryLow": "Sandbox memory is low.",
             "memoryLowShare": "Sandbox memory is low ({share}).",
             "turnRunning": "A turn is already running in this conversation.",
+            "continueMovedOn": "This chat has moved on since that Continue was shown, so nothing was started.",
             "refusedBack": "{reason} Your message is back in the composer.",
             "resumed": {
                 "auth": "Sign-in renewed; picked up where it left off.",
@@ -5059,7 +5060,6 @@
         "turnFailures": {
             "installNewerEngine": "Install a newer engine under Sandbox ▸ Environment ▸ Agent engines.",
             "installNewerEngineFloor": "Install a newer engine under Sandbox ▸ Environment ▸ Agent engines ({floor} or newer).",
-            "renewalDidNotResume": "Sign-in was refused and the turn stopped. Send again to pick it up.",
             "signAgentIn": "Sign this agent in from its row under Connections (Sign in)."
         },
         "turnBreak": {

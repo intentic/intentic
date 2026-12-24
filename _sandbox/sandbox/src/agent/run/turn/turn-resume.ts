@@ -2,7 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { AgentReply, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentTurn, profileOf, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { ParkedRequest } from "@intentic/sandbox-contract/events/requests";
-import { breakArmed, RETRY_LADDER_TRIES, retryLadderDelay, type TurnBreak } from "@intentic/sandbox-contract/schemas/turn-break";
+import { breakArmed, RETRY_LADDER_TRIES, type TurnBreak } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { CONTINUATION_NOTE, RESTART_LOSSES, RESUME_NOTES, type ResumeReason, resumeNoteWith, withoutResumeNote, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
@@ -15,9 +15,9 @@ import { anotherRerunEarned, rerunsSpentWhy } from "./recovery/rerun-budget.js";
 import { pageWords, permissionAnswer, restoreParkedCard } from "./recovery/restored-offers.js";
 import { POST_PLAN_MODE } from "../harness/claude-code-runner.js";
 import { formatAnswers } from "../../../sessions/vocabulary/question-answers.js";
-import { OUTAGE_MAX_ATTEMPTS, outageRetryDue, outageRetryFired, providerOutage } from "../../providers/provider-health.js";
+import { outageRetryDue, outageRetryFired } from "../../../usage/serviceability/provider-health.js";
 import { sessionFor } from "../../../conversations/registry/routing.js";
-import { handoffFor, pressed, sameRuntime } from "./holds/handoff-way.js";
+import { handoffFor, pressed, routingAsked, sameRuntime } from "./holds/handoff-way.js";
 import { consumeEntry, type JournalledTurn, parkedRestoreSpent, resumeBars, spendAttempt } from "../../../store/journals/turn-journal.js";
 import type { ConversationTurn, StartedRun, StartOptions, TurnStarter } from "../../../seams/turn-starter.js";
 import { refusedBegin } from "../placement/turn-placement.js";
@@ -27,7 +27,8 @@ import type { BeginRefusal } from "../../../conversations/actor/conversation-dec
 import { waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import { type HeldRecord, windowShut } from "../../../conversations/actor/conversation-state.js";
 import { heldReopen, sendableAt } from "../../../conversations/actor/limit-booking.js";
-import { carryingOn } from "../../../conversations/actor/conversation-holdings.js";
+import { climbsLadder, heldProvider, outageRetryAt, stopRungAt } from "../../../conversations/actor/next/retry-booking.js";
+import { carryingOn, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { opt } from "../../../opt.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { spentRung } from "../../models/role-model-quota.js";
@@ -161,7 +162,7 @@ const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNot
 // A held turn sent again where `routing` points, by whoever sends it now; a door refusal's run joins those whose rows the
 // model never saw, and a memory kill's re-run carries how many times memory has had it sent again (memory-kill.ts
 // memoryRerunsOf), which the journal keeps for a restart that cuts it.
-const rerunOf = (actors: Pick<Services["conversations"], "holdings">, held: HeldTurn, routing?: ResumeRouting): ConversationTurn => {
+const rerunOf = (actors: Pick<Services["conversations"], "holdings" | "picked">, held: HeldTurn, routing: ResumeRouting | undefined = actors.picked(held)): ConversationTurn => {
     const turn = resumedTurn({ input: reroutedInput(held.input, routing), sessionId: held.sessionId }, rerunNote(held, routing));
     const cut = turn.sessionId === undefined || held.resumeAt === undefined ? turn : { ...turn, resumeAt: held.resumeAt };
     const counted = { ...cut, ...opt("memoryReruns", memoryRerunsOf(actors, held)) };
@@ -188,22 +189,26 @@ export const fireHeldResume = async (
 // nothing held (a Stop, a restart since), the conversation goes on in the session it continues, with the `continued`
 // note as the whole prompt: the person wrote nothing, so nothing is recorded as theirs, and the agent is not handed a
 // word it would read as theirs. A door refusal is the sandbox's to keep, since no composer holds these words, so the
-// next press runs it again. Undefined when a turn already holds the conversation; the caller reopens an archived one.
+// next press runs it again. A turn that ended while its run still unwinds is waited out, since its card already offers
+// this press. Undefined when a turn already holds the conversation; the caller reopens an archived one.
 export const carryOnTurn = async (
     services: Pick<Services, "agents" | "conversations" | "turns">,
     turn: ConversationTurn,
+    how: Pick<ResumeRouting, "carry" | "handoff"> = {},
 ): Promise<StartedRun | undefined> => {
     const { conversationId } = turn;
+    if (services.conversations.state(conversationId)?.phase.kind === "closing") {
+        await liveRunOf(services.conversations, conversationId)?.waitUntilFinished();
+    }
     const held = services.conversations.state(conversationId)?.resume.held;
     if (held?.reason === "auth") {
         return undefined;
     }
-    const { agent, harness } = withRuntimeDefaults(turn);
     const { prompt: _words, attachments: _files, mentions: _mentions, editorContext: _looking, messageId: _id, sessionId: _asked, ...rest } = turn;
     const started = await services.turns.start(
         held === undefined
             ? { ...rest, prompt: CONTINUATION_NOTE, resume: "continued", ...opt("sessionId", sessionFor(services, turn)) }
-            : rerunOf(services.conversations, held, { agent, harness, ...opt("account", turn.account), ...opt("model", turn.model), ...opt("effort", turn.effort) }),
+            : rerunOf(services.conversations, held, { ...routingAsked(turn), ...how }),
     );
     return started === "busy" || started === "archived" ? undefined : started;
 };
@@ -283,20 +288,10 @@ const OUTAGE_STALE_AFTER_MS = 60 * 60_000;
 // A ladder that stops without a word reads as one still climbing, so it says so and names the count it spent.
 const STOP_LADDER_GAVE_UP = `This turn was picked back up ${RETRY_LADDER_TRIES} times and got nowhere each time, so nothing more is sent automatically. Send again to carry on.`;
 
-// A spent allowance names an instant to keep; a stopped turn has none, so its rung is measured from when the hold was
-// recorded.
-const stopRungAt = (recordedAt: number, tries: number): number | undefined => {
-    const delay = retryLadderDelay(tries);
-    return delay === undefined ? undefined : recordedAt + delay;
-};
-
 // When the next rung would fire for a conversation whose ladder has spent `tries`, or undefined once it is spent. Asked
 // by the failure frame, which runs a moment before the hold is recorded, so it passes its own `now` as the rung's
 // origin and states the very instant the pass will then act on. Keeps every piece of ladder arithmetic in this module.
 export const stopResumeAt = (tries: number, now: number = Date.now()): number | undefined => stopRungAt(now, tries);
-
-// The breaker's key is the provider that served the turn: a Claude outage never gates a Codex conversation's resume.
-const providerOf = (held: HeldTurn): string => withRuntimeDefaults(held.input).agent;
 
 // Fire it (re-pointed by a booked move) or give up with the card's words, once `armedBy`'s policy is armed; undefined waits.
 type Verdict = { readonly armedBy?: TurnBreak; readonly gaveUp?: string; readonly routing?: ResumeRouting } | undefined;
@@ -368,16 +363,16 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
         verdict: (held, now) => {
             if (now - held.recordedAt > OUTAGE_STALE_AFTER_MS) {
                 return {
-                    gaveUp: `${providerOf(held)} was down when this turn ran and the hour it had to come back has passed: send again to pick it up.`,
+                    gaveUp: `${heldProvider(held)} was down when this turn ran and the hour it had to come back has passed: send again to pick it up.`,
                 };
             }
-            return outageRetryDue(providerOf(held), now) ? { armedBy: "outage" } : undefined;
+            return outageRetryDue(heldProvider(held), now) ? { armedBy: "outage" } : undefined;
         },
         // The breaker's next window, while it has attempts left; past them only the hour's give-up is still to come.
-        nextAt: (held) => {
-            const outage = providerOutage(providerOf(held));
+        nextAt: (held, now) => {
             const staleAt = held.recordedAt + OUTAGE_STALE_AFTER_MS + 1;
-            return outage === undefined || outage.attempt >= OUTAGE_MAX_ATTEMPTS ? staleAt : Math.min(outage.retryAt, staleAt);
+            const retryAt = outageRetryAt(held);
+            return retryAt === undefined || retryAt <= now ? staleAt : Math.min(retryAt, staleAt);
         },
         spent: "resume-dropped",
         // Counted and dropped at dispatch, so the breaker's window closes even if starting conflicts; a turn on its way
@@ -386,7 +381,7 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
             const { conversationId } = held.input;
             await carryingOn(services.conversations, conversationId, "held-rerun", async () => {
                 if (services.conversations.send(conversationId, { kind: "held-fired", ladder: false, judged: held }).reply) {
-                    outageRetryFired(providerOf(held), now);
+                    outageRetryFired(heldProvider(held), now);
                     services.conversations.send(conversationId, { kind: "resume-dropped" });
                     await rerun(services, held);
                 }
@@ -398,7 +393,7 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
     // re-run by a clock, it is the runaway the ceiling exists to stop. Nor is a memory kill: it goes by room (room-holds.ts).
     stopped: {
         verdict: (held, now) => {
-            if (held.pressOnly === true || held.memoryKill !== undefined) {
+            if (!climbsLadder(held)) {
                 return undefined;
             }
             const dueAt = stopRungAt(held.recordedAt, held.tries);
@@ -407,7 +402,7 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
             }
             return dueAt <= now ? { armedBy: "stopped" } : undefined;
         },
-        nextAt: (held) => (held.pressOnly === true || held.memoryKill !== undefined ? undefined : stopRungAt(held.recordedAt, held.tries)),
+        nextAt: (held) => (climbsLadder(held) ? stopRungAt(held.recordedAt, held.tries) : undefined),
         spent: "ladder-spent",
         fire: dispatch(true),
     },

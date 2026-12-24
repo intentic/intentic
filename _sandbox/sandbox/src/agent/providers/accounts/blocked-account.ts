@@ -11,7 +11,7 @@ import { judgedOnLoop, moveTarget, type PlaceDeps } from "./placement.js";
 
 // The seat's re-test is Claude's alone (agent/providers/claude/claude-seat-check.ts); every provider's accounts are judged
 // by the one rule, which reads a Cursor account refused outright (`[role_forbidden]`) off the refusal ledger.
-export type BlockedAccountDeps = PlaceDeps & Pick<Services, "claudeSeatCheck">;
+export type BlockedAccountDeps = PlaceDeps & { readonly claudeSeatCheck: Pick<Services["claudeSeatCheck"], "recheck"> };
 
 export type AccountRoute =
     // Run where routingFor points. `servable` marks a blocked account whose seat a re-test just found back on, which lets

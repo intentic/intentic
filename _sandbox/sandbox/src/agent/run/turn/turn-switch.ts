@@ -73,8 +73,11 @@ export const turnSwitchOf = (
         return undefined;
     }
     const { provider, harness, account } = current.profile;
+    // An account picked while the last turn ran takes that turn's session with it (routing.ts sessionFor), so a turn that
+    // names the very session on record goes on in it whichever account pays.
+    const carried = segment === "account" && turn.sessionId === previous.sessionId;
     const { continues } = routingFor(previous.profile, { agent: provider, harness, account });
-    return { segment, profile: current.profile, fresh: !continues || previous.sessionId === undefined || turn.sessionId === undefined };
+    return { segment, profile: current.profile, fresh: !(continues || carried) || previous.sessionId === undefined || turn.sessionId === undefined };
 };
 
 // What the account is called in the sandbox, as its account rows name it; undefined where nothing names it, or the rows

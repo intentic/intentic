@@ -3,7 +3,7 @@ import { AgentErrorCodeSchema } from "@intentic/sandbox-contract/events/agent-ev
 import { type FailureCourse, failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import { opt } from "../../../opt.js";
 import type { LimitWay } from "../../models/limit-way.js";
-import { OUTAGE_MAX_ATTEMPTS } from "../../providers/provider-health.js";
+import { OUTAGE_MAX_ATTEMPTS } from "../../../usage/serviceability/provider-health.js";
 import {
     classifyFailure,
     ERROR_MESSAGE_CHARS,
@@ -211,8 +211,7 @@ describe("a spent allowance", () => {
     test("a spent allowance every model of the account shares is filed under no model", async () => {
         const devin: ErrorFrame = { ...limit, message: "Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload." };
         const [write] = (await classifyFailure(devin, context({ provider: "devin", model: "swe-2-flash-medium" }), answering({ way }))).writes;
-        expect(write).toMatchObject({ kind: "provider-refusal", provider: "devin", refusal: { kind: "limit", account: "acct" } });
-        expect(write?.kind === "provider-refusal" ? write.refusal : undefined).not.toHaveProperty("model");
+        expect(write).toMatchObject({ kind: "provider-refusal", provider: "devin", refusal: { kind: "limit", account: "acct", model: undefined } });
         // A provider whose models spend allowances of their own keeps the model the turn ran.
         const [cursor] = (await classifyFailure(limit, context({ provider: "cursor", model: "composer-2.5" }), answering({ way }))).writes;
         expect(cursor).toMatchObject({ kind: "provider-refusal", refusal: { kind: "limit", model: "composer-2.5" } });
@@ -266,7 +265,7 @@ describe("a spent allowance", () => {
     // hours out, so from the fifteenth minute the listing and the spawn gate called the model ready, and it was refused again.
     const refusalReset = (plan: Awaited<ReturnType<typeof classifyFailure>>): number | undefined => {
         const write = plan.writes.find((candidate) => candidate.kind === "provider-refusal");
-        return write?.kind === "provider-refusal" ? write.refusal.resetsAt : undefined;
+        return write?.kind === "provider-refusal" && write.refusal.kind !== "plan" ? write.refusal.resetsAt : undefined;
     };
     test("the refusal it files stands until the reopening the provider's words decided, not the loop's floor", async () => {
         const kimi: ErrorFrame = { ...limit, message: "You've reached your 5-hour usage limit.", resetsAt: 1_800 };
@@ -367,7 +366,7 @@ describe("a spent allowance", () => {
             {
                 kind: "provider-refusal",
                 provider: "codex",
-                refusal: { at: NOW, kind: "limit", message: "429 usage limit", model: "gpt-5.1", resetsAt: 1_900_000_000 },
+                refusal: { at: NOW, kind: "limit", message: "429 usage limit", account: undefined, model: "gpt-5.1", resetsAt: 1_900_000_000 },
             },
             { kind: "headroom-refresh", options: { scope: { providers: ["codex"] }, maxAgeMs: 0 } },
         ]);
@@ -393,7 +392,7 @@ describe("a spent allowance", () => {
                 kind: "provider-refusal",
                 provider: "codex",
                 // The actor still rides it, as every refusal's does; only the label is left off.
-                refusal: { at: NOW, kind: "limit", message: "You've hit your usage limit.", ...parent, model: "gpt-6.1-sol", resetsAt: 1_900_000_000 },
+                refusal: { at: NOW, kind: "limit", message: "You've hit your usage limit.", ...parent, account: undefined, model: "gpt-6.1-sol", resetsAt: 1_900_000_000 },
             },
             { kind: "headroom-refresh", options: { scope: { providers: ["codex"] }, maxAgeMs: 0 } },
         ]);
@@ -458,7 +457,7 @@ describe("a spent allowance", () => {
                 {
                     kind: "provider-refusal",
                     provider: "gemini",
-                    refusal: { at: NOW, kind: "limit", message: quota.message, model: "gemini-3.8-flash-high", resetsAt: 1_900_000_000 },
+                    refusal: { at: NOW, kind: "limit", message: quota.message, account: undefined, model: "gemini-3.8-flash-high", resetsAt: 1_900_000_000 },
                 },
                 { kind: "headroom-refresh", options: { scope: { providers: ["gemini"] }, maxAgeMs: 0 } },
             ]);
@@ -509,7 +508,7 @@ describe("a spent allowance", () => {
         test("a loop on a sign-in of its own still files its refusal under that sign-in", async () => {
             const plan = await classifyFailure(
                 quota,
-                context({ provider: "grok", turn: { ...input, agent: "grok", harness: "vendor" }, model: "grok-code-fast-1", attribution: { account: "build" } }),
+                context({ provider: "grok", turn: { ...input, agent: "grok", harness: "vendor" }, model: "grok-code-fast-1", account: "build", attribution: { account: "build" } }),
                 filedByGateway(true),
             );
             expect(plan.writes[0]).toMatchObject({ kind: "provider-refusal", refusal: { kind: "limit", account: "build" } });
@@ -696,7 +695,7 @@ const unavailable: [string, string | undefined, FailureWrite[]][] = [
     [
         "the named model is filed",
         "opus",
-        [{ kind: "model-refusal", provider: "claude", model: "opus", refusal: { at: NOW, message: "not on your plan" } }],
+        [{ kind: "provider-refusal", provider: "claude", refusal: { at: NOW, kind: "plan", message: "not on your plan", account: "acct", model: "opus" } }],
     ],
     ["no model files nothing", undefined, []],
     ["the catalog default files nothing", "", []],
@@ -705,6 +704,20 @@ test.each(unavailable)("a model the plan does not cover: %s", async (_case, mode
     const plan = await classifyFailure({ kind: "error", code: "model-unavailable", message: "not on your plan" }, context({ model }), answering());
     expect(plan.writes).toStrictEqual(writes);
     expect(plan.log.level).toBe("warn");
+});
+
+// 2026-12-23: filed with no account, one account's plan hid the model for every account of its provider for a day. The turn
+// knows whose plan it was wherever it ran on one sign-in; a routed turn's gateway asked every account before it gave up.
+test.each([
+    ["the account a native turn ran on", { provider: "cursor", account: "a", attribution: { account: "a" } }, "a"],
+    ["the sign-in a loop of its own ran on", { provider: "grok", turn: { ...input, agent: "grok", harness: "vendor" }, account: "build" }, "build"],
+    ["no account on a routed turn, whatever label it rode under", { provider: "codex", turn: { ...input, agent: "codex" }, account: "codex-subscription" }, undefined],
+    ["no account where the turn knew none", { provider: "cursor", account: undefined, attribution: {} }, undefined],
+] as const)("a model the plan does not cover names %s", async (_case, change, account) => {
+    const plan = await classifyFailure({ kind: "error", code: "model-unavailable", message: "not on your plan" }, context(change), answering());
+    expect(plan.writes).toStrictEqual([
+        { kind: "provider-refusal", provider: change.provider, refusal: { at: NOW, kind: "plan", message: "not on your plan", account, model: "opus" } },
+    ]);
 });
 
 // A key the vendor refuses refuses every model behind it: hiding the one the turn named for a day kept it off the list

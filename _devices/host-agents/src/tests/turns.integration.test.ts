@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
 import { waitFor } from "@intentic/testing/bun";
 import { CALL, fakeHarness, said, watch, world, type World } from "./world.js";
 
@@ -152,6 +153,24 @@ describe(`a turn on this computer`, () => {
         const watched = await watch(at.agents, at.folder, `otter-k7mq`);
         expect(watched.facts.some((fact) => fact.kind === `error`)).toBe(true);
         expect(await card(`otter-k7mq`)).toMatchObject({ status: `error`, failure: expect.stringContaining(`exploded`) });
+    });
+
+    it(`offers Continue on a turn that stopped short, once, and names the turn it answers`, async () => {
+        const started = await say(`otter-k7mq`, `wait`);
+        await watch(at.agents, at.folder, `otter-k7mq`, (watched) => said(watched.rows) === `waiting`);
+        expect((await card(`otter-k7mq`))?.chat).toEqual({ situation: `working`, offers: [{ kind: `stop`, id: started?.run ?? `` }] });
+        const ended = watch(at.agents, at.folder, `otter-k7mq`);
+        await at.agents.proceduresFor(at.folder).agent.stop?.({ conversationId: `otter-k7mq`, run: started?.run ?? `` }, CALL);
+        await ended;
+        await waitFor(async () => expect((await card(`otter-k7mq`))?.chat).toEqual({ situation: `stopped`, offers: [{ kind: `continue`, id: `turn-1` }], ending: { reason: `stopped` } }));
+        const press = async (offer: string): Promise<unknown> =>
+            Promise.resolve(at.agents.proceduresFor(at.folder).agent.run?.({ conversationId: `otter-k7mq`, prompt: `Continue`, continues: true, offer }, CALL)).catch(
+                (error: Error) => error.message,
+            );
+        expect(await press(`turn-0`)).toBe(CONTINUE_MOVED_ON);
+        expect(await press(`turn-1`)).toMatchObject({ delivered: `started` });
+        await watch(at.agents, at.folder, `otter-k7mq`);
+        await waitFor(async () => expect((await card(`otter-k7mq`))?.chat).toEqual({ situation: `idle`, offers: [] }));
     });
 
     it(`shows a window only its own folder's conversations`, async () => {

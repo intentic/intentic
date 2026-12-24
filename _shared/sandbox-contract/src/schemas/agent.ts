@@ -8,7 +8,7 @@ import { AgentPlacementSchema } from "../protocol/doors/runner-protocol.js";
 import { MENTION_LIMIT } from "../text/mentions.js";
 import { entryId } from "./internal.js";
 import { freshOfIssues, fromBranchIssues, workStartFields } from "./conversation-links.js";
-import { StartFreshSchema } from "./providers/handoff.js";
+import { continueFields, StartFreshSchema } from "./providers/handoff.js";
 import { scheduledSendFields } from "./scheduled-send.js";
 // Agent runtimes the daemon can serve: native providers have dedicated adapters, `endpoint/<id>` names an installed
 // endpoint capability, anything else is an ACP agent capability id. A bare string, not an enum, so an unknown id is a
@@ -343,12 +343,7 @@ export const AgentRunSchema = AgentTurnSchema.safeExtend({
         .describe(
             "The revision of your composer draft for this conversation these words were sent from (`agents.drafts`). The sandbox clears that draft as it takes the message, unless it has been written again since. Leave it out to leave your draft as it is.",
         ),
-    continues: z
-        .literal(true)
-        .optional()
-        .describe(
-            "Carry the conversation on from where its last turn stopped instead of saying anything: nothing of yours is added to the conversation, and `prompt` is ignored. A turn the sandbox still holds runs again as it was; otherwise the agent is told to continue in its own session. Refused while a turn is running.",
-        ),
+    ...continueFields,
     // Read on the message that opens the conversation and ignored after (schemas/seal.ts): the composer's pill, pressed
     // before the first send. Leave it out to start as the house rule and your own default say.
     private: z.boolean().optional().describe("On the message that opens a conversation: start it private (true) or shared (false). Ignored afterwards."),

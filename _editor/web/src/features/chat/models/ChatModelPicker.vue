@@ -102,7 +102,7 @@ const liveTurnNote = computed<string | undefined>(() => {
     if (!streaming.value) {
         return undefined;
     }
-    const running = conversation.selection.state.value.sentModel ?? activeModel.value ?? undefined;
+    const running = conversation.selection.sentModel.value ?? activeModel.value ?? undefined;
     const label = running === undefined || running === `` ? undefined : modelLabelFor(provider.value, running);
     if (pendingPlanMessage.value !== undefined) {
         return label === undefined ? t(`chat.chatModelPicker.planKeepsItsModel`) : t(`chat.chatModelPicker.planKeepsModel`, { model: label });

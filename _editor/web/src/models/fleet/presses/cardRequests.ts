@@ -1,3 +1,4 @@
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import type { Tip } from "@intentic/ui";
 import { messageOr, useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
@@ -71,18 +72,19 @@ export const useCardRequests = (agent: () => FleetAgent, title: () => string, re
     // a `next` re-run at the reset, which takes the card out of Attention while its corner says when it goes. Once the
     // window is open, or the provider published no reset (nothing could book it), the press re-runs the turn now. The one
     // rule the chat's strip presses by (pressWay.ts), so the card's press and the strip's solid one go the same way. Ticks
-    // only while a reset is ahead, so the press turns into Send again once it passes.
-    const clock = useNow(() => resendable() && agent().limitResetsAt !== undefined, 15_000);
-    const atReset = computed(() => {
-        const way = resendable() ? cardPressWay(agent(), sandboxNow(clock.value)) : undefined;
-        return way !== undefined && goesAtReopen(way);
+    // only while a reset or a rest is ahead, so the press turns into Send again once it passes.
+    const clock = useNow(() => resendable() && (agent().limitResetsAt !== undefined || offerOf(agent().chat, `continue`)?.restsUntil !== undefined), 15_000);
+    const way = computed(() => (resendable() ? cardPressWay(agent(), sandboxNow(clock.value)) : undefined));
+    const atReset = computed(() => way.value !== undefined && goesAtReopen(way.value));
+    // The turn was just refused before it ran, so sending it again now is refused the same way: the strip's Continue rests
+    // then, and so does this. Booking it for the reset starts nothing now, so that press never rests.
+    const resendRests = computed(() => !atReset.value && way.value?.rest === `cooling`);
+    const resendTip = computed((): Tip => {
+        if (atReset.value) {
+            return { title: t(`agents.agentCard.sendAtReset`), note: t(`chat.composerIntent.hintGoesAtReopen`) };
+        }
+        return resendRests.value ? { title: t(`chat.chatContinueStrip.resting`) } : { title: t(`agents.agentCard.sameTurn`), note: t(`agents.agentCard.notNewMessage`) };
     });
-    const resendTip = computed(
-        (): Tip =>
-            atReset.value
-                ? { title: t(`agents.agentCard.sendAtReset`), note: t(`chat.composerIntent.hintGoesAtReopen`) }
-                : { title: t(`agents.agentCard.sameTurn`), note: t(`agents.agentCard.notNewMessage`) },
-    );
     const bookAtReset = async (): Promise<void> => {
         if (resending.value) {
             return;
@@ -97,5 +99,5 @@ export const useCardRequests = (agent: () => FleetAgent, title: () => string, re
         }
     };
     const resend = (): Promise<void> => (atReset.value ? bookAtReset() : sendAgain());
-    return { requesting, requestLand, landAsk, resending, resend, atReset, resendTip };
+    return { requesting, requestLand, landAsk, resending, resend, atReset, resendRests, resendTip };
 };

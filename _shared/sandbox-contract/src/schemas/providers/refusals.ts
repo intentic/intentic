@@ -9,7 +9,18 @@ import { z } from "zod";
 export const ProviderRefusalSchema = z.object({
     // Read side by side with `AccountUsage.measuredAt` (also ms).
     at: z.number().describe("When it refused, in milliseconds."),
-    // Only a turn that actually runs settles an entitlement refusal — nothing else can.
+    // Fixed by the daemon's ledger as it files the refusal (provider-refusals.ts refusalEnds): until 2026-12-23 every read
+    // worked it out again, from the kind, the marks and even the words, and nothing on the refusal said what would end it.
+    until: z
+        .number()
+        .optional()
+        .describe(
+            "When the sandbox stops believing this refusal whatever else happens, in epoch milliseconds, fixed when it was filed. An answered turn or the provider's own reset can end it sooner. Absent: an older sandbox, which does not say.",
+        ),
+    // Only a turn that actually runs settles an entitlement refusal — nothing else can. A plan that lacks one model is a
+    // fourth no (`plan`), which stays on the daemon's ledger and off this feed: a window from before it judges an account
+    // by its newest standing refusal, whatever the kind, so one model's `plan` would there hide a revoked sign-in or a
+    // lost seat. A window reads it as `refusedModels` on the account's capacity instead (2026-12-23).
     kind: z
         .enum(["limit", "auth", "entitlement"])
         .describe(

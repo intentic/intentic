@@ -1,17 +1,19 @@
 import { join } from "node:path";
 import { parseJsonOr } from "@intentic/base/json";
-import { AccountUsageSchema, LegacyUsageWindowSchema, type ProviderRefusal, ProviderRefusalSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { AccountUsageSchema, LegacyUsageWindowSchema, type ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { mapWindows, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
-import { defineStep } from "../store/evolution/state-steps.js";
-import { providerRefusalsDocument } from "./provider-refusals.js";
+import { defineStep } from "../../store/evolution/state-steps.js";
+import { providerRefusalsDocument } from "../provider-refusals.js";
+import { LedgerRefusalSchema } from "../refusal-ends.js";
 
 // The two refusal copies retired on 2026-10-20 when every refusal became one ledger (provider-refusals.ts): a routed
 // model's bench (model-cooldowns.json, `provider:model` → until) and a plan-less account's run-outs and hand marks
 // (observed-limits.json, `provider:account` → model → refusal, `*` for the account refused outright). What either still
 // holds is filed in the ledger as the refusal it stood for, and both files go. So does the projection of the second into
 // account-usage.json (`observed:` pools, which no reading retires), since the verdict now reads the ledger itself.
-// Their shapes are spelled here rather than through each store, which no longer exists.
+// Their shapes are spelled here rather than through each store, which no longer exists. What is folded is given its end
+// by the step after this one (refusal-ends-step.ts).
 const COOLDOWNS = "model-cooldowns.json";
 const OBSERVED = "observed-limits.json";
 const READINGS = "account-usage.json";
@@ -23,7 +25,9 @@ const ObservedSchema = z.record(
     z.string(),
     z.record(z.string(), z.object({ at: z.number(), message: z.string(), byHand: z.literal(true).optional(), refused: z.literal("entitlement").optional() })),
 );
-const LedgerSchema = z.record(z.string(), ProviderRefusalSchema);
+// The ledger as it stands today, later kinds included: read by an older shape of itself, a ledger already holding one of
+// those would not parse, and everything on it would be written over by what is folded here.
+const LedgerSchema = z.record(z.string(), LedgerRefusalSchema);
 const LegacyAccountSchema = AccountUsageSchema.omit({ groups: true }).extend({ windows: z.array(LegacyUsageWindowSchema) });
 const ReadingsSchema = z.record(z.string(), z.union([AccountUsageSchema, LegacyAccountSchema]));
 

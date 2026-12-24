@@ -57,7 +57,6 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "member-audience.json", portability: "carry" },
     { path: "member-commit-identity.json", portability: "carry" },
     { path: "member-getting-started.json", portability: "carry" },
-    { path: "model-refusals.json", portability: "carry" },
     { path: "note-uses.json", portability: "derived" },
     { path: "panels.json", portability: "derived" },
     { path: "peer-tools.json", portability: "derived" },

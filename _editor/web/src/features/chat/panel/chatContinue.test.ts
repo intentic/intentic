@@ -4,6 +4,9 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
+import type { PickUp, PressedOn } from "../../../models/conversations/endings/pickUp";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { providerAccounts, providerRefusals, setAccountUsage } from "../../../models/providers/providerAccounts";
@@ -44,9 +47,13 @@ const rosterEntry = (policies: Record<string, unknown> = {}): Record<string, unk
     attention: { ...NO_ATTENTION },
     ...policies,
 });
-const { agentEntry, setBreakPolicy, sandboxSettings } = await (async () => {
+// An instant this many milliseconds from now, as the sandbox states one (epoch seconds).
+const inSeconds = (ms: number): number => Math.round((Date.now() + ms) / 1_000);
+const { agentEntry, elsewhere, setBreakPolicy, sandboxSettings } = await (async () => {
     const { ref: vueRef } = await import(`vue`);
     return {
+        // The chat switched to, which has no card of its own yet.
+        elsewhere: vueRef<string | undefined>(undefined),
         agentEntry: vueRef<Record<string, unknown> | undefined>(undefined),
         setBreakPolicy: jest.fn(),
         sandboxSettings: vueRef<Record<string, unknown> | undefined>({}),
@@ -57,7 +64,7 @@ jest.doMock(`../../../models/fleet/useAgents`, () => {
     return {
         useAgents: () => ({
             fleet: computed(() => []),
-            agentById: () => agentEntry.value,
+            agentById: (id: string) => (id === elsewhere.value ? undefined : agentEntry.value),
             archived: ref([]),
             loadArchived: () => {},
             restore: () => {},
@@ -165,8 +172,14 @@ const answerHint = (label: string): string => answerPill(label)?.getAttribute(`a
 const composerText = (): string => document.querySelector(`.chat-pane`)?.textContent ?? ``;
 const composer = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>(`.chat-pane textarea`)!;
 
-// A chat whose last turn stopped, built directly rather than through a failure path, as a starting position for these
-// tests.
+// The card says how the last turn ended and that the sandbox takes a Continue for it, `r1` (AgentSummary.chat): the one
+// thing the strip and the composer read. `restsUntil` is a turn just refused before it ran.
+const ended = (ending: TurnEnding, restsUntil?: number): void => {
+    const continues = restsUntil === undefined ? { id: `r1` } : { id: `r1`, restsUntil };
+    agentEntry.value = { ...agentEntry.value, status: `error`, chat: chatStateOf({ status: `error`, ending, continues }) };
+};
+
+// A chat whose last turn stopped, as a starting position for these tests.
 const stoppedChat = (): Conversation => {
     const chat = useChat();
     const conversation = chat.active.value;
@@ -174,7 +187,7 @@ const stoppedChat = (): Conversation => {
         { role: `user`, text: `clean the sandbox` },
         { role: `assistant`, text: `starting` },
     ]);
-    conversation.pickUp.value = { reason: `stopped` };
+    ended({ reason: `stopped` });
     return conversation;
 };
 
@@ -197,6 +210,7 @@ beforeEach(async () => {
     claimReset.mockReset();
     // Baseline posture: nothing armed anywhere, which is what every ending ships as.
     agentEntry.value = rosterEntry();
+    elsewhere.value = undefined;
     sandboxSettings.value = {};
     setBreakPolicy.mockReset();
     // Mirrors the real writer's optimistic echo into the roster (useAgents-actions.setBreakPolicy); without it the
@@ -289,7 +303,7 @@ it(`stands down the moment the user types something of their own`, async () => {
 // 244 min" strip stacked under a limit strip still offering to send the turn at that very reset.
 it(`asks one question with one answer, and arms it for this conversation alone`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true } };
+    ended({ reason: `stopped`, held: { ran: true } });
     await mountPanel();
 
     expect(armedAnswer()).toBe(`Wait for me`);
@@ -303,7 +317,7 @@ it(`asks one question with one answer, and arms it for this conversation alone`,
 // A refused write snaps the pill back, which alone is easy to miss: the reader would walk away believing it armed.
 it(`keeps the old answer when the write is refused, and says why`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true } };
+    ended({ reason: `stopped`, held: { ran: true } });
     setBreakPolicy.mockImplementation(async () => {
         throw new Error(`The conversation record is read-only.`);
     });
@@ -320,8 +334,8 @@ it(`keeps the old answer when the write is refused, and says why`, async () => {
 // would then quietly stop following.
 it(`clears the override when the answer is the sandbox's own`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true } };
-    agentEntry.value = rosterEntry({ stopPolicy: `retry` });
+    ended({ reason: `stopped`, held: { ran: true } });
+    agentEntry.value = { ...agentEntry.value, stopPolicy: `retry` };
     sandboxSettings.value = { stopPolicy: `retry` };
     await mountPanel();
 
@@ -335,13 +349,13 @@ it(`clears the override when the answer is the sandbox's own`, async () => {
 // One clock, in the hover of the answer that would run it. Waiting counts nothing down.
 it(`counts down only what the chosen answer will actually do`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true }, nextAt: Date.now() + 15_000 };
+    ended({ reason: `stopped`, held: { ran: true }, nextAt: inSeconds(15_000) });
     await mountPanel();
 
     expect(answerHint(`Wait for me`)).not.toContain(`Goes by itself`);
     expect(answerHint(`Keep trying`)).toContain(`Goes by itself about 15s`);
 
-    agentEntry.value = rosterEntry({ stopPolicy: `retry` });
+    agentEntry.value = { ...agentEntry.value, stopPolicy: `retry` };
     await settle();
 
     expect(armedAnswer()).toBe(`Keep trying`);
@@ -353,7 +367,7 @@ it(`counts down only what the chosen answer will actually do`, async () => {
 // The answers are the ending's own; a turn nobody can move has no move to offer.
 it(`offers only the answers this ending can take`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true } };
+    ended({ reason: `stopped`, held: { ran: true } });
     await mountPanel();
 
     expect(answerPills().map((pill) => pill.textContent?.trim())).toEqual([`Wait for me`, `Keep trying`]);
@@ -364,7 +378,7 @@ it(`offers only the answers this ending can take`, async () => {
 // answer is written as the memory kill's, and the line says it goes once memory frees up, with no clock.
 it(`asks a stop memory killed the memory kill's question, and writes its answer there`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true, memoryKill: true } };
+    ended({ reason: `stopped`, held: { ran: true, memoryKill: true } });
     await mountPanel();
 
     expect(answerPills().map((pill) => pill.textContent?.trim())).toEqual([`Wait for me`, `Resume when memory frees`]);
@@ -387,7 +401,7 @@ it(`asks a stop memory killed the memory kill's question, and writes its answer 
 // press alone, so it is asked nothing, as any stop held for a press is.
 it(`asks nothing of a memory kill held for a press alone`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true, memoryKill: true, pressOnly: true } };
+    ended({ reason: `stopped`, held: { ran: true, memoryKill: true, pressOnly: true } });
     await mountPanel();
 
     expect(answerPills()).toEqual([]);
@@ -401,7 +415,7 @@ it(`counts an unheld allowance down instead of going quiet, offering only a quie
     const conversation = stoppedChat();
     const say = jest.spyOn(conversation.turn, `say`).mockResolvedValue(undefined);
     const carry = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000 };
+    ended({ reason: `limit`, resetsAt: inSeconds(3_600_000) });
     await mountPanel();
 
     expect(composerText()).toContain(`Limit reached`);
@@ -423,8 +437,8 @@ it(`counts an unheld allowance down instead of going quiet, offering only a quie
 it(`offers a held allowance the press straight away, and re-runs the turn instead of saying anything`, async () => {
     const conversation = stoppedChat();
     const say = jest.spyOn(conversation.turn, `say`).mockResolvedValue(undefined);
-    const rerun = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 8 * 3_600_000, held: { ran: false } };
+    const rerun = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
+    ended({ reason: `limit`, resetsAt: inSeconds(8 * 3_600_000), held: { ran: false } });
     await mountPanel();
 
     expect(composerText()).toContain(`Limit reached · nothing ran · back`);
@@ -443,7 +457,7 @@ it(`offers a held allowance the press straight away, and re-runs the turn instea
 // model or misinforms the reader.
 it(`tells a mid-turn allowance failure apart from one that refused the turn outright`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000, held: { ran: true } };
+    ended({ reason: `limit`, resetsAt: inSeconds(3_600_000), held: { ran: true } });
     await mountPanel();
 
     expect(composerText()).toContain(`Limit reached · work kept · back`);
@@ -453,7 +467,7 @@ it(`tells a mid-turn allowance failure apart from one that refused the turn outr
 it(`hands the press over once the allowance has reset`, async () => {
     const conversation = stoppedChat();
     const carry = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() - 1_000 };
+    ended({ reason: `limit`, resetsAt: inSeconds(-1_000) });
     await mountPanel();
 
     expect(continueButton()?.disabled).toBe(false);
@@ -467,8 +481,8 @@ it(`hands the press over once the allowance has reset`, async () => {
 // The outage asks the same question in the same words, in the same card: nothing about it is a second shape.
 it(`carries the outage in the same card, counting the retry the answer books`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `outage`, nextAt: Date.now() + 120_000 };
-    agentEntry.value = rosterEntry({ outagePolicy: `retry` });
+    ended({ reason: `outage`, nextAt: inSeconds(120_000) });
+    agentEntry.value = { ...agentEntry.value, outagePolicy: `retry` };
     await mountPanel();
 
     expect(composerText()).toContain(`Provider failed · work kept`);
@@ -480,7 +494,7 @@ it(`carries the outage in the same card, counting the retry the answer books`, a
 
 it(`leaves the outage waiting until somebody answers for it`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `outage` };
+    ended({ reason: `outage` });
     await mountPanel();
 
     expect(armedAnswer()).toBe(`Wait for me`);
@@ -504,7 +518,7 @@ const spentAccount = (reopensInMs: number): number => {
 it(`continues a turn that stopped short at the spent account's reopen, instead of offering tries it would refuse`, async () => {
     const reopensAt = spentAccount(6 * 3_600_000);
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true } };
+    ended({ reason: `stopped`, held: { ran: true } });
     const schedule = jest.spyOn(conversation.turn, `schedule`).mockResolvedValue(undefined);
     const scheduleContinue = jest.spyOn(conversation.turn, `scheduleContinue`).mockResolvedValue(true);
     const carry = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
@@ -554,8 +568,8 @@ it(`books the same continuation from Enter on the empty box`, async () => {
 it(`asks a held limit turn its own question on a spent account, and lets Enter set its resend`, async () => {
     spentAccount(6 * 3_600_000);
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 6 * 3_600_000, held: { ran: true } };
-    const rerun = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    ended({ reason: `limit`, resetsAt: inSeconds(6 * 3_600_000), held: { ran: true } });
+    const rerun = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     expect(answerPills().map((pill) => pill.textContent?.trim())).toEqual([`Wait for me`, `Send again`]);
@@ -645,35 +659,37 @@ const twoAccounts = (spentPercent: number, roomPercent: number): void => {
     });
 };
 
+// What a press on a spent allowance's turn was made on: how the card says it ended, and the offer it names back.
+const pressedOn = (held: PickUp["held"]): PressedOn => ({ pickUp: expect.objectContaining({ reason: `limit`, held }), offer: `r1` });
+
 const limitChat = (): Conversation => {
     const conversation = useChat().active.value;
     conversation.transcript.restoreMessages([{ role: `user`, text: `clean the sandbox` }]);
     conversation.selection.apply({ kind: `set`, picks: { account: `acc-1` } });
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000, held: { ran: false } };
+    ended({ reason: `limit`, resetsAt: inSeconds(3_600_000), held: { ran: false } });
     return conversation;
 };
 
-// A conversation the daemon holds moves in one command (switchAccount), which re-runs the held turn there; the two-step
-// press below is only for a held turn that is not this sandbox's to move (a chat it has no record of yet).
+// A conversation the daemon holds continues in one command, which names the account and re-runs the held turn there.
 it(`continues on the other account in one daemon command when the conversation is the daemon's`, async () => {
     twoAccounts(100, 10);
     const conversation = limitChat();
     conversation.registered.value = true;
     const moved = jest.spyOn(conversation.turn, `continueOn`).mockResolvedValue(true);
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     await openWays();
     button(`Continue on`)?.click();
     await settle();
 
-    expect(moved.mock.calls).toEqual([[`acc-2`, false]]);
+    expect(moved.mock.calls).toEqual([[pressedOn({ ran: false }), `acc-2`, false, undefined]]);
     expect(resume).not.toHaveBeenCalled();
 });
 
 // The reported bug (2026-12-24): "Move to second" pressed, and for a moment the pill read "Move to third", since the chat
 // stood on the second account before its turn was running again. Here on the pick-then-press move, which has to put the
-// chat on the account first; the daemon's own move takes it only as the turn opens (turnClient.test.ts).
+// chat on the account first; a move the press itself carries takes it only as the turn opens (turnClient.test.ts).
 it(`names the account a move goes to until the turn runs again`, async () => {
     twoAccounts(100, 10);
     providerAccounts.value = { ...providerAccounts.value, claude: [...(providerAccounts.value[`claude`] ?? []), { id: `acc-3`, email: `third@b.c` }] as never };
@@ -682,7 +698,11 @@ it(`names the account a move goes to until the turn runs again`, async () => {
         measuredAt: Date.now(),
     });
     const conversation = limitChat();
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockReturnValue(Promise.withResolvers<never>().promise);
+    jest.spyOn(conversation.turn, `continueOn`).mockResolvedValue(false);
+    const press = jest.spyOn(conversation.turn, `continueTurn`).mockImplementation(() => {
+        conversation.turn.continuing.value = true;
+        return Promise.withResolvers<never>().promise;
+    });
     await mountPanel();
     const before = answerPills().map((pill) => pill.textContent?.trim());
     expect(before).toEqual([`Wait for me`, `Send again`, `Move to second`]);
@@ -690,7 +710,7 @@ it(`names the account a move goes to until the turn runs again`, async () => {
     answerPill(`Move to second`)!.click();
     await settle();
 
-    expect(resume).toHaveBeenCalledTimes(1);
+    expect(press).toHaveBeenCalledTimes(1);
     expect(conversation.selection.account.value).toBe(`acc-2`);
     expect(answerPills().map((pill) => pill.textContent?.trim())).toEqual(before);
     expect(waysButton()?.disabled).toBe(true);
@@ -700,14 +720,14 @@ it(`names the account a move goes to until the turn runs again`, async () => {
 // on" a Claude account, and the one daemon command re-ran it on Gemini with the Claude account pinned, since switchAccount
 // keeps the held turn's provider. Across providers the press goes instead, naming Claude and its model, and no row
 // promises to keep a session no provider shares.
-it(`moves a turn held on another provider by the press, never switchAccount, and offers no carried session`, async () => {
+it(`moves a turn held on another provider by a press naming the pick, and offers no carried session`, async () => {
     twoAccounts(100, 10);
     const conversation = limitChat();
     conversation.registered.value = true;
     conversation.session.value = { id: `s-g`, provider: `gemini`, account: undefined, harness: `native` };
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000, held: { ran: true } };
+    ended({ reason: `limit`, resetsAt: inSeconds(3_600_000), held: { ran: true } });
     const moved = jest.spyOn(conversation.turn, `continueOn`);
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     await openWays();
@@ -715,15 +735,15 @@ it(`moves a turn held on another provider by the press, never switchAccount, and
     button(`Continue on second`)?.click();
     await settle();
 
-    expect(await moved.mock.results[0]?.value).toBe(false);
-    expect(conversation.selection.account.value).toBe(`acc-2`);
-    expect(resume).toHaveBeenCalledTimes(1);
+    expect(await moved.mock.results[0]?.value).toBe(true);
+    expect(conversation.selection.turnSettings()).toMatchObject({ agent: `claude` });
+    expect(resume.mock.calls).toEqual([[{ carry: false }, pressedOn({ ran: true }), `acc-2`]]);
 });
 
 it(`offers the other account by name on a spent allowance, and re-runs the held turn on it`, async () => {
     twoAccounts(99, 10);
     const conversation = limitChat();
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     await openWays();
@@ -733,8 +753,9 @@ it(`offers the other account by name on a spent allowance, and re-runs the held 
     offer?.click();
     await settle();
 
-    expect(conversation.selection.account.value).toBe(`acc-2`);
-    expect(resume).toHaveBeenCalledTimes(1);
+    // Named by the press; the chat stands on it once the turn opens there.
+    expect(resume.mock.calls).toEqual([[{ carry: false }, pressedOn({ ran: false }), `acc-2`]]);
+    expect(conversation.selection.account.value).toBe(`acc-1`);
 });
 
 // A sandbox too old for switchAccount can't move the conversation: nothing is offered to move to, not even the pick and
@@ -821,7 +842,7 @@ it(`offers the reset in the row when the provider is granting one, and re-runs t
     claimReset.mockResolvedValue({ result: `reset` });
     twoAccounts(99, 10);
     const conversation = limitChat();
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     const reset = button(`Reset limit now`);
@@ -844,7 +865,7 @@ it(`continues the turn it reset for even when the chat was switched away while t
     claimReset.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     twoAccounts(99, 10);
     const conversation = limitChat();
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     button(`Reset limit now`)?.click();
@@ -852,6 +873,7 @@ it(`continues the turn it reset for even when the chat was switched away while t
     expect(claimReset).toHaveBeenCalledTimes(1);
 
     const other = draftConversation();
+    elsewhere.value = other.conversationId;
     reveal({ verb: `show`, entries: [other], focus: other.conversationId, caret: false });
     await settle();
     expect(button(`Reset limit now`)).toBeUndefined();
@@ -859,7 +881,7 @@ it(`continues the turn it reset for even when the chat was switched away while t
     answer({ result: `reset` });
     await settle();
     expect(resume).toHaveBeenCalledTimes(1);
-    expect(resume.mock.calls[0]?.[1]).toEqual({ pickUp: expect.objectContaining({ reason: `limit`, held: { ran: false } }) });
+    expect(resume.mock.calls[0]?.[1]).toEqual(pressedOn({ ran: false }));
 });
 
 // The answer's write is a round trip too, and what a Move promises (the held turn moved at once) was the control's emit
@@ -876,13 +898,14 @@ it(`moves the held turn on a Move picked just before the chat was switched away`
     answerPill(`Move to`)!.click();
     await settle();
     const other = draftConversation();
+    elsewhere.value = other.conversationId;
     reveal({ verb: `show`, entries: [other], focus: other.conversationId, caret: false });
     await settle();
     expect(answerPill(`Move to`)).toBeUndefined();
 
     saved();
     await settle();
-    expect(moved.mock.calls).toEqual([[`acc-2`, false, undefined]]);
+    expect(moved.mock.calls).toEqual([[pressedOn({ ran: false }), `acc-2`, false, undefined]]);
 });
 
 it(`offers no reset when the provider is not granting one, whatever the meters say`, async () => {
@@ -905,7 +928,7 @@ it(`says why nothing happened when a claim changes nothing, and does not re-run 
     });
     twoAccounts(99, 10);
     const conversation = limitChat();
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     button(`Reset limit now`)?.click();
@@ -935,12 +958,12 @@ it(`keeps the press when the claim never landed, since nothing was spent and not
 it(`offers the other account twice when the session is worth carrying, each with its price, and carries on request`, async () => {
     twoAccounts(99, 10);
     const conversation = limitChat();
-    conversation.pickUp.value = {
+    ended({
         reason: `limit`,
-        readyAt: Date.now() + 3_600_000,
+        resetsAt: inSeconds(3_600_000),
         held: { ran: true, contextTokens: 85_000, handoffTokens: 6_000 },
-    };
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    });
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     await openWays();
@@ -953,16 +976,15 @@ it(`offers the other account twice when the session is worth carrying, each with
 
     rows[0]?.click();
     await settle();
-    expect(conversation.selection.account.value).toBe(`acc-2`);
     // On the pick-up the strip shows, which a reloaded window has only from the card.
-    expect(resume).toHaveBeenCalledWith({ carry: true }, { pickUp: expect.objectContaining({ reason: `limit`, held: expect.objectContaining({ ran: true }) }) });
+    expect(resume).toHaveBeenCalledWith({ carry: true }, pressedOn(expect.objectContaining({ ran: true })), `acc-2`);
 });
 
 it(`offers only the fresh session when nothing ran`, async () => {
     twoAccounts(99, 10);
     const conversation = limitChat();
-    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000, held: { ran: false, handoffTokens: 6_000 } };
-    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    ended({ reason: `limit`, resetsAt: inSeconds(3_600_000), held: { ran: false, handoffTokens: 6_000 } });
+    const resume = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
     await openWays();
@@ -971,7 +993,7 @@ it(`offers only the fresh session when nothing ran`, async () => {
     expect(rows[0]?.textContent).not.toContain(`keeping this session`);
     rows[0]?.click();
     await settle();
-    expect(resume).toHaveBeenCalledWith({ carry: false }, { pickUp: expect.objectContaining({ reason: `limit`, held: { ran: false, handoffTokens: 6_000 } }) });
+    expect(resume).toHaveBeenCalledWith({ carry: false }, pressedOn({ ran: false, handoffTokens: 6_000 }), `acc-2`);
 });
 
 // A move the owner's policy already booked fires on the next pass, so it names its destination rather than an hour —
@@ -979,11 +1001,11 @@ it(`offers only the fresh session when nothing ran`, async () => {
 it(`reports a booked move by name instead of a countdown`, async () => {
     twoAccounts(99, 10);
     const conversation = limitChat();
-    conversation.pickUp.value = {
+    ended({
         reason: `limit`,
-        readyAt: Date.now() + 3_600_000,
+        resetsAt: inSeconds(3_600_000),
         held: { ran: true, contextTokens: 85_000, moving: `second` },
-    };
+    });
     await mountPanel();
 
     // On every answer's hover, since it is a fact about the turn rather than about the answer.
@@ -1054,7 +1076,7 @@ describe(`a conversation no account of its provider can serve`, () => {
 // would ever send it, so the question is not asked, the line says the press is the way on, and the press is there.
 it(`asks no question of a stop held for a press alone, and offers the press`, async () => {
     const conversation = stoppedChat();
-    conversation.pickUp.value = { reason: `stopped`, held: { ran: true, pressOnly: true } };
+    ended({ reason: `stopped`, held: { ran: true, pressOnly: true } });
     const carry = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
     await mountPanel();
 
@@ -1084,10 +1106,10 @@ describe(`a press on an account whose reading says it cannot serve`, () => {
         [`spent with no reset, the turn not held`, spentNoReset, { reason: `limit` }],
         [`spent with no reset, a stopped turn`, spentNoReset, { reason: `stopped`, held: { ran: true } }],
         [`signed out`, signedOut, { reason: `stopped`, held: { ran: true } }],
-    ] as const)(`tries the account now when it reads %s, quietly, and only from the strip`, async (_name, reading, pickUp) => {
+    ] as const)(`tries the account now when it reads %s, quietly, and only from the strip`, async (_name, reading, ending) => {
         reading();
         const conversation = stoppedChat();
-        conversation.pickUp.value = pickUp;
+        ended(ending);
         const carry = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
         await mountPanel();
 
@@ -1109,22 +1131,23 @@ describe(`a press on an account whose reading says it cannot serve`, () => {
     it(`rests a minute after a refusal where nothing ran, and says so`, async () => {
         spentNoReset();
         const conversation = stoppedChat();
-        conversation.pickUp.value = { reason: `limit`, held: { ran: false }, coolUntil: Date.now() + 60_000 };
+        ended({ reason: `limit`, held: { ran: false } }, Date.now() + 60_000);
         await mountPanel();
 
         expect(button(`Try now`)?.disabled).toBe(true);
     });
 });
 
-/* THE CARD IS THE WORD ON WHAT A PRESS DOES (AgentSummary.press), once it says and no turn of it runs. */
+/* THE CARD IS THE WORD ON WHAT A PRESS DOES (AgentSummary.chat), whatever this window read before. */
 describe(`a strip read off the board's card`, () => {
     const RESET = Math.floor(Date.now() / 1_000) + 8 * 3_600;
+    const spent = { reason: `limit`, resetsAt: RESET, held: { ran: true } } as const satisfies TurnEnding;
 
     // 2026-11-01, true-pine-bgzz: the card in Finished, the composer still saying "Limit reached, work kept".
-    it(`says nothing where the card says nothing is to press, whatever this window saw`, async () => {
+    it(`says nothing where the card says nothing is to press, whatever this window read of the record`, async () => {
         const conversation = stoppedChat();
-        conversation.pickUp.value = { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } };
-        agentEntry.value = rosterEntry({ status: `idle`, press: { kind: `none` } });
+        conversation.recordedEnding.value = { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } };
+        agentEntry.value = rosterEntry({ status: `idle`, chat: chatStateOf({ status: `idle`, ending: spent, continues: { id: `r1` } }) });
         await mountPanel();
 
         expect(composerText()).not.toContain(`Limit reached`);
@@ -1132,20 +1155,21 @@ describe(`a strip read off the board's card`, () => {
         expect(button(`Try now`)).toBeUndefined();
     });
 
-    // A window reloaded after the refusal never saw its frame: the card's held turn is the strip, and the press re-runs it
-    // rather than carrying the session on beside it.
-    it(`offers a reloaded window the card's held turn, and re-runs it on the press`, async () => {
+    // A window reloaded after the refusal never saw its frame: the card's held turn is the strip, from a sandbox that
+    // states its chat and from one older than that, and the press goes on from it.
+    it.each([
+        [`the chat`, { chat: chatStateOf({ status: `error`, ending: spent, continues: { id: `r7` } }) }, `r7`],
+        [`the press alone`, { press: { kind: `continue`, ending: spent } }, undefined],
+    ] as const)(`offers a reloaded window the held turn of a card that states %s, and goes on from it`, async (_name, stated, offer) => {
         const conversation = stoppedChat();
-        conversation.pickUp.value = undefined;
-        const ending = { reason: `limit`, resetsAt: RESET, held: { ran: true } };
-        agentEntry.value = rosterEntry({ failureCode: `rate_limit`, limitResetsAt: RESET, limitHeld: true, press: { kind: `continue`, ending } });
-        const rerun = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+        agentEntry.value = rosterEntry({ failureCode: `rate_limit`, limitResetsAt: RESET, limitHeld: true, ...stated });
+        const carry = jest.spyOn(conversation.turn, `continueTurn`).mockResolvedValue(undefined);
         await mountPanel();
 
         expect(composerText()).toContain(`Limit reached · work kept · back`);
         expect(continueButton()?.disabled).toBe(false);
         continueButton()!.click();
         await settle();
-        expect(rerun).toHaveBeenCalledWith({}, { pickUp: { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } } });
+        expect(carry).toHaveBeenCalledWith({}, { pickUp: { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } }, offer });
     });
 });

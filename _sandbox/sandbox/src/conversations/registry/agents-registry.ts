@@ -6,7 +6,6 @@ import { markedSeen, type Reader } from "../../auth/scope/read-markers.js";
 import { isTurnBreakPolicy, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { planParts } from "@intentic/sandbox-contract/text/title";
 import type { LandingDelivery } from "@intentic/sandbox-contract/schemas/project-delivery";
-import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { RosterFrames } from "@intentic/sandbox-contract/events/system-events";
 import { type RosterListener, rosterSends } from "./projection/roster-sends.js";
 import { placedRoster } from "./projection/board-places.js";
@@ -14,14 +13,18 @@ import { withGitCallerPart } from "@intentic/base/git";
 import { freshness } from "@intentic/base/held";
 import { oneLine } from "@intentic/base/one-line";
 import { routingFor } from "./routing.js";
+import { settingsOf } from "./pick/profile-settings.js";
+import { openedOnPick, pickedEntry, repointedEntry } from "./pick/pick-entries.js";
+import { pickedRouting } from "./pick/standing-pick.js";
+import type { AgentPick } from "@intentic/sandbox-contract/schemas/agent-pick";
 import type { JournalledTurn, TurnJournalRows } from "../../store/journals/turn-journal.js";
 import { opt } from "../../opt.js";
 import type { RepoBranch } from "@intentic/sandbox-contract/schemas/shared";
 import { parentOfActor } from "../../auth/principal.js";
 import { turnComing } from "../actor/conversation-holdings.js";
 import { restoredLimitHold } from "../actor/limit-hold.js";
-import { nextOf } from "../actor/conversation-next.js";
-import { pressOf } from "./projection/turn-ending.js";
+import { nextOf } from "../actor/next/conversation-next.js";
+import { chatOf, pressOf } from "./projection/turn-ending.js";
 import { limitHold, reportedFailure, switchedEntry } from "./limit-ending.js";
 import { type WallAnswersSource, wallAnswersFollower } from "../actor/wall-answers.js";
 import { type AutoApproveSource, autoApproveMarks } from "./auto-approve-marks.js";
@@ -36,7 +39,7 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type StoredProfile } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
 import { landFailureOnCard } from "../land/land-failure.js";
@@ -146,31 +149,6 @@ const freshEntry = (turn: BeginTurn, now: number): PersistedAgent => ({
     updatedAt: now,
 });
 
-// Unnamed settings stay only on the same provider and model; another provider cannot inherit the last one's model.
-// Provider, harness and account follow the one routing rule (conversations/registry/routing.ts).
-const settingsOf = (existing: StoredProfile, profile: TurnProfile): StoredProfile => {
-    const { provider, harness, account } = routingFor(existing, profile);
-    // The role is the turn's own, never the last turn's: a turn naming none is an ordinary chat.
-    const { account: _held, actsAs: _lastRole, model, effort, thinking, fast, ...kept } = existing;
-    const sameProvider = existing.provider === provider;
-    const sameModel = sameProvider && (profile.model === undefined || profile.model === model);
-    return {
-        ...kept,
-        provider,
-        harness,
-        ...opt("model", sameProvider ? model : undefined),
-        ...opt("effort", sameModel ? effort : undefined),
-        ...opt("thinking", sameModel ? thinking : undefined),
-        ...opt("fast", sameModel ? fast : undefined),
-        ...opt("model", profile.model),
-        ...opt("effort", profile.effort),
-        ...opt("thinking", profile.thinking),
-        ...opt("fast", profile.fast),
-        ...opt("account", account),
-        ...opt("actsAs", profile.actsAs),
-    };
-};
-
 // The entry a turn opens: every record carried whole, since each outlives the turn that wrote it, except what a turn
 // restates (identity it may still fill in, settings, title and owner). Its ending is the resting state for a turn that
 // never reports back: only a daemon killed mid-turn ever sees it. Never archived: an archived conversation refuses the
@@ -181,7 +159,10 @@ const openedEntry = (
     entryOf: (id: string) => PersistedAgent | undefined,
     now: number,
 ): PersistedAgent => {
-    const held = existing ?? freshEntry(turn, now);
+    // A person's pick is spent by the turn that was routed past it; one made since is the next turn's (pick-entries.ts).
+    const { pick: standing, ...stored } = existing ?? freshEntry(turn, now);
+    const { profile: before, pick } = openedOnPick({ profile: stored.profile, ...opt("pick", standing) }, turn);
+    const held: PersistedAgent = { ...stored, profile: before, ...opt("pick", pick) };
     return {
         ...held,
         identity: {
@@ -415,6 +396,9 @@ export interface AgentsRegistry {
         limit?: { readonly resetsAt?: number },
         pin?: { readonly at: number },
     ) => Promise<AgentSummary | undefined>;
+    // Records what a person picked for its next turn, standing until one begins (standing-pick.ts); a second pick
+    // replaces the first. What the last turn ran on, and `updatedAt`, stay.
+    readonly pick: (id: string, pick: AgentPick, now: number) => Promise<AgentSummary | undefined>;
     // Puts the conversation on another role, as a person picked it on a card (needs/kinds/grant-need.ts): what its
     // next wake wears (agents-store.ts conversationProfile) and what its panes' role pill follows. Leaves `updatedAt`
     // alone.
@@ -842,6 +826,7 @@ export const createFleet = (
 
     const books: ConversationBooks = {
         entry: entryOf,
+        picked: (held) => pickedRouting(entryOf(held.input.conversationId), held),
         // The turn's journal row rides with the entry that opens it, so neither is ever written without the other.
         open: (turn, now, inFlight) => {
             replace(openedEntry(entryOf(turn.conversationId), turn, entryOf, now));
@@ -866,13 +851,7 @@ export const createFleet = (
                 void persist();
             }
         },
-        dropSession: (id) => {
-            const entry = entryOf(id);
-            if (entry !== undefined) {
-                const { sessionId: _dropped, ...carried } = entry;
-                replace(carried);
-            }
-        },
+        dropSession: (id) => rewrite(id, ({ sessionId: _dropped, ...carried }) => carried),
         planTitle: (id, text) => {
             if (promoteTitle(id, planParts(text).title, "plan")) {
                 void persist();
@@ -1008,8 +987,8 @@ export const createFleet = (
             ...queueClause(entry),
             ...landingClause(entry, status),
         };
-        // What a press does now, off the card's own fields and the turn the actor holds (turn-ending.ts): the very ending
-        // the record states, so a chat's strip cannot say otherwise than its card. A land runs beside the turn's ending,
+        // What a press does now and what its chat shows, off the card's own fields and the turn the actor holds
+        // (turn-ending.ts): the very ending the record states, so a chat's strip cannot say otherwise than its card. A land runs beside the turn's ending,
         // never instead of it: while its lease shows (`landing`), the press is still what the turn left, read as the card
         // reads once the land lets go, or the strip would go for the length of every land and come back after it.
         const resting =
@@ -1017,7 +996,7 @@ export const createFleet = (
                 ? conversationStatus({ ...state, turn: { ...state.turn, landing: false } }, endingStatus(entry.ending), standing, coming)
                 : status;
         const facts = resting === status ? card : { ...card, status: resting, ...reportedFailure(entry.ending, resting, limitHold(state)) };
-        return { ...card, press: pressOf(facts, state?.resume.held) };
+        return { ...card, press: pressOf(facts, state?.resume.held), chat: chatOf(facts, state, coming) };
     };
 
     const list = (): AgentSummary[] => placedRoster(entries.filter((entry) => entry.archivedAt === undefined).map(summaryOf));
@@ -1205,10 +1184,11 @@ export const createFleet = (
         },
         setProceed: (id, proceed) => amend(id, (entry) => withPosture(entry, "proceed", proceed)),
         switchAccount: (id, account, limit, pin) => amend(id, (entry) => switchedEntry(entry, account, limit, pin)),
+        pick: (id, pick, now) => amend(id, (entry) => pickedEntry(entry, pick, now)),
         wearRole: (id, role) => amend(id, (entry) => ({ ...entry, profile: { ...entry.profile, actsAs: role } })),
         repointAccount: async (from, to) => {
-            const moving = entries.filter((entry) => entry.profile.account === from);
-            replaceMany(moving.map((entry) => ({ ...entry, profile: profileOn(entry.profile, to) })));
+            const moving = entries.filter((entry) => repointedEntry(entry, from, to) !== entry);
+            replaceMany(moving.map((entry) => repointedEntry(entry, from, to)));
             if (moving.length > 0) {
                 await persist();
                 broadcast();

@@ -16,9 +16,38 @@ export interface HeldMove {
    became "Move to" a third for a moment, and its other presses swapped with it (2026-12-24). A move the daemon refuses
    leaves the chat on the account and session it still has. */
 
-/** Has the daemon move the held turn and re-run it, then follows it here; `cut` drops the session a fresh move leaves. */
-export const moveHeldTurn = async (turn: Pick<TurnClient, "reattach">, host: TurnHost, { account, carry, handoff }: HeldMove, cut: () => void): Promise<void> => {
+/**
+ * What puts this window on the account a stopped turn moved to, handed to whatever follows that turn: run as it opens here
+ * and once more after, for a turn that is over already or that another attach drew first, and only the first run counts.
+ * `went` is how the turn went on (a held one ran again, or the session carried on), and `cut` drops the session a fresh
+ * move leaves.
+ */
+export const takenAsItOpens = (host: TurnHost, { account, carry, handoff }: HeldMove, went: `rerun` | `sent`, cut: () => void): (() => void) => {
     const left = host.session.value;
+    // A trimmed copy is cut from the session, so only a summary (or a fresh move) starts the conversation over.
+    const keepsSession = handoff === undefined ? carry : handoff !== `summary`;
+    let taken = false;
+    return () => {
+        if (taken) {
+            return;
+        }
+        taken = true;
+        host.selection.apply({ kind: `accountMoved`, account });
+        // A session a frame bound meanwhile is the moved turn's own, not the one it left.
+        if (!keepsSession && host.session.value === left) {
+            cut();
+        }
+        host.selection.apply({ kind: went });
+    };
+};
+
+/**
+ * compat(daemon<1.471.0): has a sandbox that names no offer move the held turn and re-run it (`switchAccount`), then
+ * follows it here. A later one takes the move with the press itself (TurnClient.carryOn).
+ */
+export const moveHeldTurn = async (turn: Pick<TurnClient, "reattach">, host: TurnHost, move: HeldMove, cut: () => void): Promise<void> => {
+    const { account, carry, handoff } = move;
+    const take = takenAsItOpens(host, move, `rerun`, cut);
     const moved = await orRefusal(
         sandboxRpc.agent.switchAccount(
             { conversationId: host.conversationId, account, run: true, carry, ...(handoff === undefined ? {} : { handoff }) },
@@ -29,22 +58,6 @@ export const moveHeldTurn = async (turn: Pick<TurnClient, "reattach">, host: Tur
         host.error.value = moved.message;
         return;
     }
-    // A trimmed copy is cut from the session, so only a summary (or a fresh move) starts the conversation over.
-    const keepsSession = handoff === undefined ? carry : handoff !== `summary`;
-    let taken = false;
-    const take = (): void => {
-        if (taken) {
-            return;
-        }
-        taken = true;
-        host.selection.apply({ kind: `accountMoved`, account });
-        // A session a frame bound meanwhile is the moved turn's own, not the one it left.
-        if (!keepsSession && host.session.value === left) {
-            cut();
-        }
-        host.selection.apply({ kind: `rerun` });
-    };
     await turn.reattach(undefined, take);
-    // No turn opened here: it is over already, or another attach drew it first.
     take();
 };

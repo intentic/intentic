@@ -34,6 +34,7 @@ const WRITES = new Set([
     `agent.rewind`,
     `agent.chooseHandoff`,
     `agent.switchAccount`,
+    `agent.pick`,
     `agent.queueEdit`,
     `agent.queueRemove`,
     `agent.queueResume`,

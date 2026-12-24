@@ -6,6 +6,7 @@ import type { Services } from "../../../../composition.js";
 import { holdOf, waitingOf } from "../../../../conversations/actor/conversation-queue.js";
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
+import type { StandingPick } from "../../../../conversations/registry/pick/standing-pick.js";
 import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
 import { memorySeats } from "../../../providers/claude/claude-seat-check.testing.js";
 import { keyMoveFor, movedOffKey, releaseKeyHolds } from "./key-move.js";
@@ -33,6 +34,7 @@ const setup = (params: {
     readonly models?: readonly string[];
     readonly baseUrl?: string;
     readonly profile?: string;
+    readonly pick?: StandingPick;
 }) => {
     const { conversations } = memoryFleet();
     const drained: string[] = [];
@@ -44,6 +46,7 @@ const setup = (params: {
                     ? unstubbed<NonNullable<ReturnType<Services["agents"]["entry"]>>>("entry", {
                           ending: { kind: "failed", code: params.code ?? "key-refused", failure: "The API key this chat runs on has no credit left." },
                           profile: unstubbed("profile", { provider: params.profile ?? KEY, harness: "native", model: OPUS }),
+                          pick: params.pick,
                       })
                     : undefined,
         }),
@@ -88,6 +91,8 @@ describe("keyMoveFor", () => {
         expect(await keyMoveFor(setup({ code: "model-unavailable" }).services, turnOnKey)).toBeUndefined();
         // A person picked the key again after the conversation moved off it: theirs to make.
         expect(await keyMoveFor(setup({ profile: "claude" }).services, turnOnKey)).toBeUndefined();
+        // A person's pick stands for the next turn: the turn goes there, not where the sandbox would move it.
+        expect(await keyMoveFor(setup({ pick: { provider: KEY, harness: "native", at: 1 } }).services, turnOnKey)).toBeUndefined();
         // The sign-in does not list the model.
         expect(await keyMoveFor(setup({ models: ["claude-sonnet-5-5"] }).services, turnOnKey)).toBeUndefined();
         // Every account of the sign-in is spent.

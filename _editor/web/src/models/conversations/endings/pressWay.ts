@@ -1,15 +1,16 @@
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentStanding, limitClosed, limited } from "../../agent-status/agentStatus-standing";
+import { chatOf } from "../../agent-status/chatOf";
 import { type SendBlock, sendBlockOf } from "../../providers/sendAvailability";
-import { type PickUp, pickUpCooling, pickUpOf } from "./pickUp";
+import { type PickUp, pickUpCooling, pickUpOfChat } from "./pickUp";
 
 /* ONE RULE FOR A PERSON'S PRESS ON A TURN THAT STOPPED SHORT, AGAINST THE ACCOUNT IT WOULD RUN ON. The same spent
    allowance with no known reset (Cursor, Grok and Devin publish none; a refusal can name no instant) used to get three
    answers: the strip's Continue greyed with an "awaiting reset" hover for a reset nobody knew, the board card's Send again
    enabled, and typed words sent anyway. The strip, the composer and the card now ask this one function.
 
-   The rule. A press always goes, unless this window is resting after a refusal where nothing ran (pickUp.ts
-   cooledPickUp: pressing again at once is refused the same way), the sandbox does not answer, or a press is already
+   The rule. A press always goes, unless it is resting after a refusal where nothing ran (the offer's `restsUntil`,
+   PickUp.coolUntil: pressing again at once is refused the same way), the sandbox does not answer, or a press is already
    under way. What a reading in the way changes is the press's weight, never whether it goes: a reopen known to be ahead
    makes trying now a quiet press beside a solid one at the reopen; a reading with no reopen (spent with none published,
    an account blocked) makes it a quiet Try now that names the reading, since readings lag the provider and a refused try
@@ -50,7 +51,7 @@ export interface PressWay {
     readonly at?: number;
 }
 
-/** Why the press waits, if it does: the sandbox not answering, a press under way, or this window's rest after a refusal. */
+/** Why the press waits, if it does: the sandbox not answering, a press under way, or the rest after a refusal. */
 const pressRest = (facts: Pick<PressFacts, "pickUp" | "reachable" | "continuing" | "now">): PressRest | undefined => {
     if (!facts.reachable) {
         return `unreachable`;
@@ -101,14 +102,8 @@ export const pressWayOf = (facts: PressFacts): PressWay => {
 /** Whether the press goes at the reopen rather than now: the solid press of a `tryThenAt`. */
 export const goesAtReopen = (way: PressWay): boolean => way.kind === `tryThenAt`;
 
-// A stranded card's turn as the strip would show it: the card's press where the daemon says it, else its limit fields.
-const cardPickUp = (agent: AgentStanding): PickUp => {
-    if (agent.press?.kind === `continue`) {
-        return pickUpOf(agent.press.ending);
-    }
-    const readyAt = agent.limitResetsAt === undefined ? {} : { readyAt: agent.limitResetsAt * 1_000 };
-    return agent.limitHeld === true ? { reason: `limit`, ...readyAt, held: { ran: true } } : { reason: `limit`, ...readyAt };
-};
+// A stranded card's turn as the strip shows it: how its chat says it ended.
+const cardPickUp = (agent: AgentStanding): PickUp => pickUpOfChat(chatOf(agent)) ?? { reason: `limit` };
 
 /**
  * The board card's press for a turn a spent allowance stranded (cardRequests.ts): the same rule, weighed against the one

@@ -2,6 +2,7 @@
 import { LandingDeliverySchema } from "./project-delivery.js";
 import { AgentNextSchema } from "./agent-next.js";
 import { AgentPressSchema } from "./agent-press.js";
+import { chatCardFields } from "./chat-state.js";
 import { BoardPlaceSchema } from "./agent-board.js";
 import { z } from "zod";
 import { AgentHarnessSchema, AgentOriginSchema, AgentProviderSchema, ConversationQueueSchema, ForkedFromSchema, FreshSessionSchema } from "./agent.js";
@@ -347,6 +348,7 @@ export const AgentSummarySchema = z.object({
     press: AgentPressSchema.optional().describe(
         "The daemon's one reading of what a person's Continue does now: carry on from how the last turn ended, or nothing. Every summary a sandbox that knows it writes carries it, `none` included, so its absence means a sandbox older than it.",
     ),
+    ...chatCardFields,
     // Where the board puts its card (agent-board.ts): the lane, the card it rides under and what it asks of it, worked out
     // over the whole roster, so no client folds the board by rules of its own.
     board: BoardPlaceSchema.optional().describe(
@@ -365,8 +367,7 @@ export const AgentSummarySchema = z.object({
         .describe(
             "Which role its last turn acted as: each turn runs as the role it names, so this is who the conversation speaks as now, and what a view groups it under. Absent for an ordinary chat.",
         ),
-    // Per-conversation, so opening it restores its own choices rather than another tab's; `fast` here is what was asked
-    // for, not what was served.
+    // Per-conversation, so opening it restores its own choices rather than another tab's.
     model: z
         .string()
         .optional()
@@ -379,8 +380,7 @@ export const AgentSummarySchema = z.object({
     account: z.string().optional().describe("Which connected account paid for it."),
     // The worktree branch (agent/<id>); absent for a non-isolated (main-tree) conversation.
     branch: z.string().optional().describe("The branch its private copy works on. Absent for a conversation that works directly in the shared tree."),
-    // Per-agent override of the sandbox-wide `autoLand`; absent means inherit, the common case that keeps the toggle
-    // meaningful.
+    // Per-agent override of the sandbox-wide `autoLand`; absent means inherit, the common case.
     autoLand: z
         .boolean()
         .optional()

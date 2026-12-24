@@ -60,8 +60,8 @@ export interface Live extends LiveTurn {
     // How the running turn is reached from outside, once its session is open.
     reach: TurnReach | undefined;
     stopping: boolean;
-    // What its last error frame said, for the card of a turn that failed.
-    failure: string | undefined;
+    // What its last error frame said, and its kind, for the card of a turn that failed.
+    failure: { readonly message: string; readonly code?: string | undefined } | undefined;
 }
 
 const NO_CONVERSATION = `No such conversation in this folder.`;

@@ -50,7 +50,7 @@ import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
 import { type ActiveTurn, SteeringQueue } from "../checkpoints/agent-steering.js";
 import { takeCheckpointNote } from "../checkpoints/checkpoint-worktree.js";
 import { setupNotesOf } from "../../conversations/worktrees/lifecycle/checkout-hooks.js";
-import { recordProviderFailure } from "../providers/provider-health.js";
+import { recordProviderFailure } from "../../usage/serviceability/provider-health.js";
 import { breakPolicyFor } from "./turn/break-policy.js";
 import { stopResumeAt } from "./turn/turn-resume.js";
 import { withSwitchTold } from "./turn/turn-switch.js";
@@ -268,7 +268,7 @@ async function* runConversationTurn(
     const coldTrimBasis = services.conversations.state(conversationId)?.turn;
     const begin = services.conversations.send(conversationId, {
         kind: "begin",
-        turn: conversationIdentity(input, conversationId, { isolated, runner }),
+        turn: { ...conversationIdentity(input, conversationId, { isolated, runner }), ...opt("pickSeen", input.pick?.at) },
     });
     // The turn's stop and steering are lent in the same breath its begin is granted, and never to a turn refused: lent
     // first, a refused turn took them from the live one and cleared them as it unwound, so that one could no longer be

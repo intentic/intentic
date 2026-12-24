@@ -3,7 +3,7 @@ import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers
 import { t } from "@intentic/ui/i18n";
 import { basename } from "@intentic/ui/path";
 import { orRefusal, SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { type SandboxRpc, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import type { FollowEnd } from "../../../client/sandbox/streams/turnStream";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
@@ -14,7 +14,7 @@ import type { ContinueOptions } from "../endings/pickUp";
 import { accountIntent, pickedByHand, type SessionRef, type TurnSettings } from "../run/turnRequest";
 import { type ChatAttachment, isNudgeText } from "../transcript/transcript";
 import type { Conversation } from "./conversation";
-import { movedByPick } from "./waitingRouting";
+import { movedByPick } from "./picks/waitingRouting";
 
 // A conversation's queue as the calls that change it answer it: which of two copies is newer, what a refusal says, the
 // Continue booked for later, the waiting words a pick moves, and what goes in and comes out of it (a booking drawn ahead
@@ -72,13 +72,14 @@ export const followPick = async (
     chat: Pick<Conversation, "conversationId" | "error" | "box" | "queue">,
     routing: ResumeRouting,
     ids?: readonly string[],
+    rpc: Pick<SandboxRpc, "agent"> = sandboxRpc,
 ): Promise<boolean> => {
     const moving = movedByPick(chat.queue.value, routing, ids);
     if (moving.length === 0 || !supportsRoute(`agent.queueReroute`)) {
         return false;
     }
     const left = await orRefusal(
-        sandboxRpc.agent.queueReroute(
+        rpc.agent.queueReroute(
             { conversationId: chat.conversationId, routing, ids: moving.map((item) => item.id) },
             { context: { at: chat.box.value } },
         ),
@@ -107,7 +108,7 @@ export const repeatsNudge = (message: { readonly text: string; readonly attachme
 // has not taken or a hand pick no turn has run on yet (the same rule a send names it by, accountIntent); naming none leaves
 // it to the daemon's record, which also moves the turn off an account that can no longer serve. An empty pick means the
 // daemon keeps the held model. `carry` keeps the provider session across an account change, only when asked; moving to
-// another account is switchAccount's (continueOn). `handoff` is how a spent allowance's held turn continues (the card's
+// another account is a pick of it, carried by the press (continueOn). `handoff` is how a spent allowance's held turn continues (the card's
 // pick, handoffChoice.ts).
 export const heldRouting = (settings: TurnSettings, session: SessionRef | undefined, options: ContinueOptions): ResumeRouting => {
     const routing: ResumeRouting = { agent: settings.agent, harness: settings.harness, model: settings.model || undefined, effort: settings.effort };

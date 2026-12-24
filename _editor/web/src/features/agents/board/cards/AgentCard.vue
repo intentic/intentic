@@ -293,7 +293,7 @@ const words = useVocabulary();
 const { maker } = useAudience();
 const { rename } = useAgents();
 // Request land and Send again go to the daemon from the card itself (cardRequests.ts).
-const { resending, resend, atReset, resendTip } = useCardRequests(() => props.agent, () => displayTitle.value, () => resendable.value);
+const { resending, resend, atReset, resendRests, resendTip } = useCardRequests(() => props.agent, () => displayTitle.value, () => resendable.value);
 // Its own flag, not a wider `landing`, so each button names only its own press; on an `away` card the daemon's
 // `landing` is that press, whichever window made it.
 const relanding = computed(() => props.pending === `reland` || (relandOffered.value && props.agent.status === `landing`));
@@ -812,7 +812,7 @@ const grab = (event: PointerEvent): void => {
                             :class="watchShares ? 'flex-1' : 'max-w-full shrink-0'"
                         >
                             <!-- A stranded turn's own press, in the drill-in's seat (see `resendable`). -->
-                            <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy" @resend="resend" />
+                            <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy || resendRests" @resend="resend" />
                             <CardDrill v-else-if="rowDrill" :label="review" :step="pressSays" @review="reviewCard" />
                             <!-- The one part of the card that moves with the clock, so a tick redraws it and not the card around it. -->
                             <AgentCardClock
@@ -898,7 +898,7 @@ const grab = (event: PointerEvent): void => {
                 :resending="resending"
                 :at-reset="atReset"
                 :tip="resendTip"
-                :disabled="busy"
+                :disabled="busy || resendRests"
                 class="self-start text-2xs"
                 @resend="resend"
             />

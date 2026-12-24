@@ -4,7 +4,7 @@ import type { HandedOff, HandoffMode, HandoffOffer } from "@intentic/sandbox-con
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Services } from "../../../../composition.js";
 import { type Routing, routingFor, sameLoop } from "../../../../conversations/registry/routing.js";
-import type { RoutedTurn } from "../../../../seams/turn-starter.js";
+import type { ConversationTurn, RoutedTurn } from "../../../../seams/turn-starter.js";
 import { opt } from "../../../../opt.js";
 import type { HeldTurn } from "./held-turn.js";
 
@@ -24,6 +24,19 @@ import type { HeldTurn } from "./held-turn.js";
 export const pressed = (held: AgentTurn, routing: ResumeRouting): Routing => {
     const { agent: provider, harness, account } = withRuntimeDefaults(held);
     return routingFor({ provider, harness, account }, routing);
+};
+
+/** Where a turn asks to run, as the routing of a press that sends the held turn there instead. */
+export const routingAsked = (turn: ConversationTurn): ResumeRouting => {
+    const { agent, harness } = withRuntimeDefaults(turn);
+    return {
+        agent,
+        harness,
+        ...opt("account", turn.account),
+        ...opt("accountPicked", turn.accountPicked),
+        ...opt("model", turn.model),
+        ...opt("effort", turn.effort),
+    };
 };
 
 // Whether the press keeps the held turn's runtime (provider and loop), whatever it does to the account. Compared as loops,

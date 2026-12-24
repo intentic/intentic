@@ -43,6 +43,8 @@ export const StoredConversationSchema = z.object({
     autoApprove: z.literal(true).optional(),
     status: StoredStatusSchema,
     failure: z.string().optional(),
+    // Its kind (the contract's failure codes), where the turn's last frame named one.
+    failureCode: z.string().optional(),
     createdAt: z.number(),
     updatedAt: z.number(),
     seenAt: z.number().optional(),

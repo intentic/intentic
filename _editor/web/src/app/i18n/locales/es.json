@@ -3930,6 +3930,7 @@
             "memoryLow": "La memoria del sandbox es baja.",
             "memoryLowShare": "La memoria del sandbox es baja ({share}).",
             "turnRunning": "Ya hay un turno en marcha en esta conversación.",
+            "continueMovedOn": "Este chat ha avanzado desde que se mostró ese Continuar, así que no se ha iniciado nada.",
             "refusedBack": "{reason} Tu mensaje volvió al cuadro de texto.",
             "resumed": {
                 "auth": "Inicio de sesión renovado; retomado donde se quedó.",
@@ -5059,7 +5060,6 @@
         "turnFailures": {
             "installNewerEngine": "Instala un motor más reciente en Sandbox ▸ Entorno ▸ Motores de agente.",
             "installNewerEngineFloor": "Instala un motor más reciente en Sandbox ▸ Entorno ▸ Motores de agente ({floor} o posterior).",
-            "renewalDidNotResume": "Se rechazó el inicio de sesión y el turno se detuvo. Reenvía para retomarlo.",
             "signAgentIn": "Inicia la sesión de este agente desde su fila en Conexiones (Iniciar sesión)."
         },
         "turnBreak": {

@@ -5,7 +5,6 @@ import { unstubbed } from "@intentic/testing";
 import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { opt } from "../../../opt.js";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Services } from "../../../composition.js";
 import { privacySliceFake } from "../../../privacy/privacy-slice.testing.js";
 import { tokenOf } from "../../../privacy/tokens.js";
@@ -14,6 +13,7 @@ import { armPlan, type TurnArmPlan, type TurnContext } from "../../providers/ada
 import { AgentDomainRefusedError, type AgentExecutionLease } from "../../../workload/agent-execution.js";
 import { rootExecution, rootExecutionService } from "../../../workload/agent-execution.testing.js";
 import { forgetNamespaceEntry, registerMountEntry } from "../../../workload/namespace-entry.js";
+import type { RefusalReport } from "../../../usage/refusal-ends.js";
 import { runSealedRequest, SEALED_SYSTEM_PROMPT, type SealedAsk } from "./sealed-request.js";
 
 // A helper's request on the turn's own seam: planned by the runtime's arm, run by its loop, read whole by the privacy
@@ -54,7 +54,7 @@ const services = (adapter: Adapter, policy: Parameters<typeof privacySliceFake>[
     const privacy = privacySliceFake(policy);
     // `onFile` answers when a refusal naming no instant reopens (limit-reset.ts standingReopensAt): nothing stands here.
     const refusals = {
-        record: jest.fn(async (_provider: string, _refusal: ProviderRefusal) => {}),
+        record: jest.fn(async (_provider: string, _refusal: RefusalReport) => {}),
         settle: jest.fn(async () => {}),
         onFile: async () => ({}),
     };

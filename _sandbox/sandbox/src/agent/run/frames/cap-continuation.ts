@@ -1,7 +1,8 @@
 import type { Services } from "../../../composition.js";
 import type { ErrorFrame } from "./classify-failure.js";
-import type { RoutedTurn } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.js";
 import { isSpawnedChild } from "../../subagents/children.js";
+import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { carryOnTurn } from "../turn/turn-resume.js";
 import { CAP_WHILE_ACTIVE } from "./cap-words.js";
 
@@ -61,7 +62,8 @@ export const continueCappedTurn = (
     }
     const carryOn = async (): Promise<void> => {
         try {
-            const started = await carryOnTurn(services, { ...turn.input, conversationId, speaker: { kind: "sandbox", source: "turn-cap" } });
+            const capped = { ...turn.input, conversationId, speaker: { kind: "sandbox", source: "turn-cap" } } as const;
+            const started = await carryOnTurn(services, cutTurnOnPick<ConversationTurn>(capped, services.agents.entry(conversationId)?.pick));
             if (started === undefined) {
                 services.logger.info({ conversationId, run }, "turn cap: not carried on, another turn holds the conversation");
                 return;

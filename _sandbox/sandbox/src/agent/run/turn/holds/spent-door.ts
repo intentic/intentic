@@ -31,10 +31,11 @@ export const sandboxStarted = (turn: Pick<TurnInput, "resume" | "speaker">): boo
 /**
  * Whether the account this turn names is a person's own pick for it (`accountPicked`), which outranks what the records
  * say about that account (turn-facts.ts accountRouteOf). Never a turn the sandbox started by itself: a pick it carries
- * from an earlier press is not anybody's word now.
+ * from an earlier press is not anybody's word now. Except the pick standing for this very turn (`pick`,
+ * conversations/registry/pick/standing-pick.ts), which a person made for whatever started it.
  */
-export const handPicked = (turn: Pick<TurnInput, "account" | "accountPicked" | "resume" | "speaker">): boolean =>
-    turn.accountPicked === true && turn.account !== undefined && !sandboxStarted(turn);
+export const handPicked = (turn: Pick<TurnInput, "account" | "accountPicked" | "pick" | "resume" | "speaker">): boolean =>
+    turn.accountPicked === true && turn.account !== undefined && (turn.pick?.account === true || !sandboxStarted(turn));
 
 export const HELD_AT_THE_DOOR =
     "The sandbox did not send this turn: its own records say the provider would refuse it, so it is held for when the allowance reopens rather than spent on a refusal.";
@@ -46,10 +47,10 @@ export const HELD_AT_THE_DOOR =
  */
 export const spentDoor = async (
     services: Services,
-    turn: Pick<ConversationTurn, "resume" | "speaker" | "conversationId" | "model"> & { readonly agent: string },
+    turn: Pick<ConversationTurn, "account" | "accountPicked" | "pick" | "resume" | "speaker" | "conversationId" | "model"> & { readonly agent: string },
     now: number = Date.now(),
 ): Promise<ErrorFrame | undefined> => {
-    if (!sandboxStarted(turn)) {
+    if (!sandboxStarted(turn) || handPicked(turn)) {
         return undefined;
     }
     const spent = await spentRung(services, { provider: turn.agent, model: turn.model ?? "" }, now);

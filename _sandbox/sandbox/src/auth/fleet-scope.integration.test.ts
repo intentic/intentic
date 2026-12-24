@@ -59,6 +59,7 @@ test("a guest's roster is its own conversations, with no held wakes; the owner's
     expect(await errorCode(client.agents.transcript({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.rename({ id: "owners", title: "mine now" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.archive({ ids: ["owners"] }))).toBe("FORBIDDEN");
+    expect(await errorCode(client.agent.pick({ conversationId: "owners", agent: "codex", harness: "native" }))).toBe("FORBIDDEN");
 });
 
 test("a guest speaks only through a card its areas reach, and then owns what it starts", async () => {

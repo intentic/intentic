@@ -2,13 +2,16 @@ import type { AgentEvent, AttachFrame } from "@intentic/sandbox-contract/events/
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { Frames, refuse } from "@intentic/contract-serve";
+import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { homeStoryOf } from "../../fixture/home/recording";
 import { transcriptFor } from "../../fixture/transcripts";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { homeRecording } from "../../mode";
 import { createRun, featuredRun, type Run, visitorRun } from "../../turn";
 import { followHomeTurn } from "./homeCards";
+import { withChat } from "../../fixture/chats/chatFacts";
 import { settleQuestionDraft } from "./questionDrafts";
 import { AWAITING_ID, broadcastRoster, FEATURED_ID, patchAgent, roster } from "./roster";
 
@@ -20,16 +23,26 @@ const runs = new Map<string, Run>();
 // A home conversation has the same id in every sandbox (it is named after its person), so its run is the one sandbox's.
 const runKey = (conversationId: string, sandbox: HomeSandbox): string => (isHomeConversationId(conversationId) ? `${sandbox}/${conversationId}` : conversationId);
 
-// What hears a home conversation's turn: its sandbox's own home card (homeCards.ts), sent out whenever it moves. Nothing
-// else's turn has a card of its own per sandbox.
-const homeWatch = (conversationId: string, sandbox: HomeSandbox): ((event: AgentEvent) => void) | undefined =>
+// A turn that played to its end leaves its card finished, as the daemon's registry does: the chat reads what it offers off
+// the card, so a card left running went on offering a Stop over a turn that had answered.
+const settled = (conversationId: string): void => {
+    patchAgent(conversationId, { status: `idle`, activity: undefined, updatedAt: Date.now() });
+};
+
+// What hears a turn: a home conversation's is its sandbox's own home card (homeCards.ts), sent out whenever it moves, and
+// any other's is the one card on the board.
+const cardWatch = (conversationId: string, sandbox: HomeSandbox): ((event: AgentEvent) => void) =>
     homeRecording && isHomeConversationId(conversationId)
         ? (event) => {
               if (followHomeTurn(sandbox, event, Date.now())) {
                   broadcastRoster();
               }
           }
-        : undefined;
+        : (event) => {
+              if (event.kind === `done`) {
+                  settled(conversationId);
+              }
+          };
 
 /** The recorded turn a conversation plays, created on first attach so its clock starts when the visitor actually arrives. */
 const runFor = (conversationId: string, sandbox: HomeSandbox): Run | undefined => {
@@ -43,9 +56,9 @@ const runFor = (conversationId: string, sandbox: HomeSandbox): Run | undefined =
     const run =
         story === undefined
             ? conversationId === FEATURED_ID
-                ? featuredRun(conversationId, now)
+                ? featuredRun(conversationId, now, cardWatch(conversationId, sandbox))
                 : undefined
-            : createRun(conversationId, story.prompt, story.beats, now, homeWatch(conversationId, sandbox));
+            : createRun(conversationId, story.prompt, story.beats, now, cardWatch(conversationId, sandbox));
     if (run !== undefined) {
         runs.set(key, run);
     }
@@ -68,10 +81,43 @@ export const attach = (conversationId: string, sandbox: HomeSandbox): Frames<Att
     });
 };
 
-export const startTurn = ({ conversationId = FEATURED_ID, prompt }: SandboxHandlerInput<`agent`, `run`>, sandbox: HomeSandbox = `shop`): { delivered: `started`; run: string } => {
+// What a held turn was asked, read off the record: the newest words a person sent it, else what the card is called.
+const heldPrompt = (card: AgentSummary): string =>
+    transcriptFor(card.id, `shop`).messages.findLast((row) => row.role === `user`)?.text ?? card.title ?? `Continue.`;
+
+// A Continue carries on only from the turn its press was offered on, as the daemon takes one (agent.routes.ts).
+const continued = (card: AgentSummary | undefined, offer: string | undefined): string => {
+    const standing = card === undefined ? undefined : offerOf(withChat(card).chat, `continue`);
+    return card === undefined || standing === undefined || (offer !== undefined && offer !== standing.id) ? refuse(CONTINUE_MOVED_ON, 409) : heldPrompt(card);
+};
+
+type Serving = Pick<SandboxHandlerInput<`agent`, `run`>, "agent" | "harness" | "model" | "account">;
+
+// Who the turn goes on, as its request names them, else as the card's pick does; an account belongs to its provider, so a
+// move names another or none.
+const servedBy = (request: Serving, card: AgentSummary | undefined): Partial<AgentSummary> => {
+    const input: Serving = request.agent === undefined ? (card?.picked ?? request) : request;
+    const serving: Partial<AgentSummary> = {};
+    if (input.agent !== undefined) {
+        serving.provider = input.agent;
+        serving.account = input.account ?? (input.agent === card?.provider ? card.account : undefined);
+    }
+    if (input.harness !== undefined) {
+        serving.harness = input.harness;
+    }
+    if (input.model !== undefined) {
+        serving.model = input.model;
+    }
+    return serving;
+};
+
+export const startTurn = (input: SandboxHandlerInput<`agent`, `run`>, sandbox: HomeSandbox = `shop`): { delivered: `started`; run: string } => {
+    const conversationId = input.conversationId ?? FEATURED_ID;
+    const card = roster.agents.find((agent) => agent.id === conversationId);
+    const prompt = input.continues === true ? continued(card, input.offer) : input.prompt;
     const key = runKey(conversationId, sandbox);
     runs.get(key)?.stop();
-    const run = visitorRun(conversationId, prompt, Date.now(), homeWatch(conversationId, sandbox));
+    const run = visitorRun(conversationId, prompt, Date.now(), cardWatch(conversationId, sandbox));
     runs.set(key, run);
     // As the daemon derives them (agents-registry summaryOf): a live turn has nothing parked, and a refused land's flag
     // and causes follow the `conflict` status the turn replaces, so they go with it.
@@ -85,14 +131,19 @@ export const startTurn = ({ conversationId = FEATURED_ID, prompt }: SandboxHandl
         freshPending: undefined,
         failureCode: undefined,
         failure: undefined,
+        failureOwn: undefined,
+        failureRepeats: undefined,
+        limitResetsAt: undefined,
         limitHeld: undefined,
+        press: undefined,
+        // Taken by this turn, or outranked by what it names.
+        picked: undefined,
+        // Messages booked for later keep their time; a re-run this turn overtakes does not.
+        next: card?.next?.kind === `send` || card?.next?.kind === `land` ? card.next : undefined,
+        ...servedBy(input, card),
     });
     return { delivered: `started`, run: run.id };
 };
-
-// What a held turn was asked, read off the record: the newest words a person sent it, else what the card is called.
-const heldPrompt = (card: AgentSummary): string =>
-    transcriptFor(card.id, `shop`).messages.findLast((row) => row.role === `user`)?.text ?? card.title ?? `Continue.`;
 
 // A turn the card holds after a refusal, a failure or a stop: what `resume` and a hand-off choice act on.
 const heldCard = (conversationId: string): AgentSummary => {
@@ -109,10 +160,7 @@ const heldCard = (conversationId: string): AgentSummary => {
 // The same turn again, on whoever the routing names now: the usual answer to a spent allowance.
 export const resumeTurn = ({ conversationId, routing }: SandboxHandlerInput<`agent`, `resume`>, sandbox: HomeSandbox = `shop`): SandboxHandlerOutput<`agent`, `resume`> => {
     const card = heldCard(conversationId);
-    if (routing !== undefined) {
-        patchAgent(conversationId, { provider: routing.agent, harness: routing.harness, model: routing.model ?? card.model, account: routing.account ?? card.account });
-    }
-    return { run: startTurn({ conversationId, prompt: heldPrompt(card) }, sandbox).run };
+    return { run: startTurn({ ...routing, conversationId, prompt: heldPrompt(card) }, sandbox).run };
 };
 
 // How the held turn continues once it is sent again; starts nothing.
@@ -136,7 +184,7 @@ export const reply = (answer: SandboxHandlerInput<`agent`, `reply`>): { ok: true
 export const stopTurn = ({ conversationId }: SandboxHandlerInput<`agent`, `stop`>, sandbox: HomeSandbox = `shop`): { stopped: boolean } => {
     const run = runs.get(runKey(conversationId, sandbox));
     run?.stop();
-    homeWatch(conversationId, sandbox)?.({ kind: `done` });
+    cardWatch(conversationId, sandbox)({ kind: `done` });
     patchAgent(conversationId, { status: `stopped`, updatedAt: Date.now() });
     return { stopped: run !== undefined };
 };

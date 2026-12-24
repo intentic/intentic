@@ -71,6 +71,25 @@ const servingOf = (id: string, input: { readonly agent?: string | undefined; rea
     return serving;
 };
 
+// A waiting word's serving moved onto another, as the daemon moves it (conversation-queue.ts rerouted): a model and an
+// effort left unnamed stay the word's own on the same provider, and mean nothing on another.
+const servedOn = (serves: Serving, routing: Pick<Serving, `agent` | `harness`> & { readonly model?: string | undefined; readonly effort?: string | undefined; readonly account?: string | undefined }): Serving => {
+    const own: Partial<Serving> = serves.agent === routing.agent ? serves : {};
+    const moved: Serving = { agent: routing.agent, harness: routing.harness };
+    const model = routing.model ?? own.model;
+    const effort = routing.effort ?? own.effort;
+    if (model !== undefined) {
+        moved.model = model;
+    }
+    if (effort !== undefined) {
+        moved.effort = effort;
+    }
+    if (routing.account !== undefined) {
+        moved.account = routing.account;
+    }
+    return moved;
+};
+
 // The allowance an instant booked for a reopen waits out (booking-ask.ts): the account the words go on.
 const reopenOfServing = (serving: Serving | undefined): QueuedMessage[`reopenOf`] =>
     serving === undefined ? undefined : serving.account === undefined ? { agent: serving.agent } : { agent: serving.agent, account: serving.account };
@@ -121,7 +140,8 @@ const letGo = (id: string, ids?: readonly string[]): string | undefined => {
             queue.revision + 1,
         ),
     );
-    return startTurn({ conversationId: id, prompt: going.map((item) => item.text).join(`\n\n`) }).run;
+    const words = going.filter((item) => item.continues !== true).map((item) => item.text);
+    return startTurn(words.length === 0 ? { conversationId: id, prompt: ``, continues: true } : { conversationId: id, prompt: words.join(`\n\n`) }).run;
 };
 
 // The card a booked first message opens, as the daemon's registry writes one before any turn runs: idle, on its own
@@ -287,19 +307,7 @@ export const queueDoors = {
             if (item.voice !== `person` || item.serves === undefined || (ids !== undefined && !ids.includes(item.id))) {
                 return item;
             }
-            const serves: Serving = { agent: routing.agent, harness: routing.harness };
-            const model = routing.model ?? item.serves.model;
-            const effort = routing.effort ?? item.serves.effort;
-            if (model !== undefined) {
-                serves.model = model;
-            }
-            if (effort !== undefined) {
-                serves.effort = effort;
-            }
-            if (routing.account !== undefined) {
-                serves.account = routing.account;
-            }
-            return { ...item, serves, revision: next };
+            return { ...item, serves: servedOn(item.serves, routing), revision: next };
         };
         return writeQueue(conversationId, { ...queue, items: queue.items.map(moved), revision: next });
     },
@@ -359,6 +367,23 @@ export const switchAccount = ({ conversationId, account }: SandboxHandlerInput<`
         writeQueue(conversationId, { ...queue, items: queue.items.map(moved), revision: next });
     }
     return {};
+};
+
+// What a person picked for the conversation's next turn (switch-account.ts pickServing): taken whatever the conversation is
+// doing, it stands on the card until a turn begins (turns.ts startTurn). An account of the provider the card runs on moves
+// a card at rest there at once, and every person's word waiting in its queue goes on the pick.
+export const pick = ({ conversationId, ...picked }: SandboxHandlerInput<`agent`, `pick`>): SandboxHandlerOutput<`agent`, `pick`> => {
+    const held = roster.agents.find((agent) => agent.id === conversationId) ?? refuse(`No such conversation.`, 404);
+    const moves = held.status !== `running` && picked.account !== undefined && picked.agent === held.provider;
+    amendAgent(conversationId, (card) => (moves ? { ...card, picked, account: picked.account } : { ...card, picked }));
+    const queue = queueOf(conversationId);
+    if (queue.items.some((item) => item.voice === `person` && item.serves !== undefined)) {
+        const next = queue.revision + 1;
+        const moved = (item: QueuedMessage): QueuedMessage =>
+            item.voice === `person` && item.serves !== undefined ? { ...item, serves: servedOn(item.serves, picked), revision: next } : item;
+        writeQueue(conversationId, { ...queue, items: queue.items.map(moved), revision: next });
+    }
+    return { picked };
 };
 
 // What waited on an agent's land goes once that land is in: the messages booked for it, and no other.

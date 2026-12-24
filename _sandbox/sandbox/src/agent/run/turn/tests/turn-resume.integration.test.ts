@@ -31,7 +31,7 @@ import { automationConfig } from "../../../../harness/route-stores.testing.js";
 import { guardrailsAt } from "../../../../guardrails/guardrails.testing.js";
 import { fileTranscriptRecord } from "../../../../sessions/transcript-record.js";
 import { fileSandboxSettingsStore } from "../../../../settings/settings-store.js";
-import { OUTAGE_MAX_ATTEMPTS, recordProviderFailure, recordProviderSuccess } from "../../../providers/provider-health.js";
+import { OUTAGE_MAX_ATTEMPTS, recordProviderFailure, recordProviderSuccess } from "../../../../usage/serviceability/provider-health.js";
 import { providerReadiness } from "../../../providers/provider-registry.js";
 import { PROVIDER_MODULES } from "../../../../runtimes/runtime-table.js";
 import { type JournalledTurn, MAX_PARKED_RESTORES, sqliteTurnJournal, type TurnJournal } from "../../../../store/journals/turn-journal.js";

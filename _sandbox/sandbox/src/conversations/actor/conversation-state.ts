@@ -83,6 +83,9 @@ export interface TurnActivity {
 // Everything `begin` starts afresh. The settle clears the turn's books (usage, session, failure, proof, reach, review) and leaves the
 // readings a card keeps showing between turns (activity, context fill, cache deadline, checklist, landing, resuming).
 export interface TurnRuntime {
+    // The run that carries this turn, which its settle keeps: what a press made after it ended names (`chat` on the card),
+    // so one made on an older ending than the last does nothing. Undefined until a turn begins here since boot.
+    readonly run: string | undefined;
     // When the last frame arrived; a live card's recency, never a settled one's.
     readonly lastAt: number | undefined;
     // When the model provider last answered this turn: any frame but a failure or a person's reply to a card. Unlike
@@ -247,7 +250,8 @@ export const pricedBy = (turn: TurnRuntime, frame: Extract<AgentEvent, { kind: "
         ? { ...turn, usage: { ...turn.usage, unpriced: true } }
         : turn;
 
-export const freshRuntime = (): TurnRuntime => ({
+export const freshRuntime = (run?: string): TurnRuntime => ({
+    run,
     lastAt: undefined,
     answeredAt: undefined,
     activity: undefined,
@@ -294,6 +298,9 @@ export const idleConversation = (queue: TurnQueue = NO_QUEUE): ConversationState
 });
 
 export const runningPhase = (state: ConversationState): RunningPhase | undefined => (state.phase.kind === "running" ? state.phase : undefined);
+
+/** The run a turn beginning now goes by: the one its claim named, which not every claim does. */
+export const claimedRun = (state: ConversationState): string | undefined => (state.phase.kind === "starting" ? state.phase.run : undefined);
 
 /** Whether a turn is in flight: claimed, begun, or settled with its run still unwinding. */
 export const turnInFlight = (state: ConversationState | undefined): boolean =>

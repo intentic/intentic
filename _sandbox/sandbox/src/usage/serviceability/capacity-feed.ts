@@ -3,6 +3,7 @@ import type { CapacityAccount, CapacitySnapshot, ProviderCapacity, ProviderDegra
 import { capacityValidUntil, factsAt, flappingAccounts, type ServiceFacts, serviceStates } from "@intentic/sandbox-contract/models/plan-pools";
 import { NATIVE_PROVIDERS, TRANSLATOR_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { opt } from "../../opt.js";
+import type { AccountReach } from "../../secrets/credential-reach.js";
 import { accountFactsOf, type ServiceabilityDeps } from "./serviceability.js";
 
 /* EACH PROVIDER'S CAPACITY, JUDGED WHOLE BY THE DAEMON AND SENT AS ONE MESSAGE (schemas/providers/capacity.ts): every
@@ -19,6 +20,9 @@ import { accountFactsOf, type ServiceabilityDeps } from "./serviceability.js";
 export interface PlacementNarrowing {
     readonly loop?: string | undefined;
     readonly allows?: ((account: string) => boolean) | undefined;
+    // The account the turn's conversation remembers, and whose reach a move off it stays within, for a turn that has one
+    // (agent/run/placement/remembered-account.ts); absent, the turn is placed afresh.
+    readonly remembered?: { readonly account: string; readonly reach: AccountReach } | undefined;
 }
 
 export interface CapacityPorts {
@@ -66,6 +70,7 @@ const accountOf = (facts: ServiceFacts, state: CapacityAccount["state"], flappin
     ...opt("cooldowns", facts.cooldowns === undefined ? undefined : [...facts.cooldowns]),
     ...opt("usage", facts.usage),
     ...opt("models", facts.models === undefined ? undefined : [...facts.models]),
+    ...opt("refusedModels", facts.refusedModels === undefined ? undefined : [...facts.refusedModels]),
     state,
     ...opt("flapping", flapping ? (true as const) : undefined),
 });

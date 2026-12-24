@@ -11,7 +11,7 @@ import { freshOffered } from "../../composer/fresh/composerFresh";
  * which is made on what was just said.
  */
 export const carryInto = (
-    conversation: Pick<Conversation, "draft" | "startFresh" | "pickUp">,
+    conversation: Pick<Conversation, "draft" | "startFresh">,
     items: readonly LeftOpenItem[],
     card: FleetAgent | undefined,
     now: number,
@@ -19,7 +19,7 @@ export const carryInto = (
     const { draft, startFresh } = conversation;
     const listed = items.length === 1 ? (items[0]?.text ?? ``) : items.map((item) => `- ${item.text}`).join(`\n`);
     draft.value = draft.value.trim() === `` ? t(`chat.chatLeftOpen.carryOnWith`, { items: listed }) : `${draft.value}\n\n${listed}`;
-    if (items.some((item) => item.kind !== `owner`) && freshOffered(conversation, card, now)) {
+    if (items.some((item) => item.kind !== `owner`) && freshOffered(card, now)) {
         startFresh.value = true;
     }
 };

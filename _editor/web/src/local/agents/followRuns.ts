@@ -18,9 +18,6 @@ import { useAgents } from "../../models/fleet/useAgents";
 export const runsOf = (cards: readonly { readonly id: string; readonly run?: string | undefined }[]): string =>
     cards.map((card) => `${card.id}=${card.run ?? ``}`).join(`\n`);
 
-/** Whether a turn that just ended left the record worth reading again: it was stopped, or it failed. */
-export const endedShort = (ended: { readonly stopped: boolean; readonly failed: boolean }): boolean => ended.stopped || ended.failed;
-
 /** Follows, in every open chat of this window, a turn the sidecar started without this window asking for it. */
 export const useFollowComputerRuns = (): void => {
     const { fleet, agentById } = useAgents();
@@ -40,7 +37,7 @@ export const useFollowComputerRuns = (): void => {
         (streaming, before) => {
             for (const conversation of conversations.value) {
                 const justEnded = before.includes(conversation.conversationId) && !streaming.includes(conversation.conversationId);
-                if (justEnded && endedShort({ stopped: conversation.pickUp.value !== undefined, failed: conversation.error.value !== null })) {
+                if (justEnded && conversation.turn.cutShort.value) {
                     hydrateOnce(conversation);
                 }
             }

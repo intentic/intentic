@@ -25,11 +25,12 @@ beforeEach(() => {
 // Only what the card reads of a conversation: the pick, the model the last turn went out under, what its runtime said.
 // Anything else it reached for would throw with its own name.
 const chat = (facts: { readonly picked: string; readonly sent: string | undefined; readonly reported: string | null }) => {
-    const state = shallowRef({ ...UNPICKED, provider: `claude` as const, model: facts.picked, sentModel: facts.sent });
+    const state = shallowRef({ ...UNPICKED, provider: `claude` as const, model: facts.picked });
     const selection = unstubbed<ComposerSelection>(`selection`, {
         state,
         provider: computed(() => state.value.provider),
         model: computed(() => state.value.model),
+        sentModel: computed(() => facts.sent),
     });
     return { conversation: unstubbed<Conversation>(`conversation`, { selection, activeModel: ref(facts.reported) }), agent: undefined };
 };

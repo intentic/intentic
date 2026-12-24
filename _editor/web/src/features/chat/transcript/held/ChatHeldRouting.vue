@@ -8,7 +8,7 @@ import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { followPick } from "../../../../models/conversations/session/queueCalls";
-import { type ServedApart, servedApart } from "../../../../models/conversations/session/waitingRouting";
+import { type ServedApart, servedApart } from "../../../../models/conversations/session/picks/waitingRouting";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 
 /* Where waiting words go when that is not where the composer points: said under their line, with the press that moves

@@ -1341,27 +1341,22 @@ describe("draft cards", () => {
         expect(useAgents().agentById(`a1`)?.status).toBe(`stopped`);
     });
 
-    // A 401 armed "continues automatically" and a stop came a second later, while the roster went on reading `resuming`
-    // (the sandbox keeps that flag once a stop replaces the hold): the sidebar said working for 41 minutes beside the
-    // chat's "stopped short". The card wears the stop the chat saw, until the roster says anything but `resuming`.
-    it("files a resume a later stop took back, as the chat saw it, under Attention with the stop's words", () => {
+    // The sandbox takes back a return it promised itself (conversation-decide.ts onError), so the card is never drawn over
+    // from a failure this window's chat happened to watch: two windows would show two different cards.
+    it("draws a returning card as the roster says it, whatever failure this browser's chat watched", () => {
         const held = registered(`a1`);
         setAgents([{ ...held, status: `resuming`, updatedAt: 4_000 }], 0);
         const conversation = new Conversation(`a1`);
         conversation.registered.value = true;
         useChat().conversations.value = [...useChat().conversations.value, conversation];
-        expect(activeIds()).toEqual([`a1`]);
 
         conversation.failures.apply({ kind: `error`, code: `claude-token-refused`, message: `401 revoked`, autoResume: `scheduled` });
-        expect(activeIds()).toEqual([`a1`]);
         conversation.failures.apply({ kind: `error`, message: `Claude Code returned an error result: 401` });
+        expect(useAgents().agentById(`a1`)?.status).toBe(`resuming`);
 
+        setAgents([{ ...held, status: `error`, failure: `Claude Code returned an error result: 401`, updatedAt: 5_000 }], 1);
+        expect(useAgents().agentById(`a1`)?.status).toBe(`error`);
         expect(activeIds()).toEqual([]);
-        const card = useAgents().agentById(`a1`);
-        expect({ status: card?.status, failure: card?.failure }).toEqual({ status: `error`, failure: `Claude Code returned an error result: 401` });
-        // The roster moving on is newer than anything this chat saw.
-        setAgents([{ ...held, status: `running`, startedAt: 6_000, updatedAt: 6_000 }], 1);
-        expect(useAgents().agentById(`a1`)?.status).toBe(`running`);
     });
 
     // Waving a parked card away ends the turn too, but owes nothing after: Finished from the press, the question gone

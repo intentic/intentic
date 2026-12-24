@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import { type PoolSignal, PoolSignalKeySchema, PoolSignalsSchema, POOL_SIGNALS_MAX_FINGERPRINTS } from "@intentic/api-contract/ingress";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { cliProxyIdOf } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { sleep } from "@intentic/base/async";
@@ -11,6 +10,7 @@ import type { StoredAccount } from "../claude/claude-credentials.js";
 import { authFilesOnDisk, cliProxyAuthDir } from "../translator-auth-files.js";
 import { callPlatform } from "../../../system/platform-relay.js";
 import type { ProviderRefusalStore } from "../../../usage/provider-refusals.js";
+import type { AccountRefusalReport, RefusalReport } from "../../../usage/refusal-ends.js";
 import { providePoolSignalHearing } from "../../../usage/pool-signal-hearing.js";
 import type { TranslatorAuthFile } from "../../../usage/translator-usage.js";
 
@@ -186,7 +186,7 @@ const heldUnderKey = async (deps: PoolSignalDeps): Promise<readonly HeldAccount[
 
 // What this sandbox's own refusals tell the others: a spent allowance on a named account, a person's mark excepted (it
 // is a guess about a plan nothing reads, not a refusal), and never one heard from another sandbox, which would echo.
-const shareable = (refusal: ProviderRefusal): refusal is ProviderRefusal & { readonly account: string } =>
+const shareable = (refusal: RefusalReport): refusal is AccountRefusalReport & { readonly account: string } =>
     refusal.kind === "limit" && refusal.account !== undefined && refusal.source === undefined && refusal.byHand !== true;
 
 /**
@@ -210,7 +210,7 @@ const tellOthers = async (
     store: ProviderRefusalStore,
     deps: PoolSignalDeps,
     provider: string,
-    refusal: ProviderRefusal & { readonly account: string },
+    refusal: AccountRefusalReport & { readonly account: string },
 ) => {
     const held = (await heldUnderKey(deps)).find((account) => account.provider === provider && account.account === refusal.account);
     if (held === undefined) {
@@ -232,13 +232,17 @@ const WHOLE_ALLOWANCE = "*";
 // The sentence the ledger keeps as the refusal's words, since the provider's own were said to another sandbox.
 const HEARD_MESSAGE = "This account's allowance ran out in another sandbox signed in to it.";
 
-/** One heard run-out as this sandbox's ledger files it, on the local account that fingerprint names. */
-const heardRefusal = (signal: PoolSignal, account: string, now: number): ProviderRefusal => {
-    const refusal: ProviderRefusal = {
+/**
+ * One heard run-out as this sandbox's ledger files it, on the local account that fingerprint names. Of no model: a signal
+ * says which pool ran out, never which model was asked, so it is judged by the pool.
+ */
+const heardRefusal = (signal: PoolSignal, account: string, now: number): AccountRefusalReport => {
+    const refusal: AccountRefusalReport = {
         at: Math.min(signal.ranOutAt, now),
         kind: "limit",
         message: HEARD_MESSAGE,
         account,
+        model: undefined,
         source: "another-sandbox",
     };
     if (signal.resetsAt !== undefined) {

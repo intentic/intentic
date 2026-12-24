@@ -5,6 +5,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
 import type { SeatRefusal } from "../../agent/providers/claude/claude-seats.js";
+import type { PlanRefusal } from "../refusal-ends.js";
 import { allowanceWall, fleetCapacityOf, serviceabilities, serviceability, type ServiceabilityDeps } from "./serviceability.js";
 
 // The one "can this account serve a turn?" answer, fed from every store that holds a fact about it. The ranking cases
@@ -30,6 +31,8 @@ const deps = (params: {
     readonly routed?: Partial<TranslatorAccounts>;
     // The accounts a provider's own door lists (Cursor, Devin, the minted providers).
     readonly doors?: Record<string, readonly OauthAccount[]>;
+    // The models each provider's plans were refused, by provider.
+    readonly offPlan?: Record<string, readonly PlanRefusal[]>;
     // The accounts the ledger's history calls flapping (entitlement-history.ts).
     readonly flapping?: readonly string[];
 }): ServiceabilityDeps => ({
@@ -38,6 +41,7 @@ const deps = (params: {
     accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => params.usage ?? {} }),
     providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
         onFile: async () => params.refusals ?? {},
+        offPlan: async (provider) => params.offPlan?.[provider] ?? [],
         flapping: async () => new Set(params.flapping),
     }),
     providerAccounts: async (provider) => [...(params.doors?.[provider] ?? [])],
@@ -109,6 +113,41 @@ test("an account its organisation keeps switching off is marked on its row, and 
     // A history that cannot be read costs the ranking, never the pick.
     const unreadable = { ...services, providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }) };
     expect(await pick(unreadable)).toBe("flapping");
+});
+
+// 2026-12-23: filed naming its account, such a refusal no longer hides the model from the others, so the account refused is
+// passed over for that model, however much room it has, and is as ready as before for every other one.
+test("a model an account's plan was refused takes that account out of the pick for that model alone", async () => {
+    const lacks = (of?: string): PlanRefusal => ({ at: T, kind: "plan", message: "not on your plan", model: "claude-opus-5-5", ...(of === undefined ? {} : { account: of }) });
+    const usage = { small: reading(window({ utilization: 5 })), full: reading(window({ utilization: 80 })) };
+    const accounts = [account("small"), account("full")];
+    const services = deps({ accounts, usage, offPlan: { claude: [lacks("small")] } });
+    expect(await pick(services, "claude-opus-5-5")).toBe("full");
+    expect(await serviceability(services, "claude", "small", { id: "claude-opus-5-5" })).toMatchObject({ kind: "blocked", fix: "plan" });
+    expect(await pick(services, "claude-haiku-4-5")).toBe("small");
+    expect(await pick(services)).toBe("small");
+    expect(await serviceability(services, "claude", "small")).toEqual({ kind: "ready", room: 95 });
+    // Naming no account, nothing says whose plan it was: the catalog hides the model (provider-registry.ts), and no account
+    // is judged by it.
+    expect(await pick(deps({ accounts, usage, offPlan: { claude: [lacks()] } }), "claude-opus-5-5")).toBe("small");
+});
+
+test("a ledger whose off-plan refusals cannot be read costs the verdict only those, and says so", async () => {
+    const { lines, logger } = recordingLogger();
+    const read = deps({ accounts: [account("a")], usage: { a: reading(window({ utilization: 5 })) } });
+    const services: ServiceabilityDeps = {
+        ...read,
+        logger,
+        providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+            onFile: async () => ({}),
+            offPlan: async () => {
+                throw new Error("unreadable");
+            },
+            flapping: async () => new Set(),
+        }),
+    };
+    expect(await pick(services, "claude-opus-5-5")).toBe("a");
+    expect(lines.map((line) => line["message"])).toContain("serviceability: the models each plan was refused could not be read, judging without them");
 });
 
 test("a standing limit refusal reads its account as spent, until a reading with room lands after it", async () => {

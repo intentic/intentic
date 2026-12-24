@@ -1,6 +1,6 @@
 import type { HeldOf } from "../../agent/run/turn/holds/held-turn.js";
 import type { HeldRecord } from "./conversation-state.js";
-import { heldMoving, heldReopen, heldReopensAt, limitBooking, RESET_GRACE_MS, sendableAt } from "./limit-booking.js";
+import { heldReopen, heldReopensAt, limitBooking, RESET_GRACE_MS, sendableAt } from "./limit-booking.js";
 
 // The one rule a stranded card's lane and the resume pass both read: what a spent allowance's hold does by itself.
 
@@ -84,9 +84,6 @@ describe("a hold the pass has read", () => {
         const booked = { move: { account: "acct-2", carry: true } } as const;
         expect(limitBooking(hold({ ...booked, reading: { at: sendableAt(LATER), moveTo: "acct-3" } }), "move")).toEqual({ at: RECORDED, moving: "acct-3" });
         expect(limitBooking(hold({ ...booked, reading: { at: sendableAt(LATER) } }), "move")).toEqual({ at: sendableAt(LATER) });
-        expect(heldMoving(hold({ ...booked, reading: { moveTo: "acct-3" } }))).toBe("acct-3");
-        expect(heldMoving(hold({ ...booked, reading: {} }))).toBeUndefined();
-        expect(heldMoving(hold(booked))).toBe("acct-2");
     });
 
     test("states the reopen its reading names, else the refusal's while unread", () => {

@@ -117,7 +117,7 @@ test("takes back the provider's own refusal for a provider that publishes its al
     );
     expect((await deps.providerRefusals.onFile())["codex"]).toHaveLength(2);
     // Named by no account, it takes back every credential's, and a routed refusal that named none.
-    await deps.providerRefusals.record(`codex`, said);
+    await deps.providerRefusals.record(`codex`, { ...said, account: undefined });
     await unmarkSpentByHand(deps, { provider: "codex", model: `gpt-6.1-sol` });
     expect((await deps.providerRefusals.onFile())["codex"]).toMatchObject([{ model: `gpt-6-luna` }]);
     // Marking one by hand is still refused: the provider's own reading would overwrite it.

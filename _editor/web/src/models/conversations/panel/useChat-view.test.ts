@@ -1,12 +1,14 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import type { AgentStatus, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { type AgentPress, NO_PRESS } from "@intentic/sandbox-contract/schemas/agent-press";
+import { type ChatFacts, chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { NO_PRESS } from "@intentic/sandbox-contract/schemas/agent-press";
 import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
 import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
 import { computed, shallowRef } from "vue";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
-import { type AgentStanding, turnInFlight } from "../../agent-status/agentStatus-standing";
+import type { AgentStanding } from "../../agent-status/agentStatus-standing";
+import { chatOf } from "../../agent-status/chatOf";
 import type { PickUp } from "../endings/pickUp";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
@@ -24,11 +26,16 @@ const { Conversation } = await import("../session/conversation");
 const { conversationView } = await import("./useChat-view");
 const { stopAgent } = await import("../../fleet/agentActions");
 const { setAgents } = await import("../../fleet/useAgents-registry");
-const { withCardBooking } = await import("../endings/pickUp");
+const { pickUpOfChat } = await import("../endings/pickUp");
 const { turnDefaults } = await import("../run/turnDefaults");
 
 type Card = AgentStanding & { readonly run?: string; readonly updatedAt?: number; readonly autoApprove?: AutoApproveMark };
 const cardOf = (status: AgentStanding["status"], more: Partial<Card> = {}): Card => ({ status, attention: NO_ATTENTION, ...more });
+// A card as a sandbox that states its chats sends it (AgentSummary.chat), by the contract's own rule.
+const stating = (facts: ChatFacts, more: Partial<Card> = {}): Card => {
+    const card = cardOf(facts.status, { chat: chatStateOf(facts), ...more });
+    return facts.run === undefined ? card : { ...card, run: facts.run };
+};
 
 // A view over a fresh chat, its card whatever the case sets, and the board's Stop caught.
 const viewOf = (initial?: Card) => {
@@ -62,13 +69,13 @@ describe(`a turn the card says runs here`, () => {
     });
 
     // A land is the board's in flight too, but no turn: words sent then start one of their own, and nothing is there to stop.
-    it(`counts every standing the board counts as a turn in flight, and nothing else`, () => {
+    it(`counts every standing whose turn words said now would join or wait behind, and nothing else`, () => {
         const { card, view } = viewOf();
-        for (const status of [`running`, `stopping`, `dismissing`, `resuming`] as const) {
+        for (const status of [`running`, `awaiting`, `stopping`, `dismissing`, `resuming`] as const) {
             card.value = cardOf(status);
             expect(view.turnLive.value).toBe(true);
         }
-        for (const status of [`idle`, `awaiting`, `stopped`, `error`, `interrupted`, `ready`, `landing`, `landed`, `conflict`] as const) {
+        for (const status of [`idle`, `stopped`, `error`, `interrupted`, `ready`, `landing`, `landed`, `conflict`] as const) {
             card.value = cardOf(status);
             expect(view.turnLive.value).toBe(false);
         }
@@ -96,9 +103,10 @@ describe(`a turn the card says runs here`, () => {
 
         expect(stopCard).not.toHaveBeenCalled();
         expect(own).toHaveBeenCalledTimes(1);
-        // Every other standing a turn runs in is stopped as the board stops it.
-        const { view: running } = viewOf(cardOf(`running`, { run: `r-elsewhere` }));
-        expect(running.turnStoppable.value).toBe(true);
+        // Every other standing a turn runs in is stopped as the board stops it, one waiting on a person included.
+        for (const status of [`running`, `awaiting`] as const) {
+            expect([status, viewOf(cardOf(status, { run: `r-elsewhere` })).view.turnStoppable.value]).toEqual([status, true]);
+        }
     });
 
     it(`is stopped the board's way, by the card's run, and never by this window's own path`, () => {
@@ -205,205 +213,103 @@ describe(`the board's Stop, from the chat`, () => {
     });
 });
 
-/* THE STRIP'S PICK-UP, THE CARD'S FIRST (pickUpView). The daemon states what a press does on the card (AgentSummary.press);
-   while it says so and no turn of its runs, the strip follows it over this window's own reading, keeping only this
-   window's rest after a refusal. A card that says nothing of it (an older sandbox, a draft's), or one whose turn is
-   under way, leaves this window's reading, timed by the card as before. Regressions: 2026-11-01 (true-pine-bgzz), the
+/* THE STRIP'S PICK-UP IS THE CARD'S (AgentSummary.chat), in every window: nothing this window saw of a turn's end is weighed
+   against it, so no frame it happened to watch, or missed, moves the strip. Regressions: 2026-11-01 (true-pine-bgzz), the
    card in Finished while the composer still said "Limit reached, work kept"; a reloaded window with no strip at all. */
 describe(`the strip's pick-up`, () => {
     const RESET = Math.floor(Date.now() / 1_000) + 3_600;
-    const COOL = Date.now() + 60_000;
-    const limitEnding = (held?: { readonly ran: boolean }): TurnEnding => (held === undefined ? { reason: `limit`, resetsAt: RESET } : { reason: `limit`, resetsAt: RESET, held });
-    const continuing = (ending: TurnEnding): AgentPress => ({ kind: `continue`, ending });
-    const limitCard = (status: AgentStatus, held: boolean, press?: AgentPress): Card => {
-        const card = cardOf(status, { failureCode: `rate_limit`, limitResetsAt: RESET, limitHeld: held });
-        return press === undefined ? card : { ...card, press };
-    };
+    const limit = { reason: `limit`, resetsAt: RESET, held: { ran: true } } as const satisfies TurnEnding;
+    const offered = { continues: { id: `r1` } } as const;
+    const held = stating({ status: `error`, ending: limit, ...offered });
+    const recorded: PickUp = { reason: `outage` };
 
-    // Every card a pane can be handed: none, one with nothing to press, one per ending a press carries on, one from a
-    // sandbox that never says, and one whose turn is in flight (the press it carries then is not the word).
-    const CARDS: ReadonlyMap<string, Card | undefined> = new Map<string, Card | undefined>([
-        [`no card`, undefined],
-        [`press none, finished`, cardOf(`idle`, { press: NO_PRESS })],
-        [`press none, a failure to repair`, cardOf(`error`, { failureCode: `agent-busy`, press: NO_PRESS })],
-        [`continue stopped`, cardOf(`stopped`, { press: continuing({ reason: `stopped` }) })],
-        [`continue stopped, press only`, cardOf(`error`, { failureCode: `turn-cap`, press: continuing({ reason: `stopped`, held: { ran: true, pressOnly: true } }) })],
-        [`continue limit, held`, limitCard(`error`, true, continuing(limitEnding({ ran: true })))],
-        [`continue limit, unheld`, limitCard(`error`, false, continuing(limitEnding()))],
-        [`continue outage`, cardOf(`error`, { failureCode: `provider-outage`, press: continuing({ reason: `outage` }) })],
-        [`continue flagged`, cardOf(`error`, { failureCode: `safeguard-flagged`, press: continuing({ reason: `flagged`, held: { ran: true } }) })],
-        [`without press`, limitCard(`error`, true)],
-        [`in flight, saying none`, cardOf(`running`, { run: `r-elsewhere`, press: NO_PRESS })],
-        [`in flight, a stale continue`, cardOf(`resuming`, { press: continuing({ reason: `stopped` }) })],
-        // A land lease is no turn (liveView's cardLive): the card's word on the press stands through it.
-        [`landing, saying none`, cardOf(`landing`, { press: NO_PRESS })],
-    ]);
-    // What this window saw for itself: nothing, the card's own wall, another wall, or the card's wall resting after a
-    // refusal where nothing ran.
-    const WINDOWS: ReadonlyMap<string, (card: Card | undefined) => PickUp | undefined> = new Map<string, (card: Card | undefined) => PickUp | undefined>([
-        [`nothing`, () => undefined],
-        [`same`, (card) => ({ reason: card?.press?.kind === `continue` ? card.press.ending.reason : `limit`, held: { ran: false } })],
-        [`different`, (card) => ({ reason: card?.press?.kind === `continue` && card.press.ending.reason === `outage` ? `stopped` : `outage` })],
-        [`same, cooling`, (card) => ({ reason: card?.press?.kind === `continue` ? card.press.ending.reason : `limit`, held: { ran: false }, coolUntil: COOL })],
+    // Every kind of card a pane can be handed: finished, one failed on something to repair, one per ending a press carries
+    // on, one with a turn under way or coming back, a land, and one from a sandbox older than the statement.
+    const CARDS: ReadonlyMap<string, Card> = new Map([
+        [`finished`, stating({ status: `idle`, ...offered })],
+        [`a failure to repair`, stating({ status: `error`, ...offered })],
+        [`stopped`, stating({ status: `stopped`, ending: { reason: `stopped` }, ...offered })],
+        [`limit, held`, held],
+        [`limit, resting`, stating({ status: `error`, ending: limit, continues: { id: `r1`, restsUntil: Date.now() + 60_000 } })],
+        [`refused words waiting first`, stating({ status: `error`, ending: { reason: `limit` } })],
+        [`flagged`, stating({ status: `error`, ending: { reason: `flagged`, held: { ran: true } }, ...offered })],
+        [`coming back from an outage`, stating({ status: `resuming`, ending: { reason: `outage`, scheduled: true }, ...offered })],
+        [`renewing a sign-in`, stating({ status: `resuming` })],
+        [`running elsewhere`, stating({ status: `running`, run: `r2`, ending: limit })],
+        [`waiting on a person`, stating({ status: `awaiting`, run: `r2`, asks: `q1` })],
+        [`ending`, stating({ status: `stopping`, run: `r2` })],
+        [`landing over a stop`, { ...stating({ status: `stopped`, ending: { reason: `stopped` }, ...offered }), status: `landing` }],
+        [`an older sandbox's stop`, cardOf(`stopped`, { press: { kind: `continue`, ending: { reason: `stopped` } } })],
+        [`an older sandbox's nothing`, cardOf(`error`, { press: NO_PRESS })],
     ]);
 
-    // The card is the word while it says and no turn of it runs (a land lease is none).
-    const speaks = (card: Card | undefined): card is Card & { readonly press: AgentPress } =>
-        card?.press !== undefined && (!turnInFlight(card) || card.status === `landing`);
-
-    test(`follows the card wherever it says, and this window's own reading elsewhere`, () => {
-        const wrong: string[] = [];
-        for (const [cardName, card] of CARDS) {
-            for (const [windowName, windowOf] of WINDOWS) {
-                for (const streaming of [false, true]) {
-                    const { chat, view } = viewOf(card);
-                    const own = windowOf(card);
-                    chat.pickUp.value = own;
-                    if (streaming) {
-                        runningTurn(chat.turn);
-                    }
-                    const shown = view.pickUp.value;
-                    const name = `${cardName} / window ${windowName} / streaming=${streaming}`;
-                    if (streaming) {
-                        // While this window streams, nothing: the turn the strip was about is being replaced.
-                        wrong.push(...(shown === undefined ? [] : [`${name}: shown while streaming`]));
-                        continue;
-                    }
-                    // A turn the card names running (not a resume, which runs nothing yet): nothing stopped short while it does.
-                    if (view.turnStoppable.value && card?.run !== undefined) {
-                        wrong.push(...(shown === undefined ? [] : [`${name}: a strip beside a turn the card says runs`]));
-                        continue;
-                    }
-                    if (!speaks(card)) {
-                        const expected = withCardBooking(own, card);
-                        wrong.push(...(JSON.stringify(shown) === JSON.stringify(expected) ? [] : [`${name}: ${JSON.stringify(shown)} != window's ${JSON.stringify(expected)}`]));
-                        continue;
-                    }
-                    if (card.press.kind === `none`) {
-                        wrong.push(...(shown === undefined ? [] : [`${name}: a strip the card says nothing about`]));
-                        continue;
-                    }
-                    const { ending } = card.press;
-                    const rests = own?.coolUntil !== undefined && own.reason === ending.reason;
-                    const problems = [
-                        ...(shown?.reason === ending.reason ? [] : [`reason ${shown?.reason}`]),
-                        ...(JSON.stringify(shown?.held) === JSON.stringify(ending.held) ? [] : [`held ${JSON.stringify(shown?.held)}`]),
-                        ...(shown?.coolUntil === (rests ? COOL : undefined) ? [] : [`coolUntil ${shown?.coolUntil}`]),
-                    ];
-                    wrong.push(...problems.map((problem) => `${name}: ${problem}`));
-                }
+    test(`is the card's word whatever this window read before, and nothing while this window follows a turn`, () => {
+        for (const [name, card] of CARDS) {
+            for (const own of [undefined, recorded]) {
+                const { chat, view } = viewOf(card);
+                chat.recordedEnding.value = own;
+                expect([name, view.pickUp.value]).toEqual([name, pickUpOfChat(chatOf(card))]);
+                // Never the two presses at once.
+                expect([name, view.pickUp.value !== undefined && view.turnStoppable.value]).toEqual([name, false]);
+                runningTurn(chat.turn);
+                expect([name, view.pickUp.value]).toEqual([name, undefined]);
             }
         }
-        expect(wrong).toEqual([]);
     });
 
-    // 2026-11-01, true-pine-bgzz: the card had moved on to Finished, and the composer still offered the limit's Continue.
-    it(`shows no strip where the card says nothing is to press, whatever this window saw`, () => {
-        const { chat, view } = viewOf(cardOf(`idle`, { press: NO_PRESS }));
-        chat.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000, held: { ran: true } };
-
-        expect(view.pickUp.value).toBeUndefined();
+    // An archived chat not loaded, one in another sandbox: no roster of this window lists it, and its record said.
+    it(`is what the record said where no card says, a draft's included, until the next turn`, () => {
+        for (const card of [undefined, cardOf(`draft`), cardOf(`resumed`)]) {
+            const { chat, view } = viewOf(card);
+            chat.recordedEnding.value = recorded;
+            expect(view.pickUp.value).toEqual(recorded);
+        }
     });
 
-    // A window reloaded after the refusal saw no frame: the card's held turn is the strip, and the press re-runs it.
-    it(`shows the card's held turn to a window that saw nothing, and re-runs it on the press`, async () => {
-        const { chat, view } = viewOf(limitCard(`error`, true, continuing(limitEnding({ ran: true }))));
-        const rerun = jest.spyOn(chat.turn, `resumeHeldTurn`).mockResolvedValue(true);
-        expect(chat.pickUp.value).toBeUndefined();
+    it(`says the booking, the move and the rest the card states, as each moves`, () => {
+        const booked = { ...limit, scheduled: true, nextAt: RESET + 30, held: { ran: true, moving: `acct-2` } } as const;
+        const { card, view } = viewOf(stating({ status: `error`, ending: booked, next: { kind: `rerun`, at: (RESET + 30) * 1_000, onto: `acct-2` }, ...offered }));
+        expect(view.pickUp.value).toEqual({ reason: `limit`, readyAt: RESET * 1_000, booked: true, nextAt: (RESET + 30) * 1_000, held: { ran: true, moving: `acct-2` } });
 
-        expect(view.pickUp.value).toEqual({ reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } });
+        card.value = stating({ status: `error`, ending: { reason: `limit`, held: { ran: false } }, continues: { id: `r1`, restsUntil: 9_000 } });
+        expect(view.pickUp.value).toEqual({ reason: `limit`, held: { ran: false }, coolUntil: 9_000 });
+    });
+
+    // A press made on an older picture must start nothing, so it says which picture that was.
+    it(`names the offer its press was made on, and none to a sandbox that names none`, async () => {
+        const { chat, card, view } = viewOf(held);
+        const pressed = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
+        const pickUp: PickUp = { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } };
+        await view.continueTurn({ carry: true });
+
+        card.value = cardOf(`error`, { press: { kind: `continue`, ending: limit } });
         await view.continueTurn();
 
-        expect(rerun).toHaveBeenCalledWith({}, { pickUp: { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } } });
-    });
-
-    // The card's booking still times the strip: the daemon re-booked the held turn, and only the card heard it.
-    it(`states the card's booking and move on the held turn it says`, () => {
-        const booked = { ...limitCard(`error`, true, continuing({ ...limitEnding({ ran: true }), scheduled: true })), next: { kind: `rerun`, at: RESET * 1_000 + 30_000, onto: `acct-2` } } as const;
-        const { view } = viewOf(booked);
-
-        expect(view.pickUp.value).toEqual({ reason: `limit`, readyAt: RESET * 1_000, booked: true, nextAt: RESET * 1_000 + 30_000, held: { ran: true, moving: `acct-2` } });
-    });
-
-    it(`keeps this window's rest after a refusal on the card's same wall, and drops it on another`, () => {
-        const { chat, card, view } = viewOf(limitCard(`error`, true, continuing(limitEnding({ ran: false }))));
-        chat.pickUp.value = { reason: `limit`, held: { ran: false }, coolUntil: COOL };
-        expect(view.pickUp.value?.coolUntil).toBe(COOL);
-
-        card.value = cardOf(`stopped`, { press: continuing({ reason: `stopped` }) });
-        expect(view.pickUp.value).toEqual({ reason: `stopped` });
-    });
-
-    // The hand-off pick is a press on the turn the strip shows: a window that never saw the frame (reloaded, or whose own
-    // reading is of an older ending) still sends it, rather than dropping it for want of its own copy of the hold.
-    it(`sends the hand-off picked on the card's held turn, from a window whose own reading is not it`, async () => {
-        const handoff = { suggested: `trim`, basis: `size`, carry: { tokens: 180_000 }, trim: { tokens: 40_000, cleared: 12 } } as const;
-        const ending: TurnEnding = { reason: `limit`, resetsAt: RESET, held: { ran: true, handoff } };
-        chooseHandoff.mockResolvedValue({ ok: true });
-        for (const own of [undefined, { reason: `stopped` } as const]) {
-            const { chat, view } = viewOf(limitCard(`error`, true, continuing(ending)));
-            chat.registered.value = true;
-            chat.pickUp.value = own;
-            expect(view.pickUp.value?.held?.handoff).toEqual(handoff);
-
-            await expect(view.chooseHandoff(`summary`)).resolves.toBe(true);
-        }
-        expect(chooseHandoff.mock.calls.map(([input]) => input)).toEqual([
-            { conversationId: `c1`, handoff: `summary` },
-            { conversationId: `c1`, handoff: `summary` },
+        expect(pressed.mock.calls).toEqual([
+            [{ carry: true }, { pickUp, offer: `r1` }],
+            [{}, { pickUp, offer: undefined }],
         ]);
     });
 
-    // The roster can settle before this window's stream closes, and the card it then said stays the same run at the same
-    // instant while the sandbox re-times the hold, moves it, or fires it: the strip still reads the card's booking then,
-    // as it did before the card had a press (withCardBooking), so the chat says when it goes as the board does.
-    it(`follows the card's re-timed hold after this window's own stream of the turn closed`, () => {
-        const settled = (resetsAt: number): Card => ({
-            ...limitCard(`error`, true, continuing({ reason: `limit`, resetsAt, held: { ran: true } })),
-            limitResetsAt: resetsAt,
-            run: `run-1`,
-            updatedAt: 5_000,
-        });
-        const { chat, card, view } = viewOf(settled(RESET));
+    it(`sends the hand-off picked for the held turn`, async () => {
+        chooseHandoff.mockResolvedValue({ ok: true });
+        await expect(viewOf(held).view.chooseHandoff(`summary`)).resolves.toBe(true);
+        expect(chooseHandoff.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, handoff: `summary` }]);
+    });
+
+    // The roster can settle before this window's stream closes: a card that has settled is the word at once, and re-timed
+    // after it the strip follows. One still repeating the run that just ended says nothing yet.
+    it(`waits for the card to catch up with a run this window saw end, and takes a settled one at once`, () => {
+        const ended = (resetsAt: number): Card => ({ ...stating({ status: `error`, ending: { ...limit, resetsAt }, ...offered }), run: `run-1`, updatedAt: 5_000 });
+        const { chat, card, view } = viewOf(stating({ status: `awaiting`, run: `run-1` }, { updatedAt: 5_000 }));
         runningTurn(chat.turn, 4_000, `run-1`);
-        chat.pickUp.value = { reason: `limit`, readyAt: RESET * 1_000, held: { ran: true } };
         chat.turn.phase.value = { kind: `idle`, accepted: true };
+        expect([view.pickUp.value, view.turnLive.value]).toEqual([undefined, false]);
 
-        card.value = settled(RESET + 1_800);
-
-        expect(view.pickUp.value?.readyAt).toBe((RESET + 1_800) * 1_000);
-        // Its liveness is still the card's catching up, never a turn this window lost.
-        expect(view.turnLive.value).toBe(false);
-    });
-
-    // Another window's turn, a wake, the sandbox's own re-run once started: while a turn runs nothing has stopped short,
-    // and an ending this window still held stood its Continue beside the Stop until this window attached.
-    it(`shows no strip while the card says a turn runs that this window does not follow`, () => {
-        const own: PickUp = { reason: `stopped`, held: { ran: true } };
-        const { chat, card, view } = viewOf(cardOf(`running`, { run: `r-elsewhere`, press: NO_PRESS }));
-        chat.pickUp.value = own;
-        for (const status of [`running`, `stopping`, `dismissing`] as const) {
-            card.value = cardOf(status, { run: `r-elsewhere`, press: NO_PRESS });
-            expect([status, view.pickUp.value]).toEqual([status, undefined]);
+        for (const resetsAt of [RESET, RESET + 1_800]) {
+            card.value = ended(resetsAt);
+            expect([view.pickUp.value?.readyAt, view.turnLive.value]).toEqual([resetsAt * 1_000, false]);
         }
-        // A resume runs nothing yet: its strip says how the turn ended and what brings it back.
-        card.value = cardOf(`resuming`, { press: NO_PRESS });
-        expect(view.pickUp.value).toEqual(own);
-    });
-
-    // A card whose turn runs is no word on what a press does after it; nor is one from a sandbox that never says.
-    it(`reads this window's own pick-up while the card's turn is in flight, or the card never says`, () => {
-        const own: PickUp = { reason: `stopped`, held: { ran: true } };
-        const { chat, card, view } = viewOf(cardOf(`resuming`, { press: NO_PRESS }));
-        chat.pickUp.value = own;
-        expect(view.pickUp.value).toEqual(own);
-
-        card.value = cardOf(`error`);
-        expect(view.pickUp.value).toEqual(own);
-
-        // Once it lands and says, it is the word.
-        card.value = cardOf(`error`, { press: NO_PRESS });
-        expect(view.pickUp.value).toBeUndefined();
     });
 });
 

@@ -23,7 +23,8 @@ import { requestOf } from "../queued-message.js";
    The decision reads only the conversation's own record and the sign-in's live state, nothing remembered about the key
    elsewhere: a key topped up again is never held against another chat, and this one moves only while its last turn is
    the key's refusal. It moves where all of these hold:
-   - the conversation's last turn ended refused by its key (`key-refused`);
+   - the conversation's last turn ended refused by its key (`key-refused`), and nobody has picked what its next one runs
+     on since (standing-pick.ts): a person who did has said where it goes, the key included;
    - the turn names the provider the conversation runs on, so it asks for nothing new. A person who picks the key again
      after the move names a provider the conversation is no longer on, and is sent where they picked;
    - the key is a vendor's own (key-providers.ts `beside`), filed under a sign-in this sandbox knows;
@@ -70,7 +71,7 @@ const serves = async (services: Services, provider: NativeProvider, model: strin
 const moveOf = async (services: Services, turn: RoutedTurn): Promise<KeyMove | undefined> => {
     const entry = services.agents.entry(turn.conversationId);
     const named = turn.model ?? entry?.profile.model;
-    if (entry === undefined || !keyRefused(entry.ending) || entry.profile.provider !== turn.agent || named === undefined || named === "") {
+    if (entry === undefined || entry.pick !== undefined || !keyRefused(entry.ending) || entry.profile.provider !== turn.agent || named === undefined || named === "") {
         return undefined;
     }
     const signIn = await signInOfKey(services, turn.agent);

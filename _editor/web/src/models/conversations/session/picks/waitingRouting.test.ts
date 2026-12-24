@@ -2,15 +2,19 @@ import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { ContextUsage } from "@intentic/sandbox-contract/events/requests";
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import type { ConversationQueue, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
+import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { computed, reactive, ref, shallowRef } from "vue";
-import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
-import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
-import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
-import { turnDefaults } from "../run/turnDefaults";
-import type { SessionRef } from "../run/turnRequest";
+import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
+import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { setDaemonRoutes } from "../../../../client/sandbox/useDaemonRoutes";
+import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
+import { turnDefaults } from "../../run/turnDefaults";
+import type { SessionRef } from "../../run/turnRequest";
+import { ComposerSelection } from "../composerSelection";
+import { followPick } from "../queueCalls";
+import { TranscriptView } from "../transcriptView";
 import { movedByPick, servedApart } from "./waitingRouting";
 
 // Pins where a person's waiting words go against the composer's pick: what counts as somewhere else, and that a pick
@@ -18,11 +22,8 @@ import { movedByPick, servedApart } from "./waitingRouting";
 // what they did until 2026-10-20 under a divider naming the new pick.
 
 const queueReroute = jest.fn<SandboxRpc["agent"]["queueReroute"]>();
-jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { queueReroute } }) }));
-
-const { followPick } = await import("./queueCalls");
-const { ComposerSelection } = await import("./composerSelection");
-const { TranscriptView } = await import("./transcriptView");
+const rpc = fakeSandboxRpc({ agent: { queueReroute } });
+const follow = (chat: Parameters<typeof followPick>[0], routing: ResumeRouting) => followPick(chat, routing, undefined, rpc);
 
 const words = (id: string, over: Partial<QueuedMessage> = {}): QueuedMessage => ({
     id,
@@ -79,7 +80,7 @@ describe(`a pick moves the words already waiting`, () => {
         const moved = queueOf(words(`m1`, { serves: { agent: `claude`, harness: `native`, model: `sonnet` }, revision: 2 }));
         queueReroute.mockImplementationOnce(async () => ({ ...moved, revision: 2 }));
 
-        expect(await followPick(chat, { ...CLAUDE_OPUS, model: `sonnet` })).toBe(true);
+        expect(await follow(chat, { ...CLAUDE_OPUS, model: `sonnet` })).toBe(true);
         expect(queueReroute.mock.calls.map(([input]) => input)).toEqual([
             { conversationId: `c-1`, routing: { ...CLAUDE_OPUS, model: `sonnet` }, ids: [`m1`, `m2`] },
         ]);
@@ -88,9 +89,9 @@ describe(`a pick moves the words already waiting`, () => {
 
     it(`asks nothing when nothing would move, or of a sandbox that cannot move them`, async () => {
         const chat = chatOf(queueOf(words(`m1`)));
-        expect(await followPick(chat, { ...CLAUDE_OPUS, effort: `high` })).toBe(false);
+        expect(await follow(chat, { ...CLAUDE_OPUS, effort: `high` })).toBe(false);
         setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `agent.queueReroute`));
-        expect(await followPick(chat, { agent: `codex`, harness: `native` })).toBe(false);
+        expect(await follow(chat, { agent: `codex`, harness: `native` })).toBe(false);
         expect(queueReroute).not.toHaveBeenCalled();
     });
 
@@ -99,12 +100,12 @@ describe(`a pick moves the words already waiting`, () => {
         queueReroute.mockImplementationOnce(async () => {
             throw new SandboxHttpError(404, `gone`);
         });
-        expect(await followPick(chat, { agent: `codex`, harness: `native` })).toBe(false);
+        expect(await follow(chat, { agent: `codex`, harness: `native` })).toBe(false);
         expect(chat.error.value).toBeNull();
         queueReroute.mockImplementationOnce(async () => {
             throw new SandboxHttpError(500, `the sandbox broke`);
         });
-        expect(await followPick(chat, { agent: `codex`, harness: `native` })).toBe(false);
+        expect(await follow(chat, { agent: `codex`, harness: `native` })).toBe(false);
         expect(chat.error.value).toBe(`the sandbox broke`);
     });
 
@@ -122,13 +123,15 @@ describe(`a pick moves the words already waiting`, () => {
             contextUsage: ref<ContextUsage | undefined>(),
             fastMode: ref<Extract<TurnFact, { kind: `fast_mode` }> | undefined>(),
             transcript: new TranscriptView(() => undefined, unstubbed(`transcriptHost`, {})),
-            turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating), moveAccount: (): void => undefined },
+            turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating) },
             peek: ref(false),
         };
-        return { host, selection: new ComposerSelection(host) };
+        return { host, selection: new ComposerSelection(host, rpc) };
     };
 
-    it(`moves them on the reader's own pick of a model or provider, and never on a pick the app writes`, async () => {
+    // Where the sandbox takes a pick whole (agent.pick) the words follow it there, and nothing is asked here.
+    it(`moves them on the reader's own pick, on a sandbox that cannot be told one, and never on a pick the app writes`, async () => {
+        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `agent.pick`));
         queueReroute.mockImplementation(async (input) => ({ ...queueOf(words(`m1`)), revision: 2, conversationId: input.conversationId }));
         const { selection } = selectionOf();
         selection.apply({ kind: `set`, picks: { model: `sonnet` } });

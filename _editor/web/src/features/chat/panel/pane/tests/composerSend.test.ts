@@ -40,6 +40,7 @@ const composerOf = (spentReopensAt?: number) => {
     }
     providerAccounts.value = { ...providerAccounts.value, claude: [account] };
     const chat = new Conversation(`c1`);
+    // No card says how its last turn ended, so its record does (Conversation.recordedEnding).
     const view = conversationView(computed(() => chat));
     const say = jest.spyOn(chat.turn, `say`).mockResolvedValue(undefined);
     const host = {
@@ -142,7 +143,7 @@ describe(`a message sent later`, () => {
     it(`leaves a stopped turn alone on an empty Enter while a picked time stands`, () => {
         const { chat, send } = composerOf();
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
-        chat.pickUp.value = { reason: `stopped`, held: { ran: true } };
+        chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
         chat.sendLater.value = { kind: `at`, at: Date.now() + 3 * 60 * 60 * 1_000 };
 
         expect(send.intent.value).toBe(`later`);
@@ -227,7 +228,7 @@ describe(`a scheduled send`, () => {
     it(`sets a held limit turn to go again at the reopen on an empty press, rather than continuing it now`, () => {
         const { chat, host, say, send } = composerOf(inHalfAnHour());
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
-        chat.pickUp.value = { reason: `limit`, readyAt: Date.now() + 60_000, held: { ran: true } };
+        chat.recordedEnding.value = { reason: `limit`, readyAt: Date.now() + 60_000, held: { ran: true } };
 
         expect(send.intent.value).toBe(`scheduled`);
         expect(send.continueOffer.value).toBe(false);
@@ -256,7 +257,7 @@ describe(`a scheduled send`, () => {
         const schedule = jest.spyOn(chat.turn, `schedule`).mockResolvedValue(undefined);
         const scheduleContinue = jest.spyOn(chat.turn, `scheduleContinue`).mockResolvedValue(true);
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
-        chat.pickUp.value = { reason: `stopped`, held: { ran: true } };
+        chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
 
         expect(send.canSend.value).toBe(true);
         expect(send.continueKeyHint.value).toBe(`Enter to continue in 30m`);
@@ -276,7 +277,7 @@ describe(`a scheduled send`, () => {
         const { chat, host, send } = composerOf(inHalfAnHour());
         const schedule = jest.spyOn(chat.turn, `schedule`).mockResolvedValue(undefined);
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
-        chat.pickUp.value = { reason: `stopped`, held: { ran: true } };
+        chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
 
         send.submit({ now: true });
 
@@ -291,7 +292,7 @@ describe(`a scheduled send`, () => {
         const { chat, host, send } = composerOf(inHalfAnHour());
         const resumed = jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined);
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
-        chat.pickUp.value = { reason: `limit`, readyAt: Date.now() + 60_000, held: { ran: true } };
+        chat.recordedEnding.value = { reason: `limit`, readyAt: Date.now() + 60_000, held: { ran: true } };
         chat.queue.value = { items: [{ id: `w1`, text: `Watch fired`, voice: `sandbox`, queuedAt: 1, revision: 1 }], revision: 1 };
 
         expect(send.continueStrip.value).toBe(true);
@@ -316,7 +317,7 @@ describe(`a scheduled send`, () => {
     // now on request, the account named so the daemon tries it rather than holding the turn or moving it elsewhere.
     it(`sends now on request, arming nothing and naming the spent account so the daemon tries it`, () => {
         const { chat, host, say, send } = composerOf(inHalfAnHour());
-        const moved = jest.spyOn(chat.turn, `moveAccount`).mockImplementation(() => undefined);
+        const told = jest.spyOn(chat.selection.teller, `tell`).mockImplementation(() => undefined);
         const schedule = jest.spyOn(chat.turn, `schedule`).mockResolvedValue(undefined);
         chat.draft.value = `ship it`;
         expect(send.waits.value).toBe(true);
@@ -326,8 +327,8 @@ describe(`a scheduled send`, () => {
         expect(host.armLimitResend).not.toHaveBeenCalled();
         expect(schedule).not.toHaveBeenCalled();
         expect(say.mock.calls.map(([text]) => text)).toEqual([`ship it`]);
-        expect(chat.selection.state.value).toMatchObject({ account: `a1`, accountPicked: true });
-        expect(moved).toHaveBeenCalledWith(`a1`);
+        expect(chat.selection.state.value).toMatchObject({ pickedAccount: `a1` });
+        expect(told).toHaveBeenCalledWith(`a1`);
     });
 
     it(`is a plain send once the named reset has passed: the reading is stale, not the account`, () => {
@@ -602,7 +603,7 @@ describe(`what intercepts a press`, () => {
 
     it(`continues a stopped turn when nothing is typed, leaving the recall ring alone`, async () => {
         const { chat, host, send } = composerOf();
-        chat.pickUp.value = { reason: `stopped` };
+        chat.recordedEnding.value = { reason: `stopped` };
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
         const recalled = jest.spyOn(host.history.value, `record`);
         expect(send.continueStrip.value).toBe(true);
@@ -697,7 +698,7 @@ describe(`availability through the real selection`, () => {
         translatorAccounts.value = { ...translatorAccounts.value, codex: [spent, { name: `ready`, label: `Ready`, usage: allowance(20) }] };
         pick(chat, `codex`, `native`);
         // A leftover native account/session pick does not pin translator balancing.
-        chat.selection.state.value = { ...chat.selection.state.value, account: `unrelated-native`, accountPicked: true };
+        chat.selection.state.value = { ...chat.selection.state.value, pickedAccount: `unrelated-native` };
         chat.draft.value = `first`;
         expect(view.servingState.value).toEqual({ kind: `ready`, room: 80 });
         expect(send.intent.value).toBe(`idle`);
@@ -765,7 +766,7 @@ describe(`availability through the real selection`, () => {
         }] };
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
         expect(view.servingState.value?.kind).toBe(kind === `no-reset` ? `spent` : `blocked`);
-        const moved = jest.spyOn(chat.turn, `moveAccount`).mockImplementation(() => undefined);
+        const told = jest.spyOn(chat.selection.teller, `tell`).mockImplementation(() => undefined);
         chat.draft.value = `keep my words`;
         chat.attachments.value = [CHIP];
         // A reading lags the provider (a seat taken away and given back): the words go anyway, and the press says so.
@@ -777,12 +778,12 @@ describe(`availability through the real selection`, () => {
         expect(send.sendHint.value).toMatchObject({ title: `Send anyway`, tone: `warning`, rows: [{ value: reading }] });
         send.submit();
         // Named, so the daemon tries the account rather than holding the turn or moving it elsewhere.
-        expect(chat.selection.state.value).toMatchObject({ account: `a1`, accountPicked: true });
-        expect(moved).toHaveBeenCalledWith(`a1`);
+        expect(chat.selection.state.value).toMatchObject({ pickedAccount: `a1` });
+        expect(told).toHaveBeenCalledWith(`a1`);
         expect(say).toHaveBeenCalledTimes(1);
         expect(say.mock.calls[0]?.[0]).toBe(`keep my words`);
         expect(chat.draft.value).toBe(``);
-        chat.pickUp.value = { reason: `stopped`, held: { ran: true } };
+        chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
         expect(send.continueOffer.value).toBe(false);
         expect(send.pickUpPressable.value).toBe(true);
         send.submit();
@@ -814,7 +815,7 @@ describe(`availability through the real selection`, () => {
     it(`books an armed edit for a known reset or a picked time, and sends it now on request`, () => {
         const at = Math.floor(Date.now() / 1000) + 3600;
         const { chat, host, send, say } = composerOf(at);
-        jest.spyOn(chat.turn, `moveAccount`).mockImplementation(() => undefined);
+        jest.spyOn(chat.selection.teller, `tell`).mockImplementation(() => undefined);
         chat.transcript.adopt([{ id: 1, role: `user`, text: `original`, rewindIndex: 0 }, { id: 2, role: `assistant`, text: `answer` }]);
         chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
         const submitEdit = jest.spyOn(chat.transcript, `submitEdit`).mockResolvedValue(true);
@@ -841,7 +842,7 @@ describe(`availability through the real selection`, () => {
         chat.draft.value = `replacement`;
         send.submit({ now: true });
         expect(submitEdit.mock.calls.at(-1)).toEqual([`replacement`, [], undefined, undefined]);
-        expect(chat.selection.state.value).toMatchObject({ account: `a1`, accountPicked: true });
+        expect(chat.selection.state.value).toMatchObject({ pickedAccount: `a1` });
         expect(host.armLimitResend).toHaveBeenCalledTimes(1);
         expect(say).not.toHaveBeenCalled();
     });

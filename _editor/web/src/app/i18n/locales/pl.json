@@ -3930,6 +3930,7 @@
             "memoryLow": "Pamięć sandboxa się kończy.",
             "memoryLowShare": "Pamięć sandboxa się kończy ({share}).",
             "turnRunning": "W tej rozmowie trwa już tura.",
+            "continueMovedOn": "Ta rozmowa poszła dalej, odkąd pojawił się ten przycisk Kontynuuj, więc nic nie uruchomiono.",
             "refusedBack": "{reason} Twoja wiadomość wróciła do pola wpisywania.",
             "resumed": {
                 "auth": "Logowanie odnowione; wrócono tam, gdzie przerwała.",
@@ -5059,7 +5060,6 @@
         "turnFailures": {
             "installNewerEngine": "Zainstaluj nowszy silnik w Sandbox ▸ Środowisko ▸ Silniki agentów.",
             "installNewerEngineFloor": "Zainstaluj nowszy silnik w Sandbox ▸ Środowisko ▸ Silniki agentów ({floor} lub nowszy).",
-            "renewalDidNotResume": "Logowanie odrzucone, tura się zatrzymała. Wyślij ponownie, żeby ją podjąć.",
             "signAgentIn": "Zaloguj tego agenta z jego wiersza w Połączeniach (Zaloguj się)."
         },
         "words": {

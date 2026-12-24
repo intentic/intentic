@@ -2,6 +2,8 @@ import { type FixtureRouter, Frames, refuse } from "@intentic/contract-serve";
 import { oneLine } from "@intentic/base/one-line";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { clipTitle, newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import type { Run } from "../run.js";
 import { queueOf } from "../cards.js";
 import type { HostFolder, HostState, Queued, RunAsk } from "../state.js";
@@ -88,6 +90,10 @@ export const agentProcedures = (state: HostState, folder: HostFolder) =>
             const held = state.records.get(id);
             if (held !== undefined && held.folder !== folder.root) {
                 return refuse(`That conversation works in another folder.`, 409);
+            }
+            // A Continue names the ending it was offered on: one read before the conversation moved on starts nothing.
+            if (ask.continues === true && ask.offer !== undefined && held !== undefined && ask.offer !== offerOf(state.card(held).chat, `continue`)?.id) {
+                return refuse(CONTINUE_MOVED_ON, 409);
             }
             const turn = state.live.get(id);
             if (turn !== undefined && held !== undefined) {

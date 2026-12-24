@@ -1,10 +1,11 @@
-import type { AccountUsage, LimitResetClaim, LimitResetStatus, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, LimitResetClaim, LimitResetStatus } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { claudeUsageGroups } from "../../agent/providers/claude/claude-usage.js";
 import { rateLimitParkMs } from "../../usage/calls/direct-call.js";
 import { asRecord, asString, resetFromIso } from "../../usage/payload.js";
 import { CLAUDE_CLI_USER_AGENT, type ClaudeStore, ensureFreshToken } from "../../agent/providers/claude/claude-credentials.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
+import type { LedgerRefusal } from "../../usage/refusal-ends.js";
 
 /* Anthropic's once-a-week session reset. */
 
@@ -166,7 +167,7 @@ export interface ClaimDeps extends LimitResetDeps {
 // window's length from now, or none named at all.
 const sessionRefusal =
     (id: string, nowS: number) =>
-    (refusal: ProviderRefusal): boolean => {
+    (refusal: LedgerRefusal): boolean => {
         const reopensAt = refusal.resetsAt ?? refusal.poolResetsAt;
         return refusal.kind === "limit" && refusal.account === id && (reopensAt === undefined || reopensAt <= nowS + SESSION_WINDOW_S);
     };

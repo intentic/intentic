@@ -6,7 +6,7 @@ import {
     providerOutage,
     recordProviderFailure,
     recordProviderSuccess,
-} from "../provider-health.js";
+} from "./provider-health.js";
 
 // Breaker state is module-level, keyed by provider name; each test uses its own provider name instead of resetting
 // shared state.

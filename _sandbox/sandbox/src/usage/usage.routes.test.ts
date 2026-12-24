@@ -1,6 +1,8 @@
 import { usageContract } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
+import { ACCOUNTS_ALL } from "../secrets/credential-reach.js";
+import { type PlacementNarrowing, provideCapacityPorts } from "./serviceability/capacity-feed.js";
 import type { UsageRoutesDeps } from "./usage.routes.js";
 import { createUsageRoutes } from "./usage.routes.js";
 import { routesClient } from "../harness/route-client.testing.js";
@@ -67,8 +69,8 @@ test("a pressed re-measure lets go what refusals took off a plan before it measu
                     refresh: async (options) => void steps.push(options?.watched === true ? "measured, watched" : "measured"),
                     held: () => [],
                 }),
-                modelRefusals: unstubbed("modelRefusals", {
-                    forget: async () => {
+                providerRefusals: unstubbed("providerRefusals", {
+                    forgetOffPlan: async () => {
                         steps.push("models let go");
                         return ["kimi:kimi-k3"];
                     },
@@ -140,5 +142,27 @@ test("a rate-limited eligibility probe fails over the wire, and the ask after it
         expect(fetcher).toHaveBeenCalledTimes(1);
     } finally {
         fetcher.mockRestore();
+    }
+});
+
+// The rule itself is remembered-account.test.ts's and placement.test.ts's; this is which of the two a question asks.
+test("usage.placement asks where a turn on the named account would stay or go, and places it afresh with none named", async () => {
+    const asked: [string, string | undefined, PlacementNarrowing | undefined][] = [];
+    const undo = provideCapacityPorts({
+        placementOf: async (provider, model, narrow) => {
+            asked.push([provider, model, narrow]);
+            return narrow?.remembered === undefined ? "roomiest" : "moved-to";
+        },
+    });
+    try {
+        const client = routesClient(usageContract, createUsageRoutes(unstubbed<UsageRoutesDeps>("usage deps", { accountReach: async () => ACCOUNTS_ALL })));
+        expect(await client.placement({ provider: "claude", model: "claude-opus-5-5", loop: "native", account: "acct-a" })).toEqual({ judgedAt: expect.any(Number), account: "moved-to", narrowed: true });
+        expect(await client.placement({ provider: "claude", model: "" })).toEqual({ judgedAt: expect.any(Number), account: "roomiest", narrowed: true });
+        expect(asked.map(([provider, model, narrow]) => [provider, model, narrow?.loop, narrow?.remembered])).toEqual([
+            ["claude", "claude-opus-5-5", "native", { account: "acct-a", reach: ACCOUNTS_ALL }],
+            ["claude", undefined, undefined, undefined],
+        ]);
+    } finally {
+        undo();
     }
 });

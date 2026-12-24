@@ -18,6 +18,7 @@ export const agentSamples: GroupSamples<`agent`> = ({ fleet, held, now }) => ({
     // The held card's message moved to another pick, and its conversation to the account it already runs on.
     queueReroute: { conversationId: fleet.HELD_AGENT_ID, routing: { agent: `codex`, harness: `native`, model: `gpt-5.2-codex` } },
     switchAccount: { conversationId: fleet.HELD_AGENT_ID, account: `acc_claude_demo` },
+    pick: { conversationId: fleet.HELD_AGENT_ID, agent: `claude`, harness: `native`, model: `claude-opus-5`, account: `acc_claude_demo` },
     // A Continue booked for an hour from now on the soft-deletes card, then the held card sent again.
     queueContinue: { conversationId: fleet.REVIEW_AGENT_ID, sendAt: now + 3_600_000 },
     chooseHandoff: { conversationId: fleet.HELD_AGENT_ID, handoff: `trim` },

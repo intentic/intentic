@@ -80,7 +80,7 @@ const poolState = (all: readonly { readonly state: AccountState }[]): AccountSta
 
 /**
  * Where a turn on `target` runs and that account's verdict, by the daemon's own placement rules (servingAccount): for a
- * turn naming no account, where the daemon says it would place it (`placement`, daemonPlacement.ts by default).
+ * turn naming no account, where the daemon says it would run it (`placement`, daemonPlacement.ts by default).
  */
 export const runServing = (target: RunTarget, placement: typeof daemonPlacement = daemonPlacement): RunServing => {
     const subscription = subscriptionProviderOn(target.provider, target.harness);
@@ -89,8 +89,9 @@ export const runServing = (target: RunTarget, placement: typeof daemonPlacement 
     if (subscription !== undefined) {
         return { account: undefined, state: poolState(rows) };
     }
-    // Asked only for a turn that leaves the account to the daemon: one naming an account, or held to a record, runs there.
-    const placed = target.account === undefined ? placement(target.provider, target.model, loop) : undefined;
+    // Asked for a turn that leaves the account to the daemon, or to the conversation's record, which it may move the turn
+    // off: one naming an account runs there.
+    const placed = target.named === true && target.account !== undefined ? undefined : placement(target.provider, target.model, loop, target.account);
     const account = servingAccount(target.provider, rows, { account: target.account, named: target.named === true, placed });
     return { account, state: rows.find((row) => row.id === account?.id)?.state };
 };

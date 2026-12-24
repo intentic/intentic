@@ -39,6 +39,25 @@ const nativeFacts = (account: OauthAccount): ServiceFacts => ({
     label: account.label,
 });
 
+/* THE MODELS EACH ACCOUNT'S PLAN WAS REFUSED, by account, off the refusal ledger (provider-refusals.ts offPlan). Part of the
+   account's facts, so it is blocked for that model alone and an unnamed turn on the model goes to another account: since
+   2026-12-23 such a refusal no longer hides the model from every account, and the one refused would otherwise be picked
+   again for its room and refused again. A refusal naming no account is left to the catalog (provider-registry.ts), since
+   nothing says whose plan it was. A ledger that cannot be read costs the verdict only this. */
+const refusedModelsOf = async (deps: ServiceabilityDeps, provider: AgentProvider): Promise<ReadonlyMap<string, readonly string[]>> => {
+    const byAccount = new Map<string, readonly string[]>();
+    try {
+        for (const { account, model } of await deps.providerRefusals.offPlan(provider)) {
+            if (account !== undefined) {
+                byAccount.set(account, [...(byAccount.get(account) ?? []), model]);
+            }
+        }
+    } catch (error) {
+        deps.logger?.warn({ err: error, provider }, "serviceability: the models each plan was refused could not be read, judging without them");
+    }
+    return byAccount;
+};
+
 const routedFacts = (account: TranslatorAccount): ServiceFacts => ({
     account: account.name,
     label: account.label,
@@ -53,9 +72,14 @@ const routedFacts = (account: TranslatorAccount): ServiceFacts => ({
  * with their seat marks joined in (the store's rows carry none, which is how the limit move once landed on a seatless
  * account); any other's from both places they live, its own door (Cursor, Devin, the minted providers, Grok's own key)
  * and the translator's auth files, bench included (every routed subscription). A door's row carries no reading where
- * the plan publishes none. Empty for a provider with none.
+ * the plan publishes none. Each with the models its plan was refused (refusedModelsOf). Empty for a provider with none.
  */
 export const accountFactsOf = async (deps: ServiceabilityDeps, provider: AgentProvider): Promise<readonly ServiceFacts[]> => {
+    const [facts, refused] = await Promise.all([connectedFacts(deps, provider), refusedModelsOf(deps, provider)]);
+    return refused.size === 0 ? facts : facts.map((entry) => ({ ...entry, ...opt("refusedModels", refused.get(entry.account)) }));
+};
+
+const connectedFacts = async (deps: ServiceabilityDeps, provider: AgentProvider): Promise<readonly ServiceFacts[]> => {
     if (provider === "claude") {
         const [accounts, seats, usage] = await Promise.all([deps.claudeStore.list(), deps.claudeSeats.read(), deps.accountUsage.read()]);
         return accounts.map((account) => ({ ...nativeFacts(account), seatRefusal: seats[account.id]?.reason, usage: usage[account.id] }));

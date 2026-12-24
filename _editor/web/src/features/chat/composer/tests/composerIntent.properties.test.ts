@@ -10,7 +10,7 @@ import type { HeldEnding } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { Tip, TooltipValue } from "@intentic/ui";
 import { type SendBlock, sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { spentUntilOf } from "../../../../models/conversations/accounts/runServing";
-import { type HeldTurn, LIMIT_COOLDOWN_MS, type PickUp, pickUpReady } from "../../../../models/conversations/endings/pickUp";
+import { type HeldTurn, type PickUp, pickUpReady } from "../../../../models/conversations/endings/pickUp";
 import { pressGoes, pressWayOf } from "../../../../models/conversations/endings/pressWay";
 import {
     type ComposerSituation,
@@ -330,7 +330,7 @@ const STATES: readonly (readonly [string, AccountState | undefined])[] = [
     [`blocked, wait until ahead`, { kind: `blocked`, fix: `wait`, reason: `suspended`, until: Math.round(AHEAD / 1_000) }],
 ];
 const RESETS: readonly (number | undefined)[] = [undefined, AHEAD, PAST];
-const COOLS: readonly (number | undefined)[] = [undefined, NOW + LIMIT_COOLDOWN_MS];
+const COOLS: readonly (number | undefined)[] = [undefined, NOW + 60_000];
 
 // A pick-up with whichever of its optional facts are given.
 const pickUpWith = (reason: HeldEnding, held: HeldTurn | undefined, readyAt: number | undefined, coolUntil: number | undefined): PickUp => {

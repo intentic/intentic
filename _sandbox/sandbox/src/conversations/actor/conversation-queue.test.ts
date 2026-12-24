@@ -263,11 +263,22 @@ describe("a conversation's queue", () => {
 
     it("points a person's waiting words at who a resume names to serve them, keeping their own model when it names none", () => {
         const queue = waiting(message("m1", "one"), message("w1", "Watch fired", { voice: "sandbox" }));
-        const moved = rerouted(queue, { agent: "claude", harness: "native", account: "acct-2" });
+        const moved = rerouted(queue, { agent: "codex", harness: "native", account: "acct-2" });
         expect(moved.items.map((item) => item.turn)).toEqual([
-            { conversationId: "c1", prompt: "one", messageId: "m1", agent: "claude", harness: "native", account: "acct-2", model: "gpt-6" },
+            { conversationId: "c1", prompt: "one", messageId: "m1", agent: "codex", harness: "native", account: "acct-2", model: "gpt-6" },
             { conversationId: "c1", prompt: "Watch fired", messageId: "w1", agent: "codex", harness: "native", account: "acct-1", model: "gpt-6" },
         ]);
+    });
+
+    // A model and a tier mean something only to the provider that vends them (agent.pick, 2026-12-23).
+    it("leaves the old provider's model and effort behind when it moves the words to another provider naming neither", () => {
+        const queue = waiting(message("m1", "one", { turn: { ...message("m1", "one").turn, effort: "xhigh" } }));
+        const moved = rerouted(queue, { agent: "claude", harness: "native" });
+        expect(moved.items[0]?.turn).toEqual({ conversationId: "c1", prompt: "one", messageId: "m1", agent: "claude", harness: "native" });
+        expect(rerouted(queue, { agent: "claude", harness: "native", model: "claude-opus-5-5", effort: "high" }).items[0]?.turn).toMatchObject({
+            model: "claude-opus-5-5",
+            effort: "high",
+        });
     });
 
     it("shows every window the words, their files, whose they are and who serves them, never the rest of the request", () => {

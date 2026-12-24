@@ -70,7 +70,7 @@ const conversationOf = (
     ({
         selection: {
             autoOpen: ref(open),
-            state: ref({ sentModel: ran }),
+            sentModel: ref(ran),
             provider: ref(pair.provider),
             harness: ref(pair.harness),
             model: ref(MODEL),

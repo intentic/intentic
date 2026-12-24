@@ -4,7 +4,9 @@ import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/pl
 import { isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { mentionPaths } from "@intentic/sandbox-contract/text/mentions";
 import { RESUME_NOTES, resumeDisclosure, withoutResumeNote, withResumeNote } from "@intentic/sandbox-contract/events/resume";
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
 import { TranscriptFold, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { computed, ref, watch } from "vue";
 import { waitFor, stubGlobal, unstubAllGlobals, advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -20,7 +22,7 @@ import { setRecordsSwitches } from "../../../client/sandbox/daemon/recordedSwitc
 import { snapshotTab } from "../tabs/tabSnapshot";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import type { AgentStanding } from "../../agent-status/agentStatus-standing";
-import { pickUpNext } from "../endings/pickUp";
+import { type PressedOn, pickUpNext } from "../endings/pickUp";
 import { conversationView } from "../panel/useChat-view";
 import { planFeedback } from "./cardReplies";
 import { providerAccounts, usageByAccount } from "../../providers/providerAccounts";
@@ -64,6 +66,7 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
             stop: procedureOf(`agent.stop`),
             resume: procedureOf(`agent.resume`),
             queueResume: procedureOf(`agent.queueResume`),
+            pick: procedureOf(`agent.pick`),
             switchAccount: procedureOf(`agent.switchAccount`),
             chooseHandoff: procedureOf(`agent.chooseHandoff`),
             rewind: procedureOf(`agent.rewind`),
@@ -352,6 +355,9 @@ const chunkStream = (chunks: unknown[], end: `close` | `error`): ReadableStream<
 // through this rather than raw call indexes.
 const turnBodies = (): Record<string, unknown>[] =>
     daemon.mock.calls.filter(([procedure]) => procedure === `agent.run`).map(([, input]) => wire(input));
+
+// A Continue press on a turn the sandbox holds behind a spent allowance, as its card offered it (AgentSummary.chat).
+const HELD: PressedOn = { pickUp: { reason: `limit`, held: { ran: true } }, offer: `r1` };
 
 const settings = {
     agent: `claude`,
@@ -718,7 +724,7 @@ describe(`Conversation`, () => {
 
         conversation.selection.apply({ kind: `selectProvider`, provider: `codex` });
         daemon.mockImplementation(turnDaemon([{ kind: `delta`, text: `carrying on` }], { stayOpen: true }));
-        const carried = conversation.turn.continueTurn();
+        const carried = conversation.turn.continueTurn({}, { pickUp: { reason: `stopped` }, offer: `r1` });
         await waitFor(() => expect(conversation.turn.streaming.value).toBe(true));
         const switches = (): string[] =>
             conversation.transcript.messages.value.filter((message) => message.role === `notice` && message.text.startsWith(`Switched to`)).map((message) => message.text);
@@ -1811,36 +1817,13 @@ describe(`Conversation`, () => {
         expect(conversation.transcript.messages.value.map((message) => message.role)).toEqual([`user`, `notice`]);
     });
 
-    // An uncoded failure names nothing to fix, so continuing is simply the rest of the work. A named code means
-    // something needs fixing first, so no continue offer rides under it.
-    it(`offers to continue after a failure nobody can act on, and never after one that names a fix`, async () => {
-        const conversation = new Conversation(`c1`);
-        daemon.mockImplementation(turnDaemon([{ kind: `error`, message: `agent did not complete (error_during_execution)` }]));
-        await conversation.turn.send(`ship the parser`, settings);
-        expect(conversation.pickUp.value).toEqual({ reason: `stopped` });
-
-        // The offer stands down at the start of the next turn, not its end, so it can't be pressed twice into two
-        // turns.
-        daemon.mockImplementation(turnDaemon([{ kind: `delta`, text: `carrying on` }, { kind: `done` }]));
-        await conversation.turn.send(CONTINUATIONS.plain, settings);
-        expect(conversation.pickUp.value).toBeUndefined();
-
-        for (const code of [`subscription-required`, `agent-busy`, `claude-not-entitled`] as const) {
-            daemon.mockImplementation(turnDaemon([{ kind: `error`, code, message: `nope` }]));
-            await conversation.turn.send(`again`, settings);
-            expect(conversation.error.value, code).toBeNull();
-            expect(lastNotice(conversation), code).toContain(`nope`);
-            expect(conversation.pickUp.value, code).toBeUndefined();
-        }
-    });
-
     // The ladder that re-runs a held turn is the daemon's now (agent/run/turn/turn-resume.ts, runStopRung), not this
     // window's: it has to fire with no tab open, and a browser timer could not. Its rungs, its cap and its stand-down
     // notice are covered by turn-resume.integration.test.ts.
 
     // A bare "continue" after a denied tool reads as "run it anyway", so the continuation must name the refusal. It
     // must also fold into the turn, so pressing it matches typing the words.
-    it(`arms the continue offer when a denied tool stops the turn, with the sentence that names the refusal`, async () => {
+    it(`carries a turn a denied tool stopped on with the sentence that names the refusal`, async () => {
         const conversation = new Conversation(`c1`);
         daemon.mockImplementation(turnDaemon([{ kind: `permission`, requestId: `p1`, toolName: `Bash` }], { stayOpen: true }));
 
@@ -1849,7 +1832,6 @@ describe(`Conversation`, () => {
         await conversation.requests.reply(`p1`, { kind: `permission`, decision: `deny` });
         await turn;
 
-        expect(conversation.pickUp.value).toEqual({ reason: `stopped` });
         const text = continuationFor(conversation.transcript.messages.value);
         expect(text).toBe(CONTINUATIONS.afterDenial);
         // Allowing the same tool instead leaves the ordinary sentence: there is no refusal to carry on without.
@@ -2003,16 +1985,13 @@ describe(`Conversation`, () => {
         expect(conversation.status.value).not.toBe(`error`);
     });
 
-    // A spent allowance names its reset instant and leaves the turn pickable from it; nothing re-runs automatically
-    // even if the daemon sends an `autoResume` verdict.
-    it(`names the reset instant on a usage limit, and leaves the turn pickable from it`, async () => {
+    // The row states the provider's own sentence and nothing more: when it reopens, what happens next and the way to change
+    // it are the card's (AgentSummary.chat), said once, above the composer.
+    it(`says a usage limit in the provider's own words, whatever the frame says comes next`, async () => {
         const conversation = new Conversation(`c1`);
         const resetsAt = Math.floor(Date.now() / 1000) + 3_600;
         daemon.mockImplementation(
             turnDaemon([
-                // `available`: the daemon would fire the held turn at reset, but this conversation hasn't armed that;
-                // this is the
-                // default.
                 { kind: `error`, code: `rate_limit`, message: `Claude usage limit reached.`, resetsAt, autoResume: `available` },
                 { kind: `done` },
             ]),
@@ -2021,62 +2000,11 @@ describe(`Conversation`, () => {
 
         const notice = conversation.transcript.messages.value.at(-1)!;
         expect(notice.role).toBe(`notice`);
-        // The daemon's line says what happened; when it reopens is `pickUp.readyAt`, read in the viewer's own time
-        // zone.
         expect(notice.text).toBe(`Claude usage limit reached.`);
         // No opt-out and nothing marked automatic: nothing is armed yet.
         expect(notice.noticeAction).toBeUndefined();
-        expect(conversation.failures.outageResume.value).toBeUndefined();
         expect(conversation.error.value).toBeNull();
-        // The press, and the instant it starts working: the reset, to the millisecond the frame named.
-        expect(conversation.pickUp.value).toEqual({ reason: `limit`, readyAt: resetsAt * 1_000 });
-    });
-
-    // Once armed, the daemon fires the held turn at the published reset hour and says so on the frame. `nextAt` is the
-    // booking it will actually keep — distinct from `resetsAt`, which is only the provider's fact about the allowance.
-    it(`reports a scheduled send when the conversation is armed for the reset`, async () => {
-        const conversation = new Conversation(`c1`);
-        const resetsAt = Math.floor(Date.now() / 1000) + 3_600;
-        daemon.mockImplementation(
-            turnDaemon([
-                {
-                    kind: `error`,
-                    code: `rate_limit`,
-                    message: `Claude usage limit reached.`,
-                    resetsAt,
-                    nextAt: resetsAt,
-                    autoResume: `scheduled`,
-                    held: { ran: false },
-                },
-                { kind: `done` },
-            ]),
-        );
-        await conversation.turn.send(`hello`, settings);
-
-        // Nothing ran, so the press rests a minute first (pickUp.cooledPickUp).
-        expect(conversation.pickUp.value).toEqual({
-            reason: `limit`,
-            readyAt: resetsAt * 1_000,
-            nextAt: resetsAt * 1_000,
-            booked: true,
-            held: { ran: false },
-            coolUntil: expect.any(Number),
-        });
-        // Still a notice rather than the error line: an armed wait is the least alarming state this failure has.
-        expect(conversation.error.value).toBeNull();
-        // The row states the provider's own sentence and nothing more: what happens next, and the way to change it,
-        // are the card's above the composer, said once.
-        expect(conversation.transcript.messages.value.at(-1)!.text).toBe(`Claude usage limit reached.`);
-    });
-
-    // An allowance the daemon can't date still offers the press immediately: there's nothing to wait for and the
-    // provider's own sentence already says to retry. A guessed countdown would be worse than none.
-    it(`offers an undated usage limit straight away`, async () => {
-        const conversation = new Conversation(`c1`);
-        daemon.mockImplementation(turnDaemon([{ kind: `error`, code: `rate_limit`, message: `Kimi usage limit reached.` }, { kind: `done` }]));
-        await conversation.turn.send(`hello`, settings);
-
-        expect(conversation.pickUp.value).toEqual({ reason: `limit` });
+        expect(conversation.failures.crashed.value).toBe(false);
     });
 
     it(`re-runs the held turn on a press instead of appending anything to the chat`, async () => {
@@ -2086,8 +2014,6 @@ describe(`Conversation`, () => {
         );
         await conversation.turn.send(`ship the parser`, settings);
 
-        expect(conversation.pickUp.value).toEqual({ reason: `limit`, held: { ran: false }, coolUntil: expect.any(Number) });
-
         // The re-run's own run: the same words, behind a note explaining why they're back.
         daemon.mockImplementation(
             turnDaemon([{ kind: `delta`, text: `on it` }, { kind: `done` }], {
@@ -2095,11 +2021,10 @@ describe(`Conversation`, () => {
             }),
         );
         // Undefined: nothing was said, so there is nothing for the composer's recall ring to take.
-        await expect(conversation.turn.continueTurn()).resolves.toBeUndefined();
+        await expect(conversation.turn.continueTurn({}, HELD)).resolves.toBeUndefined();
 
-        expect(daemon.mock.calls.map(([procedure]) => procedure)).toContain(`agent.resume`);
-        // No second turn started: `agent.run` is what saying something costs, and nothing was said.
-        expect(turnBodies()).toHaveLength(1);
+        // One command, naming the offer it was made on; the sandbox decides that the turn it holds is what goes again.
+        expect(turnBodies().map((body) => [body[`continues`], body[`offer`]])).toEqual([[undefined, undefined], [true, `r1`]]);
         // One user row, still their own words: the note came off and the bubble was reused, not repeated.
         expect(conversation.transcript.messages.value.filter((message) => message.role === `user`)).toMatchObject([{ text: `ship the parser` }]);
         expect(conversation.transcript.messages.value.at(-1)).toMatchObject({ role: `assistant`, text: `on it` });
@@ -2116,18 +2041,16 @@ describe(`Conversation`, () => {
 
         daemon.mockImplementation(refuse(withResumeNote(`ship the parser`, RESUME_NOTES.refused)));
         for (let press = 0; press < 4; press += 1) {
-            await conversation.turn.continueTurn();
+            await conversation.turn.continueTurn({}, HELD);
         }
 
-        expect(turnBodies()).toHaveLength(1);
+        expect(turnBodies().filter((body) => body[`continues`] === true)).toHaveLength(4);
         expect(conversation.transcript.messages.value.filter((message) => message.role === `user`)).toMatchObject([{ text: `ship the parser` }]);
-        // Still offering the press, after its minute's rest, because the turn is still held: a re-run refused is a re-run to
-        // make again.
-        expect(conversation.pickUp.value).toEqual({ reason: `limit`, held: { ran: false }, coolUntil: expect.any(Number) });
     });
 
-    // If the daemon isn't actually holding the turn (a restart between refusal and press), the press must not become
-    // dead: the daemon carries the conversation on in its session, and nothing of the person's is drawn or recorded.
+    // A sandbox from before the offer holds the turn behind a door of its own. If it isn't actually holding it (a restart
+    // between refusal and press), the press must not become dead: it carries the conversation on in its session, and
+    // nothing of the person's is drawn or recorded.
     it(`has the daemon carry on, without a word of the person's, when the held turn has gone`, async () => {
         const conversation = new Conversation(`c1`);
         daemon.mockImplementation(
@@ -2139,7 +2062,7 @@ describe(`Conversation`, () => {
         daemon.mockImplementation((procedure, input, options) =>
             procedure === `agent.resume` ? Promise.reject(daemonRefusal(404, `no held turn`)) : refusedResume(procedure, input, options),
         );
-        await conversation.turn.continueTurn();
+        await conversation.turn.continueTurn({}, { pickUp: HELD.pickUp });
 
         // The words still ride along, for a daemon from before `continues`, which reads past the field and takes them.
         expect(turnBodies().map((body) => [body[`prompt`], body[`continues`]])).toEqual([
@@ -2154,8 +2077,7 @@ describe(`Conversation`, () => {
         ]);
     });
 
-    // The everyday case: a person stops a turn, then presses Continue. The daemon keeps nothing of a stopped turn, so there
-    // is nothing to re-run and nothing to ask about it; the press goes straight to carrying the session on.
+    // The everyday case: a person stops a turn, then presses Continue.
     it(`carries a stopped turn on without drawing or sending a "Continue" of the person's`, async () => {
         const conversation = new Conversation(`c1`);
         daemon.mockImplementation(turnDaemon([{ kind: `delta`, text: `working` }], { stayOpen: true }));
@@ -2163,12 +2085,10 @@ describe(`Conversation`, () => {
         await waitFor(() => expect(conversation.transcript.messages.value.at(-1)).toMatchObject({ role: `assistant`, text: `working` }));
         conversation.turn.stop();
         await turn;
-        expect(conversation.pickUp.value).toEqual({ reason: `stopped` });
 
         daemon.mockImplementation(turnDaemon([{ kind: `delta`, text: `carrying on` }, { kind: `done` }]));
-        await conversation.turn.continueTurn();
+        await conversation.turn.continueTurn({}, { pickUp: { reason: `stopped` }, offer: `r1` });
 
-        expect(daemon.mock.calls.map(([procedure]) => procedure)).not.toContain(`agent.resume`);
         expect(turnBodies().map((body) => body[`continues`])).toEqual([undefined, true]);
         expect(conversation.transcript.messages.value.filter((message) => message.role !== `notice` || message.text.startsWith(`Carried`)).map((message) => [message.role, message.text])).toEqual([
             [`user`, `ship the parser`],
@@ -2176,7 +2096,6 @@ describe(`Conversation`, () => {
             [`notice`, `Carried on from where the last turn stopped.`],
             [`assistant`, `carrying on`],
         ]);
-        expect(conversation.pickUp.value).toBeUndefined();
     });
 
     // The resume pass's own rung got there first, in a turn this window wasn't following: the press follows it, and
@@ -2187,24 +2106,23 @@ describe(`Conversation`, () => {
             turnDaemon([{ kind: `error`, message: `Google turn timed out waiting for OpenCode.`, held: { ran: true } }, { kind: `done` }]),
         );
         await conversation.turn.send(`ship the parser`, settings);
-        expect(conversation.pickUp.value).toMatchObject({ reason: `stopped`, held: { ran: true } });
 
         const rung = turnDaemon([{ kind: `delta`, text: `back on it` }, { kind: `done` }], {
             head: () => ({ run: `rung-1`, prompt: withResumeNote(`ship the parser`, RESUME_NOTES.stopped), startedAt: Date.now() }),
         });
         daemon.mockImplementation((procedure, input, options) =>
-            procedure === `agent.resume`
+            procedure === `agent.run`
                 ? Promise.reject(daemonRefusal(409, `a turn is already running in that conversation`))
                 : rung(procedure, input, options),
         );
-        await expect(conversation.turn.continueTurn()).resolves.toBeUndefined();
+        await expect(conversation.turn.continueTurn({}, HELD)).resolves.toBeUndefined();
 
-        expect(turnBodies()).toHaveLength(1);
+        expect(conversation.error.value).toBeNull();
         expect(conversation.transcript.messages.value.filter((message) => message.role === `user`)).toMatchObject([{ text: `ship the parser` }]);
         expect(conversation.transcript.messages.value.at(-1)).toMatchObject({ role: `assistant`, text: `back on it` });
     });
 
-    it(`keeps a stopped turn's booked rung and how far the ladder got on the pick-up`, async () => {
+    it(`says on a stopped turn's row which try its booked re-run is`, async () => {
         const conversation = new Conversation(`c1`);
         const nextAt = Math.floor(Date.now() / 1000) + 15;
         daemon.mockImplementation(
@@ -2222,7 +2140,6 @@ describe(`Conversation`, () => {
         );
         await conversation.turn.send(`ship the parser`, settings);
 
-        expect(conversation.pickUp.value).toEqual({ reason: `stopped`, nextAt: nextAt * 1_000, retries: { made: 1, max: 3 }, held: { ran: true } });
         expect(conversation.transcript.messages.value.at(-1)).toMatchObject({
             role: `notice`,
             text: `Google turn timed out waiting for OpenCode. Retrying: attempt 2 of 3.`,
@@ -2264,14 +2181,9 @@ describe(`Conversation`, () => {
             { kind: `done` },
         ]));
 
-        await conversation.turn.continueTurn();
+        await conversation.turn.continueTurn({}, HELD);
 
-        const press = daemon.mock.calls.find(([procedure]) => procedure === `agent.resume`)!;
-        expect(wire(press[1])).toEqual({
-            conversationId: `c1`,
-            routing: { agent: `claude`, harness: `native`, model: `claude-opus-5-5`, effort: `high` },
-        });
-        expect(turnBodies()).toHaveLength(1);
+        expect(turnBodies().at(-1)).toMatchObject({ conversationId: `c1`, continues: true, agent: `claude`, model: `claude-opus-5-5`, effort: `high` });
         expect(conversation.session.value).toEqual({ id: `claude-session`, provider: `claude`, harness: `native`, account: undefined });
         expect(conversation.activeModel.value).toBe(`claude-opus-5-5`);
     });
@@ -2336,26 +2248,21 @@ describe(`Conversation`, () => {
                 head: () => ({ prompt: withResumeNote(`ship the parser`, RESUME_NOTES.switched), startedAt: Date.now() }),
             }),
         );
-        await expect(conversation.turn.continueTurn()).resolves.toBeUndefined();
+        await expect(conversation.turn.continueTurn({}, HELD)).resolves.toBeUndefined();
 
-        const press = daemon.mock.calls.find(([procedure]) => procedure === `agent.resume`)!;
-        expect(wire(press[1])).toEqual({
-            conversationId: `c1`,
-            // Named as a hand pick, so the daemon runs it there even where its records call that account spent.
-            routing: { agent: `claude`, harness: `native`, account: `with-room`, accountPicked: true, model: `opus`, effort: `high` },
-        });
+        // Named as a hand pick, so the daemon runs it there even where its records call that account spent.
+        expect(turnBodies().at(-1)).toMatchObject({ continues: true, agent: `claude`, account: `with-room`, accountPicked: true, model: `opus`, effort: `high` });
         // The daemon seeds a fresh session on the new credential and says so; this window takes its word, not a guess.
         expect(conversation.session.value).toEqual({ id: `s-2`, provider: `claude`, account: `with-room`, harness: `native` });
         // A new session is a new segment: the terminal the old one drove is not this one's.
         expect(conversation.agentTerminal.value).toBeUndefined();
-        // Still one turn and one user row: a press is the same request again, not a new message.
-        expect(turnBodies()).toHaveLength(1);
+        // Still one user row: a press is the same request again, not a new message.
         expect(conversation.transcript.messages.value.filter((message) => message.role === `user`)).toMatchObject([{ text: `ship the parser` }]);
         expect(conversation.transcript.messages.value.at(-1)).toMatchObject({ role: `assistant`, text: `on it` });
     });
 
-    // A spent allowance that leaves a choice of hand-offs: the card preselects the sandbox's suggestion, a pick is saved on
-    // the hold at once, and the press names it too, so a pick whose save is still in flight is not lost.
+    // A spent allowance that leaves a choice of hand-offs: a pick is saved on the hold at once, which the card then says,
+    // and the press names it too, so a pick whose save is still in flight is not lost.
     it(`saves a hand-off picked on the card and sends it with the press`, async () => {
         const conversation = new Conversation(`c1`);
         conversation.registered.value = true;
@@ -2368,11 +2275,9 @@ describe(`Conversation`, () => {
             ]),
         );
         await conversation.turn.send(`ship the parser`, settings);
-        expect(conversation.pickUp.value?.held?.handoff).toEqual(handoff);
 
         daemon.mockImplementation((procedure) => (procedure === `agent.chooseHandoff` ? Promise.resolve({ ok: true }) : Promise.reject(new Error(`unexpected ${procedure}`))));
         await expect(conversation.turn.chooseHandoff(`carry`)).resolves.toBe(true);
-        expect(conversation.pickUp.value?.held?.handoff?.chosen).toBe(`carry`);
         expect(daemon.mock.calls.filter(([procedure]) => procedure === `agent.chooseHandoff`).map(([, input]) => wire(input))).toEqual([
             { conversationId: `c1`, handoff: `carry` },
         ]);
@@ -2382,24 +2287,21 @@ describe(`Conversation`, () => {
                 head: () => ({ prompt: withResumeNote(`ship the parser`, RESUME_NOTES.limit), startedAt: Date.now() }),
             }),
         );
-        await conversation.turn.continueTurn();
-        const press = daemon.mock.calls.find(([procedure]) => procedure === `agent.resume`)!;
-        expect(wire(press[1])).toMatchObject({ conversationId: `c1`, routing: { handoff: `carry` } });
+        await conversation.turn.continueTurn({}, { pickUp: { reason: `limit`, held: { ran: true, handoff: { ...handoff, chosen: `carry` } } }, offer: `r1` });
+        expect(turnBodies().at(-1)).toMatchObject({ continues: true, handoff: `carry` });
     });
 
-    it(`snaps a refused hand-off pick back and says why`, async () => {
+    it(`says why a hand-off pick was refused`, async () => {
         const conversation = new Conversation(`c1`);
         conversation.registered.value = true;
-        conversation.pickUp.value = { reason: `limit`, held: { ran: true, handoff: { suggested: `trim`, basis: `size`, carry: {}, trim: { tokens: 1, cleared: 1 } } } };
         daemon.mockImplementation(() => Promise.reject(daemonRefusal(404, `no turn a spent allowance holds there can continue that way`)));
         await expect(conversation.turn.chooseHandoff(`carry`)).resolves.toBe(false);
-        expect(conversation.pickUp.value?.held?.handoff?.chosen).toBeUndefined();
         expect(conversation.error.value).toBe(`no turn a spent allowance holds there can continue that way`);
     });
 
     // The reported case: the turn waited on a question, the person picked another account, answered, and the turn went
-    // on the old one into its limit. The daemon refuses to move a conversation a turn holds, so the pick was this window's
-    // alone, and the parked turn's own session, read back, took it away: the Continue after ran on the spent account too.
+    // on the old one into its limit. The pick was this window's alone while a turn held the conversation, and the parked
+    // turn's own session, read back, took it away: the Continue after ran on the spent account too.
     it(`keeps an account picked while a card waits, and continues the turn it holds on that account`, async () => {
         const conversation = new Conversation(`c1`);
         conversation.registered.value = true;
@@ -2410,15 +2312,9 @@ describe(`Conversation`, () => {
             { kind: `error`, code: `rate_limit`, message: `Claude usage limit reached.`, account: `spent`, held: { ran: true } },
             { kind: `done` },
         ]);
-        let moves = 0;
-        daemon.mockImplementation((procedure, input, options) => {
-            if (procedure === `agent.switchAccount`) {
-                moves += 1;
-                // The turn holds the conversation until it settles.
-                return moves === 1 ? Promise.reject(daemonRefusal(409, `a turn is running in that conversation`)) : Promise.resolve({});
-            }
-            return parkedTurn(procedure, input, options);
-        });
+        daemon.mockImplementation((procedure, input, options) =>
+            procedure === `agent.pick` ? Promise.resolve({ picked: { agent: `claude`, harness: `native` } }) : parkedTurn(procedure, input, options),
+        );
         const turn = conversation.turn.send(`ship the parser`, settings);
         await waitFor(() => expect(conversation.transcript.awaitingDecision.value).toBe(true));
 
@@ -2429,11 +2325,9 @@ describe(`Conversation`, () => {
         await turn;
 
         expect(conversation.selection.account.value).toBe(`with-room`);
-        // Refused once while the card held the turn, asked again as it settled.
-        const asked = daemon.mock.calls.filter(([procedure]) => procedure === `agent.switchAccount`).map(([, input]) => wire(input));
-        expect(asked).toEqual([
-            { conversationId: `c1`, account: `with-room` },
-            { conversationId: `c1`, account: `with-room` },
+        // Told once, while the card held the turn: the sandbox keeps it for the turn after.
+        expect(daemon.mock.calls.filter(([procedure]) => procedure === `agent.pick`).map(([, input]) => wire(input))).toEqual([
+            { conversationId: `c1`, agent: `claude`, harness: `native`, model: `opus`, effort: `high`, account: `with-room` },
         ]);
 
         daemon.mockImplementation(
@@ -2441,15 +2335,11 @@ describe(`Conversation`, () => {
                 head: () => ({ prompt: withResumeNote(`ship the parser`, RESUME_NOTES.switched), startedAt: Date.now() }),
             }),
         );
-        await conversation.turn.continueTurn();
+        await conversation.turn.continueTurn({}, HELD);
 
-        const press = daemon.mock.calls.find(([procedure]) => procedure === `agent.resume`)!;
-        expect(wire(press[1])).toEqual({
-            conversationId: `c1`,
-            routing: { agent: `claude`, harness: `native`, account: `with-room`, accountPicked: true, model: `opus`, effort: `high` },
-        });
+        expect(turnBodies().at(-1)).toMatchObject({ continues: true, agent: `claude`, account: `with-room`, accountPicked: true, model: `opus`, effort: `high` });
         // Run there, the pick is spent: the next turn follows the daemon's record, which now says the same.
-        expect(conversation.selection.state.value.accountPicked).toBe(false);
+        expect(conversation.selection.accountPicked.value).toBe(false);
         expect(conversation.session.value).toMatchObject({ id: `s-2`, account: `with-room` });
     });
 
@@ -2473,42 +2363,34 @@ describe(`Conversation`, () => {
         const conversation = new Conversation(`c1`);
         conversation.registered.value = true;
         conversation.selection.apply({ kind: `set`, picks: { account: `refused` } });
-        const refusedTurn = turnDaemon([
-            { kind: `error`, code: `rate_limit`, message: `Claude usage limit reached.`, account: `refused`, resetsAt: now + 3 * 3_600, held: { ran: false } },
-            { kind: `done` },
-        ]);
-        daemon.mockImplementation((procedure, input, options) =>
-            procedure === `agent.switchAccount` ? Promise.resolve({}) : refusedTurn(procedure, input, options),
-        );
+        daemon.mockImplementation(() => Promise.resolve({}));
         // The board's card for the chat, as the roster broadcasts it.
-        const card = ref<AgentStanding>({ status: `running`, attention: NO_ATTENTION });
+        const limited = (resetsAt: number, next?: Extract<AgentNext, { kind: `rerun` }>): AgentStanding => {
+            const booked = next === undefined ? {} : { scheduled: true, nextAt: next.at / 1_000 };
+            const ending = { reason: `limit`, resetsAt, held: { ran: false }, ...booked } as const;
+            return { status: `error`, attention: NO_ATTENTION, limitResetsAt: resetsAt, chat: chatStateOf({ status: `error`, next, ending, continues: { id: `r1` } }) };
+        };
+        const card = ref(limited(now + 3 * 3_600));
         const view = conversationView(
             computed(() => conversation),
             () => card.value,
         );
-        await conversation.turn.send(`ship the parser`, settings);
-        // The roster has not caught up yet: the frame's own word stands.
-        expect(view.pickUp.value?.readyAt).toBe((now + 3 * 3_600) * 1_000);
-
-        const limited = { status: `error`, attention: NO_ATTENTION, failureCode: `rate_limit`, limitHeld: true } as const;
-        card.value = { ...limited, limitResetsAt: now + 3 * 3_600 };
         conversation.selection.apply({ kind: `selectAccount`, account: `sooner` });
-        expect(daemon.mock.calls.filter(([procedure]) => procedure === `agent.switchAccount`).map(([, input]) => wire(input))).toEqual([
-            { conversationId: `c1`, account: `sooner` },
+        expect(daemon.mock.calls.filter(([procedure]) => procedure === `agent.pick`).map(([, input]) => wire(input))).toMatchObject([
+            { conversationId: `c1`, agent: `claude`, account: `sooner` },
         ]);
         // Until the daemon says what the pick booked, the card still states the refused account's wait.
-        expect(view.pickUp.value).toEqual({ reason: `limit`, readyAt: (now + 3 * 3_600) * 1_000, held: { ran: false }, coolUntil: expect.any(Number) });
+        expect(view.pickUp.value).toEqual({ reason: `limit`, readyAt: (now + 3 * 3_600) * 1_000, held: { ran: false } });
 
         // The pick's one registry write: the picked account's reset, and the pass's own instant, later than the reset
         // where the daemon judges the account still spent then.
-        card.value = { ...limited, limitResetsAt: now + 12 * 60, next: { kind: `rerun`, at: (now + 40 * 60) * 1_000 } };
+        card.value = limited(now + 12 * 60, { kind: `rerun`, at: (now + 40 * 60) * 1_000 });
         expect(view.pickUp.value).toEqual({
             reason: `limit`,
             readyAt: (now + 12 * 60) * 1_000,
             nextAt: (now + 40 * 60) * 1_000,
             booked: true,
             held: { ran: false },
-            coolUntil: expect.any(Number),
         });
         expect(pickUpNext(view.pickUp.value!, `resend`)).toMatch(/^Goes by itself about (39|40) min$/u);
     });
@@ -2520,7 +2402,6 @@ describe(`Conversation`, () => {
     // a notice (the turn is coming back), with the wait naming an instant.
     it(`reads an outage as a wait with its own clock, not as a crash`, async () => {
         const conversation = new Conversation(`c1`);
-        // Far-future so the re-attach probe this arms stays parked for the test's lifetime.
         const retryAt = Math.floor(Date.now() / 1000) + 3_600;
         daemon.mockImplementation(
             turnDaemon([
@@ -2542,16 +2423,15 @@ describe(`Conversation`, () => {
         expect(notice.text).toContain(`attempt 2 of 6`);
         // No second switch on the row: what happens next is one question, asked once, on the card above the composer.
         expect(notice.noticeAction).toBeUndefined();
-        expect(conversation.failures.outageResume.value).toEqual({ retryAt, scheduled: true });
-        expect(conversation.pickUp.value?.retries).toEqual({ made: 1, max: 6 });
+        expect(conversation.failures.crashed.value).toBe(false);
         expect(conversation.error.value).toBeNull();
         expect(conversation.status.value).not.toBe(`error`);
         conversation.turn.abort();
     });
 
-    // A rotated credential is re-minted and re-run by the daemon within a scheduler pass; the wait must be visible
-    // and armed to catch the resumption, not just promised.
-    it(`reads a rotated credential as a wait it is actually watching`, async () => {
+    // A rotated credential is re-minted and re-run by the daemon within a scheduler pass: the row says so, and the clock
+    // beside it runs while the card says the turn is coming back (noticeWait.ts).
+    it(`reads a rotated credential as a wait, not a crash or a sign-in to fix`, async () => {
         const conversation = new Conversation(`c1`);
         daemon.mockImplementation(
             turnDaemon([
@@ -2569,62 +2449,11 @@ describe(`Conversation`, () => {
         const notice = conversation.transcript.messages.value.at(-1)!;
         expect(notice.role).toBe(`notice`);
         expect(notice.text).toContain(`Renewing the credential`);
-        // The notice names which wait it describes (`noticeWait`), and the conversation tracks that the wait is on.
         expect(notice.noticeWait).toBe(`credentialRenewal`);
-        expect(conversation.failures.credentialRenewal.value).toEqual(expect.any(Object));
         expect(conversation.error.value).toBeNull();
         // Not a reauth: the account is fine, and lighting its badge would send the user to fix nothing.
         expect(providerAccounts.value[`claude`]?.some((account) => account.needsReauth === true)).not.toBe(true);
         conversation.turn.abort();
-    });
-
-    // Attach streams are pull: a resumed run only reaches a window that goes looking for it. The wait above must arm
-    // that reattach probe on its own.
-    it(`goes looking for the resumed run and renders it, without the user doing anything`, async () => {
-        jest.useFakeTimers();
-        try {
-            const conversation = new Conversation(`c1`);
-            daemon.mockImplementation(
-                turnDaemon([{ kind: `error`, code: `claude-token-refused`, message: `401 revoked`, autoResume: `scheduled` }, { kind: `done` }]),
-            );
-            await conversation.turn.send(`refactor the store`, settings);
-            expect(conversation.failures.credentialRenewal.value).toEqual(expect.any(Object));
-
-            // The resumed request runs behind the resume note, on its own run id; the renewal notice above stays since
-            // it
-            // belongs to the run that failed.
-            daemon.mockImplementation(
-                turnDaemon([{ kind: `delta`, text: `Picking it back up.` }], {
-                    head: () => ({ run: `r2`, prompt: withResumeNote(`refactor the store`, RESUME_NOTES.auth) }),
-                }),
-            );
-            await advanceTimersByTimeAsync(2_000);
-
-            // The resumed answer lands under the original question once the wait ends.
-            expect(conversation.failures.credentialRenewal.value).toBeUndefined();
-            expect(conversation.transcript.messages.value.map(({ role, text }) => ({ role, text }))).toEqual([
-                { role: `user`, text: `refactor the store` },
-                { role: `notice`, text: expect.stringContaining(`Renewing the credential`) },
-                // The resumed run opens on the daemon's line for the restart, never on the words again.
-                { role: `notice`, text: expect.stringContaining(`Sign-in renewed`) },
-                { role: `assistant`, text: `Picking it back up.` },
-            ]);
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    it(`stops the renewal spinner when the resumed turn lands`, async () => {
-        const conversation = new Conversation(`c1`);
-        daemon.mockImplementation(
-            turnDaemon([{ kind: `error`, code: `claude-token-refused`, message: `401 revoked`, autoResume: `scheduled` }, { kind: `done` }]),
-        );
-        await conversation.turn.send(`hello`, settings);
-        expect(conversation.failures.credentialRenewal.value).toEqual(expect.any(Object));
-
-        daemon.mockImplementation(turnDaemon([{ kind: `delta`, text: `back` }, { kind: `done` }]));
-        await conversation.turn.send(`again`, settings);
-        expect(conversation.failures.credentialRenewal.value).toBeUndefined();
     });
 
     // With nothing armed, the turn is not coming back on its own; a spinner here would promise something that isn't
@@ -2642,12 +2471,11 @@ describe(`Conversation`, () => {
         const notice = conversation.transcript.messages.value.at(-1)!;
         expect(notice.text).toContain(`Reconnect`);
         expect(notice.noticeWait).toBeUndefined();
-        expect(conversation.failures.credentialRenewal.value).toBeUndefined();
         expect(providerAccounts.value[`claude`]?.[0]?.needsReauth).toBe(true);
     });
 
-    // A 401 armed the renewal and a stop came a second later: the sandbox acts on the stop, so the chat stops promising a
-    // continuation, stops the renewal clock, and never blames the account for a resume that was not coming (a banner of
+    // A 401 armed the renewal and a stop came a second later: the sandbox acts on the stop, so the row stops promising a
+    // continuation, and never blames the account for a resume that was not coming (a banner of
     // this window's own making once sat on every chat for two hours while the account kept answering).
     it(`takes back the renewal's promise when a stop follows it in the same turn`, async () => {
         jest.useFakeTimers();
@@ -2675,11 +2503,9 @@ describe(`Conversation`, () => {
                 },
                 { text: `Claude Code returned an error result: 401`, noticeWait: undefined },
             ]);
-            expect(conversation.failures.credentialRenewal.value).toBeUndefined();
-            expect(conversation.failures.resumeWithdrawn.value?.message).toBe(`Claude Code returned an error result: 401`);
-            expect(conversation.pickUp.value).toEqual({ reason: `stopped` });
+            expect(conversation.failures.crashed.value).toBe(true);
 
-            // Nothing probes for the resumed run, so nothing gives up on it later and writes a line of its own.
+            // Nothing here waits on the resumed run, so nothing gives up on it later and writes a line of its own.
             await advanceTimersByTimeAsync(120_000);
             expect(notices()).toHaveLength(2);
             expect(providerAccounts.value[`claude`]).toEqual([account]);
@@ -2696,12 +2522,11 @@ describe(`Conversation`, () => {
         );
         await conversation.turn.send(`hello`, settings);
 
-        // The failure's row is honest here, and nothing is armed to bring the turn back.
         expect(lastNotice(conversation)).toContain(`500`);
-        expect(conversation.failures.outageResume.value).toBeUndefined();
+        expect(conversation.failures.crashed.value).toBe(true);
     });
 
-    it(`leaves a message refused on the free trial, which has ended, without arming outage recovery`, async () => {
+    it(`leaves a message refused on the free trial, which has ended, as no failure of the chat`, async () => {
         const conversation = new Conversation(`c1`);
         conversation.selection.apply({ kind: `set`, picks: { provider: `endpoint/free-trial` } });
         daemon.mockImplementation(
@@ -2716,7 +2541,6 @@ describe(`Conversation`, () => {
 
         expect(conversation.transcript.messages.value.at(-1)?.role).toBe(`notice`);
         expect(conversation.error.value).toBeNull();
-        expect(conversation.failures.outageResume.value).toBeUndefined();
     });
 
     // A refused turn's words wait at the head of the daemon's queue, held; pressing the same nudge again lets them go
@@ -2752,38 +2576,6 @@ describe(`Conversation`, () => {
         await waitFor(() => expect(conversation.transcript.messages.value.at(-1)?.text).toBe(`on it`));
         expect(turnBodies()).toHaveLength(1);
         expect(daemon.mock.calls.filter(([procedure]) => procedure === `agent.queueResume`)).toHaveLength(1);
-    });
-
-    it(`offers turning outage auto-resume on when the daemon only remembered the turn`, async () => {
-        const conversation = new Conversation(`c1`);
-        const retryAt = Math.floor(Date.now() / 1000) + 3_600;
-        daemon.mockImplementation(
-            turnDaemon([
-                {
-                    kind: `error`,
-                    code: `provider-outage`,
-                    message: `API Error: 500 Internal server error.`,
-                    autoResume: `available`,
-                    outage: { retryAt },
-                    retries: { made: 0, max: 6 },
-                },
-                { kind: `done` },
-            ]),
-        );
-        await conversation.turn.send(`hello`, settings);
-
-        expect(conversation.failures.outageResume.value).toEqual({ retryAt, scheduled: false });
-
-        // Answering `retry` starts this window watching for the run the daemon will bring back; answering `wait`
-        // stands that watch down. Nothing is written to the transcript either way — a toggle's state belongs on the
-        // toggle, and six notices about arming and disarming were six rows nobody could act on.
-        const rows = conversation.transcript.messages.value.length;
-        conversation.failures.watchOutage(true);
-        expect(conversation.failures.outageResume.value?.scheduled).toBe(true);
-        conversation.failures.watchOutage(false);
-        expect(conversation.failures.outageResume.value?.scheduled).toBe(false);
-        expect(conversation.transcript.messages.value).toHaveLength(rows);
-        conversation.turn.abort();
     });
 
     // The turn is alive here: a status, never a transcript line, and it must not outlive the turn it describes.
@@ -3276,9 +3068,8 @@ describe(`Conversation`, () => {
         expect(daemon.mock.calls.every(([, , options]) => options?.context?.at === `sb-old`)).toBe(true);
     });
 
-    // A Stop on a send that never became a turn must not arm the continue offer: nothing is behind it to resume, and
-    // it must not open a fresh session on the bare word "Continue".
-    it(`stands the continue offer down when the stopped send never became a turn`, async () => {
+    // A Stop on a send that never became a turn cut nothing short: there is nothing behind it to resume.
+    it(`hands the words back, and says no turn was cut short, when the stopped send never became one`, async () => {
         const conversation = new Conversation(`c1`);
         daemon.mockImplementation((procedure, input, options) => {
             // The stop never reaches the daemon either, so this window draws the ending itself.
@@ -3299,7 +3090,7 @@ describe(`Conversation`, () => {
         conversation.turn.stop();
         await turn;
 
-        expect(conversation.pickUp.value).toBeUndefined();
+        expect(conversation.turn.cutShort.value).toBe(false);
         expect(conversation.draft.value).toBe(`the setup view is too scary`);
         // A Stop is the user's own doing, so it says so and nothing more: no error line over a send they cancelled.
         expect(conversation.transcript.messages.value.map((message) => [message.role, message.text])).toEqual([[`notice`, `Stopped.`]]);

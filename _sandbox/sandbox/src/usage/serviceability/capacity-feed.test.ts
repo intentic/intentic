@@ -6,7 +6,8 @@ import type { Services } from "../../composition.js";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
 import { capacitySnapshot, onCapacity, provideCapacityPorts, providerCapacity, type CapacityFeedDeps } from "./capacity-feed.js";
 import { type CapacityWatchDeps, nudgeCapacity, watchCapacity } from "./capacity-watch.js";
-import { providerDegraded, recordProviderFailure, recordProviderSuccess } from "../../agent/providers/provider-health.js";
+import type { PlanRefusal } from "../refusal-ends.js";
+import { providerDegraded, recordProviderFailure, recordProviderSuccess } from "./provider-health.js";
 
 // Two Claude accounts: one read with room, one read full in a five-hour window that resets soon, with the provider's
 // refusal on file for it.
@@ -40,6 +41,7 @@ const deps = (over: Partial<CapacityFeedDeps> = {}): CapacityFeedDeps =>
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ a: reading(40, later), b: reading(100, soon) }) }),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
             onFile: async () => ({ claude: [refused] }),
+            offPlan: async () => [],
             switchOffs: async () => ({}),
             onChange: () => () => undefined,
         }),
@@ -64,12 +66,35 @@ test("a provider's capacity is every fact judged, each verdict, where an unnamed
     expect(after.validUntil).toBe(later * 1000);
 });
 
+// A window picks an account by the same facts (doorFacts), so a model an account's plan was refused reaches it on that
+// account, and never among the refusals, which an older window judges the whole account by.
+test("a model an account's plan was refused is on that account's facts, and leaves its verdict and the refusals alone", async () => {
+    const offPlan: PlanRefusal = { at: now, kind: "plan", message: "not on your plan", account: "a", model: "claude-opus-5-5" };
+    const capacity = await providerCapacity(
+        deps({
+            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+                onFile: async () => ({ claude: [refused] }),
+                offPlan: async () => [offPlan],
+                switchOffs: async () => ({}),
+            }),
+        }),
+        "claude",
+        now,
+        {},
+    );
+    expect(capacity.accounts.map(({ account, refusedModels, state }) => [account, refusedModels, state.kind])).toEqual([
+        ["a", ["claude-opus-5-5"], "ready"],
+        ["b", undefined, "spent"],
+    ]);
+    expect(capacity.refusals).toEqual([refused]);
+});
+
 test("a provider failing turns says so, and is judged again when it is next tried", async () => {
     const retryAt = now + 30_000;
     const capacity = await providerCapacity(
         deps({
             accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({}) }),
-            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), switchOffs: async () => ({}) }),
+            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), offPlan: async () => [], switchOffs: async () => ({}) }),
         }),
         "claude",
         now,
@@ -104,6 +129,7 @@ test("a window that listens hears a provider's capacity on every change and agai
             accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ a: reading(40, later), b: reading(100, reopen) }) }),
             providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
                 onFile: async () => ({ claude: [{ ...refused, resetsAt: reopen }] }),
+                offPlan: async () => [],
                 switchOffs: async () => ({}),
                 onChange: () => () => undefined,
             }),

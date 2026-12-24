@@ -80,6 +80,9 @@ export type TurnInput = AgentTurn & {
     // Set by POST /agent alone, from the house rule and the composer's pill (seal/seal-birth.ts); read only by the turn
     // that opens the conversation.
     readonly seal?: Seal;
+    // The person's standing pick this turn was routed past, by when it was made, and whether its account is that pick's
+    // (conversations/registry/pick/standing-pick.ts onStandingPick, its only writer). `begin` spends the pick it names.
+    readonly pick?: { readonly at: number; readonly account?: true };
 };
 
 /* A RE-MINT'S OWN RE-RUN IS RE-MINTED AGAIN ONCE IT HAS RUN. The guard against replaying a dead credential used to

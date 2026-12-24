@@ -9,7 +9,7 @@ import { memoryProviderRefusalStore } from "../../../usage/provider-refusals.js"
 import { recordingLogger } from "../../../harness/route-fakes.testing.js";
 import { recordingTurnStores, services } from "../../../harness/route-services.testing.js";
 import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
-import { providerOutage, recordProviderFailure, recordProviderSuccess } from "../../providers/provider-health.js";
+import { providerOutage, recordProviderFailure, recordProviderSuccess } from "../../../usage/serviceability/provider-health.js";
 import type { FailureWrite } from "./classify-failure.js";
 import { beginPulse, endPulse } from "../turn/turn-pulse.js";
 import {
@@ -164,7 +164,7 @@ describe("the first answer", () => {
         const opus = spentOn("claude-opus-5-5", "acct");
         const { deps, ledger } = await onFile({}, "cursor", [forbidden, spentOn("composer-2.5", "acct"), opus]);
         providerAnswered(deps, "cursor", "acct", "composer-2.5", ASKED);
-        await waitFor(async () => expect(await ledger.onFile()).toEqual({ cursor: [opus] }), SETTLES);
+        await waitFor(async () => expect(await ledger.onFile()).toMatchObject({ cursor: [opus] }), SETTLES);
     });
 
     test("with no model named leaves a model's spent allowance standing", async () => {
@@ -172,7 +172,7 @@ describe("the first answer", () => {
         const { deps, ledger } = await onFile({}, "codex", [sol]);
         providerAnswered(deps, "codex", undefined, "", ASKED);
         await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(await ledger.onFile()).toEqual({ codex: [sol] });
+        expect(await ledger.onFile()).toMatchObject({ codex: [sol] });
     });
 
     test("logs each settle that fails under its own name", async () => {
@@ -245,7 +245,7 @@ describe("an answer on a model that shares its allowance", () => {
         const opus = spentOn("claude-opus-4-6", "acct");
         const { deps, ledger } = await onFile({ acct: plan }, "claude", [spentOn("claude-sonnet-4-6", "acct"), opus]);
         providerAnswered(deps, "claude", "acct", "claude-haiku-4-5", ASKED);
-        await waitFor(async () => expect(await ledger.onFile()).toEqual({ claude: [opus] }), SETTLES);
+        await waitFor(async () => expect(await ledger.onFile()).toMatchObject({ claude: [opus] }), SETTLES);
     });
 
     test("settles nothing more where a routed provider's readings disagree, or nothing is read", async () => {
@@ -270,7 +270,7 @@ describe("an answer on a model that shares its allowance", () => {
         providerAnswered(unread.deps, "codex", "codex-subscription", "gpt-6-luna", ASKED);
         await new Promise((resolve) => setTimeout(resolve, 50));
         for (const { ledger } of [split, unread]) {
-            expect(await ledger.onFile()).toEqual({ codex: [sol] });
+            expect(await ledger.onFile()).toMatchObject({ codex: [sol] });
         }
     });
 });
@@ -316,19 +316,19 @@ describe("a classification's writes", () => {
     const all: FailureWrite[] = [
         { kind: "provider-refusal", provider: "cursor", refusal: { at: 1, kind: "limit", message: "spent", account: "acct", model: "m" } },
         { kind: "headroom-refresh", options: { scope: { providers: ["cursor"], account: "acct" }, maxAgeMs: 0 } },
-        { kind: "model-refusal", provider: "cursor", model: "m", refusal: { at: 1, message: "not covered" } },
+        { kind: "provider-refusal", provider: "cursor", refusal: { at: 1, kind: "plan", message: "not covered", account: "acct", model: "m" } },
         { kind: "seat-refusal", account: "acct", reason: "switched off" },
     ];
 
-    test("each reach their own store", async () => {
+    test("each reach the store that keeps them, a model off the plan the same ledger as a spent allowance", async () => {
         const { deps, writes } = recorded();
         performFailureWrites(deps, all);
         await waitFor(() => expect(writes.seatsRefused).toHaveLength(1), SETTLES);
         expect(writes.providerRefusals).toStrictEqual([
             { provider: "cursor", refusal: { at: 1, kind: "limit", message: "spent", account: "acct", model: "m" } },
+            { provider: "cursor", refusal: { at: 1, kind: "plan", message: "not covered", account: "acct", model: "m" } },
         ]);
         expect(writes.headroomRefreshes).toStrictEqual([{ scope: { providers: ["cursor"], account: "acct" }, maxAgeMs: 0 }]);
-        expect(writes.modelRefusals).toStrictEqual([{ provider: "cursor", model: "m", refusal: { at: 1, message: "not covered" } }]);
         expect(writes.seatsRefused).toStrictEqual([{ account: "acct", reason: "switched off" }]);
     });
 
@@ -336,12 +336,11 @@ describe("a classification's writes", () => {
         const base = services();
         const { deps, writes, lines } = recorded({
             providerRefusals: { ...base.providerRefusals, record: rejecting },
-            modelRefusals: { refused: async () => new Set(), record: rejecting, forget: async () => [] },
             claudeSeats: { ...base.claudeSeats, refuse: rejecting },
         });
         performFailureWrites(deps, all);
         await waitFor(() => expect(warnings(lines)).toHaveLength(3), SETTLES);
-        expect(warnings(lines)).toStrictEqual(["provider refusal: write failed", "model refusal: write failed", "claude account: could not record the entitlement refusal"]);
+        expect(warnings(lines)).toStrictEqual(["provider refusal: write failed", "provider refusal: write failed", "claude account: could not record the entitlement refusal"]);
         expect(writes.headroomRefreshes).toStrictEqual([{ scope: { providers: ["cursor"], account: "acct" }, maxAgeMs: 0 }]);
     });
 });
@@ -355,7 +354,7 @@ describe("a spent allowance's refusal", () => {
         });
         beginPulse({ conversationId: "runout-child", turnId: "t-1", provider: "codex", harness: "native", model: "gpt-6.1-sol", startedAt: 1 });
         try {
-            performFailureWrites(deps, [{ kind: "provider-refusal", provider: "codex", refusal: { at: 5, kind: "limit", message: "spent", model: "gpt-6.1-sol" } }]);
+            performFailureWrites(deps, [{ kind: "provider-refusal", provider: "codex", refusal: { at: 5, kind: "limit", message: "spent", account: undefined, model: "gpt-6.1-sol" } }]);
             await waitFor(() => expect(recordedRunOuts).toHaveLength(1), SETTLES);
             expect(recordedRunOuts).toStrictEqual([{ provider: "codex", runOut: { at: 5, models: { "gpt-6.1-sol": 1 } } }]);
         } finally {
@@ -370,7 +369,7 @@ describe("a spent allowance's refusal", () => {
             beginPulse({ conversationId: account, turnId: account, provider: "claude", harness: "native", account, model: "opus", startedAt: 1 });
         }
         try {
-            performFailureWrites(deps, [{ kind: "provider-refusal", provider: "claude", refusal: { at: 5, kind: "limit", message: "spent", account: "a" } }]);
+            performFailureWrites(deps, [{ kind: "provider-refusal", provider: "claude", refusal: { at: 5, kind: "limit", message: "spent", account: "a", model: undefined } }]);
             // The refused runtime can finish while the account readings are still loading.
             endPulse("a", "a");
             await waitFor(() => expect(recordedRunOuts).toHaveLength(1), SETTLES);
@@ -384,8 +383,18 @@ describe("a spent allowance's refusal", () => {
     test("notes nothing for a refused credential", async () => {
         const recordedRunOuts: unknown[] = [];
         const { deps } = recorded({ runOuts: { read: async () => ({}), record: async (_provider, runOut) => void recordedRunOuts.push(runOut) } });
-        performFailureWrites(deps, [{ kind: "provider-refusal", provider: "claude", refusal: { at: 5, kind: "auth", message: "revoked", account: "acct" } }]);
+        performFailureWrites(deps, [{ kind: "provider-refusal", provider: "claude", refusal: { at: 5, kind: "auth", message: "revoked", account: "acct", model: undefined } }]);
         await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(recordedRunOuts).toStrictEqual([]);
+    });
+
+    // No window ran out: the plan never had the model.
+    test("notes nothing for a model the plan lacks", async () => {
+        const recordedRunOuts: unknown[] = [];
+        const { deps, writes } = recorded({ runOuts: { read: async () => ({}), record: async (_provider, runOut) => void recordedRunOuts.push(runOut) } });
+        performFailureWrites(deps, [{ kind: "provider-refusal", provider: "claude", refusal: { at: 5, kind: "plan", message: "not covered", account: "acct", model: "opus" } }]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(writes.providerRefusals).toHaveLength(1);
         expect(recordedRunOuts).toStrictEqual([]);
     });
 });

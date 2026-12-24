@@ -1,6 +1,7 @@
 // An account pressed in Usage left, over a real selection (ComposerSelection): where the chat's next turn lands, what it
 // asks the daemon to move, and when the press waits.
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import type { ContextUsage } from "@intentic/sandbox-contract/events/requests";
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
@@ -34,10 +35,9 @@ const CLAUDE_SESSION: SessionRef = { id: `s-1`, provider: `claude`, account: `a1
 
 const chatOf = () => {
     const live = reactive({ streaming: false, generating: false });
-    const moved: string[] = [];
     const transcript = new TranscriptView(() => undefined, unstubbed<TranscriptHost>(`transcriptHost`, {}));
     const box = ref<string | undefined>();
-    const turn = { streaming: computed(() => live.streaming), generating: computed(() => live.generating), moveAccount: (id: string) => void moved.push(id) };
+    const turn = { streaming: computed(() => live.streaming), generating: computed(() => live.generating) };
     const host = {
         conversationId: `c-1`,
         error: ref<string | null>(null),
@@ -53,7 +53,10 @@ const chatOf = () => {
         peek: ref(true),
     };
     const selection = new ComposerSelection(host);
-    return { live, host, moved, chat: { selection, turn, box } };
+    // Each pick told to the sandbox, as it then stood.
+    const told: ResumeRouting[] = [];
+    jest.spyOn(selection.teller, `tell`).mockImplementation(() => void told.push(selection.followRouting.value));
+    return { live, host, told, chat: { selection, turn, box } };
 };
 
 beforeEach(() => {
@@ -81,33 +84,35 @@ beforeEach(() => {
 });
 
 it(`moves among the provider's own accounts and leaves the model alone`, async () => {
-    const { chat, host, moved } = chatOf();
+    const { chat, host, told } = chatOf();
     chat.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-sonnet-5` } });
     host.session.value = CLAUDE_SESSION;
     host.registered.value = true;
+    told.length = 0;
 
     expect(modelWith(chat, { provider: `claude`, account: `a2` })).toBeUndefined();
     await pickSignIn(chat, { provider: `claude`, account: `a2` });
 
     expect([chat.selection.model.value, signInOn(chat)]).toEqual([`claude-sonnet-5`, { provider: `claude`, account: `a2` }]);
-    expect(moved).toEqual([`a2`]);
+    expect(told).toMatchObject([{ agent: `claude`, model: `claude-sonnet-5`, account: `a2` }]);
 });
 
-// The daemon still holds the conversation on the old provider: an account of the new one asked of it as a move would pin
-// it onto that provider's turn (selectionReducer movesAmong).
-it(`takes another provider's account with the model last picked there, and asks the daemon to move nothing`, async () => {
+// An account belongs to its provider: told apart from the move to it, it was once pinned on the old provider's turn (2026-12-17).
+it(`takes another provider's account with the model last picked there, and tells the sandbox the two as one`, async () => {
     turnDefaults.models.value = { ...turnDefaults.models.value, claude: `claude-sonnet-5` };
-    const { chat, host, moved } = chatOf();
+    const { chat, host, told } = chatOf();
     chat.selection.apply({ kind: `selectModel`, pick: { provider: `codex`, value: `gpt-6` } });
     host.session.value = { id: `s-2`, provider: `codex`, account: undefined, harness: `native` };
     host.registered.value = true;
     expect(signInOn(chat)).toEqual({ provider: `codex`, account: undefined });
+    told.length = 0;
 
     expect(modelWith(chat, { provider: `claude`, account: `a2` })).toBe(`Claude Sonnet 5`);
     await pickSignIn(chat, { provider: `claude`, account: `a2` });
 
     expect([chat.selection.model.value, signInOn(chat)]).toEqual([`claude-sonnet-5`, { provider: `claude`, account: `a2` }]);
-    expect(moved).toEqual([]);
+    expect(told.at(-1)).toMatchObject({ agent: `claude`, harness: `native`, model: `claude-sonnet-5`, account: `a2` });
+    expect(told.filter((pick) => pick.account === `a2` && pick.agent !== `claude`)).toEqual([]);
 });
 
 it(`picks a subscription by its provider alone, naming none of the accounts it spreads turns over`, async () => {

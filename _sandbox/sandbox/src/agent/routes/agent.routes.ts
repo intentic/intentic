@@ -4,6 +4,8 @@ import { agentContract } from "@intentic/sandbox-contract/contracts/agent.contra
 import { type AgentRunSchema, type ConversationQueue, DEFAULT_PROVIDER, type FreshOf, type MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
+import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { speakerVoice } from "@intentic/sandbox-contract/schemas/speaker";
 import { type AuditNote, noteAudit } from "../../audit/audit-http.js";
 import { implement, ORPCError } from "@orpc/server";
@@ -22,6 +24,7 @@ import { speakerOf, spokenBy } from "../../seams/turn-speaker.js";
 import { recordIfExtensionOpens } from "../../extensions/runtime/extension-conversations.js";
 import { type AgentDoorCaller, callerAtAgentDoor } from "../../extensions/backend/caller-assertion.js";
 import { extensionRunRouting } from "../../extensions/runtime/extension-run-routing.js";
+import { onStandingPick } from "../../conversations/registry/pick/standing-pick.js";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { liveRunOf, turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { runToAttach } from "./next-run.js";
@@ -201,16 +204,23 @@ export const sayAtAgentDoor = async (services: Services, received: OrpcContext, 
     // A client composes only the land-conflict errand (the editor's own words); every other errand is the sandbox's,
     // so a request naming one would pass its sender's words off as the sandbox's. The opening answer to whether
     // work lands by itself is a maintainer's alone, as `agents.autoLand` is: a collaborator's work waits for a land.
-    const { errand, continues, conversationAutoLand: _opening, draft, private: _private, ...asked } = withBranchFolder(input);
-    // A Continue carries no words, so it skips the queue, which holds words: it starts the turn or is refused.
+    const { errand, continues, offer, carry, handoff, conversationAutoLand: _opening, draft, private: _private, ...asked } = withBranchFolder(input);
+    // A Continue carries no words, so it skips the queue, which holds words: it starts the turn or is refused. One that
+    // names the offer it takes goes only while the card still makes that offer.
     if (continues === true) {
-        const started = await carryOnTurn(services, {
-            ...asked,
-            conversationId,
-            ...spokenBy(speaker),
-            ...opt("areas", areasOf(context.identity)),
-            ...opt("runAs", runAsOf(context.principal)),
-        });
+        if (offer !== undefined && offer !== offerOf(services.agents.get(conversationId)?.chat, "continue")?.id) {
+            throw new ORPCError("CONFLICT", { message: CONTINUE_MOVED_ON });
+        }
+        const started = await carryOnTurn(
+            services,
+            {
+                ...onStandingPick({ ...asked, conversationId }, services.agents.entry(conversationId)),
+                ...spokenBy(speaker),
+                ...opt("areas", areasOf(context.identity)),
+                ...opt("runAs", runAsOf(context.principal)),
+            },
+            { ...opt("carry", carry), ...opt("handoff", handoff) },
+        );
         if (started === undefined) {
             throw new ORPCError("CONFLICT", { message: "a turn is already running in that conversation" });
         }

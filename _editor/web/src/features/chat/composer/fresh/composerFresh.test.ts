@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import { computed, ref, shallowRef } from "vue";
 import { conversationView } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
@@ -57,9 +58,10 @@ it(`is not offered where starting fresh does not pay, over a command, or while s
 });
 
 it(`leaves the question to a held turn that already asks how the conversation goes on`, () => {
-    const { chat, fresh } = pill();
+    const { chat, card, fresh } = pill();
     chat.draft.value = `continue`;
-    chat.pickUp.value = { reason: `limit`, held: { ran: true, handoff: { suggested: `trim`, basis: `size` } } };
+    const ending = { reason: `limit`, held: { ran: true, handoff: { suggested: `trim`, basis: `size` } } } as const;
+    card.value = { ...LARGE, status: `error`, chat: chatStateOf({ status: `error`, ending, continues: { id: `r1` } }) };
     expect(fresh.shown.value).toBe(false);
 });
 

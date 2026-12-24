@@ -2885,7 +2885,7 @@ describe(`opening a session whose last turn stopped short`, () => {
 
         await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
         // `stopped` and nothing more: a bare record says the turn didn't finish and nothing else.
-        await waitFor(() => expect(conversation.pickUp.value).toEqual({ reason: `stopped` }));
+        await waitFor(() => expect(conversation.recordedEnding.value).toEqual({ reason: `stopped` }));
     });
 
     // A spent-allowance ending is a wait, not a crash: the daemon holds the turn, so the offer must read as a held
@@ -2898,7 +2898,7 @@ describe(`opening a session whose last turn stopped short`, () => {
 
         await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
         // Seconds on the wire, milliseconds here: pick-up compares every instant against Date.now().
-        await waitFor(() => expect(conversation.pickUp.value).toEqual({ reason: `limit`, readyAt: 4_200_000, held: { ran: false } }));
+        await waitFor(() => expect(conversation.recordedEnding.value).toEqual({ reason: `limit`, readyAt: 4_200_000, held: { ran: false } }));
     });
 
     // A booking the daemon already made rides the record as its own instant, so a tab reopened hours later counts down
@@ -2911,7 +2911,7 @@ describe(`opening a session whose last turn stopped short`, () => {
 
         await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
         await waitFor(() =>
-            expect(conversation.pickUp.value).toEqual({
+            expect(conversation.recordedEnding.value).toEqual({
                 reason: `limit`,
                 readyAt: 9_000_000,
                 nextAt: 9_000_000,
@@ -2928,7 +2928,7 @@ describe(`opening a session whose last turn stopped short`, () => {
         hydrateOnce(conversation);
 
         await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        expect(conversation.pickUp.value).toBeUndefined();
+        expect(conversation.recordedEnding.value).toBeUndefined();
     });
 
     for (const forward of [false, true]) {
@@ -2955,19 +2955,19 @@ describe(`opening a session whose last turn stopped short`, () => {
 
             const conversation = openAgentConversation({ id: `finished-after-limit-${forward}`, provider: `codex`, harness: `native` });
             hydrateOnce(conversation);
-            await waitFor(() => expect(conversation.pickUp.value).toEqual({ reason: `limit`, readyAt: 9_000_000, nextAt: 9_000_000, booked: true, held: { ran: true } }));
+            await waitFor(() => expect(conversation.recordedEnding.value).toEqual({ reason: `limit`, readyAt: 9_000_000, nextAt: 9_000_000, booked: true, held: { ran: true } }));
             await new Promise((resolve) => setTimeout(resolve, 0));
 
             // The browser slept through the entire resumed run: no attach ever cleared the old offer.
             finished = true;
             refreshAfterSleep(conversation);
             await waitFor(() => expect(conversation.transcript.messages.value.map((message) => message.text)).toEqual([...STOPPED.messages.map((row) => row.text), finishedRows[0]!.text]));
-            expect(conversation.pickUp.value).toBeUndefined();
+            expect(conversation.recordedEnding.value).toBeUndefined();
             expect(conversation.turn.streaming.value).toBe(false);
             expect(daemon.mock.calls.filter(([procedure]) => procedure === `agent.resume` || procedure === `agent.run`)).toEqual([]);
         });
 
-        it(`keeps a newer local turn's limit when an older ${forward ? `forward read` : `page read`} answers without an ending`, async () => {
+        it(`takes no ending from ${forward ? `a forward read` : `a page read`} that left before a newer turn ran here`, async () => {
             const rows = STOPPED.messages.map((row, index) => ({ ...row, rowId: `row-${index}` }));
             const answer = Promise.withResolvers<unknown>();
             let reads = 0;
@@ -2984,19 +2984,20 @@ describe(`opening a session whose last turn stopped short`, () => {
             });
             const conversation = openAgentConversation({ id: `newer-limit-${forward}`, provider: `codex`, harness: `native` });
             hydrateOnce(conversation);
-            await waitFor(() => expect(conversation.pickUp.value).toEqual({ reason: `stopped` }));
+            await waitFor(() => expect(conversation.recordedEnding.value).toEqual({ reason: `stopped` }));
             await new Promise((resolve) => setTimeout(resolve, 0));
 
             refreshAfterSleep(conversation);
             await waitFor(() => expect(reads).toBe(2));
             runningTurn(conversation.turn);
-            conversation.failures.apply({ kind: `error`, code: `rate_limit`, message: `Usage limit reached.`, resetsAt: 12_000, held: { ran: true } });
+            // What a turn beginning does (TurnClient.beginTurn).
+            conversation.recordedEnding.value = undefined;
             conversation.turn.phase.value = { kind: `idle`, accepted: true };
-            const page = { messages: forward ? [] : rows, from: forward ? 2 : 0, more: forward };
+            const page = { messages: forward ? [] : rows, from: forward ? 2 : 0, more: forward, ending: { reason: `stopped` } };
             answer.resolve(forward ? { ...page, through: 2, continuous: true } : page);
 
             await waitFor(() => expect(conversation.transcript.refresh.value).toBeUndefined());
-            expect(conversation.pickUp.value).toEqual({ reason: `limit`, readyAt: 12_000_000, held: { ran: true } });
+            expect(conversation.recordedEnding.value).toBeUndefined();
         });
     }
 
@@ -3004,25 +3005,11 @@ describe(`opening a session whose last turn stopped short`, () => {
         daemonAnswers((procedure) => (procedure === `sessions.get` ? Promise.resolve({ messages: STOPPED.messages }) : undefined));
         const conversation = openAgentConversation({ id: `sdk-session-fallback`, provider: `codex`, harness: `native` });
         conversation.session.value = { id: `sdk-session`, provider: `codex`, harness: `native`, account: undefined };
-        conversation.pickUp.value = { reason: `limit`, held: { ran: true } };
+        conversation.recordedEnding.value = { reason: `limit`, held: { ran: true } };
 
         hydrateOnce(conversation);
         await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        expect(conversation.pickUp.value).toEqual({ reason: `limit`, held: { ran: true } });
-    });
-
-    // A pickUp the stream already armed outranks the record: it knows the turn is held and the reset instant, which a
-    // flattened `stopped` would lose.
-    it(`keeps what the stream armed instead of flattening it to a bare stop`, async () => {
-        daemonReads(STOPPED);
-
-        const conversation = openAgentConversation({ id: `stopped-on-a-limit`, provider: `claude`, harness: `native` });
-        const spent = { reason: `limit`, readyAt: 4_000, held: { ran: true } } as const;
-        conversation.pickUp.value = spent;
-        hydrateOnce(conversation);
-
-        await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        expect(conversation.pickUp.value).toEqual(spent);
+        expect(conversation.recordedEnding.value).toEqual({ reason: `limit`, held: { ran: true } });
     });
 
     it(`refuses to offer a continuation over a transcript that never painted`, async () => {
@@ -3034,7 +3021,7 @@ describe(`opening a session whose last turn stopped short`, () => {
         await waitFor(() => expect(daemon.mock.calls.some(([procedure]) => procedure === `agents.transcript`)).toBe(true));
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(conversation.transcript.messages.value).toHaveLength(0);
-        expect(conversation.pickUp.value).toBeUndefined();
+        expect(conversation.recordedEnding.value).toBeUndefined();
     });
 });
 

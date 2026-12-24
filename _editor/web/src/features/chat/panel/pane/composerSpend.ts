@@ -29,7 +29,7 @@ export interface SpendReadings {
 const nameServingAccount = (view: ConversationView): void => {
     const { selection } = view.conversation.value;
     const account = selection.servingAccount.value?.id;
-    if (account !== undefined && !(selection.state.value.accountPicked && selection.account.value === account)) {
+    if (account !== undefined && selection.state.value.pickedAccount !== account) {
         selection.apply({ kind: `selectAccount`, account });
     }
 };

@@ -63,7 +63,7 @@ const props = defineProps<{
 // Enter do the same. `continued` is no press: the reset below has continued the turn itself, and the pane only follows it.
 const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continueAtReopen"): void; (event: "continued"): void }>();
 
-const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn } = usePaneView();
+const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn, continueOn, pressed } = usePaneView();
 const continuing = computed(() => conversation.value.turn.continuing.value);
 const { reachable } = useSandbox();
 const { mobile } = useDevice();
@@ -75,7 +75,7 @@ const counting = computed(
     () =>
         props.visible &&
         pickUp.value !== undefined &&
-        (pickUp.value.readyAt !== undefined || pickUp.value.nextAt !== undefined || props.spentUntil !== undefined),
+        (pickUp.value.readyAt !== undefined || pickUp.value.nextAt !== undefined || pickUp.value.coolUntil !== undefined || props.spentUntil !== undefined),
 );
 const now = useNow(() => counting.value);
 
@@ -283,9 +283,6 @@ const chosen = (next: TurnBreakPolicy): void => {
     if (wall === undefined) {
         return;
     }
-    // The outage is the one ending with a second party already retrying it: this window has to start (or stop) watching
-    // for the run the daemon brings back, or a resumed turn streams into nothing.
-    conversation.value.failures.watchOutage(next === `retry`);
     // The daemon books a move only as a refusal lands, so choosing it afterwards would otherwise just leave the turn
     // waiting for the reset under a pill that says "Move": the answer promises a move at once, so this one moves now,
     // keeping the session by the daemon's own rule (sibling-account.ts bookLimitMove).
@@ -344,7 +341,7 @@ const useLimitReset = async (): Promise<void> => {
     }
     // Taken now, while this strip is the chat's: the run outlives it.
     const chat = conversation.value;
-    const from = { pickUp: pickUp.value };
+    const from = pressed();
     const ended = await reset.run(limitResetRun(() => claimAndContinue(chat, id, from)));
     // The turn is going again already; what is left is the pane's, keeping it in view, if this strip is still drawn.
     if (ended?.state === `done` && ended.value?.result === `reset`) {
@@ -369,16 +366,16 @@ watch(
     },
 );
 
-// One daemon command (switchAccount) moves the conversation and re-runs the held turn on the new credential. `carry`
-// keeps the provider session (re-reads once, cold); fresh reseeds from the record (a short hand-off, and anything not
-// recorded is lost). Where no held turn is this sandbox's to move (nothing held, another box), the pick then the press.
+// The same Continue, on the account picked with it. `carry` keeps the provider session (re-reads once, cold); fresh
+// reseeds from the record (a short hand-off, and anything not recorded is lost). Where the turn is not this sandbox's to
+// move (another box, an older sandbox holding nothing), the pick then the press.
 const continueOnFallback = async (carry: boolean, way?: HandoffMode): Promise<void> => {
     const target = fallback.value;
     if (target === undefined || !reachable.value || continuing.value) {
         return;
     }
     waysOpen.value = false;
-    if (await conversation.value.turn.continueOn(target.id, carry, way)) {
+    if (await continueOn(target.id, carry, way)) {
         return;
     }
     conversation.value.selection.apply({ kind: `selectAccount`, account: target.id });

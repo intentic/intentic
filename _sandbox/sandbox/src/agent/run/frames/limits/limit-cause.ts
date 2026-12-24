@@ -50,6 +50,20 @@ import { withClause } from "../frame-clause.js";
 export const routedTurn = (provider: AgentProvider, harness: AgentHarness): boolean =>
     KeyedProviderSchema.safeParse(provider).success && loopDoor(provider, harness) === undefined;
 
+/* A TRANSLATOR-ROUTED TURN NAMES NO ACCOUNT; EACH OF ITS REQUESTS DOES. The daemon's gateway places every request on one
+   account and files a spent allowance under the account that gave it (translator-gateway.ts), so a turn refused after
+   the gateway filed one for its model files no second copy under no account: that copy stood over every account of the
+   provider, and their verdicts flip-flopped with each reading (2026-11-08). What rides as the turn's account is a label
+   (Codex's "codex-subscription"), the key of no reading: filed under it, a refusal was read as one for an account since
+   disconnected ("gone", refusalVerdict) and its re-read, scoped to that label, read nothing (2026-10-13). So a routed
+   refusal the gateway did not file (a request it had no account to pin to) is filed under no account: it stands over
+   the provider's accounts until a reading after it shows room, and its re-read covers them all.
+   A loop that signs in through a door of its own (Grok Build, Kimi CLI) is not routed: the turn ran on that sign-in, so
+   its refusal is filed under it, or a spent first sign-in would read like every other and keep taking the turns. */
+/** The account a refusal is filed under: the one the turn ran on, or none where the gateway placed its requests. */
+export const refusingAccount = (provider: AgentProvider, harness: AgentHarness, account: string | undefined): string | undefined =>
+    routedTurn(provider, harness) ? undefined : account;
+
 /**
  * The model a refusal is filed under: the one the turn ran, except a spent allowance on a provider whose models all spend
  * one allowance (Devin's), which holds every model of the account and so is filed under none.

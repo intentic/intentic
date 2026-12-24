@@ -105,6 +105,3 @@ export const limitBooking = (held: HeldRecord | undefined, policy: TurnBreakPoli
 
 /** The reopen (epoch s) the card states for a limit hold's route, by its reading; undefined for any other hold. */
 export const heldReopen = (held: HeldRecord | undefined): number | undefined => (held?.reason === "limit" ? readingOf(held).reopensAt : undefined);
-
-/** Where a limit hold's booked move goes as the records read now, whatever the answer; undefined with no move or no room. */
-export const heldMoving = (held: HeldRecord): string | undefined => (held.move === undefined ? undefined : readingOf(held).moveTo);

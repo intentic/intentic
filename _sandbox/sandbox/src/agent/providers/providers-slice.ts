@@ -20,7 +20,6 @@ import type { ProviderDeps, RuntimeAdapters } from "../../runtimes/runtime-table
 import { localTolerantFetch } from "../../system/tls/local-tls.js";
 import type { AccountUsageStore } from "../../usage/account-usage.js";
 import type { HeadroomService } from "../../usage/headroom.js";
-import { fileModelRefusalStore, modelRefusalsDocument, type ModelRefusalStore } from "../../usage/model-refusals.js";
 import type { AgentExecutionContext } from "../../workload/agent-execution.js";
 import { entitlementRefusalsDocument, fileEntitlementHistory } from "../../usage/entitlement-history.js";
 import { fileProviderRefusalStore, providerRefusalsDocument, type ProviderRefusalStore } from "../../usage/provider-refusals.js";
@@ -96,10 +95,9 @@ export interface ProvidersSlice {
     readonly accountUsage: AccountUsageStore;
     // Coalesced headroom reads across every provider behind one refresh, triggered by events, pushed on /events.
     readonly headroom: HeadroomService;
-    // Last time each provider refused a turn outright; the observed counterpart to the polled headroom snapshot.
+    // Every time a provider refused a turn outright, of an account, its allowance or one model its plan lacks; the observed
+    // counterpart to the polled headroom snapshot.
     readonly providerRefusals: ProviderRefusalStore;
-    // Which models this sandbox was refused on, finer-grained than providerRefusals; the picker drops them.
-    readonly modelRefusals: ModelRefusalStore;
     // When each pool of each provider last ran out, and under how many of this sandbox's agents: the rate beside the
     // figure left that a parent fanning out reads (usage/run-outs.ts).
     readonly runOuts: RunOutStore;
@@ -143,7 +141,7 @@ export const createProvidersSlice = ({ historyRoot, conversations, whole, ...bui
             syncing = undefined;
         });
     };
-    // The refusal stores decide what a picker skips; each change they make is logged, through the finished
+    // The refusal ledger decides what a picker skips; each change it makes is logged, through the finished
     // services' logger, resolved when a line is written since this slice is built before it is handed back.
     const log = (fields: Record<string, unknown>, message: string): void => whole().logger.info(fields, message);
     const endpointToolCalls = createEndpointToolCalls(join(built.authRoot, "endpoints", "tool-calls"), { fetchImpl: localTolerantFetch, log });
@@ -162,7 +160,6 @@ export const createProvidersSlice = ({ historyRoot, conversations, whole, ...bui
             }),
             () => poolSignalDepsOf(whole()),
         ),
-        modelRefusals: fileModelRefusalStore(join(historyRoot, modelRefusalsDocument.path), { log }),
         runOuts: fileRunOutStore(join(historyRoot, runOutsDocument.path)),
         burnRates: createBurnRates({ path: join(historyRoot, burnRatesDocument.path), log: fileReadingsLog(join(historyRoot, readingsLogDocument.path)) }),
         providerCatalogs: providerCatalogsOf(built.providerModules, whole),

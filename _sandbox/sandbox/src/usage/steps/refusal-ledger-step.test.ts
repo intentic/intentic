@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
-import type { StepContext } from "../store/evolution/state-steps.js";
+import type { StepContext } from "../../store/evolution/state-steps.js";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { memoryProviderRefusalStore } from "./provider-refusals.js";
+import { memoryProviderRefusalStore } from "../provider-refusals.js";
 import { refusalLedgerStep } from "./refusal-ledger-step.js";
 
 // The two copies a refusal used to be filed in beside the ledger (a routed model's bench, a plan-less account's run-outs
@@ -62,6 +62,21 @@ test("keeps what the ledger already holds over either retired copy, and settles 
     );
     expect(JSON.parse(plan?.writes.get(at("provider-refusals.json")) ?? "{}")).toEqual({ "codex:limit::gpt-6.1-sol": newer });
     expect(await refusalLedgerStep.plan(contextOver({ [at("provider-refusals.json")]: { "codex:limit::gpt-6.1-sol": newer } }))).toBeUndefined();
+});
+
+// Read by the shape the ledger had before 2026-12-23, one entry of the kind added since made the whole of it unreadable to
+// this step, and what is folded was written over everything on file.
+test("keeps a ledger already holding a model a plan was refused", async () => {
+    const lacked = { at: 1_850_000_000_000, kind: "plan", message: "not on your plan", account: "a", model: "claude-opus-5-5", until: 1_850_086_400_000 };
+    const revoked = { at: 1_850_000_000_000, kind: "auth", message: "revoked", account: "b", until: 1_850_604_800_000 };
+    const ledger = { "cursor:plan:a:claude-opus-5-5": lacked, "claude:auth:b:": revoked };
+    const plan = await refusalLedgerStep.plan(
+        contextOver({
+            [at("model-cooldowns.json")]: { "codex:gpt-6.1-sol": { until: 1_900_000_000_000, message: "spent" } },
+            [at("provider-refusals.json")]: ledger,
+        }),
+    );
+    expect(JSON.parse(plan?.writes.get(at("provider-refusals.json")) ?? "{}")).toMatchObject(ledger);
 });
 
 // 2026-10-21: a bench from before `since` was kept was filed as refused at its `until`, days ahead, and an answer settles

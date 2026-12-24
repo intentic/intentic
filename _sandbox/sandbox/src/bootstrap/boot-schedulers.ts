@@ -15,8 +15,9 @@ import { reportPeerMessageOutcome } from "../conversations/recall/fleet-message-
 import { onAccountReopened } from "../usage/serviceability/state-log.js";
 import { watchCapacity,nudgeCapacity } from "../usage/serviceability/capacity-watch.js";
 import { provideCapacityPorts } from "../usage/serviceability/capacity-feed.js";
-import { LOAD_AWARE_PLACEMENT, placementFor } from "../agent/providers/accounts/placement.js";
-import { providerDegraded } from "../agent/providers/provider-health.js";
+import { LOAD_AWARE_PLACEMENT } from "../agent/providers/accounts/placement.js";
+import { placementAsked } from "../agent/run/placement/remembered-account.js";
+import { providerDegraded } from "../usage/serviceability/provider-health.js";
 import { adoptChildTurn, childKillNote, childMovingOn } from "../agent/subagents/children.js";
 import { createProjectDelivery, type ProjectDeliveryDeps } from "../conversations/land/project-delivery.js";
 import { followProjectArrival } from "../git/remote/project-arrival.js";
@@ -525,7 +526,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     // by the one placement every turn takes (narrowed to one asker's loop and accounts for usage.placement), and whether
     // the provider itself is failing turns.
     shutdown.push(
-        provideCapacityPorts({ placementOf: (provider, model, narrow) => placementFor(services, provider, model, narrow), degradedOf: providerDegraded }),
+        provideCapacityPorts({ placementOf: placementAsked(services), degradedOf: providerDegraded }),
     );
     shutdown.push(inBackground("capacity-watch", () => watchCapacity(services)));
     // A turn starting or ending moves a load-aware placement: where the next unnamed turn would run is said again.

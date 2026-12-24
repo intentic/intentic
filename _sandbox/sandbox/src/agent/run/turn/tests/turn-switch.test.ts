@@ -25,6 +25,15 @@ test("an account switch on the same provider opens a fresh session", () => {
     expect(turnSwitchOf(before(), after(work), {})).toEqual({ segment: "account", profile: work, fresh: true });
 });
 
+// An account picked while the turn before ran takes that turn's session along (routing.ts carriedByPick), so nothing is
+// fresh about it; a session of some other name is not the recorded one.
+test("an account switch that goes on in the recorded session is not fresh", () => {
+    const work = { ...CLAUDE, account: "work" };
+    expect(turnSwitchOf(before(), after(work), ON_SESSION)).toEqual({ segment: "account", profile: work, fresh: false });
+    expect(turnSwitchOf(before(), after(work), { sessionId: "s-other" })?.fresh).toBe(true);
+    expect(turnSwitchOf(before(), after({ provider: "codex", harness: "native" }), ON_SESSION)?.fresh).toBe(true);
+});
+
 test("a loop switch on the same provider and account opens a fresh session", () => {
     const kimi: StoredProfile = { provider: "kimi", harness: "native", account: "k1" };
     const onOpenCode = { ...kimi, harness: "opencode" as const };

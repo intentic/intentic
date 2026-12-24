@@ -1,6 +1,6 @@
 import type { Services } from "../../../../composition.js";
 import { waitingOf } from "../../../../conversations/actor/conversation-queue.js";
-import { roomRefused } from "../../../../conversations/actor/conversation-next.js";
+import { roomRefused } from "../../../../conversations/actor/next/conversation-next.js";
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
 import { breakArmed } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { DueAt } from "../../../../workload/nudged-pass.js";

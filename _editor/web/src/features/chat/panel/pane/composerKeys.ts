@@ -65,7 +65,7 @@ export interface KeysHost {
 // An empty box can't take a newline but can take a recall, so the slot advertises whichever key is live.
 const composerHintOf = (host: KeysHost): ComputedRef<string> => {
     const { view, popovers, history } = host;
-    const { draft, turnStoppable, awaitingDecision } = view;
+    const { draft, turnStoppable, awaitingDecision, waitingOnYou } = view;
     const t = useT();
     const recallable = computed(() => draft.value === `` && history.value?.recallable === true);
     return computed(() => {
@@ -77,7 +77,7 @@ const composerHintOf = (host: KeysHost): ComputedRef<string> => {
         // While generating, the way out is the shortcut worth the slot: the only place Escape's meaning is learned. A
         // turn already ending has nothing left to stop. Live as the card says it too (ConversationView.turnStoppable), so
         // the key is taught for a turn this window is not attached to yet, never for a resume, which runs nothing to stop.
-        if (turnStoppable.value && view.ending.value === undefined && !awaitingDecision.value) {
+        if (turnStoppable.value && view.ending.value === undefined && !awaitingDecision.value && !waitingOnYou.value) {
             return t(`chat.chatPane.escToStop`);
         }
         // A draft that runs as a command sends nothing to the model, so say so before Enter, not after; one of the composer's
@@ -111,7 +111,7 @@ const composerHintOf = (host: KeysHost): ComputedRef<string> => {
 
 export const useComposerKeys = (host: KeysHost) => {
     const { view, popovers, history } = host;
-    const { draft, turnStoppable, awaitingDecision } = view;
+    const { draft, turnStoppable, awaitingDecision, waitingOnYou } = view;
 
     // True when recall consumed the key; claims nothing while text is selected, since arrows then collapse the
     // selection. Reads the live element, not the `caret` ref, which goes stale under an auto-repeating arrow.
@@ -178,7 +178,7 @@ export const useComposerKeys = (host: KeysHost) => {
             view.conversation.value.transcript.cancelEdit();
             return true;
         }
-        if (!turnStoppable.value || view.ending.value !== undefined || awaitingDecision.value || !host.reachable.value) {
+        if (!turnStoppable.value || view.ending.value !== undefined || awaitingDecision.value || waitingOnYou.value || !host.reachable.value) {
             return false;
         }
         view.stop();

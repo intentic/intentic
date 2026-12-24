@@ -1,5 +1,5 @@
 import type { ProviderDegraded } from "@intentic/sandbox-contract/schemas/providers/capacity";
-import { nudgeCapacity } from "../../usage/serviceability/capacity-watch.js";
+import { nudgeCapacity } from "./capacity-watch.js";
 
 // One backoff clock per provider, shared by every conversation stranded on it, not one per conversation. Waits escalate
 // with jitter, debounce to one failure per window, and clear on any successful request from anywhere. In-memory only: a

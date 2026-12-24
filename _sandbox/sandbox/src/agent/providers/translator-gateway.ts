@@ -2,7 +2,6 @@ import { providerHas } from "@intentic/sandbox-contract/models/providers/provide
 import type { Context } from "hono";
 import type { Logger } from "pino";
 import { answerCovers } from "@intentic/sandbox-contract/models/plan-pools";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { join } from "node:path";
 import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { parseJsonOr } from "@intentic/base/json";
@@ -16,6 +15,7 @@ import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/
 import { TRANSLATOR_GATEWAY_PATH } from "../../http/translator-gateway-url.js";
 import { defineSlice } from "../../seams/slice.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
+import type { AccountRefusalReport } from "../../usage/refusal-ends.js";
 import { checkAnswered } from "../../usage/drift/contradictions.js";
 import { namedReset } from "../../usage/reset-sentences.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
@@ -374,7 +374,7 @@ const fileRefusal = async (g: Gateway, asked: Pinnable, candidate: PinCandidate,
     const at = g.clock();
     const message = readableProviderText(refusal.text).slice(0, MESSAGE_CHARS);
     const resetsAt = namedReset(message, at) ?? namedReset(refusal.text, at);
-    const filed: ProviderRefusal = { at, kind: "limit", message, account: candidate.account, model: asked.model };
+    const filed: AccountRefusalReport = { at, kind: "limit", message, account: candidate.account, model: asked.model };
     if (isUnmeteredAllowanceText(message) || isUnmeteredAllowanceText(refusal.text)) {
         filed.unmetered = true;
     }

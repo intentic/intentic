@@ -3930,6 +3930,7 @@
             "memoryLow": "Der Sandbox-Speicher ist knapp.",
             "memoryLowShare": "Der Sandbox-Speicher ist knapp ({share}).",
             "turnRunning": "In dieser Unterhaltung läuft bereits ein Zug.",
+            "continueMovedOn": "Dieser Chat ist weitergegangen, seit dieses „Fortsetzen“ angezeigt wurde; es wurde nichts gestartet.",
             "refusedBack": "{reason} Ihre Nachricht ist wieder im Eingabefeld.",
             "resumed": {
                 "auth": "Anmeldung erneuert; dort weitergemacht, wo er aufhörte.",
@@ -5059,7 +5060,6 @@
         "turnFailures": {
             "installNewerEngine": "Installieren Sie eine neuere Engine unter Sandbox ▸ Umgebung ▸ Agenten-Engines.",
             "installNewerEngineFloor": "Installieren Sie eine neuere Engine unter Sandbox ▸ Umgebung ▸ Agenten-Engines ({floor} oder neuer).",
-            "renewalDidNotResume": "Anmeldung abgelehnt, der Zug hielt an. Erneut senden, um ihn aufzunehmen.",
             "signAgentIn": "Melden Sie diesen Agenten in seiner Zeile unter Verbindungen an (Anmelden)."
         },
         "turnBreak": {

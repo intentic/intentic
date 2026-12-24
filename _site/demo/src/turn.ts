@@ -7,6 +7,7 @@ import { DESK_FEATURED_ID, OCTOBER_AFTER, OCTOBER_BEFORE } from "./fixture/desk"
 import { CHECKOUT_LIB_AFTER, CHECKOUT_LIB_BEFORE, CHECKOUT_ROUTE } from "./fixture/workspace";
 import { PRICING_SHOT_PATH } from "./fixture/browserShots";
 import { demoMode, demoQuiet } from "./mode";
+import { runIdOf } from "./fixture/chats/chatFacts";
 import type { StreamSink } from "@intentic/contract-serve";
 
 // `/agent/attach`: rows on the head, then every patch and fact as it lands, folded by the same function the daemon uses
@@ -474,7 +475,7 @@ export const createRun = (conversationId: string, prompt: string, beats: readonl
     let seq = 0;
     const sinks = new Set<StreamSink<AttachFrame>>();
     let ended = false;
-    const id = `run_${conversationId}`;
+    const id = runIdOf(conversationId);
 
     const deliver = (entry: Entry): void => {
         for (const sink of sinks) {
@@ -568,14 +569,15 @@ const openOnPlan = (beats: readonly Beat[]): Beat[] => {
 };
 
 // Which script a featured conversation plays is the conversation's own: the desk's id names the desk's run.
-export const featuredRun = (conversationId: string, now: number): Run =>
+export const featuredRun = (conversationId: string, now: number, watch?: (event: AgentEvent) => void): Run =>
     conversationId === DESK_FEATURED_ID
-        ? createRun(conversationId, `Rewrite the October newsletter for the autumn sale. Shorter, and the 20% off has to be the first thing people read.`, plain(DESK_FEATURED), now)
+        ? createRun(conversationId, `Rewrite the October newsletter for the autumn sale. Shorter, and the 20% off has to be the first thing people read.`, plain(DESK_FEATURED), now, watch)
         : createRun(
               conversationId,
               `Add Stripe checkout to the pricing page: the CTA is already there, it just throws.`,
               demoMode.id === `hero` ? openOnPlan(plain(FEATURED)) : plain(FEATURED),
               now,
+              watch,
           );
 
 export const visitorRun = (conversationId: string, prompt: string, now: number, watch?: (event: AgentEvent) => void): Run =>

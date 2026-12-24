@@ -318,13 +318,20 @@ const benched = (cooling: NonNullable<ServiceFacts["cooling"]>, plan: AccountSta
    showed both Free ones full of room, the held turn was re-timed to now, and it went round again every two minutes
    (2026-11-19). So an account the source lists models for, without this one, is `blocked` with the `plan` fix for it,
    and for no other model. Judged only where some account of the provider lists the model under exactly this id: a
-   listing that names it otherwise (an alias, a thinking suffix) or none at all says nothing about any account. */
+   listing that names it otherwise (an alias, a thinking suffix) or none at all says nothing about any account.
+   An account the provider itself refused the model as off its plan (`refusedModels`) is off it whatever any listing says.
+   Until 2026-12-23 that refusal named no account and hid the model from all of them for a day; now that the others keep
+   offering it, an unnamed turn has to pass over the one that was refused. */
 const offPlan = (accounts: readonly ServiceFacts[], model: ModelRef | undefined): ((facts: ServiceFacts) => boolean) => {
-    const listed = (facts: ServiceFacts): facts is ServiceFacts & { readonly models: readonly string[] } => (facts.models?.length ?? 0) > 0;
-    if (model === undefined || !accounts.some((facts) => listed(facts) && facts.models.includes(model.id))) {
+    if (model === undefined) {
         return () => false;
     }
-    return (facts) => listed(facts) && !facts.models.includes(model.id);
+    const refused = (facts: ServiceFacts): boolean => facts.refusedModels?.includes(model.id) === true;
+    const listed = (facts: ServiceFacts): facts is ServiceFacts & { readonly models: readonly string[] } => (facts.models?.length ?? 0) > 0;
+    if (!accounts.some((facts) => listed(facts) && facts.models.includes(model.id))) {
+        return refused;
+    }
+    return (facts) => refused(facts) || (listed(facts) && !facts.models.includes(model.id));
 };
 
 const offPlanState = (model: ModelRef): AccountState => ({
@@ -544,8 +551,8 @@ export const bestWithRoom = <T extends RankedAccount>(entries: readonly T[]): T 
 /* WHEN THE CLOCK ALONE NEXT CHANGES A PROVIDER'S PICTURE, so whoever holds it judges again then rather than on its next
    read: a window resetting (or outliving the length it is trusted for), an account's reopening, a translator bench ending,
    a refusal's own instant or the stamped reset of the pool it was refused in, and a switch-off ageing out of the week
-   that ranks an account as flapping. A refusal's horizon is not here: the ledger forgets it on read and says so as it
-   does (provider-refusals.ts horizonWatch). Every instant at or before `now` is already judged. */
+   that ranks an account as flapping. A refusal's own end (`until`) is not here: the ledger forgets it on read and
+   says so as it does (provider-refusals.ts horizonWatch). Every instant at or before `now` is already judged. */
 
 /** The soonest instant after `now` at which the clock alone changes any verdict on these facts, in epoch ms. */
 export const capacityValidUntil = (

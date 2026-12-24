@@ -11,6 +11,7 @@ import { AFTER_RUNNING_TURN, goesFirst, heldBehindLimit, releaseHeldBy } from ".
 import { cardsParkedOn } from "../../../conversations/actor/parked-cards.js";
 import { forgetConversations } from "../../../conversations/registry/archive.js";
 import { conversationProfile, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
+import { onStandingPick } from "../../../conversations/registry/pick/standing-pick.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { Steer, TurnInput, TurnStarter, Unqueued, Unsaid, Unsteered } from "../../../seams/turn-starter.js";
@@ -177,10 +178,12 @@ const steerItem = async (services: Services, item: Omit<QueuedItem, "revision">)
     return steeredOr(await steerComposed(services, conversationId, steer));
 };
 
-// A person's turn as its sender asked for it, but on the session the daemon decides (sessionFor), never one it was sent.
+// A person's turn as its sender asked for it, what it left unnamed on what a person picked for it (standing-pick.ts), but
+// on the session the daemon decides (sessionFor), never one it was sent.
 const personTurn = (services: Services, turn: Turn): Turn => {
-    const { sessionId: _asked, ...rest } = turn;
-    return { ...rest, ...opt("sessionId", sessionFor(services, turn)) };
+    const picked = onStandingPick(turn, services.agents.entry(turn.conversationId));
+    const { sessionId: _asked, ...rest } = picked;
+    return { ...rest, ...opt("sessionId", sessionFor(services, picked)) };
 };
 
 // The turn a batch of waiting messages makes: the sandbox's alone on the session it continues; a person's words joined,
@@ -193,7 +196,7 @@ const turnOf = (services: Services, batch: readonly QueuedItem[]): Turn => {
     if (last.voice !== "person") {
         return onCurrentRouting(services, requestOf(last));
     }
-    const { prompt: _p, attachments: _a, mentions: _m, editorContext: _e, messageId: _i, sessionId: asked, ...routing } = requestOf(last);
+    const { prompt: _p, attachments: _a, mentions: _m, editorContext: _e, messageId: _i, sessionId: asked, ...routing } = onStandingPick(requestOf(last), services.agents.entry(last.turn.conversationId));
     const attachments = batch.flatMap((item) => item.turn.attachments ?? []);
     const mentions = [...new Set(batch.flatMap((item) => item.turn.mentions ?? []))].filter((path) => !attachments.includes(path));
     const editorContext = batch.find((item) => item.turn.editorContext !== undefined)?.turn.editorContext;

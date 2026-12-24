@@ -1,4 +1,7 @@
+import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
+import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
 import { activityOf, checklistOf, type Parked, permissionAskOf, type Progress } from "./progress.js";
 import type { Run } from "./run.js";
 import type { StoredConversation } from "./store.js";
@@ -57,6 +60,18 @@ const liveStatus = (live: LiveTurn): AgentSummary[`status`] => {
 const waitsOn = (live: LiveTurn | undefined, kind: Parked[`kind`]): boolean =>
     live !== undefined && [...live.progress.parked.values()].some((card) => card.kind === kind);
 
+// What the chat shows and which presses work, by the rule a sandbox states it with. Nothing here holds or books a turn,
+// so one that was stopped, cut or failed partway is carried on by a press alone, and one that failed on something to
+// repair first (an agent not signed in) offers none until that is done. A Continue is named by the turn it answers.
+const chatOf = (record: StoredConversation, live: LiveTurn | undefined, status: AgentSummary[`status`]): ChatState =>
+    chatStateOf({
+        status,
+        run: live?.run.id,
+        asks: live?.progress.parked.keys().next().value,
+        ending: status === `error` && failureCourseOf(record.failureCode) !== `carry` ? undefined : { reason: `stopped` },
+        continues: { id: `turn-${record.turns}` },
+    });
+
 // What only a running turn can say of its conversation.
 const liveFacts = (live: LiveTurn): Partial<AgentSummary> => {
     const facts: Partial<AgentSummary> = { startedAt: live.run.startedAt, run: live.run.id };
@@ -81,9 +96,11 @@ const liveFacts = (live: LiveTurn): Partial<AgentSummary> => {
 };
 
 export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): AgentSummary => {
+    const status = live === undefined ? record.status : liveStatus(live);
     const card: AgentSummary = {
         id: record.id,
-        status: live === undefined ? record.status : liveStatus(live),
+        status,
+        chat: chatOf(record, live, status),
         provider: record.provider,
         harness: `native`,
         updatedAt: record.updatedAt,
@@ -116,6 +133,9 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
     }
     if (record.failure !== undefined && live === undefined) {
         card.failure = record.failure;
+        if (record.failureCode !== undefined) {
+            card.failureCode = record.failureCode;
+        }
     }
     if (record.seenAt !== undefined) {
         card.seenAt = record.seenAt;

@@ -1227,6 +1227,26 @@ test("an account whose plan does not include a model is outside that model's fle
     expect(fleetCapacity(unlisted, [], { id: "gpt-6.2-sol" }, 6_000_000)).toMatchObject({ kind: "serving", serving: 1, accounts: 2 });
 });
 
+// 2026-12-23: the provider's own word on one account's plan, which no listing overrules and which says nothing of the rest.
+test("an account refused a model as off its plan is outside that model's fleet, whatever any listing says, and only that model's", () => {
+    const roomy = at(5_000, meter({ periodSeconds: MONTH, utilization: 0, resetsAt: 9_000_000 }));
+    const accounts: ServiceFacts[] = [
+        // Its listing carries the model, and its own refusal says otherwise.
+        { account: "small", usage: roomy, models: ["opus-5-5"], refusedModels: ["opus-5-5"] },
+        { account: "full", usage: roomy, models: ["opus-5-5"] },
+    ];
+    const opus = serviceStates(accounts, [], { id: "opus-5-5", label: "Opus 5.5" }, 6_000_000);
+    expect(opus.get("small")).toEqual({ kind: "blocked", fix: "plan", reason: "Opus 5.5 is not on this account's plan" });
+    expect(opus.get("full")?.kind).toBe("ready");
+    expect(fleetCapacity(accounts, [], { id: "opus-5-5" }, 6_000_000)).toMatchObject({ kind: "serving", serving: 1, accounts: 1 });
+    expect(serviceStates(accounts, [], { id: "haiku-4-5" }, 6_000_000).get("small")?.kind).toBe("ready");
+    expect(serviceStates(accounts, [], undefined, 6_000_000).get("small")?.kind).toBe("ready");
+    // Where no source lists any model, as Cursor's and Claude's do not, the refusal alone says it.
+    const unlisted = accounts.map(({ models: _listed, ...facts }) => facts);
+    expect(serviceStates(unlisted, [], { id: "opus-5-5" }, 6_000_000).get("small")?.kind).toBe("blocked");
+    expect(serviceStates(unlisted, [], { id: "opus-5-5" }, 6_000_000).get("full")?.kind).toBe("ready");
+});
+
 test("an answer on one model covers another only where every pool the other spends gates it too", () => {
     const codex = usage(meter({ periodSeconds: 5 * HOUR, utilization: 0 }), meter({ periodSeconds: WEEK, utilization: 0 }));
     expect(answerCovers(codex, { id: "gpt-6-luna" }, { id: "gpt-6.1-sol" })).toBe(true);
