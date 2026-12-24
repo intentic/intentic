@@ -19,7 +19,7 @@ export const DESK_FEATURED_ID = `cnv_desk_newsletter`;
 export const DESK_AWAITING_ID = `cnv_desk_supplier`;
 // Holding a finished draft: what the review page opens on, and the one prose diff the recording carries whole.
 export const DESK_REVIEW_ID = `cnv_desk_september`;
-const DESK_RECEIPTS_ID = `cnv_desk_receipts`;
+export const DESK_RECEIPTS_ID = `cnv_desk_receipts`;
 
 export const DESK_FEATURED_TITLE = `Rewrite the October newsletter for the autumn sale`;
 export const DESK_FEATURED_SESSION = `ses_desk_october`;

@@ -4,7 +4,7 @@ The app is **https://app.intentic.dev**, from any browser or phone (`remote-acce
 (`/home`): every sandbox the person has. Going into a sandbox opens its **Agents** board. Every page of a sandbox is at
 `/s/<sandbox>/…`. The short forms used below (`/agents`, `/connections`, `/sandbox/<page>`) open the same page in the
 sandbox open last. The sandbox's mode sets the words for everyone on it: git's own while it runs hands-on, plain ones
-while hands-off (**Accept** for Land, **Back up** for Push, **History** for restore points). The table is in
+while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 `land-save-rebuild.md`. Nobody picks their own.
 
 ## The rail

@@ -51,6 +51,7 @@ import { IndexRunSchema, IndexRunStartSchema } from "../schemas/git/index-run.js
 import { FileDiffSchema } from "../schemas/history.js";
 import { OkSchema } from "../schemas/shared.js";
 import { BranchLandingsQuerySchema, BranchLandingsSchema } from "../schemas/git/branch-landings.js";
+import { MergedWorkQuerySchema, MergedWorkSchema } from "../schemas/git/merged-work.js";
 import { gitBackupContract } from "./git-backup.contract.js";
 import { gitPushesContract } from "./git-pushes.contract.js";
 import { gitQueuedCommitContract } from "./git-queued-commit.contract.js";
@@ -66,6 +67,16 @@ export const gitContract = {
     ...gitQueuedCommitContract,
     // Every copy's last push, found again after a reload (git-pushes.contract.ts).
     ...gitPushesContract,
+    merged: procedure
+        .route({
+            method: "GET",
+            path: "/git/merged",
+            summary: "What was merged lately",
+            description:
+                "The work that reached the main line, newest first across every repository in one answer: each commit with what a user would notice of it, the session it came from and its size. This is the History panel's timeline, and the call to make for what was added recently without walking the repositories.",
+        })
+        .input(MergedWorkQuerySchema)
+        .output(MergedWorkSchema),
     branchLandings: procedure
         .route({
             method: "GET",

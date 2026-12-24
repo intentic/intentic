@@ -11,6 +11,7 @@ import { cherryPick, drop, merge, rebase, reset, revert, undo } from "./gitRewri
 import { type Doors, okAfter } from "../doors";
 import { branchLandings } from "./branchLandings";
 import { backupNow, backupStatus } from "./backup";
+import { mergedWork } from "./mergedWork";
 import { inTime, PACE } from "./pace";
 import { dropQueuedCommit, queueCommit, queuedCommits, queueLandingCommit } from "./queuedCommits";
 
@@ -41,6 +42,7 @@ export const gitDoors = {
     indexRunCancel: () => ({ ok: true }),
     discard: ({ view, repo, ...target }) => inGitView(view, () => discard(repo, target)),
     log: ({ view, repo, limit, skip }) => inGitView(view, () => gitLog(repo, limit, skip)),
+    merged: ({ limit } = {}) => mergedWork(limit),
     commitDiff: ({ repo, sha }) => commitDiff(repo, sha),
     commitFileDiff: ({ repo, sha, path }) => commitFileDiff(repo, sha, path),
     readFile: ({ repo, path }) => onDisk(repo, path),

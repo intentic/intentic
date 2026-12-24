@@ -176,8 +176,8 @@ const segmentOptions = computed(() => [
     // Touch has no hover; `markTitle` reaches the reader via the pill's accessible name (nameOf), not a tooltip.
     { label: t(`shared.files`), value: `files` as const },
     ...(changesTab.value ? [{ label: words.value.changes, value: `changes` as const, ...changesChip.value }] : []),
-    // Hands-off, Changes is there only while it needs a look, so restore points stand in the switch rather than beside it.
-    ...(maker.value ? [{ label: words.value.restorePoints, value: `history` as const }] : []),
+    // Hands-off, Changes is there only while it needs a look, so History stands in the switch rather than beside it.
+    ...(maker.value ? [{ label: t(`workspace.historyPanel.title`), value: `history` as const }] : []),
 ]);
 
 // Same search state as desktop; match switches get their own row here, since a row is a better touch target.
@@ -397,13 +397,13 @@ const onPick = (event: Event): void => {
                         type="button"
                         :class="ui.iconButton({ on: segment === `history`, size: `xl` })"
                         :aria-pressed="segment === 'history'"
-                        :aria-label="t(`workspace.workspaceMobile.restorePoints`)"
+                        :aria-label="t(`workspace.historyPanel.title`)"
                         @click="segment = 'history'"
                     >
                         <Icon name="history" class="text-base" />
                     </button>
                     <BringProjectButton v-if="segment === 'files' && !contentMode" look="phone" @pick="fileInput?.click()" />
-                    <!-- Changes' refresh only: the file list is pulled down to refresh (PullToRefresh, below), and Restore points
+                    <!-- Changes' refresh only: the file list is pulled down to refresh (PullToRefresh, below), and History
                          carries its own. In the Files segment this press re-read the tree, whatever the reader was looking at. -->
                     <button
                         v-if="segment === 'changes'"

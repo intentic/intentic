@@ -73,7 +73,7 @@ export interface DomainEventMap {
         readonly closing?: string;
         readonly outcome: { readonly ok: boolean; readonly error?: string };
     };
-    // A turn changed the main tree, by running on it or by landing there; `label` is the words that caused it.
+    // A turn changed the main tree, by running on it or by landing there; `label` names that turn in the list of restore points.
     readonly "tree.changed": { readonly label: string };
     // A land wrote into the main tree, its books not kept yet and nothing announced: what reads the tree for the owner can
     // start on it now (git/review/coalesced-scan.ts). The land itself is announced as `agent.landed` once it is recorded.

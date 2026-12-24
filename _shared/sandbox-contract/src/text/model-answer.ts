@@ -7,3 +7,8 @@ export const FENCE = /^```[\w-]*\n?|\n?```$/gu;
 
 // A leading list marker, for the answer returned as a list of one.
 export const BULLET = /^[-*]\s+/u;
+
+// What a model leaks after its answer when its own markup escapes it: "…to standing-pick</think>I need to give you exactly
+// what you", "…as files removed</arg_value>". Only the tags the engines' formats close with, since a real subject may name
+// one of HTML's.
+export const LEAKED_TAIL = /<\/(?:think|thinking|arg_value|arg_key|tool_call|function|parameter|invoke|answer|response)>.*$/su;

@@ -305,11 +305,12 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
         case `refsChanged`: {
             // Refs moved (commit, checkout, branch, tag, rebase) outside this tab; three things go stale:
             // - the Changes review, since ahead/behind and staged files move with refs, and the agents' reviews it reaches
-            // - the Checkpoints timeline
+            // - History: what was merged, and the restore points behind it
             // - open editor buffers, only if the worktree itself moved; one holding unsaved typing is kept
             const reached = reviewsReachedBy(event);
             refreshChanges(reached === undefined ? undefined : { sandboxId, ids: reached });
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`history.list`) });
+            void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.merged`) });
             // Every commit log read, Home's work to undo among them (models/home/homeCommits.ts).
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.log`) });
             if (worktreeMovedRecently()) {

@@ -3,7 +3,6 @@ import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { desktopApp } from "../../app/environments/desktop";
-import { useVocabulary } from "../views/vocabulary";
 import { ACCOUNT, AGENTS, BROWSERS, CHAT, GO_TO, MESSAGES, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
 import { type CommandRegistration, commands, registerCommand } from "./useCommands";
 import { inAppWindow } from "./windowKind";
@@ -199,11 +198,7 @@ export const BUILTIN_COMMANDS = {
     "workspace.searchContent": { title: () => t(`workspace.workspaceDesktop.searchInFiles2`), category: WORKSPACE, icon: `search`, keybinding: `Mod+Shift+F` },
     "workspace.showChanges": { title: () => t(`workspace.workspaceDesktop.showChanges`), category: WORKSPACE, icon: `check-square`, keybinding: `Ctrl+Shift+D` },
     "workspace.showFiles": { title: () => t(`workspace.workspaceDesktop.showFiles`), category: WORKSPACE, icon: `folder` },
-    "workspace.showHistory": {
-        title: () => t(`workspace.workspaceDesktop.show`, { restorePoints: useVocabulary().value.restorePoints }),
-        category: WORKSPACE,
-        icon: `history`,
-    },
+    "workspace.showHistory": { title: () => t(`workspace.workspaceDesktop.showHistory`), category: WORKSPACE, icon: `history` },
     "workspace.showHome": { title: () => t(`workspace.workspaceDesktop.showHome2`), category: WORKSPACE, icon: `th-large` },
     // ⌘B on a Mac, as in VS Code; never from a field, where ⌘B is bold.
     "workspace.toggleSidebar": {

@@ -1,12 +1,12 @@
 # Go back
 
-As someone who does not write code, I want to undo the last change from the panel that lists it, so that a wrong turn costs one press and no vocabulary.
+As someone who does not write code, I want to undo a change from the panel that lists it, so that a wrong turn costs one press and no vocabulary.
 
-A change I asked for made the homepage worse. In the project's History panel I open its row, which lists the files that changed, and press Go back to this. The panel says what will happen in plain words and asks once. After I confirm, the files are as they were before that change, a new row says the files were restored, and the row I went back from is still there above it.
+A change I asked for made the homepage worse. In the project's History panel I open its row, which lists the files that changed, and press Undo. The panel says what will happen in plain words and asks once. After I confirm, that change is out of my files, its row says it was undone, and everything done since is still there. When files went missing and no one change is to blame, Restore points at the foot of the panel puts them all back to an earlier moment.
 
 ## Acceptance criteria
 
-- [ ] Every History row offers "Go back to this", which asks for confirmation in plain words before doing anything
-- [ ] After confirming, the project's files are as they stood before that point, and the tree reflects it
-- [ ] The panel gains a row saying the files were restored, and keeps the rows for what came before and after
-- [ ] Nothing about the git branches or the sandbox's secrets changes
+- [ ] Every History row offers Undo, which asks for confirmation in plain words before doing anything
+- [ ] After confirming, that change is out of the project's files, and later changes stay
+- [ ] The undone row stays in the panel, struck through and marked, with a row for the undo above it
+- [ ] Restore points lists the moments the files were kept at, and putting them back changes no git branch and none of the sandbox's secrets

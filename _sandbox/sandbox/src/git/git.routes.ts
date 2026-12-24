@@ -36,8 +36,11 @@ import { createOffMainLine, mainLineRoutes } from "./main-line.routes.js";
 import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { branchLandings } from "./review/branch-landings.js";
+import { createMergedWork } from "./review/merged-work.js";
 import { callerFence } from "../areas/area-scope.js";
-import { refuseFenced } from "../workspace/layout/workspace-fence.js";
+import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
+import { sharedTitleOf } from "../conversations/seal/seal-family.js";
+import { fenceOpens, refuseFenced } from "../workspace/layout/workspace-fence.js";
 
 export { MAX_REPO_CHANGES };
 
@@ -291,7 +294,24 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
 
     const indexDeps = { services, repoDir, onRepo, whileCommitting, invalidateScan, targets, lightChip, stageByHand, scanRepo, identifyOrigins };
 
+    const mergedWork = createMergedWork(services.logger);
+
     const routes = {
+        merged: i.merged.handler(async ({ input, context }) => {
+            const fence = callerFence(await services.areas.list(), context.identity);
+            const repos = ["root", ...(await currentRepos(services.workspace.root))].filter((repo) => fenceOpens(fence, repo === "root" ? "" : repo));
+            const reads = conversationReader(context.identity, registryProvenance(services.agents));
+            return services.perf.track("git.merged", { repos: repos.length }, async () =>
+                mergedWork({
+                    repos: await Promise.all(repos.map(async (repo) => ({ repo, dir: await repoDir(repo) }))),
+                    limit: input.limit,
+                    sessionOf: (id) => {
+                        const entry = services.agents.entry(id);
+                        return reads(id) ? { id, ...opt("title", entry === undefined ? undefined : sharedTitleOf(entry)) } : undefined;
+                    },
+                }),
+            );
+        }),
         branchLandings: i.branchLandings.handler(async ({ input, context }) => {
             refuseFenced(callerFence(await services.areas.list(), context.identity), input.repo === "root" ? "" : input.repo);
             const main = await repoDir(input.repo);

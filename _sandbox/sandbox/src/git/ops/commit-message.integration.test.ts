@@ -255,6 +255,11 @@ test("unwraps the packaging a cheap model adds even when told not to", () => {
     expect(cleanCommitSubject("```text\nfeat: add autofill\n```")).toBe("feat: add autofill");
     expect(cleanCommitSubject(`"feat: add autofill"`)).toBe("feat: add autofill");
     expect(cleanCommitSubject("Subject: feat: add autofill")).toBe("feat: add autofill");
+    // Both headed a commit on main on 2026-12-24.
+    expect(cleanCommitSubject("refactor(agents): route provider health to standing-pick</think>I need to give you exactly what you")).toBe(
+        "refactor(agents): route provider health to standing-pick",
+    );
+    expect(cleanCommitSubject("fix(land): count partial removals as files removed</arg_value>")).toBe("fix(land): count partial removals as files removed");
     expect(cleanCommitSubject("- feat: add autofill")).toBe("feat: add autofill");
     expect(cleanCommitSubject("   \n\nfeat: add autofill\n")).toBe("feat: add autofill");
 });

@@ -1,4 +1,5 @@
 import { HANDOVER_CHANGE } from "../document";
+import { DEP_AUDIT_AGENT_ID, LATENCY_AGENT_ID } from "../fleet";
 import { fileBody, fileDiff } from "../workspace";
 
 // What each repo's history held before the page loaded: the commits, the refs on them, what the remote holds and what
@@ -22,12 +23,31 @@ const edit = (apply: (before: string) => string): Edit => new Edit(apply);
 /** A file as a commit leaves it: its whole body, deleted (`null`), binary, or the previous body rewritten. */
 export type SeedBody = string | null | Binary | Edit;
 
+/** A seeded commit's whole message under its subject: what it says, then the trailers the daemon signs it with. */
+export const messageBody = ({ body, note, session }: Pick<SeedCommit, `body` | `note` | `session`>): string => {
+    const trailers = [...(note === undefined ? [] : [`Release-Note: ${note}`]), ...(session === undefined ? [] : [`Conversation-Id: ${session}`])];
+    return [body, trailers.join(`\n`)].filter((part) => part !== undefined && part !== ``).join(`\n\n`);
+};
+
 /** What a seeded body leaves a file as, given what it held before. */
 export const applyBody = (body: SeedBody, before: string | Binary | undefined): string | Binary | undefined => {
     if (body instanceof Edit) {
         return body.apply(before instanceof Binary || before === undefined ? `` : before);
     }
     return body ?? undefined;
+};
+
+/** What the sessions behind the seeded commits were called, for the ones the board no longer holds. */
+export const PAST_SESSIONS: Readonly<Record<string, string>> = {
+    "annual-toggle-session": `Let visitors compare monthly and annual prices`,
+    "annual-copy-session": `Explain annual billing`,
+    "flaky-signup-session": `Why does the signup test fail on Mondays?`,
+    "plan-comparison-session": `Show what each plan includes`,
+    "signup-plan-session": `People land on Starter whatever they pick`,
+    "users-created-at-session": `Sort customers by signup date`,
+    "stripe-webhook-session": `Mark orders paid from Stripe`,
+    [LATENCY_AGENT_ID]: `Investigate the p99 latency spike on /checkout`,
+    [DEP_AUDIT_AGENT_ID]: `Nightly dependency audit`,
 };
 
 /** Who wrote a commit: the owner, their teammate, or an agent, which commits as the daemon's own author. */
@@ -39,6 +59,10 @@ export interface SeedCommit {
     readonly body?: string;
     readonly by: SeedAuthor;
     readonly hoursAgo: number;
+    /** What a user of it would notice, as the daemon's agents write it on their commits (`Release-Note`). */
+    readonly note?: string;
+    /** The conversation that made it (`Conversation-Id`), one of the board's where it is still there. */
+    readonly session?: string;
     /** What it came from; the commit listed before it when left out. A merge names both. */
     readonly parents?: readonly string[];
     readonly files: Readonly<Record<string, SeedBody>>;
@@ -149,6 +173,59 @@ export const api = {
 };
 `;
 
+const PLAN_LIMITS = `import type { Plan } from "./plans";
+
+/** What each plan allows, in the order the comparison table reads. */
+export const limits: Record<Plan["id"], { seats: string; projects: string; history: string }> = {
+    starter: { seats: "1", projects: "3", history: "7 days" },
+    growth: { seats: "10", projects: "Unlimited", history: "90 days" },
+    team: { seats: "Unlimited", projects: "Unlimited", history: "1 year" },
+};
+`;
+
+const COMPARISON_TABLE = `import { limits } from "./limits";
+import { plans } from "./plans";
+
+const ROWS = [
+    ["Seats", "seats"],
+    ["Projects", "projects"],
+    ["History", "history"],
+] as const;
+
+export const ComparisonTable = () => (
+    <table className="comparison">
+        <thead>
+            <tr>
+                <th scope="col">Plan</th>
+                {plans.map((plan) => (
+                    <th key={plan.id} scope="col">{plan.name}</th>
+                ))}
+            </tr>
+        </thead>
+        <tbody>
+            {ROWS.map(([label, field]) => (
+                <tr key={field}>
+                    <th scope="row">{label}</th>
+                    {plans.map((plan) => (
+                        <td key={plan.id}>{limits[plan.id]?.[field]}</td>
+                    ))}
+                </tr>
+            ))}
+        </tbody>
+    </table>
+);
+`;
+
+const CHOSEN_PLAN = `const KEY = "signup-plan";
+
+/** The plan a visitor pressed, kept until the account exists: the email step is a new page load. */
+export const chosenPlan = {
+    keep: (id: string) => sessionStorage.setItem(KEY, id),
+    read: () => sessionStorage.getItem(KEY) ?? "starter",
+    forget: () => sessionStorage.removeItem(KEY),
+};
+`;
+
 const web: RepoSeed = {
     commits: [
         {
@@ -188,6 +265,8 @@ const web: RepoSeed = {
         {
             id: `w6`,
             subject: `Annual billing toggle on the pricing page`,
+            note: `The pricing page has a switch between monthly and annual prices.`,
+            session: `annual-toggle-session`,
             by: `agent`,
             hoursAgo: 420,
             files: {
@@ -203,6 +282,7 @@ const web: RepoSeed = {
             id: `w7`,
             subject: `Fix the flaky signup e2e test`,
             body: `The spec clicked before the plan cards finished loading. It now waits for the Starter card, the same way a person would.`,
+            session: `flaky-signup-session`,
             by: `agent`,
             hoursAgo: 300,
             files: {
@@ -224,7 +304,8 @@ const web: RepoSeed = {
             id: `wa1`,
             parents: [`w7`],
             subject: `Rewrite the plan copy for annual pricing`,
-            body: `Conversation-Id: annual-copy-session`,
+            note: `Each plan shows what a year costs.`,
+            session: `annual-copy-session`,
             by: `agent`,
             hoursAgo: 180,
             files: { "src/pricing/plans.ts": edit((before) => before.replaceAll(`monthly: 29 }`, `monthly: 29, annual: 290 }`).replaceAll(`monthly: 79 }`, `monthly: 79, annual: 790 }`)) },
@@ -241,13 +322,35 @@ const web: RepoSeed = {
         {
             id: `w11`,
             subject: `Bump React to 19.1`,
+            session: DEP_AUDIT_AGENT_ID,
             by: `agent`,
             hoursAgo: 60,
             files: { "pnpm-lock.yaml": `lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      react:\n        specifier: ^19.1.0\n        version: 19.1.0\n` },
         },
+        {
+            id: `wp1`,
+            subject: `feat(pricing): add a comparison table under the plan cards`,
+            note: `The pricing page compares every plan's limits in one table.`,
+            session: `plan-comparison-session`,
+            by: `agent`,
+            hoursAgo: 44,
+            files: {
+                "src/pricing/ComparisonTable.tsx": COMPARISON_TABLE,
+                "src/pricing/limits.ts": PLAN_LIMITS,
+            },
+        },
+        {
+            id: `wp2`,
+            subject: `fix(signup): keep the chosen plan through the email step`,
+            note: `Signing up from a plan's card no longer drops you onto Starter.`,
+            session: `signup-plan-session`,
+            by: `agent`,
+            hoursAgo: 26,
+            files: { "src/signup/chosenPlan.ts": CHOSEN_PLAN },
+        },
         { id: `w12`, subject: `Document how to run checkout locally`, by: `owner`, hoursAgo: 20, files: { "README.md": onDisk(`web/README.md`) } },
         // On the remote only: what the teammate pushed since this repo last pulled.
-        { id: `ws1`, parents: [`w11`], subject: `Tighten the CI cache key`, by: `teammate`, hoursAgo: 8, files: { ".github/workflows/ci.yml": append(`            - run: pnpm store prune\n`) } },
+        { id: `ws1`, parents: [`wp2`], subject: `Tighten the CI cache key`, by: `teammate`, hoursAgo: 8, files: { ".github/workflows/ci.yml": append(`            - run: pnpm store prune\n`) } },
         {
             id: `ws2`,
             subject: `Copy: say "per seat" on the Team plan`,
@@ -268,7 +371,7 @@ const web: RepoSeed = {
             id: `wa2`,
             parents: [`wa1`],
             subject: `Agent: Explain annual billing`,
-            body: `Conversation-Id: annual-copy-session`,
+            session: `annual-copy-session`,
             by: `agent`,
             hoursAgo: 4,
             files: { "src/pricing/plans.ts": edit((before) => `${before}\nexport const billingMonths = 12;\n`) },
@@ -359,10 +462,12 @@ const api: RepoSeed = {
                 "package.json": onDisk(`api/package.json`),
             },
         },
-        { id: `a6`, subject: `Add createdAt to users`, by: `agent`, hoursAgo: 410, files: { "src/db/schema.ts": committed(`api`, `src/db/schema.ts`) } },
+        { id: `a6`, subject: `Add createdAt to users`, session: `users-created-at-session`, by: `agent`, hoursAgo: 410, files: { "src/db/schema.ts": committed(`api`, `src/db/schema.ts`) } },
         {
             id: `a7`,
             subject: `Stripe webhook marks sessions paid`,
+            note: `An order counts as paid the moment Stripe confirms it.`,
+            session: `stripe-webhook-session`,
             by: `agent`,
             hoursAgo: 330,
             files: {
@@ -380,7 +485,18 @@ const api: RepoSeed = {
             hoursAgo: 96,
             files: { "src/server.ts": edit((before) => before.replace(`const app = new Hono();\n`, `const app = new Hono();\n\napp.use(slowQueryLog({ thresholdMs: 200 }));\n`)) },
         },
-        { id: `ar1`, subject: `Rate-limit /checkout per IP`, by: `owner`, hoursAgo: 30, files: { "src/server.ts": append(`\napp.use("/checkout", rateLimit({ perMinute: 20 }));\n`) } },
+        {
+            id: `a9`,
+            subject: `fix(checkout): reuse one Stripe connection across requests`,
+            note: `Checkout no longer stalls for seconds when traffic picks up.`,
+            session: LATENCY_AGENT_ID,
+            by: `agent`,
+            hoursAgo: 3,
+            files: {
+                "src/stripe.ts": `import Stripe from "stripe";\nimport { Agent } from "node:https";\n\n// One warm connection pool for the process: a handshake per request was most of the p99.\nconst httpAgent = new Agent({ keepAlive: true, maxSockets: 32 });\n\nexport const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? "", { httpAgent });\n`,
+            },
+        },
+        { id: `ar1`, parents: [`a8`], subject: `Rate-limit /checkout per IP`, by: `owner`, hoursAgo: 30, files: { "src/server.ts": append(`\napp.use("/checkout", rateLimit({ perMinute: 20 }));\n`) } },
         {
             id: `af1`,
             parents: [`a8`],
@@ -407,11 +523,11 @@ const api: RepoSeed = {
         },
     ],
     head: `main`,
-    branches: { main: `a8`, "feature/rate-limits": `ar1`, "agent/soft-deletes": `ag1`, "agent/auth-middleware": `ah1` },
+    branches: { main: `a9`, "feature/rate-limits": `ar1`, "agent/soft-deletes": `ag1`, "agent/auth-middleware": `ah1` },
     upstreams: { main: `origin/main` },
-    fetched: { main: `a8` },
+    fetched: { main: `a9` },
     // A teammate's branch this repo has not fetched yet.
-    server: { main: `a8`, "fix/webhook-retries": `af1` },
+    server: { main: `a9`, "fix/webhook-retries": `af1` },
     tags: { "v2.2.0": `a4`, "v2.3.0": `a7` },
     pushedTags: [`v2.2.0`, `v2.3.0`],
     halted: `ah1`,

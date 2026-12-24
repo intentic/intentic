@@ -50,11 +50,7 @@ export interface Vocabulary {
     readonly resolveConflictHint: string;
     // The other half of a refused land: the sentence a card carries for a clash only the user can clear.
     readonly clearYoursHint: string;
-    // The automatic file snapshots. A maker's word is History, never "versions": a version is what a save makes (a commit).
-    readonly restorePoints: string;
-    readonly restorePointsHint: string;
-    readonly restoreEmpty: string;
-    readonly agentTurn: string;
+    // Putting every file back as a restore point kept it.
     readonly restore: string;
     readonly restoreConfirm: string;
     readonly push: string;
@@ -127,10 +123,6 @@ const developer = (): Vocabulary => ({
     resolveConflict: t(`views.vocabulary.agentResolve`),
     resolveConflictHint: t(`views.vocabulary.mergesInOwnWorktree`),
     clearYoursHint: t(`views.vocabulary.ownUncommittedEditsOn`),
-    restorePoints: t(`views.vocabulary.restorePoints`),
-    restorePointsHint: t(`views.vocabulary.restorePointsAutomaticFile`),
-    restoreEmpty: t(`views.vocabulary.noRestorePointsYet`),
-    agentTurn: t(`views.vocabulary.agentTurn`),
     restore: t(`ui.action.restore`),
     restoreConfirm: t(`views.vocabulary.rewriteAllFilesTo`),
     push: t(`views.vocabulary.push`),
@@ -196,10 +188,6 @@ const maker = (): Vocabulary => ({
     resolveConflict: t(`views.vocabulary.assistantResolve`),
     resolveConflictHint: t(`views.vocabulary.worksOnOwnCopy`),
     clearYoursHint: t(`views.vocabulary.changesOwnOnFiles`),
-    restorePoints: t(`views.vocabulary.history`),
-    restorePointsHint: t(`views.vocabulary.versionsEveryChangeWay`),
-    restoreEmpty: t(`views.vocabulary.noHistoryYet`),
-    agentTurn: t(`views.vocabulary.assistantsChanges`),
     restore: t(`views.vocabulary.goBackTo`),
     restoreConfirm: t(`views.vocabulary.putEveryFileBack`),
     push: t(`views.vocabulary.backUp`),

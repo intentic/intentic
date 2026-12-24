@@ -1,3 +1,4 @@
+import { DESK_FEATURED_ID, DESK_RECEIPTS_ID } from "../desk";
 import { BINARY, type RepoSeed, type SeedAuthor, type SeedBody, type SeedCommit } from "./gitSeeds";
 import { fileBody, fileDiff, REMOTE_REPOS } from "../workspace";
 
@@ -15,11 +16,12 @@ const bodyOf = (repo: string, path: string): SeedBody => {
     return TEXT.test(path) ? (fileBody(`${repo}/${path}`) ?? BINARY) : BINARY;
 };
 
-const commit = (repo: string, id: string, subject: string, hoursAgo: number, paths: readonly string[], by: SeedAuthor = `owner`): SeedCommit => ({
+const commit = (repo: string, id: string, subject: string, hoursAgo: number, paths: readonly string[], by: SeedAuthor = `owner`, session?: string): SeedCommit => ({
     id,
     subject,
     by,
     hoursAgo,
+    ...(session === undefined ? {} : { session }),
     files: Object.fromEntries(paths.map((path) => [path, bodyOf(repo, path)])),
 });
 
@@ -40,7 +42,7 @@ const DESK_SEEDS = new Map<string, RepoSeed>([
             commit(`newsletter`, `n2`, `August issue`, 640, [`august.md`, `images/blue-jug.jpg`]),
             commit(`newsletter`, `n3`, `Subscribers from the market sign-up sheet`, 500, [`subscribers.csv`]),
             commit(`newsletter`, `n4`, `September issue`, 300, [`september.md`]),
-            commit(`newsletter`, `n5`, `October issue, first draft`, 40, [`october.md`, `images/autumn-sale.jpg`], `agent`),
+            commit(`newsletter`, `n5`, `October issue, first draft`, 40, [`october.md`, `images/autumn-sale.jpg`], `agent`, DESK_FEATURED_ID),
         ]),
     ],
     [
@@ -62,7 +64,7 @@ const DESK_SEEDS = new Map<string, RepoSeed>([
         `receipts`,
         line(`receipts`, [
             commit(`receipts`, `c1`, `August receipts`, 700, [`2026-08/hendriks-glazes.pdf`, `2026-08/rent.pdf`]),
-            commit(`receipts`, `c2`, `September receipts`, 200, [`2026-09/hendriks-glazes.pdf`, `2026-09/clay-supplies.pdf`, `2026-09/harbour-market-stall.pdf`, `2026-09/rent.pdf`], `agent`),
+            commit(`receipts`, `c2`, `September receipts`, 200, [`2026-09/hendriks-glazes.pdf`, `2026-09/clay-supplies.pdf`, `2026-09/harbour-market-stall.pdf`, `2026-09/rent.pdf`], `agent`, DESK_RECEIPTS_ID),
         ]),
     ],
 ]);

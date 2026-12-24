@@ -231,8 +231,9 @@ test("a clean isolated turn rebases onto the main line, lands into the main tree
     const repos = [{ repo: "root", from: base, dir: worktree }];
     expect(reconciled).toStrictEqual([{ kind: "land", agentId: "placed-lands", title: "Ship the parser", branch: "agent/placed-lands", repos }]);
     expect(drafted).toStrictEqual(["placed-lands"]);
-    // The main tree moved: History gets a turn checkpoint; the worktree turn itself never snapshots.
-    expect(writes.snapshots).toStrictEqual([{ trigger: "turn", label: "ship the parser" }]);
+    // The main tree moved: History gets a turn checkpoint, named after the conversation rather than its prompt; the
+    // worktree turn itself never snapshots.
+    expect(writes.snapshots).toStrictEqual([{ trigger: "turn", label: "Ship the parser" }]);
     expect(emitted).toStrictEqual([
         { event: "agent.landed", agentId: "placed-lands", title: "Ship the parser", branch: "agent/placed-lands", outcome: "landed", repos },
         { event: "turn.settled", agentId: "placed-lands", title: "Ship the parser", branch: "agent/placed-lands", outcome: "landed", repos },

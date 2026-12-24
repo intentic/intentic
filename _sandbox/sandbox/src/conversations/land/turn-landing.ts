@@ -260,8 +260,10 @@ async function* recordLand(
         }
         return;
     }
-    // The main tree just changed, announced before the land itself: history files its turn checkpoint first.
-    deps.events.publish("tree.changed", { label: turn.prompt });
+    // The main tree just changed, announced before the land itself: history files its turn checkpoint first. Named after the
+    // conversation, never the turn's prompt: that is often the sandbox's own ("The sandbox restarted while…"), and every
+    // member reads the list a private conversation's would stand on.
+    deps.events.publish("tree.changed", { label: sharedTitleOf(finished) ?? id });
     deps.events.publish("workspace", {
         event: "agent.landed",
         agentId: id,

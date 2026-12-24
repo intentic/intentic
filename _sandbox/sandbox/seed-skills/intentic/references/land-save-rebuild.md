@@ -12,7 +12,8 @@ hands-off one, for everyone on it.
 | **Landed** / **Couldn't land** | **Accepted** / **Couldn't accept** | how that press went |
 | **Land again** | **Accept again** | apply it once more after it was taken out |
 | **Commit** | **Commit** (made by itself) | a git commit of the workspace |
-| Restore points | History | the snapshots a change can be undone to |
+| **History** ▸ **Revert** | **History** ▸ **Undo** | what was merged, a row per conversation a day; opened, its files, its chat and that press |
+| **Restore points** (History's foot) | the same | every state of the files that was kept, to put all of them back to |
 | **Push** / **Sync** / **Publish** | **Back up** | send commits to the remote (GitHub, GitLab…) |
 | **Changes** | **What changed** (only while it needs a look) | what is not committed yet |
 | Discard | Throw away | drop an agent's work |

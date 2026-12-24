@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
-import { BULLET, FENCE } from "@intentic/sandbox-contract/text/model-answer";
+import { BULLET, FENCE, LEAKED_TAIL } from "@intentic/sandbox-contract/text/model-answer";
 import { isGeneratedPath } from "@intentic/sandbox-contract/text/path-refs";
 
 // Drafts a commit message from what a commit WOULD record, not what the repo contains; the diff is the only source
@@ -324,7 +324,7 @@ const isNoteLine = (line: string): boolean => startsWithTrailer(line, RELEASE_NO
 
 // Strips the wrappers a model reaches for around any single line.
 const unwrap = (line: string): string => {
-    const bare = line.replace(BULLET, ``).replace(LABEL, ``).trim();
+    const bare = line.replace(LEAKED_TAIL, ``).replace(BULLET, ``).replace(LABEL, ``).trim();
     // Symmetric surrounding quotes only: an apostrophe or a quoted term inside the subject is part of it.
     const unquoted = /^(["'`])(.*)\1$/.exec(bare);
     return (unquoted?.[2] ?? bare).trim();

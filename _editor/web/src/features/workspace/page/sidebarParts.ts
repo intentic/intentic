@@ -64,8 +64,8 @@ export const useSidebarParts = (options: {
         // column is itself called Files, so its first part is "All files" rather than the heading said again.
         { label: maker.value ? t(`workspace.homeCover.allFiles`) : t(`shared.files`), value: `files` as const },
         ...(changesTab.value ? [{ label: words.value.changes, value: `changes` as const, ...changesChip.value }] : []),
-        // Last and unbadged, so it stays the quiet one; its hint says what a restore point is, which its name does not.
-        { label: words.value.restorePoints, value: `history` as const, title: words.value.restorePointsHint },
+        // Last and unbadged, so it stays the quiet one.
+        { label: t(`workspace.historyPanel.title`), value: `history` as const },
     ]);
 
     const partRefresh = computed(() => {
@@ -81,7 +81,7 @@ export const useSidebarParts = (options: {
             };
         }
         if (part === `history`) {
-            const label = t(`workspace.historyPanel.refresh`, { toLowerCase: words.value.restorePoints.toLowerCase() });
+            const label = t(`workspace.historyPanel.refresh`);
             const history = options.history.value;
             return { run: (): void => history?.refresh(), spinning: history?.loading ?? false, disabled: false, tip: label, label };
         }

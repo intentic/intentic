@@ -2,7 +2,7 @@ import { gitView, viewKey } from "./gitView";
 import type { GitOperation } from "@intentic/sandbox-contract/schemas/git/git";
 import { refuse } from "@intentic/contract-serve";
 import { deskSeed } from "../../fixture/git/deskHistory";
-import { applyBody, type Binary, type RepoSeed, type SeedAuthor, shopSeed } from "../../fixture/git/gitSeeds";
+import { applyBody, type Binary, messageBody, type RepoSeed, type SeedAuthor, shopSeed } from "../../fixture/git/gitSeeds";
 import { REPOS } from "../../fixture/workspace";
 import { deskEdition, freshEdition } from "../../mode";
 import { seedSha, shaOf } from "./gitSha";
@@ -220,7 +220,7 @@ const seedCommits = (repo: Repo, seed: RepoSeed): Map<string, string> => {
             return { path, after: applyBody(body, before) };
         });
         const made: NewCommit = { sha: seedSha(repo.id, seeded.id), parents, subject: seeded.subject, author: AUTHORS[seeded.by], at: STARTED_AT - seeded.hoursAgo * HOUR, files };
-        const commit = addCommit(repo, seeded.body === undefined ? made : { ...made, body: seeded.body });
+        const commit = addCommit(repo, { ...made, body: messageBody(seeded) });
         shas.set(seeded.id, commit.sha);
         previous = seeded.id;
     }

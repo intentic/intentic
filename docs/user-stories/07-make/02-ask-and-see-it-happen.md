@@ -7,6 +7,6 @@ From the Projects dashboard I open my site, which shows only that project's file
 ## Acceptance criteria
 
 - [ ] With the two rules on, a clean turn's changes are in the project without a Ready card appearing
-- [ ] The workspace's History panel (Restore points for a developer) shows a new row for the turn, titled by the prompt
+- [ ] The workspace's History panel shows a new row for the conversation, saying what changed, once the change is saved
 - [ ] The dashboard names the site as one that can be looked at running, and its See it link opens the Preview area on this project's own target
 - [ ] With the version rule on, `git log` in the project shows a commit whose subject is the drafted sentence

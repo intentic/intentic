@@ -26,6 +26,7 @@ const GIT_SAMPLES: Omit<Samples[`git`], `queueCommit` | `queueLandingCommit` | `
     discard: { repo: `web`, paths: [`tests/checkout.spec.ts`] },
     stopTracking: { repo: `web`, paths: [`vendor/payments-sdk`] },
     log: { repo: `web`, limit: 50 },
+    merged: { limit: 20 },
     commitDiff: { repo: `web`, sha: web(`w8`) },
     commitFileDiff: { repo: `web`, sha: web(`w8`), path: `src/lib/checkout.ts` },
     readFile: { repo: `web`, path: `README.md` },
