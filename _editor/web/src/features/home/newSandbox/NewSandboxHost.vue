@@ -15,7 +15,7 @@
      press that shows it, and one that became ready says so once with the press that opens it. Nobody is moved. -->
 <script setup lang="ts">
 import type { SandboxSummary } from "@intentic/api-contract";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { desktopVersion } from "../../../app/environments/desktop";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -23,7 +23,7 @@ import { FOUND_QUERY, foundAfterSetup, landingAfterSetup } from "../../../lib/fo
 import { HOME_PATH } from "../../../lib/routes/firstScreens";
 import { finishableSandboxes, switchableSandboxes } from "../../../models/sandbox/live/roster";
 import { cloudOffered, firstCloudAsked, pickAsked } from "../../setup/add/firstCloud";
-import { useAddSandboxHere } from "../../setup/add/useAddSandboxHere";
+import { ADD_SANDBOX_HERE, useAddSandboxHere } from "../../setup/add/useAddSandboxHere";
 import { useSetupRunProgress } from "../../setup/progress/useSetupRunProgress";
 import { useT } from "@intentic/ui/i18n";
 import { useDevice } from "@intentic/ui";
@@ -66,8 +66,10 @@ let finished: { readonly row: SandboxSummary; readonly asked: `hosted` | undefin
 let settled = false;
 
 // Over: the shell mounts the next host if Home still asks for one, and none otherwise. Its row, followed here, is not
-// taken up again by itself (newSandbox.ts `setupToTakeUp`): a run let go stays let go.
+// taken up again by itself (newSandbox.ts `setupToTakeUp`): a run let go stays let go. The ask it answered goes with it
+// here, not by a watcher: the shell unmounts this host in the same flush, before one of its watchers would run.
 const end = (): void => {
+    closeNewSandbox();
     const id = here.add.created.value?.id;
     if (id !== undefined) {
         followedSetup(id);
@@ -80,11 +82,12 @@ const end = (): void => {
 const found = route.query[FOUND_QUERY];
 
 // Opened: into the new sandbox, on its own first screen, or on its Sandbox ▸ Models when the app found AI tools signed in
-// here (landingAfterSetup). Dismissed: Home's own chat again, where the one the reader had is selected.
+// here (landingAfterSetup), whether they asked from Home or in place. Dismissed: Home's own chat again, where the one the
+// reader had is selected, or for an ask made in place the screen it was made on.
 const leave = async (opened: boolean): Promise<void> => {
-    // Answered first, so the host the shell mounts after this one does not put the dialog straight back up.
+    // Answered before the navigation, which this host outlives: the dialog is not up over it meanwhile.
     closeNewSandbox();
-    if (watching.value) {
+    if (opened || watching.value) {
         await router.replace(opened ? landingAfterSetup(here.add.created.value?.id, foundAfterSetup(found)) : HOME_PATH);
     }
     end();
@@ -120,7 +123,7 @@ const readyUnseen = (sandboxId: string): void => {
     end();
 };
 
-const here = useAddSandboxHere({
+const here = inject(ADD_SANDBOX_HERE, useAddSandboxHere, false)({
     appStays: true,
     tier: tierAskedBy(route),
     paid: paidAskedBy(route),
@@ -129,6 +132,13 @@ const here = useAddSandboxHere({
     reportedIn: (sandboxId) => {
         if (watching.value) {
             opening.value = true;
+            return;
+        }
+        // A sandbox connected by its address reports in on the press itself, with the dialog that asked for it still up: its
+        // reader is watching, so they are taken in. (2026-12-24) It used to count as made while they were elsewhere, and the
+        // ask, still unanswered, put a fresh "New sandbox" form up over the sandbox just connected, press after press.
+        if (newSandboxAsked.value) {
+            run.opened();
             return;
         }
         readyUnseen(sandboxId);

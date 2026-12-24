@@ -23,6 +23,7 @@ import { roster, STARTED_AT } from "../board/roster";
 import { closeTerminal, forceQuitTerminal, killTerminal, reopenTerminal, terminalScrollback, terminalsList } from "./terminals";
 import type { Doors } from "../doors";
 import { desktopState } from "../../desktop";
+import { presentationAt } from "../../world/sandboxRegistry";
 import { configureAutoUpdate, skipRelease, withUpdateState } from "./updates";
 
 // The image is the one a sandbox with its own environment runs (the base with the Environment page's recipe built on it),
@@ -78,6 +79,9 @@ const infoNow = (): Info => withUpdateState({ ...info, running: { build: { base:
 export const systemDoors = {
     events,
     info: infoNow,
+    // Its name and logo, as each address keeps them; there is nothing newer to fetch.
+    presentation: (_input, call) => presentationAt(call.url),
+    presentationRefresh: (_input, call) => ({ ...presentationAt(call.url), refreshed: true }),
     session: () => ({ token: `demo-session`, expiresAt: Date.now() + 30 * 24 * 3_600_000, email: `ada@acme.dev` }),
     presence: () => ({ ok: true }),
     usage: () => ({ accounts: [] }),

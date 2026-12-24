@@ -1,4 +1,5 @@
 import type { BootReport, SandboxHosted, SandboxSummary, SetupCode, SetupReport, TrashedSandbox } from "@intentic/api-contract";
+import type { PresentationRead } from "@intentic/sandbox-contract/schemas/system";
 import { demoMode } from "../mode";
 import { cloudRow, DEMO_CLOUD_SANDBOXES, DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_TRASH } from "./account";
 import { declineLocalShortcut } from "./browserSeeds";
@@ -232,6 +233,23 @@ export const reportBoot = (sandboxId: string, report: Omit<BootReport, `at`>): v
 /** sandbox.attach: an address that already answers, recorded on the row (it reported in by answering the probe). */
 export const attachRow = (sandboxId: string, daemonUrl: string): SandboxSummary | undefined =>
     patch(sandboxId, { daemonUrl, providedAddress: true, lastSeenAt: new Date().toISOString() });
+
+// The logo a sandbox connected by its address was given on the platform it is home to: a flask, so it is told from a letter.
+const ELSEWHERE_LOGO = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M25 8h14v4h-2v13l15 26a4 4 0 0 1-4 6H16a4 4 0 0 1-4-6l15-26V12h-2z" fill="#4f8f7b"/><path d="M20 42h24l6 10H14z" fill="#d8efe6"/></svg>`)}`;
+
+/**
+ * GET /system/presentation: the name and logo the sandbox at this address keeps a copy of, as its home platform has them.
+ * Its row here for one of this account's own; for one connected by its address, which no daemon ever checked in from, a
+ * logo this account's row never had.
+ */
+export const presentationAt = (url: URL): PresentationRead => {
+    const row = rowAt(url.origin);
+    if (row === undefined) {
+        return { presentation: null };
+    }
+    const elsewhere = madeHere.has(row.id) && row.hosted === null && row.daemonVersion === undefined;
+    return { presentation: { name: row.name, image: elsewhere ? ELSEWHERE_LOGO : row.image, at: new Date().toISOString() } };
+};
 
 /** sandbox.pinIdentity: a row whose sandbox is home on another platform, pinned to its key on its consent. */
 export const pinRow = (sandboxId: string): SandboxSummary | undefined => patch(sandboxId, { identityPinned: true });

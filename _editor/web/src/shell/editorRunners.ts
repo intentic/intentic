@@ -34,6 +34,7 @@ import { startMessageReads } from "../models/messages/messageReads";
 import { startRecordedFailures } from "../models/changes/actionRuns";
 import { startPushVerdicts } from "../models/changes/pushVerdicts";
 import { pushSandboxOf } from "../models/workspace/push/pushOperation";
+import { startOwnLogo } from "../models/sandbox/live/ownLogo";
 import { startSettingUpRelease } from "../models/sandbox/live/settingUp";
 import { startOperationReattach } from "../workbench/operations/operations";
 import { type Runner, startRunners } from "../workbench/runtime/runners";
@@ -59,6 +60,8 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     // What this device remembers of the account's sandboxes, for when the platform cannot list them (features/sandbox/recovery).
     { name: `remembered-sandboxes`, lifetime: `window`, start: () => startRememberingSandboxes() },
     { name: `presentation-sync`, lifetime: `window`, start: () => startPresentationSync() },
+    // A sandbox connected by its address wears the logo it was given on the platform it is home to.
+    { name: `own-logo`, lifetime: `window`, start: () => startOwnLogo() },
     // The browser view tells an agent at work in its window from one that is done by the agent's own turn, which the board
     // knows and the view can't import; handed across here. Wherever the browser view can be drawn, a popped-out one too.
     { name: `browser-agents`, lifetime: `window`, start: () => startBrowserAgents() },

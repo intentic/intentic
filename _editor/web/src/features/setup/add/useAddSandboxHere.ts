@@ -1,7 +1,7 @@
 import type { HostedTierId } from "@intentic/constants";
 import { useDevice } from "@intentic/ui";
 import { usePoll } from "@intentic/ui/async";
-import { computed, watch } from "vue";
+import { computed, type InjectionKey, watch } from "vue";
 import { desktopVersion, openDesktopLink } from "../../../app/environments/desktop";
 import { environment } from "../../../app/environments/environment";
 import { sellsPlans } from "../../../app/environments/nativeApp";
@@ -143,3 +143,6 @@ export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
 };
 
 export type AddSandboxHere = ReturnType<typeof useAddSandboxHere>;
+
+/** The run a host starts, injected so a suite hands it one over a platform of its own; the one wired above otherwise. */
+export const ADD_SANDBOX_HERE: InjectionKey<(options: AddSandboxHereOptions) => AddSandboxHere> = Symbol.for(`intentic.add-sandbox-here`);
