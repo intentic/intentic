@@ -98,9 +98,11 @@ test "a head that fills what is left of a window is refused, whatever its limit"
         }
         p.l.serve_http(p.far, http1.ServerOptions { limits: http1.Limits { head_bytes: 1 << 20 } })
         let _ = p.l.write(p.near, "GET / HTTP/1.1\r\n")
-        for _ in 0..400 {
+        // Looked for after every turn: the server closes once it has refused, and the answer goes with the stream.
+        let events: Vec<Event<Which, u64>> = []
+        for _ in 0..8000 {
             while p.l.write(p.near, line) == line.len() {}
-            p.pass()?
+            p.l.wait(mut events, .Some(1_000_000))?
             if p.l.input(p.near).len() > 0 { break }
         }
         assert std.text.from_utf8_lossy(p.l.input(p.near)).starts_with("HTTP/1.1 431 ")

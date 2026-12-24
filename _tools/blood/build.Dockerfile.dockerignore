@@ -1,5 +1,6 @@
 # What a Blood program in an image is made of: the packages it may depend on, the toolchain's scripts and zig's pinned
-# wheel. A package missing here stops the build by name.
+# wheel. A package missing here stops the build by name, and so does a member workspace.blood names without a `*`, whether
+# or not an image needs it (_hosts/os/base).
 *
 !workspace.blood
 !package.lock
@@ -15,6 +16,7 @@
 !_shared/rtc
 !_shared/vt100
 !_hosts/ic
+!_hosts/os/base
 !_platform/ingress
 !_sandbox/castd
 !_sandbox/netd

@@ -49,6 +49,11 @@ for target in "$@"; do
     windows-x64)
       # Without it AWS-LC would have to be built in C alone, slower and not fully constant-time (build-remoted.sh's rule).
       command -v nasm >/dev/null || { echo "error: nasm is required for windows-x64: install nasm and re-run." >&2; exit 1; }
+      # Debian's clang leaves out clang-cl, which is clang by another name.
+      if ! command -v clang-cl >/dev/null; then
+        mkdir -p "$build/bin" && ln -sf "$(readlink -f "$(command -v clang)")" "$build/bin/clang-cl"
+        PATH="$build/bin:$PATH"
+      fi
       sdk="${XWIN_CACHE_DIR:-$HOME/.cache/cargo-xwin}/xwin"
       includes="/imsvc $sdk/crt/include /imsvc $sdk/sdk/include/ucrt /imsvc $sdk/sdk/include/um /imsvc $sdk/sdk/include/shared"
       flags+=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
